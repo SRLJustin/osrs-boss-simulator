@@ -1,0 +1,258 @@
+// What the Settings drawer, the Plugins drawer and the All Settings window show: one row per setting leaf, in the
+// order and with the labels of docs/ux.md 5-6. Defaults come from DEFAULT_SETTINGS via the path.
+
+export type RowKind =
+  | { readonly kind: 'toggle' }
+  | { readonly kind: 'choice'; readonly choices: readonly { readonly value: string | number; readonly label: string }[] }
+  | { readonly kind: 'range'; readonly min: number; readonly max: number; readonly step: number; readonly unit?: '%' | 'ms' | 'px/s' | 'x' }
+  | { readonly kind: 'number'; readonly min: number; readonly max: number; readonly step: number }
+  | { readonly kind: 'color' }
+  | { readonly kind: 'colors' }
+  /** A button that resets the path (state the player sets elsewhere, such as Alt + drag positions). */
+  | { readonly kind: 'reset'; readonly button: string };
+
+export type SettingRow = RowKind & {
+  /** Dotted settings path ("graphics.fpsCap"). */
+  readonly path: string;
+  readonly label: string;
+  readonly help?: string;
+};
+
+export interface RowGroup {
+  readonly title: string;
+  /** Plugins: the path of the plugin's on/off toggle. */
+  readonly toggle?: string;
+  readonly help?: string;
+  readonly rows: readonly SettingRow[];
+}
+
+const toggle = (path: string, label: string, help?: string): SettingRow => ({ kind: 'toggle', path, label, help });
+const range = (path: string, label: string, min: number, max: number, step: number, unit?: '%' | 'ms' | 'px/s' | 'x'): SettingRow => ({
+  kind: 'range', path, label, min, max, step, unit,
+});
+const num = (path: string, label: string, min: number, max: number, step = 1): SettingRow => ({ kind: 'number', path, label, min, max, step });
+const color = (path: string, label: string): SettingRow => ({ kind: 'color', path, label });
+function choice(path: string, label: string, choices: readonly (readonly [string | number, string])[], help?: string): SettingRow {
+  return { kind: 'choice', path, label, help, choices: choices.map(([value, l]) => ({ value, label: l })) };
+}
+
+/** Settings drawer (ux.md 5). */
+export const SETTINGS_GROUPS: readonly RowGroup[] = [
+  {
+    title: 'Simulation',
+    rows: [
+      choice('simulation.playbackSpeed', 'Playback speed', [[0.5, '0.5x'], [1, '1x'], [2, '2x']]),
+      range('simulation.inputLagMs', 'Input Lag', 0, 1000, 10, 'ms'),
+    ],
+  },
+  {
+    title: 'Start of fight countdown',
+    rows: [
+      toggle('countdown.enabled', 'Countdown'),
+      num('countdown.lengthTicks', 'Length (ticks)', 1, 5),
+      toggle('countdown.pauseWhenUnfocused', 'Pause simulator when unfocused'),
+    ],
+  },
+  {
+    title: 'Graphics & Performance',
+    rows: [
+      range('graphics.brightness', 'Brightness', 0.4, 1.2, 0.05),
+      range('graphics.contrast', 'Contrast', 0.5, 2, 0.05),
+      range('graphics.saturation', 'Saturation', 0, 2, 0.05),
+      range('graphics.renderScale', '3D render scale', 0.25, 1, 0.05),
+      choice('graphics.fpsCap', 'FPS cap', [[0, 'Uncapped'], [144, '144 FPS'], [120, '120 FPS'], [90, '90 FPS'], [60, '60 FPS'], [30, '30 FPS']]),
+      choice('graphics.antiAliasing', 'Anti-aliasing', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], 'Auto is off without hardware acceleration. Needs a reload.'),
+      choice('graphics.banding', 'Colour banding', [['game', 'Game'], ['smooth', 'Smooth']]),
+      toggle('graphics.smoothAnimations', 'Smooth animations'),
+      toggle('graphics.removeVertexSnapping', 'Remove vertex snapping'),
+      num('graphics.drawDistance', 'Draw distance (tiles, 0 = all)', 0, 184),
+      num('graphics.fogDepth', 'Fog depth (0 = off)', 0, 100),
+    ],
+  },
+  {
+    title: 'Interface',
+    rows: [
+      choice('interface.layout', 'Layout', [['fixed', 'Fixed'], ['resizable-classic', 'Classic'], ['resizable-modern', 'Modern']], 'Fixed, Resizable - Classic or Resizable - Modern.'),
+      range('interface.uiScale', 'Interface scaling', 1, 3, 1 / 6, '%'),
+      toggle('interface.infoboxOutline', 'Infobox text outline'),
+      toggle('interface.transparentSidePanel', 'Transparent side panel'),
+      toggle('interface.hotkeysCloseSidePanel', 'Hotkeys close side panel'),
+      toggle('interface.transparentChatbox', 'Transparent chatbox'),
+      toggle('interface.clickThroughChatbox', 'Click through transparent chatbox'),
+      {
+        kind: 'reset', path: 'interface.hudPositions', label: 'Interface positions', button: 'Reset',
+        help: 'Hold Alt and drag the minimap, chatbox, side panel or Plugins panel to move it (Alt + right-click resets one).',
+      },
+    ],
+  },
+];
+
+/** Audio rows (ux.md 4): the Settings drawer and the All Settings window. */
+export const AUDIO_ROWS: readonly SettingRow[] = [
+  range('audio.master', 'Master Volume', 0, 1, 0.01, '%'),
+  toggle('audio.muteWhenUnfocused', 'Mute when unfocused'),
+  range('audio.soundEffects', 'Sound Effects', 0, 1, 0.01, '%'),
+  range('audio.areaSounds', 'Area Sounds', 0, 1, 0.01, '%'),
+];
+
+const tile = (key: 'trueTile' | 'hoverTile' | 'destinationTile', label: string): SettingRow[] => {
+  const p = `plugins.tileIndicators.${key}`;
+  return [toggle(`${p}.on`, label), color(`${p}.color`, `${label} colour`), range(`${p}.width`, `${label} width`, 0.5, 5, 0.5), toggle(`${p}.cornersOnly`, `${label} corners only`)];
+};
+
+/** Plugins drawer (ux.md 6), only the plugins the Settings contract carries. */
+export const PLUGIN_GROUPS: readonly RowGroup[] = [
+  {
+    title: 'Anti Drag',
+    toggle: 'plugins.antiDrag.on',
+    rows: [
+      toggle('plugins.antiDrag.requireShift', 'Require Shift to drag'),
+      toggle('plugins.antiDrag.ctrlDragsNow', 'Ctrl to drag immediately'),
+      range('plugins.antiDrag.delayMs', 'Drag delay', 0, 1000, 10, 'ms'),
+    ],
+  },
+  {
+    title: 'Attack Timer Metronome',
+    toggle: 'plugins.attackTimer.on',
+    rows: [toggle('plugins.attackTimer.bar', 'Show Attack Bar'), toggle('plugins.attackTimer.cooldownTicks', 'Show Attack Cooldown Ticks')],
+  },
+  {
+    title: 'Boss Health Bar',
+    toggle: 'plugins.bossHealthBar.on',
+    rows: [
+      toggle('plugins.bossHealthBar.name', 'Show boss name'),
+      toggle('plugins.bossHealthBar.hitpoints', 'Show hitpoints'),
+      toggle('plugins.bossHealthBar.percent', 'Show percentage'),
+    ],
+  },
+  {
+    title: 'Camera',
+    toggle: 'plugins.camera.on',
+    rows: [
+      toggle('plugins.camera.expandPitch', 'Expand pitch limit'),
+      toggle('plugins.camera.invertYaw', 'Invert yaw'),
+      toggle('plugins.camera.invertPitch', 'Invert pitch'),
+      toggle('plugins.camera.rightClickMoves', 'Right-click moves camera'),
+      num('plugins.camera.keySpeed', 'Keyboard speed', 1, 10),
+      {
+        ...range('plugins.camera.dragSpeed', 'Middle-mouse drag speed', 0.25, 2, 0.05, 'x'),
+        help: 'Game px per screen px of middle drag. 1 matches the game unstretched; stretched mode at scale s turns like 1 / s.',
+      },
+      toggle('plugins.camera.innerLimit', 'Expand inner zoom limit', 'Zoom in up to 1400 instead of 896.'),
+      { ...num('plugins.camera.outerLimit', 'Expand outer zoom limit', -400, 400), help: 'How much further out than the game you can zoom (negative: less).' },
+      num('plugins.camera.zoomSpeed', 'Zoom speed', 1, 100),
+    ],
+  },
+  {
+    title: 'Ground Markers',
+    toggle: 'plugins.groundMarkers.on',
+    help: 'Shift + right-click a tile to mark it. Import takes the list RuneLite exports from the World Map orb.',
+    rows: [
+      color('plugins.groundMarkers.color', 'Tile color'),
+      range('plugins.groundMarkers.borderWidth', 'Border width', 0.5, 5, 0.5),
+      num('plugins.groundMarkers.fillOpacity', 'Fill opacity (0-255)', 0, 255),
+    ],
+  },
+  {
+    title: 'Mouse Tooltips',
+    toggle: 'plugins.mouseTooltips.on',
+    help: 'What a left click does, in a box under the cursor (the game also shows it at the top left).',
+    rows: [],
+  },
+  {
+    title: 'Prayer Overlay',
+    toggle: 'plugins.prayerOverlay.on',
+    help: "The prayer overlay, fed by each boss's Prayer helper: the prayer to use with the ticks left, and the prayers coming up above it.",
+    rows: [
+      toggle('plugins.prayerOverlay.queue', 'Show queue overlay'),
+      num('plugins.prayerOverlay.upcoming', 'Upcoming prayers', 0, 3),
+      toggle('plugins.prayerOverlay.ticks', 'Show tick count'),
+      toggle('plugins.prayerOverlay.widget', 'Show on the prayer book'),
+      toggle('plugins.prayerOverlay.redOnOne', 'Colour on 1'),
+    ],
+  },
+  {
+    title: 'Tick Counter',
+    toggle: 'plugins.tickCounter.on',
+    rows: [
+      toggle('plugins.tickCounter.infobox', 'Show Infobox'),
+      toggle('plugins.tickCounter.aboveHead', 'Show Above Head'),
+      num('plugins.tickCounter.cycleLength', 'Cycle Length', 1, 10),
+      { kind: 'colors', path: 'plugins.tickCounter.colors', label: 'Colors (all, 1, 2, 3, 4)' },
+    ],
+  },
+  {
+    title: 'Tile Grid',
+    toggle: 'plugins.tileGrid.on',
+    rows: [color('plugins.tileGrid.color', 'Color'), range('plugins.tileGrid.opacity', 'Opacity', 0, 1, 0.05, '%'), range('plugins.tileGrid.width', 'Line width', 0.5, 5, 0.5)],
+  },
+  {
+    title: 'Tile Indicators',
+    toggle: 'plugins.tileIndicators.on',
+    rows: [...tile('trueTile', 'True Tile'), ...tile('hoverTile', 'Hover Tile'), ...tile('destinationTile', 'Destination Tile')],
+  },
+  {
+    title: 'NPC Highlights',
+    toggle: 'plugins.npcHighlight.on',
+    rows: [toggle('plugins.npcHighlight.trueTile', 'True Tile')],
+  },
+  {
+    title: 'XP Drops',
+    toggle: 'plugins.xpDrops.on',
+    rows: [
+      toggle('plugins.xpDrops.predictedHit', 'Show predicted hit'),
+      toggle('plugins.xpDrops.group', 'Group XP drops'),
+      toggle('plugins.xpDrops.icons', 'Show skill icons'),
+      range('plugins.xpDrops.speed', 'Speed', 10, 200, 1, 'px/s'),
+    ],
+  },
+];
+
+/** The Plugins drawer's groups: without helpers, no Prayer Overlay. */
+export function pluginGroups(helpers: boolean): readonly RowGroup[] {
+  return helpers ? PLUGIN_GROUPS : PLUGIN_GROUPS.filter((g) => g.toggle !== 'plugins.prayerOverlay.on');
+}
+
+/** Every path a row (or a plugin toggle) edits. */
+export function allRowPaths(): string[] {
+  const out: string[] = [];
+  for (const g of [...SETTINGS_GROUPS, ...PLUGIN_GROUPS]) {
+    if (g.toggle) out.push(g.toggle);
+    for (const r of g.rows) out.push(r.path);
+  }
+  for (const r of AUDIO_ROWS) out.push(r.path);
+  return out;
+}
+
+/** Typo-tolerant match for the drawer search: every query word is a substring or 1 edit from a label word. */
+export function matchesSearch(label: string, query: string): boolean {
+  const words = label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const hay = label.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((q) => hay.includes(q) || words.some((w) => withinOneEdit(w.slice(0, q.length + 1), q) || withinOneEdit(w, q)));
+}
+
+function withinOneEdit(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else {
+      i++;
+      j++;
+    }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}

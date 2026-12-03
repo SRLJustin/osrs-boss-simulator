@@ -1,0 +1,439 @@
+// Yama, the Master of Pacts (Yama's Domain, Chasm of Fire). Every value cites docs/bosses/yama.md by section;
+// [REC] from the recordings listed there (file ids 80, 664, 321, 252, 226), [CACHE] from the npc / loc defs,
+// [W] from the wiki (Yama oldid 15383867, Yama/Strategies oldid 15383867), [PL] from the helper overlays,
+// UNVERIFIED = no recording, wiki or helper source.
+
+import type { CombatStyle, NpcCombat, NpcSpawn, Tile } from '../../shared';
+
+/** Map square 6045, plane 0 (yama.md 1). */
+export const REGION = 6045;
+const t = (x: number, y: number): Tile => ({ x, y, plane: 0 });
+
+/** Npc ids [CACHE] (yama.md 0). */
+export const NPC = { yama: 14176, throne: 124, flare: 14179, judge: 14180, fireSpell: 13507, meteor: 14182 } as const;
+
+/** Seqs [REC] (yama.md 0). Yama stands 12140, walks 12141 [CACHE]. */
+export const SEQ = {
+  stand: 12140,
+  walk: 12141,
+  /** Ranged / magic attack (delay 30) and the snap that casts flares or a shadow crash (no delay). */
+  cast: 12144,
+  special: 12145,
+  melee: 12146,
+  portal: 12147,
+  stomp: 12148,
+  summon: 12156,
+  despawn: 12161,
+  flareStand: 12133,
+  flareDie: 12134,
+  flareSpawn: 12135,
+  flareExplode: 12136,
+  meteor: 12118,
+  playerPortal: 12149,
+  playerLand: 12152,
+  playerHop: 12196,
+  playerBlock: 424,
+  judgeStand: 4675,
+  judgeWalk: 4674,
+  judgeAttack: 69,
+  judgeDeath: 9042,
+  fireSpell: 11456,
+} as const;
+
+/** Spotanims [REC] (yama.md 0). */
+export const SPOT = {
+  /** On Yama: ranged (shadow) / magic (fire) attack; on the player: their impacts. */
+  rangedCast: 3243,
+  rangedOnPlayer: 3244,
+  magicCast: 3246,
+  magicOnPlayer: 3247,
+  fireSpecCast: 3253,
+  fireSpecProj: 3254,
+  fireSpecImpact: 3255,
+  shadowSpecCast: 3256,
+  shadowSpecProj: 3257,
+  meteorCast: 3270,
+  meteorFall: 3272,
+  stompCast: 3259,
+  stompOnPlayer: 3261,
+  portal: 3276,
+  portalPlayer: 3274,
+  landPlayer: 3275,
+  summon: 3279,
+  despawn: 3284,
+  fireImmune: 3280,
+  shadowImmune: 3281,
+  waveSw: 3265,
+  waveSe: 3266,
+  streak: 3267,
+  crashBall: 3262,
+  crashShadow: 3252,
+  flareFireBlast: 3237,
+  flareShadowBlast: 3238,
+  flareFireOnPlayer: 3241,
+  flareShadowOnPlayer: 3242,
+  judgeBomb: 2855,
+  judgeBombWarn: 1446,
+  judgeBombLand: 2856,
+} as const;
+
+/** Glyph locs [CACHE]: 3x3, walkable (interact type 0); stand on the centre to absorb (yama.md 3). */
+export const LOC = { shadow: 56335, fire: 56336, used: 56337, shadowFade: 56338, fireFade: 56339 } as const;
+export const LOC_SHAPE = 10;
+
+/** Area sound of the meteor landing [REC] (yama.md 4.1). */
+export const SOUND = { meteor: 156 } as const;
+
+export type Element = 'fire' | 'shadow';
+/** An element's auto attack: fire = magic, shadow = ranged [PL] (3247 -> magic, 3244 -> missiles). */
+export const STYLE_OF: Readonly<Record<Element, CombatStyle>> = { fire: 'magic', shadow: 'ranged' };
+export const other = (e: Element): Element => (e === 'fire' ? 'shadow' : 'fire');
+
+export const MESSAGES = {
+  fireSpec: '<col=ff8e32>Yama conjures a fire-based attack at you.',
+  shadowSpec: '<col=a53fff>Yama launches a shadow-based attack at you.',
+  shadowStomp: '<col=a53fff>Yama conjures a shadow-based attack at you.',
+  absorb: (e: Element): string => (e === 'fire' ? '<col=ff8e32>You absorb a Glyph of Fire.' : '<col=a53fff>You absorb a Glyph of Shadow.'),
+  absorbs: (e: Element): string => (e === 'fire' ? '<col=ff8e32>The Glyph of Fire absorbs the damage from the attack.' : '<col=a53fff>The Glyph of Shadow absorbs the damage from the attack.'),
+  fades: (e: Element): string => `<col=ff3045>The Glyph of ${e === 'fire' ? 'Fire' : 'Shadow'} fades away.`,
+  alight: '<col=ff8e32>You have been set alight!',
+  binds: 'Yama briefly binds you!',
+  seared: "<col=ff0000>You've been seared to the ground!</col>",
+  injured: "You've been injured and can't use protection prayers!",
+  poisoned: 'You have been poisoned!',
+  success: 'Your Yama success count is: <col=ff0000>1</col>.',
+} as const;
+
+/** Overhead lines [REC] (yama.md 0): portal, meteor, shadow stomp. */
+export const SAY = {
+  portal: ['Begone', 'Enough.', 'You bore me.'],
+  meteor: ['Colabi, infernus', 'Ven, estella infernus'],
+  stomp: ['Ven, umbra eclipta', 'Umbra apprerendehe', 'Umbra, proriumpse'],
+  /** The Voice of Yama / Yama greeting as the fight starts [REC] (msg, every kill). */
+  start: ['Back again I see. I can see how you would find these bouts exhilarating, being such a feeble opponent.', 'You return once more. Excellent.', 'A victory earned. But there is room for improvement, is there not?', 'It is satisfying to taste revenge, is it not?'],
+} as const;
+
+// ---- arena (yama.md 1) ----
+
+/** Walkable floor rows [CACHE] (map square 6045 collision): y -> [x0, x1] runs. Shadow waves cover exactly these. */
+export const FLOOR_ROWS: readonly (readonly [number, readonly (readonly [number, number])[]])[] = [
+  [10088, [[1498, 1507]]], [10087, [[1497, 1510]]], [10086, [[1492, 1492], [1495, 1515]]], [10085, [[1490, 1516]]],
+  [10084, [[1491, 1516]]], [10083, [[1490, 1515]]], [10082, [[1490, 1515]]], [10081, [[1490, 1515]]],
+  [10080, [[1491, 1515]]], [10079, [[1491, 1515]]], [10078, [[1491, 1514]]], [10077, [[1490, 1514]]],
+  [10076, [[1490, 1514]]], [10075, [[1490, 1514]]], [10074, [[1489, 1516]]], [10073, [[1491, 1515]]],
+  [10072, [[1490, 1514]]], [10071, [[1490, 1513]]], [10070, [[1490, 1513]]], [10069, [[1493, 1512]]],
+  [10068, [[1500, 1506]]],
+];
+const FLOOR = new Set<string>(FLOOR_ROWS.flatMap(([y, runs]) => runs.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => `${a + i},${y}`))));
+export const onFloor = (x: number, y: number): boolean => FLOOR.has(`${x},${y}`);
+export const floorTiles = (): Tile[] => FLOOR_ROWS.flatMap(([y, runs]) => runs.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => t(a + i, y))));
+
+/** Yama's SW tile (5x5, centre 1503,10078) in every phase [REC] (npc_add / npc_tele). */
+export const YAMA_TILE = t(1501, 10076);
+export const YAMA_SIZE = 5;
+/** Where the player stands at the start and lands after each Judge [REC] (pos at summon, tp-land). */
+export const PLAYER_START = t(1504, 10086);
+
+/** Glyph SW tiles [REC] (loc_add at summon + 5): set A (3) and set B (2); A holds the first special's element. */
+export const GLYPHS_A: readonly Tile[] = [t(1497, 10084), t(1507, 10084), t(1502, 10072)];
+export const GLYPHS_B: readonly Tile[] = [t(1495, 10077), t(1509, 10077)];
+
+/** Void flare spawn tiles (2x2) in the two recorded pairs [REC] (yama.md 5). */
+export const FLARE_PAIRS: readonly (readonly [Tile, Tile])[] = [
+  [t(1510, 10081), t(1498, 10073)],
+  [t(1495, 10081), t(1507, 10073)],
+];
+
+// ---- Judge of Yama (yama.md 6) ----
+
+/** Player's landing stone (west pocket), the stones hopped on the recorded ticks, and the platform [REC] (file 80 t4108-4122). */
+export const JUDGE_LAND = t(1479, 10077);
+export const STONES: readonly { readonly at: number; readonly tile: Tile }[] = [
+  { at: 4, tile: t(1479, 10079) }, { at: 6, tile: t(1480, 10082) }, { at: 7, tile: t(1479, 10085) },
+  { at: 9, tile: t(1479, 10088) }, { at: 10, tile: t(1480, 10091) }, { at: 11, tile: t(1479, 10094) },
+  { at: 14, tile: t(1479, 10096) },
+];
+export const JUDGE_TILE = t(1478, 10098);
+export const JUDGE_CENTRE = t(1479, 10099);
+/** The judge platform's floor [CACHE] (x 1476..1482, y 10095..10101 minus its corners). */
+export const PLATFORM_ROWS: readonly (readonly [number, number, number])[] = [
+  [10101, 1478, 1480], [10100, 1477, 1481], [10099, 1476, 1482], [10098, 1476, 1482], [10097, 1476, 1482], [10096, 1477, 1481], [10095, 1478, 1480],
+];
+export const onPlatform = (x: number, y: number): boolean => PLATFORM_ROWS.some(([yy, a, b]) => yy === y && x >= a && x <= b);
+/** Columns the fire spells fall down while the player hops [REC] (npc_add 13507 at y 10097, x 1477..1481). */
+export const SPELL_COLUMNS = [1477, 1478, 1479, 1480, 1481] as const;
+export const SPELL_TOP = 10097;
+export const SPELL_BOTTOM = 10070;
+
+export const JUDGE = {
+  /** Wiki: 400 hitpoints (the recorded hits on it sum to 400); levels [CACHE]. */
+  hitpoints: 400,
+  /** Attacks: land + 1, then every 4 ticks three times, then every 5 [REC] (seq 69: 4109, 4113, 4117, 4121, 4126 ...). */
+  firstAttack: 1,
+  earlyEvery: 4,
+  earlyCount: 4,
+  every: 5,
+  /** Contracts: two bombs every 3 ticks [W Strategies, Contracts]. */
+  contractEvery: 3,
+  /** Bomb flight: projectile et 120 = 4 ticks [REC]; warning mapanim 1446 delay 30, landing 2856 delay 120. */
+  bombTicks: 4,
+  /** Wiki: "around 20 damage" UNVERIFIED max. */
+  bombMax: 20,
+  /** Cavern shake 5-7 on its 5th and 13th attack [W]. */
+  shake: [5, 7] as const,
+  shakeOn: [5, 13] as const,
+  /** Death seq to despawn; Yama back on his tile at +5; the player lands back at +9 [REC] (t4150 / 4155 / 4159). */
+  despawnAfter: 5,
+  returnAfter: 9,
+} as const;
+
+// ---- timings (yama.md 2) ----
+
+export const TIMING = {
+  /** Summon to the glyphs (5) and the first attack (8) [REC] every kill. */
+  glyphsAfterSummon: 5,
+  firstSlotP1: 8,
+  /** Landing back to the glyphs (3) and the first attack / crash (6) [REC]. */
+  glyphsAfterLand: 3,
+  firstSlotLater: 6,
+  /** Portal to the player's teleport [REC] (12147 -> tele +6), glyphs fade at +2. */
+  portalTele: 6,
+  portalFade: 2,
+  /** Auto attack: spot on the player now, hit + prayer read 3 ticks later [REC] (478 autos, all +3) [PL] (ticks 3). */
+  autoHit: 3,
+  /** Melee hit the tick after the swing [REC] (file 80 t4293/4300/4307 -> +1). */
+  meleeHit: 1,
+  /** P1 special: projectile et 180 = 6 ticks (contracts et 150 = 5) [REC] (82 specials). */
+  specLand: 6,
+  specLandContract: 5,
+  /** P2 meteor: npc at +2, damage at +6; shadow stomp damage and bind at +5 [REC] (a3.py, 15 of each). */
+  meteorNpc: 2,
+  meteorHit: 6,
+  meteorGone: 8,
+  stompHit: 5,
+  /** Glyph immunity 10 ticks (Glyphic Attenuation 3) [REC] (absorb 4035 -> fades 4045) [W]. */
+  glyphImmunity: 10,
+  glyphImmunityGlyphic: 3,
+  /** Void flares: spawn 2 ticks after the cast; explode 25 ticks later (P3 17) [REC] (flare lifetimes 25/26 and 17). */
+  flareAfterCast: 2,
+  flareFuse: 25,
+  flareFuseP3: 17,
+  /** Shadow crash: fireballs at cast + 2, + 5, + 8; shadows and damage 3 ticks after each [REC] (file 80 t5211-5223). */
+  crashFirst: 2,
+  crashEvery: 3,
+  crashShadow: 3,
+} as const;
+
+/** Prayer reads per style (yama.md 2.2): blocked fully except melee (6) and P3 pierce [W]. */
+export const DAMAGE = {
+  auto: 46,
+  autoContract: 53,
+  meleePrayed: 6,
+  meleePrayedP3: 22,
+  autoPrayedP3: 3,
+  /** P1 special unprotected: no unprotected hit in normal recordings; one contract shadow special hit 70 [REC] UNVERIFIED max. */
+  special: 60,
+  specialContract: 70,
+  /** Meteor by distance from its centre [W]: <= 1 kills (121), 2 -> 80, 3 -> 40. */
+  meteor: [121, 121, 80, 40] as const,
+  /** Shadow stomp up to 60 [W], prayer drain UNVERIFIED. */
+  stomp: 60,
+  stompDrain: 10,
+  /** Shadow wave up to 20 [W]; contracts 30 [REC] (a 30 from a contract wave) UNVERIFIED. */
+  wave: 20,
+  waveContract: 30,
+  /** Shadow crash up to 20 per explosion [W]; contracts 30 UNVERIFIED. */
+  crash: 20,
+  crashContract: 30,
+  /** Fire streak: no number recorded or on the wiki: UNVERIFIED. */
+  streak: 15,
+  /** Void flare at full health 44 (P3 25) [W], scaled by its remaining health. */
+  flare: 44,
+  flareP3: 25,
+  /** Burn after the meteor: 1 every 4 ticks [REC] (hitsplat 74 value 1), 8 hits UNVERIFIED. */
+  burnEvery: 4,
+  burnHits: 8,
+  /** Glyph penalty by Yama's distance: >= 4 -> 2, 3 -> 6, 2 -> 9, <= 1 -> 12 [W]. */
+  glyph: [12, 12, 9, 6, 2] as const,
+} as const;
+
+// ---- contracts (yama.md 7) ----
+
+export const CONTRACTS = ['Forfeit Breath', 'Glyphic Attenuation', 'Sensory Clouding', 'Divine Severance', 'Bloodied Blows', 'Acquisition', 'Familiar Acquisition'] as const;
+export type Contract = (typeof CONTRACTS)[number];
+
+export interface ContractRules {
+  readonly hitpoints: number;
+  /** Ticks between attacks in P1 / P2. */
+  readonly speed: number;
+  /** Attack slots per special cycle (normal: special + 3 autos; contracts: special + 2). */
+  readonly cycle: number;
+  /** Flares per summon in P1 / P2 (two of them at half health when 4). */
+  readonly flares: number;
+  /** Flares spawn every this many ticks all fight (0 = only on summons). */
+  readonly flareEvery: number;
+  readonly flareHp: number | null;
+  readonly flareLethal: boolean;
+  /** Damage through protection prayers on a standard attack, as a share of the max (0 = blocked). */
+  readonly pierce: number;
+  readonly alwaysMelee: boolean;
+  readonly glyphImmunity: number;
+  readonly glyphPenalty: number;
+  /** Shadow crash after each ranged / magic attack in P1 / P2 (one set) and five sets in P3. */
+  readonly crashAfterAuto: boolean;
+  readonly prayerSevered: boolean;
+  readonly breath: boolean;
+  readonly blockConsumables: boolean;
+  readonly wretched: boolean;
+  readonly rangeDelta: number;
+  readonly crushOnly: boolean;
+}
+
+const NORMAL_RULES: ContractRules = {
+  hitpoints: 2500, speed: 8, cycle: 4, flares: 2, flareEvery: 0, flareHp: null, flareLethal: false, pierce: 0, alwaysMelee: false,
+  glyphImmunity: TIMING.glyphImmunity, glyphPenalty: 1, crashAfterAuto: false, prayerSevered: false, breath: false, blockConsumables: false,
+  wretched: false, rangeDelta: 0, crushOnly: false,
+};
+/** Every contract [W Strategies, Contracts]: 7-tick attacks, special + 2 autos, faster specials, 75% / 50% thresholds. */
+const CONTRACT_BASE: ContractRules = { ...NORMAL_RULES, speed: 7, cycle: 3 };
+
+export function rulesOf(contract: Contract | null): ContractRules {
+  switch (contract) {
+    case null: return NORMAL_RULES;
+    case 'Forfeit Breath': return { ...CONTRACT_BASE, breath: true };
+    case 'Glyphic Attenuation': return { ...CONTRACT_BASE, hitpoints: 2875, glyphImmunity: TIMING.glyphImmunityGlyphic, glyphPenalty: 3, crushOnly: true };
+    // "Weapon attack ranges are halved": a flat -5 (a 10-tile bow to 5) UNVERIFIED for shorter weapons. Pierce 50% UNVERIFIED.
+    case 'Sensory Clouding': return { ...CONTRACT_BASE, alwaysMelee: true, pierce: 0.5, flareLethal: true, rangeDelta: -5 };
+    // Flares every 20 ticks [REC] (file 252 t2362-2604: summons 20 ticks apart), 81 hp [W].
+    case 'Divine Severance': return { ...CONTRACT_BASE, prayerSevered: true, flareEvery: 20, flareHp: 81, flareLethal: true };
+    case 'Bloodied Blows': return { ...CONTRACT_BASE, hitpoints: 3000, flares: 4, wretched: true };
+    case 'Acquisition': return { ...CONTRACT_BASE, flares: 4, crashAfterAuto: true };
+    // "More damage through prayers": 25% UNVERIFIED.
+    case 'Familiar Acquisition': return { ...CONTRACT_BASE, pierce: 0.25, flareEvery: 20, flareHp: 81, blockConsumables: true };
+  }
+}
+
+/** Phase thresholds as hp shares: normal 2/3 and 1/3, contracts 3/4 and 1/2 [W Strategies] [REC] (portal 6-15 ticks after). */
+export const thresholds = (contract: Contract | null): readonly [number, number] => (contract ? [3 / 4, 1 / 2] : [2 / 3, 1 / 3]);
+
+/** Breath (Forfeit Breath): 1% every 4 ticks, 1% per damage point; 0 loses [W]. Kept as a meter of 100. */
+export const BREATH = { every: 4, max: 100 } as const;
+
+/** Food, brews and restores the Familiar contract refuses (the presets' consumables). */
+export const CONSUMABLES = new Set<number>([13441, 3144, 385, 6685, 6687, 6689, 6691, 3024, 3026, 3028, 3030, 2434, 139, 141, 143, 23685, 23688, 23691, 23694, 22461, 22464, 22467, 22470, 3040, 3042, 3044, 3046]);
+
+// ---- stats (yama.md 1) ----
+
+/** Yama [W infobox] / [CACHE stats 320,225,350,2500,210,250]; contract levels 400 / 402 / 247 / 275 / 241 [W]. */
+export function yamaCombat(contract: Contract | null, p3: boolean): NpcCombat {
+  const r = rulesOf(contract);
+  const lv = contract ? { attack: 400, strength: 402, defence: 247, ranged: 275, magic: 241 } : { attack: 320, strength: 350, defence: 225, ranged: 210, magic: 250 };
+  const def = r.crushOnly
+    ? { stab: 666, slash: 666, crush: p3 ? 108 : 80, magic: 666, ranged: 666 }
+    : p3 ? { stab: 135, slash: 108, crush: 449, magic: 81, ranged: 449 } : { stab: 100, slash: 80, crush: 333, magic: 60, ranged: 333 };
+  return {
+    hitpoints: r.hitpoints, ...lv, defenceBonus: def,
+    rangedDefence: r.crushOnly ? { light: 666, standard: 666, heavy: 666 } : p3 ? { light: 449, standard: 297, heavy: 449 } : { light: 333, standard: 220, heavy: 333 },
+    attackBonus: 100, attackBonuses: { melee: 100, ranged: 80, magic: 65 }, attackSpeed: p3 ? 7 : r.speed,
+  };
+}
+
+export function yamaSpawn(contract: Contract | null, hp: number): NpcSpawn {
+  return {
+    npcId: NPC.yama, name: 'Yama', combatLevel: 1238, tile: YAMA_TILE, size: YAMA_SIZE, standSeq: SEQ.stand, walkSeq: SEQ.walk,
+    orientation: 0, combat: yamaCombat(contract, false), boss: true, hp, freezable: false,
+  };
+}
+
+/** Void flare [CACHE] (size 2, 140 hp, defence 100, magic 200); P3 half health [W]. */
+export function flareSpawn(tile: Tile, hp: number): NpcSpawn {
+  return {
+    npcId: NPC.flare, name: 'Void Flare', combatLevel: 130, tile, size: 2, standSeq: SEQ.flareStand, walkSeq: SEQ.flareStand, orientation: 0,
+    combat: { hitpoints: 140, attack: 1, strength: 1, defence: 100, ranged: 1, magic: 200, defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 0, ranged: 0 }, attackBonus: 0, attackSpeed: 99 },
+    hp, freezable: false,
+  };
+}
+export const FLARE_HP = 140;
+
+export function judgeSpawn(): NpcSpawn {
+  return {
+    npcId: NPC.judge, name: 'Judge of Yama', combatLevel: 168, tile: JUDGE_TILE, size: 3, standSeq: SEQ.judgeStand, walkSeq: SEQ.judgeWalk, orientation: 0,
+    combat: { hitpoints: JUDGE.hitpoints, attack: 200, strength: 200, defence: 150, ranged: 200, magic: 250, defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 0, ranged: 0 }, attackBonus: 0, attackSpeed: 5 },
+    freezable: false,
+  };
+}
+
+export function spellSpawn(x: number): NpcSpawn {
+  return {
+    npcId: NPC.fireSpell, name: 'Fire spell', combatLevel: 0, tile: t(x, SPELL_TOP), size: 1, standSeq: SEQ.fireSpell, walkSeq: SEQ.fireSpell, orientation: 0,
+    combat: { hitpoints: 16, attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1, defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 0, ranged: 0 }, attackBonus: 0, attackSpeed: 99 },
+    attackable: false, blocksNpcs: false,
+  };
+}
+
+export function meteorSpawn(centre: Tile): NpcSpawn {
+  return {
+    npcId: NPC.meteor, name: 'Meteor', combatLevel: 1, tile: t(centre.x - 3, centre.y - 3), size: 7, standSeq: 12117, walkSeq: 12117, orientation: 0,
+    combat: { hitpoints: 1, attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1, defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 0, ranged: 0 }, attackBonus: 0, attackSpeed: 99 },
+    attackable: false, blocksNpcs: false,
+  };
+}
+
+// ---- hazards (yama.md 4) ----
+
+/**
+ * Shadow wave arrival in half ticks from its spawn [REC] (mapanim delays / 15, file 80 t4060 and t4195, all 514
+ * tiles): 3265 sweeps from the south-west, 3266 from the south-east.
+ */
+export const waveHalfTicks = (spot: number, x: number, y: number): number => (spot === SPOT.waveSw ? 8 + (x - 1490) + (y - 10070) : 9 + (1513 - x) + (y - 10070));
+
+/**
+ * Shadow crash shapes around the centre fireball [REC] (file 80 t5213-5222): side fireballs 3 tiles out on a
+ * cardinal line or 2 out on a diagonal, and the shadows each spawns, with their delays in cycles.
+ */
+export type CrashLine = 'ew' | 'ns' | 'nesw' | 'nwse';
+export function crashSides(line: CrashLine): readonly [number, number][] {
+  switch (line) {
+    case 'ew': return [[3, 0], [-3, 0]];
+    case 'ns': return [[0, 3], [0, -3]];
+    case 'nwse': return [[2, -2], [-2, 2]];
+    case 'nesw': return [[2, 2], [-2, -2]];
+  }
+}
+export function crashShadows(line: CrashLine): { dx: number; dy: number; delay: number }[] {
+  const out: { dx: number; dy: number; delay: number }[] = [{ dx: 0, dy: 0, delay: 30 }];
+  const cardinal = [8, 15, 23];
+  if (line === 'ew' || line === 'ns') {
+    for (let a = 1; a <= 3; a++) for (let b = -a; b <= a; b++) for (const s of [1, -1]) {
+      const [dx, dy] = line === 'ew' ? [s * a, b] : [b, s * a];
+      out.push({ dx, dy, delay: cardinal[3 - a]! });
+    }
+    return out;
+  }
+  // Diagonal: a wedge per side, |dx| + |dy| <= 5 [REC] (delays 24, 18, 12, 6, 0 from the centre out).
+  const sx = line === 'nwse' ? 1 : 1;
+  const sy = line === 'nwse' ? -1 : 1;
+  for (let dx = 0; dx <= 5; dx++) for (let dy = 0; dx + dy <= 5; dy++) {
+    if (dx + dy === 0) continue;
+    const d = 30 - 6 * (dx + dy);
+    out.push({ dx: sx * dx, dy: sy * dy, delay: d });
+    out.push({ dx: -sx * dx, dy: -sy * dy, delay: d });
+  }
+  return out;
+}
+
+/**
+ * Phase 3 slot script [REC] (yama.md 2.4; file 80 kills 1-8, 664): slots 7 ticks apart from the landing + 6.
+ * Slots 0-6 open, then a 10-slot cycle repeats from slot 7.
+ */
+export interface P3Slot { readonly crash: 'replace' | 'with' | null; readonly waves: boolean; readonly flares: boolean }
+export function p3Slot(i: number, contract: boolean): P3Slot {
+  if (i < 7) return { crash: i === 0 || i === 3 ? 'replace' : null, waves: i === 3 || (contract && i === 1), flares: false };
+  const c = (i - 7) % 10;
+  return { crash: c === 0 || c === 3 ? 'replace' : c === 6 ? 'with' : null, waves: c === 4 || c === 6 || c === 7, flares: c === 1 };
+}
+
+/** Rows a fire streak set runs along [REC] (9 rows, directions alternating by row); here 9 random floor rows. */
+export const STREAK_ROWS = 9;
+/** Streak: 3 ticks on its edge tile, then 1 tile, then 2 a tick [REC] (file 80 t4093-4109). */
+export const STREAK_WAIT = 3;

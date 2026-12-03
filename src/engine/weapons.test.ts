@@ -1,0 +1,208 @@
+// Weapon passives, specs, ammo rules and seqs (items/weapons.ts, weaponhits.ts; wiki pages cited there).
+
+import { afterAll, describe, expect, it } from 'vitest';
+import type { CombatEvent, Loadout, NpcCombat, Rng } from '../shared';
+import { createCollisionMap } from './collision';
+import { createEngine } from './engine';
+import { JAD_COMBAT, loadout, pk, scripted, spawnAt } from './enginetest';
+import type { CatalogueItem } from './items/catalogue';
+import { ammoMismatch, attackSeqFor, createItemTables, HAND_INDEX, shotFor, weaponExtra } from './items/table';
+import { NO_ASSETS, wornBonuses, type PlayerInternal } from './state';
+import { obligatorMax, obligatorRolls, specMax, weaponHits } from './weaponhits';
+
+const P = { x: 3010, y: 3010, plane: 0 };
+const T = (x: number, y: number) => ({ x, y, plane: 0 });
+const one = (id: number) => ({ id, qty: 1 });
+const SOFT: NpcCombat = { ...JAD_COMBAT, hitpoints: 1e7, defenceBonus: { stab: -64, slash: -64, crush: -64, magic: -64, ranged: -64 } };
+
+// Cache 2746 rows (obj params, read 2026-10-30) for weapons the offline index does not carry.
+const row = (id: number, name: string, slot: number, op94: number, speed: number, range: number, b: number[], o: Partial<CatalogueItem> = {}): CatalogueItem => ({
+  id, name, kind: 'equip', slot, twoHanded: false, bonuses: b, speed, range, category: op94, specCost: 0, reqs: [], weight: 0, members: true,
+  stackable: false, tradeable: true, ammoFamily: 0, ammoTier: 0, potionFamily: 0, aliases: [], ...o,
+});
+const EXTRA: CatalogueItem[] = [
+  row(27690, 'Voidwaker', 3, 21, 4, 1, [70, 80, -2, 5, 0, 0, 1, 0, 2, 0, 80, 0, 0, 0], { specCost: 50 }),
+  row(28997, 'Dual macuahuitl', 3, 39, 4, 1, [115, -4, 121, -4, 0, 0, 0, 0, 0, 0, 81, 0, 0, 0], { twoHanded: true, specCost: 25 }),
+  row(29000, 'Eclipse atlatl', 3, 64, 4, 6, [0, 0, 0, 0, 87, 0, 0, 0, 0, 0, 40, 0, 0, 0], { twoHanded: true, specCost: 50, ammoFamily: -8, ammoTier: 75 }),
+  row(28991, 'Atlatl dart', 13, 1915, 0, 0, [], { stackable: true, ammoFamily: -8, ammoTier: 75 }),
+  row(34684, 'Ascension bolts', 13, 2542, 0, 0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 53, 0, 0], { stackable: true, ammoFamily: 5, ammoTier: 80 }),
+  row(21905, 'Dragon bolts', 13, 63, 0, 0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 122, 0, 0], { stackable: true, ammoFamily: 5, ammoTier: 64 }),
+  row(11804, 'Bandos godsword', 3, 61, 6, 1, [0, 132, 80, 0, 0, 0, 0, 0, 0, 0, 132, 0, 0, 8], { twoHanded: true, specCost: 50 }),
+  row(11959, 'Black chinchompa', 3, 572, 4, 9, [0, 0, 0, 0, 80, 0, 0, 0, 0, 0, 0, 30, 0, 0], { stackable: true }),
+  row(26219, "Osmumten's fang", 3, 25, 5, 1, [105, 75, 0, 0, 0, 0, 0, 0, 0, 0, 103, 0, 0, 0], { specCost: 25 }),
+  row(11230, 'Dragon dart', 3, 24, 3, 3, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 35, 0, 0], { stackable: true }),
+];
+const tables = () => createItemTables({ cacheId: 1, items: [...HAND_INDEX.items, ...EXTRA] });
+afterAll(() => createItemTables());
+
+function start(l: Loadout, npc = spawnAt(T(3011, 3008), 5, SOFT), seed = 1) {
+  const e = createEngine();
+  e.start({ encounter: scripted({ start: P, npc }), options: {}, loadout: l, collision: createCollisionMap(3000, 3000, 64, 64), items: tables(), assets: NO_ASSETS, seed });
+  return e;
+}
+
+/** Player hit splats on npcs per tick, plus the attacks' max hits. */
+function fight(e: ReturnType<typeof start>, ticks: number, packets = [pk.attack(0)]) {
+  const hits = new Map<number, number[]>();
+  const maxes: number[] = [];
+  const seqs: number[] = [];
+  let first = true;
+  for (let i = 0; i < ticks; i++) {
+    const r = e.runTick(first ? packets : []);
+    first = false;
+    for (const ev of r.events as CombatEvent[]) {
+      if (ev.kind === 'hit' && ev.target.kind === 'npc' && ev.source.kind === 'player') hits.set(ev.tick, [...(hits.get(ev.tick) ?? []), ev.damage]);
+      if (ev.kind === 'attack' && ev.source.kind === 'player') {
+        maxes.push(ev.maxHit);
+        const me = e.snapshot().actors.find((a) => a.kind === 'player');
+        if (me?.actionSeq) seqs.push(me.actionSeq.seqId);
+      }
+    }
+  }
+  return { hits, maxes, seqs };
+}
+
+/** Queued ints / floats, then 0 (int) and 0 (next). */
+function seqRng(ints: number[]): Rng {
+  return { int: () => ints.shift() ?? 0, next: () => 0, state: () => 0 };
+}
+
+describe('Tonalztics of Ralos (wiki: two hits, each 0-75% of the max; Division)', () => {
+  it('throws twice per attack, each up to 75% of the max, with its recorded seq and projectile', () => {
+    const { hits, maxes, seqs } = fight(start(loadout({ equipment: { weapon: one(28922) } })), 300);
+    const groups = [...hits.values()];
+    expect(groups.length).toBeGreaterThan(20);
+    // Old code: one splat per throw, punching (seq 422).
+    expect(groups.every((g) => g.length === 2)).toBe(true);
+    const cap = Math.floor(maxes[0]! * 0.75);
+    expect(Math.max(...groups.flat())).toBeLessThanOrEqual(cap);
+    expect(seqs.every((s) => s === 10914)).toBe(true);
+    expect(shotFor(weaponExtra(28922), undefined)?.projectile).toBe(2727);
+  });
+
+  it('Division drains Defence by 1/8 of the Magic level per damaging hit', () => {
+    const r = weaponHits({
+      rng: seqRng([5, 3, 5, 3]), att: 100, def: 0, max: 40, baseMax: 40, style: { name: 'Accurate', style: 'ranged', stance: 'accurate', speedDelta: 0, rangeDelta: 0 },
+      extra: weaponExtra(28922), spec: weaponExtra(28922).spec, target: { size: 1, combat: { ...SOFT, magic: 200 } },
+    })!;
+    expect(r.splats.map((s) => s.drainDefenceFlat)).toEqual([25, 25]);
+  });
+});
+
+describe('Obligator (wiki: thrust picks the best of 2-4 damage rolls, +20% / +40% on size 2 / 3+)', () => {
+  it('rolls 2, +1 per stab / slash defence above crush, and scales the max by size', () => {
+    expect(obligatorRolls({ ...SOFT, defenceBonus: { stab: 10, slash: 10, crush: 10, magic: 0, ranged: 0 } })).toBe(2);
+    expect(obligatorRolls({ ...SOFT, defenceBonus: { stab: 50, slash: 60, crush: 10, magic: 0, ranged: 0 } })).toBe(4);
+    expect([1, 2, 3, 5].map((s) => obligatorMax(50, s))).toEqual([50, 60, 70, 70]);
+  });
+
+  it('thrust hits a size-5 target above the plain max, higher on average than one roll; smash attacks every 3 ticks', () => {
+    tables();
+    const e = start(loadout({ equipment: { weapon: one(34715) } }));
+    const { hits, maxes, seqs } = fight(e, 400);
+    const all = [...hits.values()].flat();
+    expect(Math.max(...all)).toBeGreaterThan(maxes[0]!);
+    expect(Math.max(...all)).toBeLessThanOrEqual(obligatorMax(maxes[0]!, 5));
+    // Best of 2+ rolls: mean above 1.4 x max / 2.
+    expect(all.reduce((a, b) => a + b, 0) / all.length).toBeGreaterThan((obligatorMax(maxes[0]!, 5) / 2) * 1.2);
+    expect(seqs[0]).toBe(15123);
+    const s = start(loadout({ equipment: { weapon: one(34715) } }));
+    const smash = fight(s, 61, [pk.style(2), pk.attack(0)]);
+    expect(smash.maxes.length).toBeGreaterThanOrEqual(19);
+    expect(smash.seqs[0]).toBe(15122);
+  });
+});
+
+describe('Ascension crossbows (wiki: ascension bolts only, alternate hands)', () => {
+  it('refuse other bolts and fire ascension bolts, alternating the left and right seqs', () => {
+    tables();
+    expect(ammoMismatch(weaponExtra(34681), 21905)).not.toBeNull();
+    expect(ammoMismatch(weaponExtra(34681), 34684)).toBeNull();
+    const bad = fight(start(loadout({ equipment: { weapon: one(34681), ammo: { id: 21905, qty: 500 } } })), 30);
+    expect(bad.maxes.length).toBe(0);
+    const ok = fight(start(loadout({ equipment: { weapon: one(34681), ammo: { id: 34684, qty: 500 } } })), 30);
+    expect(ok.maxes.length).toBeGreaterThanOrEqual(8);
+    expect(ok.seqs.slice(0, 4)).toEqual([15116, 15114, 15116, 15114]);
+    expect(shotFor(weaponExtra(34681), 34684)?.projectile).toBe(4437);
+  });
+});
+
+describe('Dual macuahuitl (wiki: max split in two, the second only after the first hits)', () => {
+  it('lands two splats a tick apart, the second at most the remainder', () => {
+    const { hits, maxes } = fight(start(loadout({ equipment: { weapon: one(28997) } })), 200);
+    const ticks = [...hits.keys()].sort((a, b) => a - b);
+    expect(ticks.length).toBeGreaterThan(40);
+    const max = maxes[0]!;
+    const firsts = ticks.filter((t) => hits.has(t + 1)).map((t) => hits.get(t)![0]!);
+    const seconds = ticks.filter((t) => hits.has(t - 1)).map((t) => hits.get(t)![0]!);
+    expect(Math.max(...firsts)).toBeLessThanOrEqual(Math.floor(max / 2));
+    expect(Math.max(...seconds)).toBeLessThanOrEqual(max - Math.floor(max / 2));
+  });
+});
+
+describe("Osmumten's fang (wiki: 15%..85% of max, Eviscerate to 100%)", () => {
+  it('rolls between 15% and 85% of the max', () => {
+    const { hits, maxes } = fight(start(loadout({ equipment: { weapon: one(26219) } })), 400);
+    const all = [...hits.values()].flat();
+    expect(Math.min(...all)).toBeGreaterThanOrEqual(Math.floor(maxes[0]! * 0.15));
+    expect(Math.max(...all)).toBeLessThanOrEqual(Math.floor(maxes[0]! * 0.85));
+  });
+});
+
+describe('Voidwaker Disrupt (wiki: always hits for 50-150% of the melee max, magic damage)', () => {
+  it('hits within the range on a target it could never hit', () => {
+    const HARD: NpcCombat = { ...SOFT, defence: 5000, defenceBonus: { stab: 5000, slash: 5000, crush: 5000, magic: 5000, ranged: 5000 } };
+    const r = weaponHits({
+      rng: seqRng([7]), att: 10, def: 1e9, max: 40, baseMax: 40, style: { name: 'Slash', style: 'melee', meleeType: 'slash', stance: 'aggressive', speedDelta: 0, rangeDelta: 0 },
+      extra: weaponExtra(27690), spec: weaponExtra(27690).spec, target: { size: 1, combat: HARD },
+    })!;
+    expect(r.hit).toBe(true);
+    expect(r.splats[0]!.damage).toBe(27);
+    expect(weaponExtra(27690).spec?.hitStyle).toBe('magic');
+  });
+});
+
+describe('godsword specs and Warstrike', () => {
+  it('floors x1.1 before the godsword multiplier; Warstrike drains by damage', () => {
+    tables();
+    expect(specMax(50, weaponExtra(11804).spec, 0)).toBe(Math.floor(Math.floor(50 * 1.1) * 1));
+    expect(specMax(60, { name: 'x', accuracy: 2, damage: 1.25, godsword: true }, 0)).toBe(82);
+    expect(specMax(40, weaponExtra(13263).spec, 40)).toBe(48);
+    expect(weaponExtra(11804).spec?.drainByDamage).toBe(true);
+  });
+});
+
+describe('Eclipse atlatl and Dizana\'s quiver', () => {
+  it('the atlatl fires atlatl darts with a max from Strength and the melee strength bonus', () => {
+    tables();
+    const l = loadout({ equipment: { weapon: one(29000), ammo: { id: 28991, qty: 500 } } });
+    const strong = fight(start({ ...l, stats: { ...l.stats, strength: 99, ranged: 1 } }), 20);
+    const weak = fight(start({ ...l, stats: { ...l.stats, strength: 1, ranged: 99 } }), 20);
+    expect(strong.maxes.length).toBeGreaterThan(0);
+    expect(strong.maxes[0]!).toBeGreaterThan(weak.maxes[0]!);
+    expect(strong.seqs[0]).toBe(11057);
+  });
+
+  it('a charged quiver adds +10 ranged attack and +1 ranged strength to arrows a bow fires', () => {
+    tables();
+    const p = (cape: number | undefined) =>
+      ({ equipment: { weapon: one(20997), ammo: { id: 11212, qty: 100 }, ...(cape ? { cape: one(cape) } : {}) } }) as unknown as PlayerInternal;
+    const a = wornBonuses(p(undefined), tables());
+    const b = wornBonuses(p(28951), tables());
+    expect(b.attack.ranged - a.attack.ranged).toBe(18 + 10);
+    expect(b.rangedStrength - a.rangedStrength).toBe(3 + 1);
+  });
+});
+
+describe('every weapon gets an attack seq, a shot when ranged and per-style seqs', () => {
+  it('no catalogue weapon of a known interface punches', () => {
+    const t = tables();
+    for (const id of t.ids()) {
+      const c = t.combat(id);
+      if (c?.slot !== 'weapon' || !c.weapon || c.weapon.category === 'unarmed') continue;
+      expect([id, attackSeqFor(weaponExtra(id), 0)]).not.toEqual([id, 422]);
+    }
+    expect(weaponExtra(11959).area).toBe(true);
+    expect(shotFor(weaponExtra(11959), undefined)?.projectile).toBe(1272);
+  });
+});

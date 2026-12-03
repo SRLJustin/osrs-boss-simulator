@@ -1,0 +1,47 @@
+// Decoded map squares, archive 5 (docs/cache.md 12). Group = region id (rx << 8) | ry, no XTEA.
+
+/** One loc placement from file 1. */
+export interface LocPlacement {
+  readonly id: number;
+  /** World tile of the loc's south-west corner. */
+  readonly x: number;
+  readonly y: number;
+  readonly plane: number;
+  /** Loc shape type 0..22. */
+  readonly shape: number;
+  /** 0..3, quarter turns. */
+  readonly rotation: number;
+}
+
+/**
+ * One 64x64 region, 4 planes. Tile arrays are indexed [plane * 4096 + x * 64 + y] with x, y local to the region.
+ */
+export interface MapSquare {
+  readonly regionId: number;
+  /** World x / y of local tile (0,0). */
+  readonly baseX: number;
+  readonly baseY: number;
+  /** Tile height in local units, negative = up, already including the perlin height and the -240 per plane. */
+  readonly heights: Int32Array;
+  /** Underlay config id + 1 (0 = none), as stored. */
+  readonly underlays: Uint16Array;
+  /** Overlay config id + 1 (0 = none), as stored. */
+  readonly overlays: Int16Array;
+  /** Overlay shape (path) 0..12. */
+  readonly overlayPaths: Uint8Array;
+  /** Overlay rotation 0..3. */
+  readonly overlayRotations: Uint8Array;
+  /** Tile settings: bit 1 blocked, bit 2 bridge, ... */
+  readonly settings: Uint8Array;
+  readonly locs: readonly LocPlacement[];
+}
+
+/** Index of a tile inside MapSquare arrays. */
+export function tileIndex(plane: number, x: number, y: number): number {
+  return (plane << 12) | (x << 6) | y;
+}
+
+/** Region id of a world tile. */
+export function regionIdOf(x: number, y: number): number {
+  return ((x >> 6) << 8) | (y >> 6);
+}

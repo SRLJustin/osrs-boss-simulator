@@ -1,0 +1,257 @@
+// Engine contract (docs/engine.md): the server half. Pure TypeScript, no DOM, no cache access.
+
+import type { CombatStyle, ConsumableDef, EquipSlot, ItemCombatStats, ItemStack, Loadout, MeleeType, Prayer, SkillLevels } from './game';
+import type { InputPacket } from './input';
+import type { MapSquare } from './map';
+import type { Assets } from './cache';
+import type { LocDef } from './defs';
+import type { WorldSnapshot } from './scene';
+import type { ActorKey, ActorRef, Area, Rng, TickNo, Tile } from './types';
+import type { Encounter, EncounterOptions } from './encounter';
+
+/** CollisionDataFlag bits (RuneLite runelite-api CollisionDataFlag.java). */
+export const Collision = {
+  WallNorthWest: 0x1,
+  WallNorth: 0x2,
+  WallNorthEast: 0x4,
+  WallEast: 0x8,
+  WallSouthEast: 0x10,
+  WallSouth: 0x20,
+  WallSouthWest: 0x40,
+  WallWest: 0x80,
+  Object: 0x100,
+  LosNorth: 0x400,
+  LosEast: 0x1000,
+  LosSouth: 0x4000,
+  LosWest: 0x10000,
+  LosFull: 0x20000,
+  FloorDecoration: 0x40000,
+  Floor: 0x200000,
+  BlockMovementFull: 0x100 | 0x40000 | 0x200000,
+} as const;
+
+/** Per-tile collision flags of the loaded regions. */
+export interface CollisionMap {
+  readonly baseX: number;
+  readonly baseY: number;
+  readonly width: number;
+  readonly height: number;
+  /** Flags of a world tile; outside the map = fully blocked. */
+  flags(x: number, y: number, plane: number): number;
+  /** One step (dx, dy in -1..1) for a size-s actor at its SW tile (WorldArea.canTravelInDirection). */
+  canStep(area: Area, dx: number, dy: number): boolean;
+  /** WorldArea.hasLineOfSightTo. Not symmetric. */
+  hasLineOfSight(from: Area, to: Area): boolean;
+}
+
+/** Builds collision from decoded map squares and loc defs (engine-owned). */
+export type BuildCollision = (squares: readonly MapSquare[], loc: (id: number) => LocDef | undefined) => CollisionMap;
+
+/** Combat numbers of an npc (encounter-supplied, from the def + wiki). */
+export interface NpcCombat {
+  readonly hitpoints: number;
+  readonly attack: number;
+  readonly strength: number;
+  readonly defence: number;
+  readonly ranged: number;
+  readonly magic: number;
+  readonly defenceBonus: { readonly stab: number; readonly slash: number; readonly crush: number; readonly magic: number; readonly ranged: number };
+  readonly attackBonus: number;
+  /**
+   * Attack bonus per attack style (wiki "Aggressive stats": melee attack, magic attack, ranged attack); absent =
+   * attackBonus for every style. The engine fills it from NPC_STATS when an encounter leaves it out.
+   */
+  readonly attackBonuses?: { readonly melee: number; readonly ranged: number; readonly magic: number };
+  /** Ranged defence by the attacker's ammo class (2024 rebalance); absent = defenceBonus.ranged for all three. */
+  readonly rangedDefence?: RangedDefence;
+  /** Ticks between attacks (controllers may override per attack). */
+  readonly attackSpeed: number;
+  /** Lowest Defence level drains reach (Ocellus: 60% of base); absent = 0. Filled from NPC_STATS. */
+  readonly defenceFloor?: number;
+}
+
+/** Ammo class a ranged attack rolls against (wiki Ranged): light darts/knives/thrown, standard arrows, heavy bolts. */
+export type RangedClass = 'light' | 'standard' | 'heavy';
+export type RangedDefence = { readonly [K in RangedClass]: number };
+
+/** Spawn request from an encounter. */
+export interface NpcSpawn {
+  readonly npcId: number;
+  readonly name: string;
+  readonly combatLevel: number;
+  readonly tile: Tile;
+  readonly size: number;
+  readonly standSeq: number;
+  readonly walkSeq: number;
+  readonly orientation: number;
+  readonly combat: NpcCombat;
+  /** Shown in the boss bar. */
+  readonly boss?: boolean;
+  /** False = the player cannot attack it (no Attack op: the glyph, helpers); absent = attackable. */
+  readonly attackable?: boolean;
+  /** Starting hp below combat.hitpoints (the boss bar still counts the full pool); absent = full. */
+  readonly hp?: number;
+  /** Starting Defence level below combat.defence (drained by a team before this point); absent = full. */
+  readonly defence?: number;
+  /**
+   * False = no entity clip: other npcs walk onto its tiles and it walks onto theirs (the server's per-npc flag,
+   * not in the cache def); absent = it blocks and is blocked (docs/engine.md 4.1).
+   */
+  readonly blocksNpcs?: boolean;
+  /** Ice spells can freeze it (stepToward stands still); absent = true, except a `boss` (false). */
+  readonly freezable?: boolean;
+}
+
+/** Live npc state. Encounters read it and change it only through EncounterContext. */
+export interface NpcState {
+  readonly index: number;
+  readonly key: ActorKey;
+  readonly spawn: NpcSpawn;
+  readonly tile: Tile;
+  readonly prevTile: Tile;
+  readonly hp: number;
+  readonly maxHp: number;
+  /** Current Defence level (lowered by specs, never below combat.defenceFloor). */
+  readonly defence: number;
+  readonly dead: boolean;
+  readonly target: ActorRef | null;
+  readonly spawnTick: TickNo;
+  /** Encounter-private state bag (controller data). */
+  readonly data: Record<string, unknown>;
+}
+
+/** Live local-player state. */
+export interface PlayerState {
+  readonly pid: number;
+  readonly key: ActorKey;
+  readonly tile: Tile;
+  readonly prevTile: Tile;
+  readonly skills: SkillLevels;
+  readonly prayerPoints: number;
+  readonly prayers: ReadonlySet<Prayer>;
+  readonly runEnergy: number;
+  readonly running: boolean;
+  readonly specEnergy: number;
+  readonly inventory: readonly (ItemStack | null)[];
+  readonly equipment: { readonly [K in EquipSlot]?: ItemStack };
+  readonly attackTimer: number;
+  readonly foodTimer: number;
+  readonly potionTimer: number;
+  readonly comboTimer: number;
+  /** Current interaction (attacking an npc), null = none. */
+  readonly interaction: { readonly npcIndex: number; readonly op: number } | null;
+  /** Remaining route checkpoints. */
+  readonly route: readonly Tile[];
+  readonly dead: boolean;
+  /** Deaths the Invincible option turned into a reset to full hitpoints this run. */
+  readonly deathsAvoided: number;
+}
+
+/** Read-only world view for encounters, ui and debug. */
+export interface World {
+  readonly tick: TickNo;
+  readonly collision: CollisionMap;
+  readonly player: PlayerState;
+  /** Npcs in index order (processing order). */
+  readonly npcs: readonly NpcState[];
+  readonly rng: Rng;
+  npc(index: number): NpcState | undefined;
+  /** Chebyshev distance between two footprints, edge to edge (WorldArea.distanceTo2D). */
+  distance(a: Area, b: Area): number;
+  /** Footprints touch on a side (WorldArea.isInMeleeDistance). */
+  inMeleeRange(a: Area, b: Area): boolean;
+}
+
+/**
+ * An attack on an actor (docs/engine.md 6, 13). The engine resolves prayer and the roll at prayerTick in the
+ * player phase, after that tick's packets, then applies the damage at applyTick.
+ */
+export interface HitSpec {
+  readonly source: ActorRef;
+  readonly target: ActorRef;
+  readonly style: CombatStyle;
+  /** Defence bonus a melee hit rolls against; absent = stab. */
+  readonly meleeType?: MeleeType;
+  readonly maxHit: number;
+  /** Lowest damage when it hits (minHit..maxHit; equal = fixed); absent = 0. */
+  readonly minHit?: number;
+  /** With the matching protection prayer on at prayerTick, roll this range instead of blocking. */
+  readonly prayed?: { readonly minHit: number; readonly maxHit: number };
+  /**
+   * Typeless accuracy: the attack roll and the player's defence roll are each the mean over these styles
+   * (TzKal-Zuk: ranged and magic). Absent = `style` alone.
+   */
+  readonly accuracyStyles?: readonly CombatStyle[];
+  /** Tick the protection prayer is read and the damage rolled (>= now). */
+  readonly prayerTick: TickNo;
+  /** Tick the hitsplat lands (>= prayerTick). */
+  readonly applyTick: TickNo;
+  /** 'roll' = npc attack roll vs player defence; 'always' = no accuracy check. */
+  readonly accuracy: 'roll' | 'always';
+  /** Protection prayer blocks it fully (false for prayer-ignoring attacks). */
+  readonly blockedByPrayer: boolean;
+  /** Cap the roll at the target's hp at prayerTick (tick-eating survives); false for uncapped attacks. */
+  readonly capped: boolean;
+  /** Label in the damage-taken table ("TzTok-Jad magic"). */
+  readonly label: string;
+  /** Hitsplat a damaging hit shows on the player; absent = damage (Olm's acid pools: poison, hitsplat 65). */
+  readonly splat?: 'damage' | 'poison';
+}
+
+/** Something that happened this tick (death screen table, stats, practice panel). */
+export type CombatEvent =
+  | { readonly kind: 'hit'; readonly tick: TickNo; readonly source: ActorRef; readonly target: ActorRef; readonly style: CombatStyle; readonly damage: number; readonly prayed: Prayer | null; readonly label: string }
+  | { readonly kind: 'heal'; readonly tick: TickNo; readonly target: ActorRef; readonly amount: number }
+  | { readonly kind: 'death'; readonly tick: TickNo; readonly actor: ActorRef }
+  | { readonly kind: 'attack'; readonly tick: TickNo; readonly source: ActorRef; readonly target: ActorRef; readonly style: CombatStyle; readonly maxHit: number; readonly expected: number };
+
+/** What one tick did. */
+export interface TickReport {
+  readonly tick: TickNo;
+  /** Packets applied this tick, in order (debug overlay "no dead clicks"). */
+  readonly applied: readonly InputPacket[];
+  /** Packets that had no effect, with the game rule that refused them. */
+  readonly refused: readonly { readonly packet: InputPacket; readonly reason: string }[];
+  readonly events: readonly CombatEvent[];
+  readonly status: 'running' | 'won' | 'lost';
+  /** The home teleport finished this tick: the app returns to the lobby. */
+  readonly homeTeleport?: true;
+}
+
+/** Data tables the engine needs that are not in the cache contract. */
+export interface ItemTables {
+  combat(objId: number): ItemCombatStats | undefined;
+  consumable(objId: number): ConsumableDef | undefined;
+  /** Every obj id with combat or consumable data (the modal's item picker). */
+  ids(): readonly number[];
+}
+
+/** Factory src/engine exports as createItemTables. */
+export type CreateItemTables = () => ItemTables;
+
+/** Start parameters for one run. */
+export interface EngineStart {
+  readonly encounter: Encounter;
+  readonly options: EncounterOptions;
+  readonly loadout: Loadout;
+  readonly collision: CollisionMap;
+  readonly items: ItemTables;
+  /** Becomes EncounterContext.assets. */
+  readonly assets: Assets;
+  readonly seed: number;
+}
+
+/** The simulation. One tick = one runTick call; deterministic for a seed + packet log. */
+export interface Engine {
+  readonly world: World;
+  start(start: EngineStart): void;
+  /** Run one tick with the packets stamped before its boundary (InputQueue.take). */
+  runTick(packets: readonly InputPacket[]): TickReport;
+  /** Output of the last tick. */
+  snapshot(): WorldSnapshot;
+  /** The running encounter's start camera target while it has no npc up (EncounterInstance.cameraTarget). */
+  cameraTarget(): { readonly tile: Tile; readonly size: number; readonly height?: number } | null;
+}
+
+/** Factory src/engine exports as createEngine. */
+export type CreateEngine = () => Engine;

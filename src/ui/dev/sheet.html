@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sprite sheet</title>
+    <style>
+      body { margin: 0; background: #3e3529; color: #ff981f; font: 11px monospace; }
+      #grid { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; }
+      .cell { width: 72px; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; background: #2a241c; }
+      canvas { image-rendering: pixelated; }
+    </style>
+  </head>
+  <body>
+    <div id="grid"></div>
+    <script type="module" src="./sheet.ts"></script>
+  </body>
+</html>

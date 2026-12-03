@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import type { Assets, LocDef, SpotAnimDef } from '../shared';
+import { DIAGONAL_YAW, ModelStore, locModelIds, transformModel } from './models';
+import { testModel } from './testModel';
+
+const tri = testModel({ verts: [[100, 0, 0], [0, -50, 0], [0, 0, 100]], faces: [[0, 1, 2]] });
+
+function spot(rotation: number): SpotAnimDef {
+  return { id: 1, model: 7, seq: -1, scaleXZ: 128, scaleY: 128, rotation, ambient: 0, contrast: 0, recolor: null, retexture: null };
+}
+
+const assetsWith = (s: SpotAnimDef): Assets =>
+  ({ spotAnim: () => s, model: () => tri } as unknown as Assets);
+
+describe('ModelStore.spot', () => {
+  it('keeps the base model: resize and rotation apply after posing (docs/skeletal.md 6)', () => {
+    const m = new ModelStore(assetsWith({ ...spot(90), scaleXZ: 256, scaleY: 64 })).spot(1)!;
+    expect([m.vx[0], m.vy[1], m.vz[2]]).toEqual([100, -50, 100]);
+  });
+
+  it('reads SpotAnimDef.rotation degrees as quarter turns', () => {
+    expect([0, 90, 180, 270].map(ModelStore.spotTurns)).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe('loc models', () => {
+  const def = (models: { model: number; shape: number }[]): LocDef => ({ models } as unknown as LocDef);
+
+  it('shape 11 uses shape 10 models; the agnostic list serves shapes 10/11 only', () => {
+    expect(locModelIds(def([{ model: 5, shape: 10 }, { model: 6, shape: 0 }]), 11)).toEqual([5]);
+    expect(locModelIds(def([{ model: 9, shape: -1 }]), 10)).toEqual([9]);
+    expect(locModelIds(def([{ model: 9, shape: -1 }]), 11)).toEqual([9]);
+    expect(locModelIds(def([{ model: 9, shape: -1 }]), 0)).toEqual([]);
+    expect(locModelIds(def([{ model: 9, shape: -1 }]), 22)).toEqual([]);
+  });
+
+  it('reads loc offsets as signed shorts (Fight Caves floor plates: offsetHeight 65533 = -3)', () => {
+    const d = { models: [{ model: 7, shape: 22 }], modelSizeX: 128, modelSizeHeight: 128, modelSizeY: 128,
+      offsetX: 0, offsetHeight: 65533, offsetY: 2, ambient: 0, contrast: 0, recolor: null, retexture: null } as unknown as LocDef;
+    const m = new ModelStore({ loc: () => d, model: () => tri } as unknown as Assets).loc(1, 22, 0)!;
+    expect(m.vy[1]).toBe(-53);
+    expect(m.vz[2]).toBe(102);
+  });
+
+  it('bakes the 45 degree diagonal turn in integer tables', () => {
+    const m = transformModel(tri, 0, 128, 128, 128, 0, 0, 0, DIAGONAL_YAW);
+    // (100, 0) turned by 256 JAU11: x = 100 cos45, z = -100 sin45 (>> 16 floors).
+    expect(m.vertexX[0]).toBe(70);
+    expect(m.vertexZ[0]).toBe(-71);
+    expect(m.vertexY[1]).toBe(-50);
+  });
+});

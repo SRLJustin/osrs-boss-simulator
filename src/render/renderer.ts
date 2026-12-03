@@ -1,0 +1,863 @@
+// createRenderer: raw WebGL2 scene renderer (docs/render.md 12). Static scene (terrain + locs) in one buffer
+// built per arena; actors, spotanims and projectiles posed on the CPU and streamed per frame.
+
+import {
+  TILE_UNITS, transparencyAt,
+  type ActorAnchor, type ActorKey, type ActorView, type Assets, type CreateRenderer, type FrameData, type FrameInput,
+  type FrameResult, type Framemap,
+  type LocalPoint, type NpcDef, type PickResult, type RenderOptions, type Renderer, type SceneSpec, type ScreenPoint, type SeqDef,
+  type SeqPlay, type Tile, type TileQuad, type WorldSnapshot,
+} from '../shared';
+import { NEAR, OrbitCamera, pixelRay, projectPoint, viewProjection, type ViewState } from './camera';
+import { DynamicEmitter, type Placement } from './dynamic';
+import { PickBuffer } from './pick';
+import { FX_FLOATS, FxWriter, emitBackdrop, emitDiscMask, emitEmbers, emitPool, emitRim, emitShade, emitShafts, type LobbyDecor } from './fx';
+import { ICON_BRIGHTNESS, ICON_H, ICON_W, iconRgba, rasterIcon, stackDef } from './icon';
+import type { LitModel } from './lighting';
+import { ModelStore } from './models';
+import { createPalette } from './palette';
+import { actionFrame, applyFrame, applyInterleaved, lerpPose, newPose, resetPose, seqFrameAt, turnPose, type Pose } from './pose';
+import { projectileAt } from './projectile';
+import { buildStaticScene, locCentre, type StaticScene } from './scene';
+import { SkeletalAnimator } from './skeletal';
+import { TextureArray } from './textures';
+import { FRAG, VERT } from './shaders/main';
+import { FX_FRAG, FX_VERT } from './shaders/fx';
+import { toGlsl100 } from './shaders/glsl100';
+import { createCanvasTarget, createSceneTarget } from './target';
+import { acquireContext } from './context';
+import { SceneGrid, rayTile } from './terrain';
+import { CameraFollow } from './follow';
+import { Motion, PLAYER_TURN, type MoveSeqs, type MoverInfo } from './motion';
+import { cos14, sin14 } from './trig';
+import { VERTEX_BYTES, VertexWriter } from './vertices';
+
+const SOFTWARE_RE = /swiftshader|llvmpipe|software|basic render/i;
+/** Thrown by createRenderer when neither WebGL2 nor WebGL1 gives a context (the loading screen shows it). */
+export const NO_WEBGL = 'This browser gives the page no WebGL (neither WebGL2 nor WebGL1)';
+
+/** A model instance queued for this frame. */
+interface Instance {
+  readonly model: LitModel;
+  readonly pose: Pose;
+  readonly at: Placement;
+  readonly owner: number;
+}
+
+function compile(gl: WebGLRenderingContext, type: number, src: string): WebGLShader {
+  const s = gl.createShader(type)!;
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(`shader: ${gl.getShaderInfoLog(s) ?? ''}`);
+  return s;
+}
+
+/** Scene spec plus the lobby look (render-local until SceneSpec carries it). */
+export type SimSceneSpec = SceneSpec & {
+  /** Lobby set: backdrop and lights over the regions (the lobby site's map squares). */
+  readonly lobby?: LobbyDecor;
+  /** Lobby grid side in tiles when it has no regions (picking and heights), default 64. */
+  readonly size?: number;
+  /** Map locs left out (locKey); the renderer rebuilds with the snapshot's removedLocs. */
+  readonly removedLocs?: readonly string[];
+};
+
+/** The renderer with the lobby scene extension. */
+export type SimRenderer = Renderer & {
+  setScene(scene: SimSceneSpec): void;
+  /**
+   * Screen convex hull of the actor's posed model on the last frame (RuneLite getConvexHull), CSS px; null
+   * until a frame after the first ask (hulls are kept only for actors asked for).
+   */
+  actorHull(key: ActorKey): readonly ScreenPoint[] | null;
+  /** A tile's centre `height` local units above its ground (Perspective.localToCanvas with a z offset); null off screen. */
+  projectAbove(tile: Tile, height: number): ScreenPoint | null;
+};
+
+/** Same keys in any order (removed-loc lists are short; checked every frame without allocating). */
+export function sameKeys(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!b.includes(a[i]!)) return false;
+  return true;
+}
+
+/** Movement seqs of an actor for the client motion (players: BAS, one turn seq both ways; npcs: def). */
+export function moveSeqs(a: ActorView, def: NpcDef | undefined): MoveSeqs {
+  const p = a.appearance;
+  if (p) {
+    const turn = p.turnSeq ?? -1;
+    return {
+      stand: p.standSeq, walk: p.walkSeq, back: p.walkBackSeq ?? -1, left: p.walkLeftSeq ?? -1, right: p.walkRightSeq ?? -1,
+      run: p.runSeq, runBack: -1, runLeft: -1, runRight: -1, turnLeft: turn, turnRight: turn,
+    };
+  }
+  if (def) {
+    return {
+      stand: def.standSeq, walk: def.walkSeq, back: def.walkBackSeq, left: def.walkLeftSeq, right: def.walkRightSeq,
+      run: def.runSeq, runBack: -1, runLeft: -1, runRight: -1, turnLeft: def.idleRotateLeftSeq, turnRight: def.idleRotateRightSeq,
+    };
+  }
+  return { stand: a.baseSeq, walk: -1, back: -1, left: -1, right: -1, run: -1, runBack: -1, runLeft: -1, runRight: -1, turnLeft: -1, turnRight: -1 };
+}
+
+/** The engine's movement seq is one of the actor's own: the client motion picks it instead. */
+export function isMoveSeq(seq: number, s: MoveSeqs): boolean {
+  return seq !== -1 && (seq === s.stand || seq === s.walk || seq === s.back || seq === s.left || seq === s.right || seq === s.run);
+}
+
+/** Flat empty scene for the lobby: a grid for picking, no terrain or locs (the floor is an fx mesh). */
+export function lobbyScene(spec: SimSceneSpec): StaticScene {
+  const n = spec.size ?? 64;
+  return {
+    grid: new SceneGrid(spec.baseX, spec.baseY, n, n),
+    opaqueBytes: new Uint8Array(0), alphaBytes: new Uint8Array(0), opaqueCount: 0, alphaCount: 0, missingLocs: 0,
+  };
+}
+
+/** A program from a `#version 300 es` pair; WebGL1 compiles the toGlsl100 variants with `attribs` at 0, 1, 2. */
+function program(gl: WebGLRenderingContext, gl1: boolean, vert: string, frag: string, attribs: readonly string[]): WebGLProgram {
+  const p = gl.createProgram()!;
+  gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, gl1 ? toGlsl100(vert, 'vertex') : vert));
+  gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, gl1 ? toGlsl100(frag, 'fragment') : frag));
+  if (gl1) attribs.forEach((name, i) => gl.bindAttribLocation(p, i, name));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`link: ${gl.getProgramInfoLog(p) ?? ''}`);
+  return p;
+}
+
+/** A bound attribute layout: a VAO (WebGL2, or OES_vertex_array_object), else the setup re-run on every bind. */
+interface Vao {
+  bind(): void;
+  dispose(): void;
+}
+
+interface VaoApi {
+  create(): object;
+  bind(v: object | null): void;
+  del(v: object): void;
+}
+
+function vaoFactory(gl: WebGLRenderingContext, gl2: WebGL2RenderingContext | null): { make(setup: () => void): Vao; unbind(): void } {
+  let api: VaoApi | null = null;
+  if (gl2) {
+    api = {
+      create: () => gl2.createVertexArray()!,
+      bind: (v) => gl2.bindVertexArray(v as WebGLVertexArrayObject | null),
+      del: (v) => gl2.deleteVertexArray(v as WebGLVertexArrayObject),
+    };
+  } else {
+    const ext = gl.getExtension('OES_vertex_array_object');
+    if (ext) {
+      api = {
+        create: () => ext.createVertexArrayOES()!,
+        bind: (v) => ext.bindVertexArrayOES(v as WebGLVertexArrayObjectOES | null),
+        del: (v) => ext.deleteVertexArrayOES(v as WebGLVertexArrayObjectOES),
+      };
+    }
+  }
+  return {
+    make(setup) {
+      const a = api;
+      if (!a) return { bind: setup, dispose() {} };
+      const vao = a.create();
+      a.bind(vao);
+      setup();
+      a.bind(null);
+      return { bind: () => a.bind(vao), dispose: () => a.del(vao) };
+    },
+    unbind() {
+      api?.bind(null);
+    },
+  };
+}
+
+/** Scene vertex layout (vertices.ts); WebGL1 has no integer attributes: abhsl as 4 bytes, the shorts as floats. */
+function sceneLayout(gl: WebGLRenderingContext, gl2: WebGL2RenderingContext | null, buf: WebGLBuffer): () => void {
+  return () => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_BYTES, 0);
+    gl.enableVertexAttribArray(1);
+    if (gl2) gl2.vertexAttribIPointer(1, 1, gl2.INT, VERTEX_BYTES, 12);
+    else gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, false, VERTEX_BYTES, 12);
+    gl.enableVertexAttribArray(2);
+    if (gl2) gl2.vertexAttribIPointer(2, 4, gl2.SHORT, VERTEX_BYTES, 16);
+    else gl.vertexAttribPointer(2, 4, gl.SHORT, false, VERTEX_BYTES, 16);
+  };
+}
+
+function fxLayout(gl: WebGLRenderingContext, buf: WebGLBuffer): () => void {
+  return () => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    const stride = FX_FLOATS * 4;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 24);
+  };
+}
+
+/** 0xRRGGBB palette words as RGBA8 texels (the WebGL1 palette texture). */
+export function paletteRgba(words: Uint32Array): Uint8Array {
+  const out = new Uint8Array(words.length * 4);
+  for (let i = 0; i < words.length; i++) {
+    const c = words[i]!;
+    out[i * 4] = (c >> 16) & 255;
+    out[i * 4 + 1] = (c >> 8) & 255;
+    out[i * 4 + 2] = c & 255;
+    out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+
+/** Vertex ranges (first, count) of the static lobby fx buffer. */
+export interface FxRanges {
+  readonly backdrop: readonly [number, number];
+  readonly mask: readonly [number, number];
+  readonly shade: readonly [number, number];
+  readonly rim: readonly [number, number];
+  readonly pools: readonly [number, number];
+  readonly cones: readonly [number, number];
+}
+
+/** Build the static lobby fx stream (backdrop, floor mask, shade, rim, pools, cones) and its draw ranges. */
+export function buildLobbyFx(d: LobbyDecor): { readonly floats: Float32Array; readonly ranges: FxRanges } {
+  const w = new FxWriter(4096);
+  const mark = (f: () => void): [number, number] => {
+    const start = w.count;
+    f();
+    return [start, w.count - start];
+  };
+  const backdrop = mark(() => emitBackdrop(d, w));
+  const mask = mark(() => emitDiscMask(d, w));
+  const shade = mark(() => emitShade(d, w));
+  const rim = mark(() => emitRim(d, w));
+  const pools = mark(() => d.lights.forEach((l) => emitPool(l, w)));
+  const cones = mark(() => d.lights.forEach((l) => emitShafts(d, l, w)));
+  return { floats: w.floats().slice(), ranges: { backdrop, mask, shade, rim, pools, cones } };
+}
+
+const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: RenderOptions): SimRenderer => {
+  let opts = initial;
+  // WebGL2: the scene draws into an offscreen target (float depth for reverse Z, MSAA by option) blitted to the
+  // canvas; the default framebuffer's depth can be 16-bit (SwiftShader), which z-fights walls against the cliffs.
+  // WebGL1 fallback (context.ts) draws into the canvas and its depth buffer.
+  const ctx = acquireContext(canvas);
+  if (!ctx) throw new Error(NO_WEBGL);
+  const { gl, gl2 } = ctx;
+  const gl1 = !gl2;
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const rendererName = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  const software = { detected: SOFTWARE_RE.test(rendererName), renderer: rendererName };
+  const vaos = vaoFactory(gl, gl2);
+
+  const prog = program(gl, gl1, VERT, FRAG, ['aPos', 'aAbhsl', 'aTex']);
+  const u = (n: string): WebGLUniformLocation | null => gl.getUniformLocation(prog, n);
+  const uViewProj = u('uViewProj'), uPalette = u('uPalette'), uEye = u('uEye'), uFogStart = u('uFogStart');
+  const uFogDepth = u('uFogDepth'), uBanded = u('uBanded'), uFogColor = u('uFogColor');
+  const uContrast = u('uContrast'), uSaturation = u('uSaturation');
+  const uTextures = u('uTextures'), uBrightness = u('uBrightness');
+
+  const fxProg = program(gl, gl1, FX_VERT, FX_FRAG, ['aPos', 'aNormal', 'aColor']);
+  const fu = (n: string): WebGLUniformLocation | null => gl.getUniformLocation(fxProg, n);
+  const fxViewProj = fu('uViewProj'), fxEye = fu('uEye'), fxScreen = fu('uScreen'), fxSoft = fu('uSoft');
+  const fxStaticBuf = gl.createBuffer()!;
+  const fxDynBuf = gl.createBuffer()!;
+  const fxStaticVao = vaos.make(fxLayout(gl, fxStaticBuf));
+  const fxDynVao = vaos.make(fxLayout(gl, fxDynBuf));
+  const embers = new FxWriter(4096);
+  let lobby: { readonly decor: LobbyDecor; readonly ranges: FxRanges } | null = null;
+  /** Built arena scenes by spec, so switching lobby <-> fight does not rebuild the arena. */
+  const built = new Map<string, StaticScene>();
+  let sceneSpec: SimSceneSpec | null = null;
+
+  const staticBuf = gl.createBuffer()!;
+  const dynBuf = gl.createBuffer()!;
+  const staticVao = vaos.make(sceneLayout(gl, gl2, staticBuf));
+  const dynVao = vaos.make(sceneLayout(gl, gl2, dynBuf));
+
+  const paletteTex = gl.createTexture()!;
+  let paletteBrightness = NaN;
+  const uploadPalette = (): void => {
+    if (paletteBrightness === opts.brightness) return;
+    paletteBrightness = opts.brightness;
+    gl.bindTexture(gl.TEXTURE_2D, paletteTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    if (gl2) gl2.texImage2D(gl2.TEXTURE_2D, 0, gl2.R32UI, 256, 256, 0, gl2.RED_INTEGER, gl2.UNSIGNED_INT, createPalette(opts.brightness));
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, paletteRgba(createPalette(opts.brightness)));
+  };
+
+  const camera = new OrbitCamera();
+  const models = new ModelStore(assets);
+  const emitter = new DynamicEmitter();
+  const skeletal = new SkeletalAnimator(assets);
+  const textures = new TextureArray(gl, gl2, assets);
+  const textureLayer = (id: number): number => textures.layer(id);
+  const pick = new PickBuffer();
+  const opaque = new VertexWriter(1 << 15);
+  const alpha = new VertexWriter(1 << 13);
+  const motion = new Motion();
+  const follow = new CameraFollow();
+  /** Hulls of the actors asked for (actorHull), rebuilt each frame. */
+  const hulls = new Map<ActorKey, readonly ScreenPoint[] | null>();
+  /** Plane of the local player on the last frame (picking on plane-1 arenas). */
+  let lastPlane = 0;
+  const poses = new Map<LitModel, [Pose, Pose]>();
+  /** Item icons by `${objId}:${stack def id}`; a miss (def or model not loaded) is retried on the next call. */
+  const icons = new Map<string, HTMLCanvasElement>();
+  let iconPalette: Uint32Array | null = null;
+  const iconLoads = new Set<number>();
+
+  let scene: StaticScene | null = null;
+  let cssW = canvas.clientWidth || 1, cssH = canvas.clientHeight || 1, dpr = 1;
+  let view: ViewState = camera.view(cssW, cssH);
+  let frameId = 0;
+  let owners: ActorKey[] = [];
+  let lastBase = { x: 0, y: 0 };
+
+  const textureColor = (id: number): number => assets.texture(id)?.averageHsl ?? 0;
+
+  const target = gl2 ? createSceneTarget(gl2) : createCanvasTarget(gl);
+  /** MSAA samples for the option: 'auto' = 4 unless software rendering (render.md 12.5: fill rate); none on WebGL1. */
+  const maxSamples = gl2 ? Math.min(4, Number(gl2.getParameter(gl2.MAX_SAMPLES)) || 0) : 0;
+  const samples = (): number => {
+    const want = opts.antiAliasing === 'on' || (opts.antiAliasing === 'auto' && !software.detected);
+    return want ? maxSamples : 0;
+  };
+  const sizeCanvas = (): void => {
+    // Render scale 1 = one canvas pixel per device pixel, at any devicePixelRatio.
+    const k = dpr * opts.renderScale;
+    canvas.width = Math.max(1, Math.round(cssW * k));
+    canvas.height = Math.max(1, Math.round(cssH * k));
+  };
+
+  /**
+   * Pose a model for a seq (optionally interleaved over a movement seq) at a fractional cycle. `turns`: a loc's
+   * baked rotation, undone while the frames apply (turnPose).
+   */
+  const posed = (
+    m: LitModel, action: SeqPlay | null, base: number, cycle: number, interleaveOk: boolean, dead = false, turns = 0,
+  ): Pose => {
+    let pair = poses.get(m);
+    if (!pair) {
+      pair = [newPose(m), newPose(m)];
+      poses.set(m, pair);
+    }
+    const [p, q] = pair;
+    resetPose(p, m);
+    turnPose(p, -turns);
+    const snap = !opts.removeVertexSnapping;
+    const c = opts.smoothAnimations ? cycle : Math.floor(cycle);
+    const act = action ? assets.seq(action.seqId) : undefined;
+    const actFrame = act ? actionFrame(act, c - action!.startCycle, dead) : null;
+    const useAct = act && actFrame ? act : null;
+    const mov = base >= 0 ? assets.seq(base) : undefined;
+    const main = useAct ?? mov;
+    if (main && main.animMayaId >= 0) {
+      skeletal.pose(p, m, main, useAct && actFrame ? actFrame : seqFrameAt(main, c, true), useAct && interleaveOk ? mov : undefined, c);
+      turnPose(p, turns);
+      return p;
+    }
+    const frameOf = (seq: SeqDef, frame: number): [FrameData | undefined, Framemap | undefined] => {
+      const id = seq.frameIds[frame];
+      const fd = id === undefined ? undefined : assets.frame(id);
+      return [fd, fd ? assets.framemap(fd.framemapId) : undefined];
+    };
+    const apply = (target: Pose, seq: SeqDef, frame: number): void => {
+      const [fd, fm] = frameOf(seq, frame);
+      if (fd && fm) applyFrame(target, m, fd, fm, snap);
+    };
+    const pass = (target: Pose, which: 'frame' | 'next'): void => {
+      if (useAct && actFrame) {
+        const list = useAct.interleave;
+        if (list && interleaveOk && mov) {
+          const mf = seqFrameAt(mov, c, true);
+          const [af, am] = frameOf(useAct, which === 'frame' ? actFrame.frame : actFrame.next);
+          const [vf, vm] = frameOf(mov, which === 'frame' ? mf.frame : mf.next);
+          applyInterleaved(target, m, af, am, vf, vm, snap, list);
+        } else {
+          apply(target, useAct, which === 'frame' ? actFrame.frame : actFrame.next);
+        }
+      } else if (mov) {
+        const mf = seqFrameAt(mov, c, true);
+        apply(target, mov, which === 'frame' ? mf.frame : mf.next);
+      }
+    };
+    pass(p, 'frame');
+    if (opts.smoothAnimations) {
+      const t = useAct && actFrame ? actFrame.t : mov ? seqFrameAt(mov, c, true).t : 0;
+      if (t > 0) {
+        resetPose(q, m);
+        turnPose(q, -turns);
+        pass(q, 'next');
+        lerpPose(p, q, t);
+      }
+    }
+    turnPose(p, turns);
+    return p;
+  };
+
+  const groundAt = (lx: number, lz: number, plane: number): number => (scene ? scene.grid.heightAt(lx, lz, plane) : 0);
+
+  /** Actor centre in local units this frame (lerped by tick progress). */
+  const actorPoint = (a: ActorView, snap: WorldSnapshot, alphaT: number): [number, number] => {
+    const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
+    const half = (a.size * TILE_UNITS) / 2;
+    const k = a.moveMode === 'walk' || a.moveMode === 'run' ? alphaT : 1;
+    const x = a.prevTile.x + (a.tile.x - a.prevTile.x) * k, y = a.prevTile.y + (a.tile.y - a.prevTile.y) * k;
+    return [(x - bx) * TILE_UNITS + half, (y - by) * TILE_UNITS + half];
+  };
+
+  const npcDef = (a: ActorView): NpcDef | undefined => (a.kind === 'npc' && a.npcId != null ? assets.npc(a.npcId) : undefined);
+
+  const moverInfo = (a: ActorView): MoverInfo => {
+    const def = npcDef(a);
+    const play = a.actionSeq;
+    return {
+      seqs: moveSeqs(a, def),
+      turnSpeed: def ? def.rotationSpeed : PLAYER_TURN,
+      rotates: true,
+      action(cycle) {
+        if (!play || cycle < play.startCycle) return null;
+        const s = assets.seq(play.seqId);
+        if (!s || seqFrameAt(s, cycle - play.startCycle, false).done) return null;
+        // SequenceDefinition: ops 9 / 10 default to 2 with an interleave or bone mask, else 0 (0 = movement waits).
+        const dflt = s.interleave || s.boneMask ? 2 : 0;
+        return [play.startCycle, s.precedenceAnimating === -1 ? dflt : s.precedenceAnimating, s.priority === -1 ? dflt : s.priority];
+      },
+    };
+  };
+
+  const renderer: SimRenderer = {
+    camera,
+    software,
+    context: ctx.version,
+
+    setOptions(o) {
+      const rescale = o.renderScale !== opts.renderScale;
+      opts = o;
+      if (rescale) sizeCanvas();
+    },
+
+    setScene(spec: SimSceneSpec) {
+      sceneSpec = spec;
+      let next: StaticScene;
+      if (spec.lobby && spec.regions.length === 0) next = lobbyScene(spec);
+      else {
+        const key = JSON.stringify(spec);
+        next = built.get(key) ?? buildStaticScene(spec, assets, models, textureLayer);
+        built.set(key, next);
+      }
+      if (spec.lobby) {
+        const fx = buildLobbyFx(spec.lobby);
+        gl.bindBuffer(gl.ARRAY_BUFFER, fxStaticBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, fx.floats, gl.STATIC_DRAW);
+        lobby = { decor: spec.lobby, ranges: fx.ranges };
+      } else lobby = null;
+      gl.bindBuffer(gl.ARRAY_BUFFER, staticBuf);
+      const data = new Uint8Array(next.opaqueBytes.length + next.alphaBytes.length);
+      data.set(next.opaqueBytes, 0);
+      data.set(next.alphaBytes, next.opaqueBytes.length);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      scene = next;
+      motion.clear();
+      follow.reset();
+    },
+
+    resize(w, h, ratio) {
+      cssW = Math.max(1, w);
+      cssH = Math.max(1, h);
+      dpr = ratio;
+      sizeCanvas();
+    },
+
+    render(frame: FrameInput): FrameResult {
+      const t0 = performance.now();
+      const snap = frame.snapshot;
+      // Map locs an encounter removed: blank their vertices when the list only grew, else rebuild the static scene.
+      if (sceneSpec && !sceneSpec.lobby) {
+        const want = snap.removedLocs ?? [];
+        const have = sceneSpec.removedLocs ?? [];
+        if (!sameKeys(want, have)) {
+          if (scene?.locRanges && have.every((k) => want.includes(k))) {
+            blankLocs(scene, want.filter((k) => !have.includes(k)));
+            sceneSpec = { ...sceneSpec, removedLocs: [...want] };
+          } else renderer.setScene({ ...sceneSpec, removedLocs: [...want] });
+        }
+      }
+      lastBase = { x: snap.baseX, y: snap.baseY };
+      const bx0 = scene ? scene.grid.baseX : snap.baseX, by0 = scene ? scene.grid.baseY : snap.baseY;
+      // Client motion per cycle: waypoints at the client's speeds, facing, turning, movement seqs.
+      motion.update(snap, frame.cycle, bx0, by0, moverInfo);
+      const points = new Map<ActorKey, [number, number, number]>();
+      for (const a of snap.actors) {
+        const mv = motion.get(a.key);
+        const [x, z] = mv ? [mv.x, mv.y] : actorPoint(a, snap, frame.alpha);
+        points.set(a.key, [x, groundAt(x, z, a.tile.plane), z]);
+      }
+      const local = snap.actors.find((a) => a.key === snap.localPlayer);
+      if (frame.focus) {
+        const fx = (frame.focus.x - bx0) * TILE_UNITS, fz = (frame.focus.y - by0) * TILE_UNITS;
+        camera.setFocus({ x: fx, y: groundAt(fx, fz, local?.tile.plane ?? lastPlane) - 50, z: fz });
+      } else if (local) {
+        const lp = points.get(local.key)!;
+        lastPlane = local.tile.plane;
+        // x / z ease after the player per cycle; height is the player's ground (camFollowHeight 50).
+        const [fx, fz] = follow.frame(frame.cycle, lp[0], lp[2]);
+        camera.setFocus({ x: fx, y: lp[1] - 50, z: fz });
+      }
+      view = camera.view(cssW, cssH);
+      opaque.reset();
+      alpha.reset();
+      pick.reset();
+      owners = [];
+      const anchors = new Map<ActorKey, ActorAnchor>();
+      const instances: Instance[] = [];
+      const wantHulls = [...hulls.keys()];
+      hulls.clear();
+      for (const k of wantHulls) if (points.has(k)) hulls.set(k, null);
+
+      for (const a of snap.actors) {
+        const p = points.get(a.key)!;
+        const def = npcDef(a);
+        const m = a.kind === 'npc' && a.npcId != null ? models.npc(a.npcId) : a.appearance ? models.player(a.appearance) : null;
+        const mv = motion.get(a.key);
+        const orientation = mv ? mv.current : a.orientation;
+        let top = -2 * TILE_UNITS;
+        if (m) {
+          const seqs = moveSeqs(a, def);
+          const base = mv && isMoveSeq(a.baseSeq, seqs) && mv.seq !== -1 ? mv.seq : a.baseSeq;
+          const pose = posed(m, a.actionSeq, base, frame.cycle, base !== seqs.stand, a.dead);
+          const at: Placement = {
+            x: p[0], y: p[1], z: p[2], orientation, pitch: 0,
+            scaleXZ: def?.widthScale ?? 128, scaleY: def?.heightScale ?? 128, tint: a.tint, textureColor, textureLayer,
+            transparency: a.transparency ? transparencyAt(a.transparency, frame.cycle) : 0,
+            // As the client: players and size-1 npcs are picked by their box alone (pick.ts).
+            boundsOnly: a.kind === 'player' || (def?.size ?? a.size) === 1,
+          };
+          owners.push(a.key);
+          const e = emitter.emit(m, pose, at, view, opaque, alpha, pick, owners.length - 1);
+          top = e.topY;
+          if (hulls.has(a.key)) hulls.set(a.key, emitter.hull());
+        }
+        for (const s of a.spotAnims) {
+          queueSpot(instances, s.spotAnimId, s.startCycle, frame.cycle, p[0], p[1] - s.height, p[2], 0, 0);
+        }
+        const ground = projectPoint(view, p[0], p[1], p[2]);
+        const head = projectPoint(view, p[0], p[1] + top, p[2]);
+        const centre = projectPoint(view, p[0], p[1] + top / 2, p[2]);
+        anchors.set(a.key, {
+          key: a.key,
+          head: head ?? { x: -1, y: -1 },
+          centre: centre ?? { x: -1, y: -1 },
+          ground: ground ?? { x: -1, y: -1 },
+          visible: !!(ground && head && centre),
+        });
+      }
+
+      // Locs added at runtime: posed per frame by their locAnim or their def's own anim.
+      for (const l of snap.locs ?? []) {
+        const def = assets.loc(l.id);
+        const m = def && models.loc(l.id, l.shape, l.rotation);
+        if (!def || !m) continue;
+        const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
+        const [x, z] = locCentre(l.tile.x, l.tile.y, l.shape, l.rotation, def.sizeX, def.sizeY, bx, by);
+        const pose = posed(m, l.seq, l.seq ? -1 : def.anim, frame.cycle, false, false, l.rotation);
+        const at: Placement = { x, y: groundAt(x, z, l.tile.plane), z, orientation: 0, pitch: 0, scaleXZ: 128, scaleY: 128, tint: null, textureColor, textureLayer };
+        emitter.emit(m, pose, at, view, opaque, alpha, null, -1);
+      }
+
+      for (const ma of snap.mapAnims) {
+        const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
+        const x = (ma.tile.x - bx) * TILE_UNITS + 64, z = (ma.tile.y - by) * TILE_UNITS + 64;
+        queueSpot(instances, ma.spotAnimId, ma.startCycle, frame.cycle, x, groundAt(x, z, ma.tile.plane) - ma.height, z, 0, 0);
+      }
+
+      for (const pr of snap.projectiles) {
+        const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
+        const tileCentre = (t: Tile): [number, number, number] => {
+          const x = (t.x - bx) * TILE_UNITS + 64, z = (t.y - by) * TILE_UNITS + 64;
+          return [x, groundAt(x, z, t.plane), z];
+        };
+        const s = (pr.source && points.get(pr.source)) || tileCentre(pr.sourceTile);
+        const t = (pr.target && points.get(pr.target)) || tileCentre(pr.targetTile);
+        const pp = projectileAt({
+          sx: s[0], sy: s[1], sz: s[2], tx: t[0], ty: t[1], tz: t[2],
+          startHeight: pr.startHeight, endHeight: pr.endHeight, slope: pr.slope, progress: pr.progress,
+          startCycle: pr.startCycle, endCycle: pr.endCycle,
+        }, opts.smoothAnimations ? frame.cycle : Math.floor(frame.cycle));
+        if (pp) queueSpot(instances, pr.spotAnimId, pr.startCycle, frame.cycle, pp.x, pp.y, pp.z, pp.yaw, pp.pitch, true);
+      }
+
+      for (const inst of instances) emitter.emit(inst.model, inst.pose, inst.at, view, opaque, alpha, null, inst.owner);
+      embers.reset();
+      if (lobby) emitEmbers(lobby.decor, frame.now / 1000, [cos14(view.yaw), 0, sin14(view.yaw)], embers);
+      draw();
+      frameId++;
+      return { frameId, anchors, cpuMs: performance.now() - t0 };
+    },
+
+    actorHull(key: ActorKey) {
+      const h = hulls.get(key);
+      if (h === undefined) hulls.set(key, null);
+      return h ?? null;
+    },
+
+    pick(p: ScreenPoint): PickResult {
+      const actors = pick.hit(p.x, p.y).map((i) => owners[i]!).filter(Boolean);
+      return { actors, tile: tileUnder(p), frameId };
+    },
+
+    project(p: LocalPoint) {
+      return projectPoint(view, p.x, p.y, p.z);
+    },
+
+    projectAbove(tile: Tile, height: number): ScreenPoint | null {
+      const bx = scene ? scene.grid.baseX : lastBase.x, by = scene ? scene.grid.baseY : lastBase.y;
+      const x = (tile.x - bx) * TILE_UNITS + TILE_UNITS / 2, z = (tile.y - by) * TILE_UNITS + TILE_UNITS / 2;
+      return projectPoint(view, x, groundAt(x, z, tile.plane) - height, z);
+    },
+
+    projectTile(tile: Tile): TileQuad | null {
+      const bx = scene ? scene.grid.baseX : lastBase.x, by = scene ? scene.grid.baseY : lastBase.y;
+      const x0 = (tile.x - bx) * TILE_UNITS, z0 = (tile.y - by) * TILE_UNITS;
+      const c = [[x0, z0], [x0 + TILE_UNITS, z0], [x0 + TILE_UNITS, z0 + TILE_UNITS], [x0, z0 + TILE_UNITS]] as const;
+      const out: ScreenPoint[] = [];
+      for (const [x, z] of c) {
+        const s = projectPoint(view, x, groundAt(Math.min(x, x0 + TILE_UNITS - 1), Math.min(z, z0 + TILE_UNITS - 1), tile.plane), z);
+        if (!s) return null;
+        out.push(s);
+      }
+      return [out[0]!, out[1]!, out[2]!, out[3]!];
+    },
+
+    itemIcon(objId: number, qty: number) {
+      const base = assets.obj(objId);
+      if (!base) return null;
+      const def = stackDef(assets, base, qty);
+      const key = `${objId}:${def.id}`;
+      const hit = icons.get(key);
+      if (hit) return hit;
+      iconPalette ??= createPalette(ICON_BRIGHTNESS);
+      const px = rasterIcon(assets, def, iconPalette);
+      if (!px && def !== base) {
+        // Stack models (countObj) are not in the encounter's manifest: load once, show the base icon meanwhile.
+        if (!iconLoads.has(def.id)) {
+          iconLoads.add(def.id);
+          assets.require({ objs: [def.id] }).catch(() => iconLoads.delete(def.id));
+        }
+        return renderer.itemIcon(objId, 1);
+      }
+      if (!px || typeof document === 'undefined') return null;
+      const c = document.createElement('canvas');
+      c.width = ICON_W;
+      c.height = ICON_H;
+      c.getContext('2d')?.putImageData(new ImageData(iconRgba(px), ICON_W, ICON_H), 0, 0);
+      icons.set(key, c);
+      return c;
+    },
+
+    dispose() {
+      gl.deleteBuffer(staticBuf);
+      gl.deleteBuffer(dynBuf);
+      staticVao.dispose();
+      dynVao.dispose();
+      gl.deleteTexture(paletteTex);
+      textures.dispose();
+      target.dispose();
+      gl.deleteProgram(prog);
+      gl.deleteBuffer(fxStaticBuf);
+      gl.deleteBuffer(fxDynBuf);
+      fxStaticVao.dispose();
+      fxDynVao.dispose();
+      gl.deleteProgram(fxProg);
+    },
+  };
+
+  function queueSpot(
+    out: Instance[], id: number, start: number, cycle: number, x: number, y: number, z: number, yaw: number, pitch: number,
+    loop = false,
+  ): void {
+    const def = assets.spotAnim(id);
+    const m = def && models.spot(id);
+    if (!def || !m) return;
+    const seq = def.seq >= 0 ? assets.seq(def.seq) : undefined;
+    if (seq && !loop && seqFrameAt(seq, cycle - start, false).done) return;
+    if (cycle < start) return;
+    const pose = posed(m, loop ? null : { seqId: def.seq, startCycle: start }, loop ? def.seq : -1, loop ? cycle - start : cycle, false);
+    out.push({
+      model: m,
+      // posed() reuses one pose per model; copy so two instances of a spotanim do not share vertices.
+      pose: { x: pose.x.slice(), y: pose.y.slice(), z: pose.z.slice(), alphas: pose.alphas },
+      // Resize then the quarter turn, both after posing (docs/skeletal.md 6).
+      at: {
+        x, y, z, orientation: yaw, pitch, scaleXZ: def.scaleXZ, scaleY: def.scaleY, turns: ModelStore.spotTurns(def.rotation),
+        tint: null, textureColor, textureLayer,
+      },
+      owner: -1,
+    });
+  }
+
+  /** Zero the static vertices of these map locs (degenerate triangles draw nothing), as a rebuild without them. */
+  function blankLocs(s: StaticScene, keys: readonly string[]): void {
+    gl.bindBuffer(gl.ARRAY_BUFFER, staticBuf);
+    for (const k of keys) {
+      const r = s.locRanges?.get(k);
+      if (!r) continue;
+      for (let i = 0; i < r.length; i += 4) {
+        if (r[i + 1]! > 0) gl.bufferSubData(gl.ARRAY_BUFFER, r[i]! * VERTEX_BYTES, new Uint8Array(r[i + 1]! * VERTEX_BYTES));
+        if (r[i + 3]! > 0) gl.bufferSubData(gl.ARRAY_BUFFER, (s.opaqueCount + r[i + 2]!) * VERTEX_BYTES, new Uint8Array(r[i + 3]! * VERTEX_BYTES));
+      }
+    }
+  }
+
+  function tileUnder(p: ScreenPoint): Tile | null {
+    if (!scene) return null;
+    return rayTile(scene.grid, [view.eyeX, view.eyeY, view.eyeZ], pixelRay(view, p.x, p.y), lastPlane, NEAR);
+  }
+
+  function draw(): void {
+    uploadPalette();
+    target.bind(canvas.width, canvas.height, samples());
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    const back = lobby ? lobby.decor.horizon : ([0, 0, 0] as const);
+    gl.clearColor(back[0], back[1], back[2], 1);
+    gl.clearDepth(0);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.GREATER);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.frontFace(gl.CCW);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const vp = viewProjection(view);
+    if (lobby) drawLobbyBase(vp);
+    gl.useProgram(prog);
+    gl.uniformMatrix4fv(uViewProj, false, vp);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, paletteTex);
+    gl.uniform1i(uPalette, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(textures.target, textures.tex);
+    gl.uniform1i(uTextures, 1);
+    gl.uniform1f(uBrightness, opts.brightness);
+    gl.uniform3f(uEye, view.eyeX, view.eyeY, view.eyeZ);
+    const fogDepth = opts.fogDepth * TILE_UNITS;
+    const dd = (opts.drawDistance > 0 ? opts.drawDistance : 64) * TILE_UNITS;
+    gl.uniform1f(uFogStart, dd - fogDepth);
+    gl.uniform1f(uFogDepth, fogDepth);
+    gl.uniform1i(uBanded, opts.banding === 'game' ? 1 : 0);
+    gl.uniform3f(uFogColor, back[0], back[1], back[2]);
+    gl.uniform1f(uContrast, opts.contrast);
+    gl.uniform1f(uSaturation, opts.saturation);
+
+    // Dynamic stream: opaque then alpha in emitted order.
+    const dynOpaque = opaque.count;
+    gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf);
+    // One bufferData with the bytes: a sized bufferData is zero-filled by WebGL before the sub-uploads land.
+    opaque.append(alpha);
+    gl.bufferData(gl.ARRAY_BUFFER, opaque.bytes(), gl.STREAM_DRAW);
+
+    gl.disable(gl.BLEND);
+    if (scene && scene.opaqueCount > 0) {
+      staticVao.bind();
+      gl.drawArrays(gl.TRIANGLES, 0, scene.opaqueCount);
+    }
+    if (lobby && lobby.ranges.shade[1] > 0) drawLobbyShade(vp);
+    if (dynOpaque > 0) {
+      dynVao.bind();
+      gl.drawArrays(gl.TRIANGLES, 0, dynOpaque);
+    }
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
+    gl.depthMask(false);
+    if (scene && scene.alphaCount > 0) {
+      staticVao.bind();
+      gl.drawArrays(gl.TRIANGLES, scene.opaqueCount, scene.alphaCount);
+    }
+    if (alpha.count > 0) {
+      dynVao.bind();
+      gl.drawArrays(gl.TRIANGLES, dynOpaque, alpha.count);
+    }
+    if (lobby) drawLobbyLights(vp);
+    gl.depthMask(true);
+    vaos.unbind();
+    target.present(canvas.width, canvas.height);
+  }
+
+  /** Backdrop (no depth), then the floor mask (opaque, writes depth), before the scene's opaque pass. */
+  function drawLobbyBase(vp: Float32Array): void {
+    const r = lobby!.ranges;
+    gl.useProgram(fxProg);
+    gl.uniformMatrix4fv(fxViewProj, false, vp);
+    gl.uniform3f(fxEye, view.eyeX, view.eyeY, view.eyeZ);
+    gl.uniform1i(fxSoft, 0);
+    fxStaticVao.bind();
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.DEPTH_TEST);
+    gl.uniform1i(fxScreen, 1);
+    gl.drawArrays(gl.TRIANGLES, r.backdrop[0], r.backdrop[1]);
+    gl.uniform1i(fxScreen, 0);
+    gl.enable(gl.DEPTH_TEST);
+    if (r.mask[1] > 0) gl.drawArrays(gl.TRIANGLES, r.mask[0], r.mask[1]);
+    gl.enable(gl.CULL_FACE);
+  }
+
+  /** Floor shade, blended over the static floor before the actors draw (they stay unshaded); leaves the scene program bound. */
+  function drawLobbyShade(vp: Float32Array): void {
+    const r = lobby!.ranges;
+    gl.useProgram(fxProg);
+    gl.uniformMatrix4fv(fxViewProj, false, vp);
+    gl.uniform3f(fxEye, view.eyeX, view.eyeY, view.eyeZ);
+    gl.uniform1i(fxScreen, 0);
+    gl.uniform1i(fxSoft, 0);
+    fxStaticVao.bind();
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    gl.drawArrays(gl.TRIANGLES, r.shade[0], r.shade[1]);
+    gl.enable(gl.CULL_FACE);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.useProgram(prog);
+  }
+
+  /** Additive light: floor pools, soft cones, embers; depth tested, no depth writes, after the alpha pass. */
+  function drawLobbyLights(vp: Float32Array): void {
+    const r = lobby!.ranges;
+    gl.useProgram(fxProg);
+    gl.uniformMatrix4fv(fxViewProj, false, vp);
+    gl.uniform3f(fxEye, view.eyeX, view.eyeY, view.eyeZ);
+    gl.uniform1i(fxScreen, 0);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    fxStaticVao.bind();
+    gl.uniform1i(fxSoft, 0);
+    if (r.rim[1] > 0) gl.drawArrays(gl.TRIANGLES, r.rim[0], r.rim[1]);
+    gl.drawArrays(gl.TRIANGLES, r.pools[0], r.pools[1]);
+    gl.uniform1i(fxSoft, 1);
+    gl.drawArrays(gl.TRIANGLES, r.cones[0], r.cones[1]);
+    if (embers.count > 0) {
+      gl.uniform1i(fxSoft, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, fxDynBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, embers.floats(), gl.STREAM_DRAW);
+      fxDynVao.bind();
+      gl.drawArrays(gl.TRIANGLES, 0, embers.count);
+    }
+    gl.enable(gl.CULL_FACE);
+  }
+
+  return renderer;
+};
+
+export const createRenderer = createSimRenderer;
+// The contract factory still holds.
+const _contract: CreateRenderer = createSimRenderer;
+void _contract;

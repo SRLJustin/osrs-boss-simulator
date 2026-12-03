@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Ask caches to revalidate the page; the page also checks for a newer build itself (ui/screens/build.ts). -->
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <meta name="sim-build" content="%VITE_SIM_BUILD%" />
+    <!-- Third-party notices (RuneLite, BSD 2-Clause): THIRD-PARTY-NOTICES.txt beside this page and in the source repository. -->
+    <title>WebGL2 Cache Simulator</title>
+    <meta name="description" content="A boss fight simulator in the browser: decodes a game cache at runtime and draws it with WebGL2 on a 600 ms tick engine." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23000'/%3E%3Cpath d='M4 12V4h5a2 2 0 0 1 0 4H4m4 0l4 4' stroke='%23ff981f' stroke-width='2' fill='none'/%3E%3C/svg%3E" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #ff981f; }
+      body { font: 13px sans-serif; }
+      #game, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      #game, #overlay { touch-action: none; user-select: none; }
+      #overlay { pointer-events: none; }
+      #ui { position: absolute; inset: 0; pointer-events: none; }
+      #ui > * { pointer-events: auto; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <canvas id="overlay"></canvas>
+    <div id="ui"></div>
+    <script type="module" src="/src/app/main.ts"></script>
+  </body>
+</html>

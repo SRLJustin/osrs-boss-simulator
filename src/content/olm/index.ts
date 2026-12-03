@@ -1,0 +1,95 @@
+// The Great Olm, Chambers of Xeric's final boss, solo (docs/bosses/olm.md). The content module's export: olmEncounter.
+
+import { HINT_ARROW_SPRITE, INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { CHEST, CLAW_SEQ, ELECTROCUTED_SEQ, FIRE_SEQ, HEAD_SEQ, LOBBY, LOC, NPC, REGION, SOUND, SPOT } from './data';
+import { createFight, OV } from './fight';
+
+const one = (id: number): ItemStack => ({ id, qty: 1 });
+const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, prayer: 99, hitpoints: 99, agility: 99 };
+
+// Ids: brew 6685, super restore 3024, divine super combat 23685, divine ranging 23733, anglerfish 13441.
+// Solo Olm takes all three styles: ranged on the head, magic on the right (mage) claw, melee on the left claw,
+// each hand taking 66% less from the other styles (wiki). Each setup wears one style and carries the other two.
+const SUPPLIES = [23685, 23733, ...Array(8).fill(6685), ...Array(6).fill(3024), 13441, 13441];
+const RANGED = { head: one(27235), cape: one(28951), amulet: one(19547), weapon: one(20997), body: one(27238), legs: one(27241), hands: one(26235), feet: one(13237), ring: one(28310), ammo: { id: 11212, qty: 500 } };
+const MAGIC = { head: one(21018), cape: one(21791), amulet: one(12002), weapon: one(22323), body: one(21021), shield: one(27251), legs: one(21024), hands: one(19544), feet: one(13235), ring: one(28313) };
+const MELEE = { head: one(26382), cape: one(21295), amulet: one(19553), weapon: one(22325), body: one(26384), legs: one(26386), hands: one(22981), feet: one(13239), ring: one(28307) };
+
+function setup(name: string, equipment: { [K in EquipSlot]?: ItemStack }, switches: number[], quickPrayers: Prayer[], styleIndex: number): Loadout {
+  const inv = [...switches, ...SUPPLIES].slice(0, INVENTORY_SIZE).map(one);
+  while (inv.length < INVENTORY_SIZE) inv.push(one(6685));
+  return { name, equipment, inventory: inv, stats: ALL_99, unlocks: { deadeyeMysticVigour: false }, quickPrayers, styleIndex };
+}
+
+const PRESETS: readonly Loadout[] = [
+  setup('Twisted bow (ranged)', RANGED, [22323, 21018, 21021, 21024, 12002, 19544, 22325, 22981, 19553, 21295], ['rigour'], 1),
+  setup('Sanguinesti staff (magic)', MAGIC, [20997, 27235, 27238, 27241, 19547, 26235, 22325, 22981, 19553, 21295], ['augury'], 0),
+  setup('Scythe of Vitur (melee)', MELEE, [20997, 27235, 27238, 27241, 19547, 26235, 22323, 21018, 21021, 12002], ['piety'], 1),
+];
+
+// Every helper is on by default, the two that start off included.
+const toggle = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'assists', label, help, default: true }) as const;
+const mech = (id: string, label: string, help?: string) => ({ kind: 'toggle', id, section: 'mechanics', label, ...(help ? { help } : {}), default: true }) as const;
+
+const seqsOf = (o: object): number[] => Object.values(o).flatMap((v) => (typeof v === 'number' ? [v] : seqsOf(v as object)));
+
+export const olmEncounter: Encounter = {
+  info: {
+    id: 'olm',
+    name: 'Great Olm',
+    subtitle: 'Chambers of Xeric - Solo',
+    wikiUrl: 'https://oldschool.runescape.wiki/w/Great_Olm',
+    tags: ['Boss', 'Raid'],
+    lobbyNpcId: LOBBY.npc,
+    lobbyLocId: LOBBY.loc,
+    options: [
+      ...SETUP_OPTIONS,
+      { kind: 'choice', id: 'firstSide', section: 'preparation', label: 'First rise', help: 'The wall Olm rises from first (west in 6 of 7 recordings); it swaps every rise.', choices: ['West', 'East', 'Random'], default: 'West' },
+      { kind: 'choice', id: 'firstPower', section: 'preparation', label: 'First power', help: 'The power of the first phase; each later phase takes another.', choices: ['Random', 'Acid', 'Flame', 'Crystal'], default: 'Random' },
+      mech('olmAutos', 'Olm attacks', 'Magic and ranged autos from the head.'),
+      mech('spheres', 'Spheres', 'Sap your prayer; only the matching protection prayer stops them.'),
+      mech('phaseSpecials', 'Phase specials', 'Acid, flame and crystal attacks in place of an auto.'),
+      mech('clawSpecials', 'Claw specials', 'Crystal burst, lightning, swap and heal on every fourth slot.'),
+      mech('clench', 'Left claw clench', 'A heavy hit on the left claw (1/20 of its hp) makes it clench for 44 ticks.'),
+      mech('crystalRain', 'Falling crystals', 'Between phases and in the final stand.'),
+      { kind: 'toggle', id: OV.prayer, section: 'assists', label: 'Prayer helper', help: 'The protection prayer for the soonest auto or sphere, and Protect from Magic on each rise.', default: true },
+      toggle(OV.cycle, 'Head counter', 'The next action and its ticks over the head, red before a claw special.'),
+      toggle(OV.clench, 'Clench counter', 'Ticks until the left claw unclenches.'),
+      toggle(OV.lightning, 'Lightning trail', 'The tiles the lightning bolts are on.'),
+      toggle(OV.acid, 'Acid pools', 'Every acid pool tile.'),
+      toggle(OV.crystals, 'Olm crystals', 'The crystal burst tiles, counted to the burst.'),
+      toggle(OV.portals, 'Swap portals', 'The swap portal with a hint arrow, counted to the teleport.'),
+      toggle(OV.burn, 'Deep burn', 'You outlined while burning, with the burn count and its GAPs.'),
+      toggle(OV.drip, 'Acid drip', 'You outlined while dripping acid.'),
+      toggle(OV.falling, 'Falling crystals', 'Each falling crystal tile and you outlined while targeted.'),
+      toggle(OV.rain, 'Falling rocks', 'The 3x3 under each falling rock.'),
+      toggle(OV.bombs, 'Olm bombs', 'Each crystal bomb\'s blast area, coloured by your distance.'),
+      toggle(OV.siphon, 'Siphon pools', 'The safe pools of the life siphon, counted to the sap.'),
+      toggle(OV.hideHead, 'Hide attack head', 'No Attack option on the head until the final stand.'),
+      toggle(OV.phaseColour, 'Phase colour', 'The head outlined in its power\'s colour.'),
+      toggle(OV.lastPhase, 'Last phase', 'The head outlined in cyan in the last phase.'),
+    ],
+    presets: PRESETS,
+    practice: [
+      { id: 'rise1', label: 'Phase 1', kind: 'phase' },
+      { id: 'rise2', label: 'Phase 2', kind: 'phase' },
+      { id: 'last', label: 'Last phase', kind: 'phase' },
+      { id: 'final', label: 'Final stand', kind: 'phase' },
+      { id: 'killLeft', label: 'Kill the left claw', kind: 'action' },
+      { id: 'killRight', label: 'Kill the right claw', kind: 'action' },
+      { id: 'sphere', label: 'Next attack: sphere', kind: 'action' },
+      { id: 'phaseSpecial', label: 'Next attack: phase special', kind: 'action' },
+    ],
+  },
+  regions: () => [REGION],
+  assets: () => ({
+    npcs: Object.values(NPC),
+    seqs: [...seqsOf(HEAD_SEQ), ...seqsOf(CLAW_SEQ), ELECTROCUTED_SEQ, FIRE_SEQ],
+    spotAnims: Object.values(SPOT),
+    sounds: Object.values(SOUND),
+    regions: [REGION],
+    locs: [...seqsOf(LOC), CHEST.id],
+    sprites: [HINT_ARROW_SPRITE],
+  }),
+  create: (ctx) => createFight(ctx),
+};

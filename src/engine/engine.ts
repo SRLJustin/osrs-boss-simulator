@@ -1,0 +1,1814 @@
+// The simulation (docs/engine.md 2, 13; docs/architecture.md "Per tick"). One runTick = one 600 ms game tick:
+//   1 encounter.onTickStart
+//   2 npcs in index order: player hits due on them, then their controller (AI, attacks, steps)
+//   3 player: packets in order (walk/opnpc last wins), npc hits whose prayerTick is now (prayer read + roll +
+//     cap), hits whose applyTick is now, attack, move (1 or 2 tiles), attack, prayer drain, energy, timers
+//   4 snapshot
+
+import {
+  Collision,
+  CYCLES_PER_TICK,
+  INVENTORY_SIZE,
+  locKey,
+  protectionFor,
+  type ActorKey,
+  type ActorRef,
+  type Area,
+  type Assets,
+  type CombatEvent,
+  type CreateEngine,
+  type Encounter,
+  type EncounterContext,
+  type EncounterInstance,
+  type EngineStart,
+  type EquipSlot,
+  type HitSpec,
+  type InputPacket,
+  type ItemTables,
+  type LocView,
+  type NpcCombat,
+  type NpcState,
+  type OverlayItem,
+  type PlayerState,
+  type Prayer,
+  type Rng,
+  type Skill,
+  type TickReport,
+  type Tile,
+  type World,
+  type WorldSnapshot,
+  ATTACK_TILES_OPTION,
+  attackColor,
+  faceToward,
+  PRAYER_HELPER_OPTION,
+  SETUP_OPTION,
+  stepDirection,
+  withNpcStats,
+  npcStats,
+  castProblem,
+  COMBAT_SPELLS,
+  payRunes,
+  runeSupply,
+  spellBaseMax,
+  spellRow,
+  SPELL_ATTACK_SPEED,
+  SPLASH,
+  type CombatSpell,
+} from '../shared';
+import { addLoc as addLocCollision, areaDistance, createCollisionMap, inMeleeDistance, layeredCollision, meleeReach, withNpcBlocks, type LayeredCollisionMap, type MutableCollisionMap } from './collision';
+import {
+  clawExpected,
+  clawHits,
+  drainedDefence,
+  hitChance,
+  meanHit,
+  magicMaxHit,
+  meanRoll,
+  meleeMaxHit,
+  mulFloor,
+  npcAttackRoll,
+  npcDefenceRoll,
+  playerAttackRoll,
+  playerDefenceRoll,
+  playerHitDamage,
+  playerHitDelay,
+  rangedMaxHit,
+  rollAccuracy,
+  sweepCount,
+  sweepExpected,
+  sweepHits,
+  twistedBow,
+  type Attacker,
+} from './combat';
+import { consume, prepot } from './consumables';
+import { crystalFactors, rangedClassOf, rubyCanFire, SANG_PROC, SANGUINESTI_STAFF, specBoltChance, staffBaseMax, TUMEKENS_SHADOW, TWISTED_BOW } from './gear';
+import { MAX_RUN_ENERGY, runDrain, runRegen } from './energy';
+import { HOME_TELE_SEQS, homeTeleStep } from './hometele';
+import { ammoKind, ammoMismatch, attackSeqFor, blockSeqFor, boltEffect, FLIGHT, flightEnd, itemName, itemWeight, shotFor, ZORYA_FLOW, type Shot } from './items/table';
+import { specMax, weaponHits } from './weaponhits';
+import {
+  BOOK_OF_THE_DEAD, DEATH_CHARGE, DEATH_CHARGE_ENERGY, DEATH_CHARGE_TICKS, DEATH_CHARGE_XP_TENTHS, THRALL_ATTACK_SPEED, THRALL_CAST_SEQ, THRALL_COMBAT,
+  THRALL_COOLDOWN, THRALL_FIRST_ATTACK, THRALL_IMMUNE, THRALL_MAX_HIT, THRALL_PRAYER, THRALL_XP_TENTHS, thrallFlightEnd, thrallHitDelay,
+  THRALLS, thrallTicks,
+} from './thrall';
+import { accuracyFactor, canAutocast, drainShare, FREEZE_IMMUNITY, freezeTicks, healShare, multiTargets, POISON_INTERVAL, poisonDamage, poisonSeverity, SMOKE_POISON_CHANCE, SPELL_RANGE, SPELL_STYLE, SPELL_STYLE_DEFENSIVE, spellDamageXp } from './magic';
+import { findPath, naiveStep } from './pathfind';
+import { activate, drainTick, magicDamagePercent, PRAYER_INFO, PRAYER_SOUND, SOUND_PRAYER_OFF, SOUND_PRAYER_OUT } from './prayer';
+import { createRng } from './rng';
+import { buildSnapshot, HEALTH_BAR_CYCLES, slotWearPos, type SnapshotLog, type WearPositions } from './snapshot';
+import { frameSounds } from './seqsound';
+import {
+  createPlayer,
+  currentStyle,
+  NO_ASSETS,
+  voidSet,
+  weaponOf,
+  wornBonuses,
+  type NpcHit,
+  type NpcInternal,
+  type PlayerHit,
+  type PlayerInternal,
+} from './state';
+
+/** Seq ids the engine plays itself (seqtypes names: human_eat 829, human_death 836). */
+export const SEQ_EAT = 829;
+export const SEQ_DEATH = 836;
+/** Synths on the consume tick (recordings, seq 829 ticks): eat 2393, drink 2401. */
+export const SOUND_EAT = 2393;
+export const SOUND_DRINK = 2401;
+/** Synth on the local player's splat tick, delay 20 cycles (4591/4591 recorded): 511 on a 0, 518-521 on damage. */
+export const SOUND_BLOCKED = 511;
+export const SOUNDS_HIT = [518, 519, 520, 521] as const;
+const HIT_SOUND_DELAY = 20;
+/** Ticks between natural stat restore / hp regen steps and special attack regen (wiki: 60 s, 10% per 30 s). */
+const STAT_TICKS = 100;
+const SPEC_TICKS = 50;
+
+const OP_DROP = 4;
+
+interface Run {
+  encounter: Encounter;
+  instance: EncounterInstance;
+  items: ItemTables;
+  assets: Assets;
+}
+
+export const createEngine: CreateEngine = () => {
+  let tick = 0;
+  let rng: Rng = createRng(1);
+  /** Picks that never change a game outcome (which hit sound), kept off the combat stream. */
+  let cosmetic: Rng = createRng(2);
+  let collision: LayeredCollisionMap = layeredCollision(createCollisionMap(0, 0, 0, 0));
+  let player: PlayerInternal = createPlayer(emptyLoadout(), { x: 0, y: 0, plane: 0 });
+  let npcs: NpcInternal[] = [];
+  let nextNpcIndex = 0;
+  let npcHits: NpcHit[] = [];
+  let playerHits: PlayerHit[] = [];
+  let run: Run | null = null;
+  let log: SnapshotLog = emptyLog();
+  let events: CombatEvent[] = [];
+  let snap: WorldSnapshot | null = null;
+  let status: TickReport['status'] = 'running';
+
+  const cycleBase = (): number => tick * CYCLES_PER_TICK;
+  const areaOf = (t: Tile, size: number): Area => ({ x: t.x, y: t.y, plane: t.plane, size });
+  const playerArea = (): Area => areaOf(player.tile, 1);
+  const npcArea = (n: NpcInternal): Area => areaOf(n.tile, n.spawn.size);
+  const findNpc = (index: number): NpcInternal | undefined => npcs.find((n) => n.index === index && !n.removed);
+  const refOf = (n: NpcInternal): ActorRef => ({ kind: 'npc', index: n.index });
+  const PLAYER_REF: ActorRef = { kind: 'player', pid: 0 };
+  const items = (): ItemTables => run?.items ?? { combat: () => undefined, consumable: () => undefined, ids: () => [] };
+  /** An obj's wearPos1..3 from its def, else its slot's position. */
+  const wearPos: WearPositions = (id, slot) => {
+    const o = run?.assets.obj(id);
+    return o ? [o.wearPos1, o.wearPos2, o.wearPos3] : slotWearPos(id, slot);
+  };
+
+  const world: World = {
+    get tick() {
+      return tick;
+    },
+    get collision() {
+      return collision;
+    },
+    get player(): PlayerState {
+      return player;
+    },
+    get npcs(): readonly NpcState[] {
+      return npcs.filter((n) => !n.removed);
+    },
+    get rng() {
+      return rng;
+    },
+    npc: (index) => findNpc(index),
+    distance: areaDistance,
+    inMeleeRange: inMeleeDistance,
+  };
+
+  // ---- encounter context ----
+
+  const presentationOf = (ref: ActorRef): NpcInternal | PlayerInternal | undefined =>
+    ref.kind === 'player' ? player : findNpc(ref.index);
+
+  const ctx: EncounterContext = {
+    world,
+    get assets() {
+      return run?.assets ?? NO_ASSETS;
+    },
+    get options() {
+      return startOptions;
+    },
+    get now() {
+      return tick;
+    },
+    spawnNpc(spawn) {
+      const npc: NpcInternal = {
+        index: nextNpcIndex++,
+        key: `n${nextNpcIndex - 1}`,
+        // Per-style attack bonuses and the ranged defence split from NPC_STATS where content left them out.
+        spawn: { ...spawn, combat: withNpcStats(spawn.npcId, spawn.combat) },
+        tile: spawn.tile,
+        prevTile: spawn.tile,
+        hp: Math.min(spawn.combat.hitpoints, spawn.hp ?? spawn.combat.hitpoints),
+        maxHp: spawn.combat.hitpoints,
+        defence: Math.min(spawn.combat.defence, spawn.defence ?? spawn.combat.defence),
+        dead: false,
+        target: null,
+        spawnTick: tick,
+        data: {},
+        removed: false,
+        actionSeq: null,
+        spotAnims: [],
+        orientation: spawn.orientation,
+        facing: null,
+        moveMode: 'teleport',
+        healthUntil: -1,
+        overheadText: null,
+        overheadUntil: -1,
+        overhead: null,
+        transparency: null,
+        steps: [],
+        faceCoord: null,
+        instantTick: -1,
+        frozenUntil: -1,
+        freezeImmuneUntil: -1,
+        attack: spawn.combat.attack,
+        attackDrained: false,
+        poisonSeverity: 0,
+        poisonNextTick: -1,
+        magicDefenceDrain: 0,
+      };
+      npcs.push(npc);
+      return npc;
+    },
+    despawnNpc(npc) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      if (player.interaction?.npcIndex === n.index) clearInteraction();
+      n.removed = true;
+      npcs = npcs.filter((x) => x !== n);
+      npcHits = npcHits.filter((h) => h.npcIndex !== n.index);
+    },
+    placePlayer(tile) {
+      player.tile = tile;
+      player.prevTile = tile;
+      player.steps = [];
+      player.route = [];
+      player.destination = null;
+      player.moveMode = 'teleport';
+    },
+    playSeq(actor, seqId, delayCycles = 0) {
+      const a = presentationOf(actor);
+      if (a) a.actionSeq = { seqId, startCycle: cycleBase() + delayCycles };
+    },
+    spotAnim(actor, spotAnimId, height, delayCycles = 0) {
+      const a = presentationOf(actor);
+      if (a) a.spotAnims.push({ spotAnimId, height, startCycle: cycleBase() + delayCycles });
+    },
+    mapAnim(tile, spotAnimId, height, delayCycles = 0) {
+      log.mapAnims.push({ id: log.nextId++, spotAnimId, tile, height, startCycle: cycleBase() + delayCycles });
+    },
+    projectile(p) {
+      const target = presentationOf(p.target);
+      pushProjectile(p, target?.key ?? null, target?.tile ?? p.sourceTile);
+    },
+    projectileToTile(p) {
+      pushProjectile(p, null, p.targetTile);
+    },
+    sound(soundId, delayCycles = 0) {
+      log.sounds.push({ soundId, startCycle: cycleBase() + delayCycles, loops: 1, tile: null });
+    },
+    soundAt(tile, soundId, range, delayCycles = 0) {
+      log.sounds.push({ soundId, startCycle: cycleBase() + delayCycles, loops: 1, tile, range });
+    },
+    queueHit(hit) {
+      queueHit(hit);
+    },
+    queueHitIf(hit, cancelIf) {
+      queueHit(hit, cancelIf);
+    },
+    damageNpc(npc, amount, source) {
+      const n = findNpc(npc.index);
+      if (n && !n.dead) landOnNpc(n, amount, source, 'typeless', 'fixed', undefined, false);
+    },
+    setNpcHp(npc, hp) {
+      const n = findNpc(npc.index);
+      if (n && !n.dead) n.hp = Math.max(0, Math.min(n.maxHp, Math.round(hp)));
+    },
+    moveNpc(npc, tile, mode) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      const dx = Math.sign(tile.x - n.tile.x), dy = Math.sign(tile.y - n.tile.y);
+      n.tile = tile;
+      n.moveMode = mode;
+      if (mode === 'teleport') {
+        n.prevTile = tile;
+        n.steps = [];
+      } else {
+        n.steps.push(tile);
+        if (!n.facing) n.orientation = stepDirection(dx, dy, n.orientation);
+      }
+      if (n.faceCoord) n.orientation = coordAngle(n, n.faceCoord);
+    },
+    say(npc, text) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      n.overheadText = text;
+      n.overheadUntil = cycleBase() + OVERHEAD_TEXT_CYCLES;
+      // The chat line drops the overhead's <col> tags.
+      log.chat.push({ kind: 'npc', text: text.replace(/<[^>]*>/g, ''), tick, speaker: n.spawn.name });
+    },
+    healPlayer(amount, showSplat) {
+      const hp = player.skills.hitpoints;
+      const cap = hpCap ?? hp.base;
+      if (hp.current < cap) hp.current = Math.min(cap, hp.current + amount);
+      if (showSplat) log.hitsplats.push({ target: player.key, kind: 'heal', value: amount, mine: true, startCycle: cycleBase() });
+      events.push({ kind: 'heal', tick, target: PLAYER_REF, amount });
+    },
+    drainPrayer(points) {
+      player.prayerPoints = Math.max(0, player.prayerPoints - Math.max(0, points));
+    },
+    killPlayer(reason) {
+      if (player.dead) return;
+      const dmg = player.skills.hitpoints.current;
+      player.skills.hitpoints.current = 0;
+      log.hitsplats.push({ target: player.key, kind: 'damage', value: dmg, mine: true, startCycle: cycleBase() });
+      events.push({ kind: 'hit', tick, source: PLAYER_REF, target: PLAYER_REF, style: 'typeless', damage: dmg, prayed: null, label: reason });
+      if (!avertDeath()) die();
+    },
+    disablePrayer(prayer, untilTick, message) {
+      disabledPrayers.set(prayer, { until: untilTick, message });
+      if (player.prayers.delete(prayer)) {
+        player.activatedThisTick.delete(prayer);
+        sound(SOUND_PRAYER_OFF);
+      }
+    },
+    boostNextPlayerHit(untilTick) {
+      boostUntil = untilTick;
+    },
+    readyPlayerAttack() {
+      player.attackTimer = 0;
+    },
+    holdPlayer(untilTick, stun) {
+      player.heldUntil = untilTick;
+      player.stunned = stun;
+      player.route = [];
+      player.destination = null;
+      if (stun) clearInteraction();
+    },
+    modifyPlayer(m) {
+      if (m.maxHitpoints !== undefined) {
+        hpCap = Math.max(1, Math.floor(m.maxHitpoints));
+        const hp = player.skills.hitpoints;
+        hp.base = Math.min(hp.base, hpCap);
+        hp.current = Math.min(hp.current, hpCap);
+      }
+      if (m.attackRangeDelta !== undefined) rangeDelta = m.attackRangeDelta;
+    },
+    markTiles(tiles, kind, untilTick) {
+      marks.push({ tiles: [...tiles], kind, until: untilTick });
+    },
+    setBlocked(tile, blocked) {
+      if (blocked) collision.add(tile.x, tile.y, tile.plane, Collision.Object);
+      else collision.remove(tile.x, tile.y, tile.plane, Collision.BlockMovementFull);
+    },
+    addLoc(loc) {
+      const k = locKey(loc.tile, loc.shape);
+      removeLocAt(loc.tile, loc.shape, false);
+      dynLocs.set(k, { ...loc, seq: null });
+      addLocCollision(collision, loc.tile.x, loc.tile.y, loc.tile.plane, loc.shape, loc.rotation, run?.assets.loc(loc.id));
+    },
+    removeLoc(tile, shape) {
+      removeLocAt(tile, shape, true);
+    },
+    locAnim(tile, seqId, delayCycles = 0) {
+      for (const [k, l] of dynLocs) {
+        if (l.tile.x === tile.x && l.tile.y === tile.y && l.tile.plane === tile.plane) dynLocs.set(k, { ...l, seq: { seqId, startCycle: cycleBase() + delayCycles } });
+      }
+    },
+    setVarbit(id, value) {
+      varbits.set(id, value);
+    },
+    setNpcOverhead(npc, icon) {
+      const n = findNpc(npc.index);
+      if (n) n.overhead = icon;
+    },
+    fadeNpc(npc, from, to, delayCycles, durationCycles) {
+      const n = findNpc(npc.index);
+      const start = cycleBase() + delayCycles;
+      if (n) n.transparency = { from, to, startCycle: start, endCycle: start + durationCycles };
+    },
+    setBossBarExtra(extra) {
+      bossBarExtra = extra;
+    },
+    heal(npc, amount, showSplat) {
+      const n = findNpc(npc.index);
+      if (!n || n.dead) return;
+      const before = n.hp;
+      n.hp = Math.min(n.maxHp, n.hp + amount);
+      events.push({ kind: 'heal', tick, target: refOf(n), amount: n.hp - before });
+      if (showSplat) log.hitsplats.push({ target: n.key, kind: 'heal', value: amount, mine: false, startCycle: cycleBase() });
+    },
+    stepToward(npc, tile) {
+      const n = findNpc(npc.index);
+      if (!n || n.dead || tick <= n.frozenUntil) return false;
+      // Npcs step one at a time in index order onto the others' current tiles (docs/engine.md 4.1).
+      const blockers = n.spawn.blocksNpcs === false ? [] : npcs.filter((o) => o !== n && !o.dead && o.spawn.blocksNpcs !== false).map(npcArea);
+      const step = naiveStep(withNpcBlocks(collision, blockers), npcArea(n), tile.x, tile.y);
+      if (!step) return false;
+      n.tile = { x: n.tile.x + step[0], y: n.tile.y + step[1], plane: n.tile.plane };
+      n.moveMode = n.moveMode === 'walk' ? 'run' : 'walk';
+      n.steps.push(n.tile);
+      if (!n.facing) n.orientation = n.faceCoord ? coordAngle(n, n.faceCoord) : stepDirection(step[0], step[1], n.orientation);
+      return true;
+    },
+    face(npc, target) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      // Reset (null) keeps the current angle: the last angle to the target, else what it holds now
+      // (docs/facing.md 2 rule 5); never an older step direction.
+      if (!target && n.facing) n.orientation = angleToRef(n.tile, n.spawn.size, n.facing, n.orientation);
+      n.facing = target;
+      n.faceCoord = null;
+    },
+    faceTile(npc, tile, instant = false) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      n.facing = null;
+      n.faceCoord = tile;
+      n.orientation = coordAngle(n, tile);
+      if (instant) n.instantTick = tick;
+    },
+    faceAngle(npc, angle, instant = false) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      n.facing = null;
+      n.faceCoord = null;
+      n.orientation = angle & 2047;
+      if (instant) n.instantTick = tick;
+    },
+    setTarget(npc, target) {
+      const n = findNpc(npc.index);
+      if (n) n.target = target;
+    },
+    message(text, kind = 'game', speaker) {
+      log.chat.push({ kind, text, tick, ...(speaker !== undefined ? { speaker } : {}) });
+    },
+  };
+
+  let startOptions: EngineStart['options'] = {};
+
+  // ---- run-scoped encounter state (reset in start) ----
+  let dynLocs = new Map<string, LocView>();
+  let removedLocs = new Set<string>();
+  let disabledPrayers = new Map<Prayer, { until: number; message: string }>();
+  let boostUntil = -1;
+  /** Which hand the ascension crossbows fired last. */
+  let altHand = false;
+  /** start()'s snapshot was read before tick 1. */
+  let startSeen = false;
+  let hpCap: number | null = null;
+  let rangeDelta = 0;
+  let marks: { tiles: Tile[]; kind: 'danger' | 'safe'; until: number }[] = [];
+  let varbits = new Map<number, number>();
+  let bossBarExtra: { readonly value: number; readonly max: number } | null = null;
+
+  function pushProjectile(p: Omit<Parameters<EncounterContext['projectileToTile']>[0], 'targetTile'>, target: ActorKey | null, targetTile: Tile): void {
+    log.projectiles.push({
+      id: log.nextId++,
+      spotAnimId: p.spotAnimId,
+      source: presentationOf(p.source)?.key ?? null,
+      sourceTile: p.sourceTile,
+      target,
+      targetTile,
+      startCycle: cycleBase() + p.startCycle,
+      endCycle: cycleBase() + p.endCycle,
+      startHeight: p.startHeight,
+      endHeight: p.endHeight,
+      slope: p.slope,
+      progress: p.progress,
+    });
+  }
+
+  /** Damage in min..max (min absent = 0). */
+  const rollRange = (min: number | undefined, max: number): number => {
+    const lo = Math.max(0, Math.min(min ?? 0, max));
+    return lo + rng.int(max - lo);
+  };
+
+  function queueHit(hit: HitSpec, cancelIf?: () => boolean): void {
+    const spec: HitSpec = { ...hit, prayerTick: Math.max(hit.prayerTick, tick), applyTick: Math.max(hit.applyTick, hit.prayerTick, tick) };
+    const src = spec.source.kind === 'npc' ? findNpc(spec.source.index) : undefined;
+    if (spec.target.kind === 'player') {
+      // Attack as drained by a Shadow spell.
+      const combat = src ? (src.attack === src.spawn.combat.attack ? src.spawn.combat : { ...src.spawn.combat, attack: src.attack }) : null;
+      playerHits.push({ spec, combat, resolved: false, damage: 0, prayed: null, ...(cancelIf ? { cancelIf } : {}) });
+      const chance = combat && spec.accuracy === 'roll' ? hitChance(attackRollOf(combat, spec), defenceRollOf(spec)) : 1;
+      const lo = spec.minHit ?? 0;
+      events.push({ kind: 'attack', tick, source: spec.source, target: spec.target, style: spec.style, maxHit: spec.maxHit, expected: (chance * (spec.maxHit + lo)) / 2 });
+    } else {
+      // npc-on-npc: no prayer, damage rolled now.
+      npcHits.push({ npcIndex: spec.target.index, damage: rollRange(spec.minHit, spec.maxHit), applyTick: spec.applyTick, source: spec.source, style: spec.style, label: spec.label });
+    }
+  }
+
+  /** Mean over accuracyStyles (typeless Zuk), else the hit's style. */
+  function attackRollOf(combat: NpcCombat, spec: HitSpec): number {
+    const styles = spec.accuracyStyles?.length ? spec.accuracyStyles : [spec.style];
+    return meanRoll(styles, (st) => npcAttackRoll(combat, st));
+  }
+  function defenceRollOf(spec: HitSpec): number {
+    const styles = spec.accuracyStyles?.length ? spec.accuracyStyles : [spec.style];
+    return meanRoll(styles, (st) => defenceRollVs({ style: st, ...(spec.meleeType ? { meleeType: spec.meleeType } : {}) }));
+  }
+
+  /** Angle from an npc's centre to the centre of a 1x1 face coordinate. */
+  function coordAngle(n: NpcInternal, tile: Tile): number {
+    return faceToward(n.tile, n.spawn.size, tile, 1, n.orientation);
+  }
+
+  /** Angle from a footprint to the centre of actor `ref`, or `fallback` when it is gone. */
+  function angleToRef(from: Tile, size: number, ref: ActorRef, fallback: number): number {
+    if (ref.kind === 'player') return faceToward(from, size, player.tile, 1, fallback);
+    const t = findNpc(ref.index);
+    return t ? faceToward(from, size, t.tile, t.spawn.size, fallback) : fallback;
+  }
+
+  /** Removes the loc at (tile, shape): an added one, or a map loc (from the static scene and collision). */
+  function removeLocAt(tile: Tile, shape: number, always: boolean): void {
+    const k = locKey(tile, shape);
+    const clear: MutableCollisionMap = { ...collision, add: (x, y, p, f) => collision.remove(x, y, p, f) };
+    const dyn = dynLocs.get(k);
+    if (dyn) {
+      dynLocs.delete(k);
+      addLocCollision(clear, tile.x, tile.y, tile.plane, shape, dyn.rotation, run?.assets.loc(dyn.id));
+      return;
+    }
+    if (removedLocs.has(k)) return;
+    const region = ((tile.x >> 6) << 8) | (tile.y >> 6);
+    const base = run?.assets.mapSquare(region)?.locs.find((l) => l.x === tile.x && l.y === tile.y && l.plane === tile.plane && l.shape === shape);
+    // removeLoc records the slot even when the map is not loaded here (tests); addLoc only replaces a real one.
+    if (base || always) removedLocs.add(k);
+    if (base) addLocCollision(clear, tile.x, tile.y, tile.plane, shape, base.rotation, run?.assets.loc(base.id));
+  }
+
+  /** Invincible option: a death becomes a reset to full hitpoints (no death anim, the fight goes on). */
+  function avertDeath(): boolean {
+    if (startOptions[SETUP_OPTION.invincible] !== true) return false;
+    const hp = player.skills.hitpoints;
+    hp.current = hpCap ?? hp.base;
+    player.deathsAvoided++;
+    const n = player.deathsAvoided;
+    log.chat.push({ kind: 'game', text: `Invincible: back to full hitpoints (${n} ${n === 1 ? 'death' : 'deaths'} avoided).`, tick });
+    return true;
+  }
+
+  function die(): void {
+    player.dead = true;
+    player.route = [];
+    clearInteraction();
+    player.prayers = new Set();
+    player.actionSeq = { seqId: SEQ_DEATH, startCycle: cycleBase() };
+    events.push({ kind: 'death', tick, actor: PLAYER_REF });
+  }
+
+  /** The prayer for the next queued hit on the player whose prayer is read after this tick. */
+  function queuedPrayerHelper(): OverlayItem | null {
+    let next: PlayerHit | null = null;
+    for (const h of playerHits) {
+      const s = h.spec;
+      if (h.resolved || s.prayerTick <= tick || s.target.kind !== 'player' || (!s.blockedByPrayer && !s.prayed)) continue;
+      if (s.style !== 'melee' && s.style !== 'ranged' && s.style !== 'magic') continue;
+      if (!next || s.prayerTick < next.spec.prayerTick) next = h;
+    }
+    if (!next) return null;
+    const style = next.spec.style as 'melee' | 'ranged' | 'magic';
+    const ticks = next.spec.prayerTick - tick;
+    return { kind: 'prayer', prayer: PROTECT_PRAYER[style], ticks, color: attackColor(style, ticks) };
+  }
+
+  function overlayNow(): OverlayItem[] {
+    marks = marks.filter((m) => m.until >= tick);
+    const out: OverlayItem[] = [...(run?.instance.overlay?.(world) ?? [])];
+    for (const m of marks) out.push({ kind: 'tiles', tiles: m.tiles, color: m.kind === 'danger' ? MARK_DANGER : MARK_SAFE, id: `mark-${m.kind}` });
+    if (startOptions[PRAYER_HELPER_OPTION] !== false && !player.dead && !out.some((o) => o.kind === 'prayer')) {
+      const p = queuedPrayerHelper();
+      if (p) out.push(p);
+    }
+    if (startOptions[ATTACK_TILES_OPTION] === true) {
+      for (const n of npcs) if (n.spawn.boss && !n.dead && n.spawn.attackable !== false) out.push({ kind: 'attackTiles', actor: n.key });
+    }
+    return out;
+  }
+
+  function makeSnapshot(): WorldSnapshot {
+    const s = buildSnapshot(world, player, npcs, log, items(), cycleBase(), wearPos);
+    const bossBar = s.bossBar && bossBarExtra ? { ...s.bossBar, extra: bossBarExtra } : s.bossBar;
+    // Seq frame sounds the client plays itself; tick 1 also covers tick 0's cycles (create() is never heard alone).
+    const from = tick === 1 ? s.cycleBase - CYCLES_PER_TICK : s.cycleBase;
+    const sounds = run ? [...s.sounds, ...frameSounds(s, run.assets, from)] : s.sounds;
+    return { ...s, bossBar, sounds, overlay: overlayNow(), locs: [...dynLocs.values()], removedLocs: [...removedLocs] };
+  }
+
+  // ---- player helpers ----
+
+  function clearInteraction(): void {
+    // Keep facing where the target stood (docs/facing.md 5: the server sends that angle as a face angle).
+    if (player.facing) player.orientation = angleToRef(player.tile, 1, player.facing, player.orientation);
+    player.interaction = null;
+    player.chaseTile = null;
+    player.facing = null;
+    player.cantReachSaid = false;
+    player.castSpell = null;
+  }
+
+  /** The spell the next attack casts: a manual cast, else an autocast the weapon allows; null = the weapon's attack. */
+  function activeSpell(): CombatSpell | null {
+    if (player.castSpell !== null) return COMBAT_SPELLS.get(player.castSpell) ?? null;
+    const w = weaponOf(player, items());
+    // The selection stays through weapon swaps and casts again on a weapon that can (wiki Autocast, 21 February 2019).
+    return player.autocast && canAutocast(player.autocast, w.id, w.category, player.spellbook) ? COMBAT_SPELLS.get(player.autocast.spell) ?? null : null;
+  }
+
+  function defenceRollVs(spec: Pick<HitSpec, 'style' | 'meleeType'>): number {
+    const w = weaponOf(player, items());
+    const s = currentStyle(player, w);
+    return playerDefenceRoll(levels(), player.prayers, wornBonuses(player, items()), s.stance, spec.style, spec.meleeType);
+  }
+
+  /** Why the worn weapon cannot fire (engine.md 7 ammo rules), or null. */
+  function ammoProblem(): string | null {
+    const w = weaponOf(player, items());
+    if (w.extra.ammo === 'none' || activeSpell()) return null;
+    const ammo = player.equipment.ammo;
+    if (!ammo || ammo.qty <= 0) return 'There is no ammo left in your quiver.';
+    if (ammoKind(ammo.id) !== w.extra.ammo) return `You can't use that ammo with your ${w.category === 'crossbow' ? 'crossbow' : 'bow'}.`;
+    return ammoMismatch(w.extra, ammo.id);
+  }
+
+  /** Worn plus carried kg, floored to whole kg (rounding UNVERIFIED). */
+  function carriedWeight(): number {
+    // Summed in grams: 20 x 0.65 kg in floats is 12.999...
+    let g = 0;
+    for (const it of Object.values(player.equipment)) if (it) g += Math.round(itemWeight(it.id) * 1000);
+    for (const it of player.inventory) if (it) g += Math.round(itemWeight(it.id) * 1000);
+    return Math.floor(g / 1000);
+  }
+
+  function levels() {
+    const k = player.skills;
+    return { attack: k.attack.current, strength: k.strength.current, defence: k.defence.current, ranged: k.ranged.current, magic: k.magic.current };
+  }
+
+  /** Adds xp in tenths (the game's unit); the drop is the change in whole xp, so fractions carry over. */
+  function addXpTenths(skill: Skill, tenths: number): void {
+    const before = player.xpTenths[skill];
+    player.xpTenths[skill] = before + Math.max(0, Math.floor(tenths));
+    const whole = Math.floor(player.xpTenths[skill] / 10) - Math.floor(before / 10);
+    if (whole > 0) player.xpDrops[skill] = (player.xpDrops[skill] ?? 0) + whole;
+  }
+
+  function sound(soundId: number, delayCycles = 0): void {
+    log.sounds.push({ soundId, startCycle: cycleBase() + delayCycles, loops: 1, tile: null });
+  }
+
+  /** Seq length in cycles from its def; unknown defs count as two ticks. */
+  function seqCycles(seqId: number): number {
+    const def = run?.assets.seq(seqId);
+    if (!def || def.frameLengths.length === 0) return 2 * CYCLES_PER_TICK;
+    let c = 0;
+    for (const l of def.frameLengths) c += l;
+    return c;
+  }
+
+  /** The player's defend seq on a hit: only when no attack or eat seq is still playing. */
+  function playBlock(): void {
+    const cur = player.actionSeq;
+    if (cur && cycleBase() < cur.startCycle + seqCycles(cur.seqId)) return;
+    const w = weaponOf(player, items());
+    player.actionSeq = { seqId: blockSeqFor(w.extra, player.equipment.shield?.id), startCycle: cycleBase() };
+  }
+
+  function canAttackFrom(target: NpcInternal): boolean {
+    const me = playerArea();
+    const them = npcArea(target);
+    const w = weaponOf(player, items());
+    const style = currentStyle(player, w);
+    const d = areaDistance(me, them);
+    if (activeSpell()) return d > 0 && d <= Math.max(1, SPELL_RANGE + rangeDelta) && collision.hasLineOfSight(me, them);
+    if (style.style === 'melee') {
+      return meleeReach(collision.flags, me, them);
+    }
+    const range = Math.max(1, Math.min(10, w.range + style.rangeDelta) + rangeDelta);
+    return d > 0 && d <= range && collision.hasLineOfSight(me, them);
+  }
+
+  /** Fires an attack when the timer is ready (engine.md 6). Returns true if it attacked. */
+  function tryAttack(target: NpcInternal): boolean {
+    if (target.dead) return false;
+    const it = items();
+    const w = weaponOf(player, it);
+    // Quick Smash fires whatever the attack delay (and leaves it as it was).
+    const instant = player.specArmed && w.extra.spec?.instant === true && player.specEnergy >= specCostOf(w.id) * 10;
+    if (player.attackTimer > 0 && !instant) return false;
+    const spell = activeSpell();
+    if (spell) return castOn(target, spell);
+    const style = currentStyle(player, w);
+    // Special attack (armed bar): energy is checked when the attack fires.
+    let spec = player.specArmed ? w.extra.spec : undefined;
+    if (player.specArmed) {
+      const cost = specCostOf(w.id) * 10;
+      player.specArmed = false;
+      if (!spec || player.specEnergy < cost) {
+        if (spec) ctx.message('You do not have enough power left.');
+        spec = undefined;
+      } else player.specEnergy -= cost;
+    }
+    // Zorya's flow: a stored follow-up boosts this tome attack (a spec spends one too) [W Zorya's_tome].
+    const zorya = w.extra.passive === 'zorya' && player.zoryaFlow > 0 && tick <= player.zoryaUntil;
+    if (zorya) player.zoryaFlow--;
+    const flow = zorya && !spec ? ZORYA_FLOW : undefined;
+    // Soul stacks: +6% Strength level each, additive with prayers; Behead uses the unboosted max [W Soulreaper_axe].
+    const stacks = w.extra.passive === 'soulreaper' ? player.soulStacks : 0;
+    const worn = wornBonuses(player, it);
+    const shadow = w.id === TUMEKENS_SHADOW && style.style === 'magic';
+    // Tumeken's shadow triples worn magic attack (combat.md 4).
+    const bonuses = shadow ? { ...worn, attack: { ...worn.attack, magic: worn.attack.magic * 3 } } : worn;
+    const tc = target.spawn.combat;
+    const tb = w.id === TWISTED_BOW ? twistedBow(tc.magic, tc.attackBonuses?.magic ?? tc.attackBonus) : { accuracy: 1, damage: 1 };
+    const crystal = style.style === 'ranged' ? crystalFactors(player.equipment) : { accuracy: 1, damage: 1 };
+    const attacker: Attacker = {
+      levels: levels(), prayers: player.prayers, bonuses, style, voidSet: voidSet(player),
+      gearAccuracy: tb.accuracy * crystal.accuracy, gearDamage: tb.damage * crystal.damage,
+      ...(stacks > 0 && !spec?.soulStacks ? { strengthBoost: 0.06 * stacks } : {}),
+    };
+    let max: number;
+    // Eclipse atlatl: the ranged formula on the Strength level and melee strength bonus [W Eclipse_atlatl].
+    if (style.style === 'ranged' && w.extra.strengthRanged) {
+      max = rangedMaxHit({ ...attacker, levels: { ...attacker.levels, ranged: attacker.levels.strength }, bonuses: { ...attacker.bonuses, rangedStrength: attacker.bonuses.strength } });
+    } else if (style.style === 'ranged') max = rangedMaxHit(attacker);
+    else if (style.style === 'magic') {
+      const m = player.skills.magic.current;
+      const raw = Math.max(0, staffBaseMax(w.id, m) ?? w.extra.staffMax?.(m) ?? 0);
+      // Soul Rend / Zorya's flow scale the base max, before magic damage bonuses.
+      const base = mulFloor(raw, spec?.staffDamage ?? flow?.damage ?? 1);
+      // Elite void mage +5% (29 May 2024) and prayer % add outside the shadow's multiplier (combat.md 3.3).
+      const eliteVoid = attacker.voidSet === 'elite_magic' ? 5 : 0;
+      max = magicMaxHit(base, worn.magicDamage, eliteVoid + magicDamagePercent(player.prayers), shadow ? 3 : 1);
+    } else max = meleeMaxHit(attacker);
+    const baseMax = max;
+    if (spec) max = specMax(max, spec, player.skills.prayer.base - player.prayerPoints);
+    const accuracy = (spec?.accuracy ?? flow?.accuracy ?? 1) * (spec?.soulStacks ? 1 + 0.12 * stacks : 1);
+    const att = Math.floor(playerAttackRoll(attacker) * accuracy);
+    const rangedClass = style.rangedClass ?? rangedClassOf(w.category);
+    // The roll uses the target's current (drained) Defence; a spec may roll a fixed melee defence or magic defence.
+    const def = npcDefenceRoll(combatNow(target), spec?.defenceStyle ?? style.style, spec?.meleeType ?? style.meleeType, rangedClass);
+    const claws = spec?.claws ? clawHits(rng, att, def, max) : null;
+    const ammoId = player.equipment.ammo?.id;
+    // Passives and multi-hit specs (weaponhits.ts); null = the single roll below.
+    const special = claws ? null : weaponHits({
+      rng, att, def, max, baseMax, style, extra: w.extra, spec, target: { size: target.spawn.size, combat: combatNow(target) },
+      ...(ammoId !== undefined ? { ammoName: itemName(ammoId) ?? '' } : {}),
+      ...(spec?.soulStacks ? { stacks } : {}),
+    });
+    const hit = claws ? claws.some((x) => x > 0) : special ? special.hit : rollAccuracy(rng, att, def);
+    // Enchanted bolts: rolled on every crossbow shot; Evoke guarantees the effect when the roll hits, Armadyl
+    // Eye doubles the chance, the ascension crossbows halve it, Annihilate never procs.
+    const bolt = w.extra.ammo === 'bolt' && !spec?.noBolt && !special ? boltEffect(ammoId) : undefined;
+    const hpNow = player.skills.hitpoints.current;
+    const canProc = bolt !== undefined && (bolt.kind !== 'ruby' || rubyCanFire(hpNow));
+    const chance = bolt ? bolt.chance * (spec ? specBoltChance(w.id) : 1) * (w.extra.boltChance ?? 1) : 0;
+    const proc = canProc ? (spec?.guaranteedBolt && hit) || rng.next() < chance : false;
+    const z = w.extra.zaryteBolts === true;
+    let damage: number;
+    let selfDamage = 0;
+    let heal = 0;
+    // A diamond proc is a guaranteed successful hit, so it is pushed up to 1 like any other.
+    if (bolt && proc && bolt.kind === 'diamond') damage = playerHitDamage(rng, mulFloor(max, z ? bolt.zaryteMaxHit : bolt.maxHit));
+    else if (bolt && proc && bolt.kind === 'ruby') {
+      damage = Math.min(z ? bolt.zaryteCap : bolt.cap, Math.floor((target.hp * (z ? bolt.zarytePercent : bolt.percent)) / 100));
+      selfDamage = Math.floor(hpNow / 10);
+    } else damage = hit ? (tick <= boostUntil ? max : playerHitDamage(rng, max)) : 0;
+    boostUntil = -1;
+    // Sanguinesti staff: 1 in 5 successful hits deal 8 more and heal half the damage dealt.
+    if (hit && w.id === SANGUINESTI_STAFF && style.style === 'magic' && rng.next() < SANG_PROC.chance) {
+      damage += SANG_PROC.extra;
+      heal = Math.floor(damage / 2);
+    }
+    // Splats as [damage, extra ticks]: claws land 2 + 2 over two ticks (recorded), the scythe's on one tick.
+    let splats: [number, number][] = [[damage, 0]];
+    if (special) splats = special.splats.map((s) => [s.damage, s.extraTicks]);
+    else if (claws) splats = claws.map((x, i) => [x, i < 2 ? 0 : 1]);
+    else if (w.extra.sweep && style.style === 'melee') {
+      splats.push(...sweepHits(rng, att, def, max, sweepCount(target.spawn.size)).map((x): [number, number] => [x, 0]));
+    }
+    const sweeps = !claws && w.extra.sweep && style.style === 'melee' ? sweepCount(target.spawn.size) : 1;
+    if (splats.length > 1 || special) damage = splats.reduce((s, [x]) => s + x, 0);
+    // Toxic Siphon heals half the rolled damage when the hit lands, even if the target has less hp [W Toxic_blowpipe].
+    const landHeal = spec?.heal && damage > 0 ? Math.floor(damage * spec.heal) : 0;
+    const d = areaDistance(playerArea(), npcArea(target));
+    const delay = spec?.fixedDelay ?? playerHitDelay(w.category, d) + 1 + (w.extra.hitDelayExtra ?? 0);
+    // A powered staff miss splashes like a spell: no hitsplat (see castOn).
+    const splash = style.style === 'magic' && !hit;
+    if (splash) splats = [];
+    splats.forEach(([x, extra], i) =>
+      npcHits.push({
+        npcIndex: target.index,
+        damage: x,
+        applyTick: tick + delay + extra,
+        source: PLAYER_REF,
+        style: special?.splats[i]?.style ?? spec?.hitStyle ?? style.style,
+        label: 'player',
+        ...(i === 0 && bolt && proc ? { spot: bolt.spot } : {}),
+        ...(i === 0 && spec?.drainDefence ? { drainDefence: spec.drainDefence } : {}),
+        ...(i === 0 && spec?.drainMagicDefence ? { drainMagicDefence: true } : {}),
+        ...(i === 0 && landHeal > 0 ? { healPlayer: landHeal } : {}),
+        ...(special?.splats[i]?.drainDefenceFlat ? { drainDefenceFlat: special.splats[i]!.drainDefenceFlat } : {}),
+        ...(special?.splats[i]?.drainByDamage ? { drainByDamage: true } : {}),
+      }),
+    );
+    // Chinchompas: every other npc in the 3x3 around the target rolls its own accuracy and damage.
+    if (w.extra.area && style.style === 'ranged') {
+      const live = npcs.filter((n) => !n.dead && !n.removed && n.spawn.attackable !== false);
+      for (const o of multiTargets(target, live)) {
+        const od = npcDefenceRoll({ ...o.spawn.combat, defence: o.defence }, 'ranged', undefined, rangedClass);
+        const dmg = rollAccuracy(rng, att, od) ? playerHitDamage(rng, max) : 0;
+        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'ranged', label: 'player' });
+      }
+    }
+    // Healing Blade: half the damage as hitpoints (min 10) and a quarter as prayer (min 5) on a hit, "rounded up
+    // in even intervals" [W Saradomin_godsword]: ceil, so a 21 heals 11.
+    if (spec?.restore && hit) {
+      const r = spec.restore;
+      heal = Math.max(heal, Math.max(r.minHp, Math.ceil(damage * r.hp - 1e-9)));
+      const pr = player.skills.prayer;
+      player.prayerPoints = Math.max(player.prayerPoints, Math.min(pr.base, player.prayerPoints + Math.max(r.minPrayer, Math.ceil(damage * r.prayer - 1e-9))));
+    }
+    if (selfDamage > 0) {
+      player.skills.hitpoints.current -= selfDamage;
+      log.hitsplats.push({ target: player.key, kind: 'damage', value: selfDamage, mine: true, startCycle: cycleBase() });
+    }
+    if (heal > 0) healPlayer(heal);
+    if (!spec?.instant) player.attackTimer = Math.max(1, spec?.speed ?? flow?.speed ?? w.speed + style.speedDelta);
+    // Bloodrager (dual macuahuitl + Blood Moon set): a 0..99 roll of 32 or less per landed hit, the lower of two
+    // when both land, makes the next attack a tick sooner [W Blood_Moon_armour].
+    if (w.extra.passive === 'macuahuitl' && (special?.landed ?? 0) > 0 && bloodMoonSet()) {
+      let r = rng.int(99);
+      if (special!.landed! > 1) r = Math.min(r, rng.int(99));
+      if (r <= 32) player.attackTimer = Math.max(1, player.attackTimer - 1);
+    }
+    if (w.extra.passive === 'soulreaper') {
+      player.soulStacks = spec?.soulStacks ? 0 : Math.min(SOUL_STACKS_MAX, stacks + 1);
+      player.soulTick = tick;
+    }
+    if (spec?.zoryaFlow && hit) {
+      player.zoryaFlow += ZORYA_FLOW.attacks;
+      player.zoryaUntil = tick + ZORYA_FLOW.ticks;
+    }
+    // The ascension crossbows alternate hands on every shot (wiki trivia, Mod Hend 17 October 2026).
+    const seq = w.extra.altSeq !== undefined && (altHand = !altHand) ? w.extra.altSeq : attackSeqFor(w.extra, player.styleIndex);
+    player.actionSeq = spec?.anim ? { seqId: spec.anim.seq, startCycle: cycleBase() + spec.anim.delay } : { seqId: seq, startCycle: cycleBase() };
+    player.facing = refOf(target);
+    player.predictedHit = damage;
+    if (spec?.sounds) for (const s of spec.sounds) sound(s.id, s.delay);
+    else sound(w.extra.attackSound.id, w.extra.attackSound.delay);
+    if (spec?.gfx) player.spotAnims.push({ spotAnimId: spec.gfx.id, height: spec.gfx.height, startCycle: cycleBase() + spec.gfx.delay });
+    if (spec?.targetGfx) target.spotAnims.push({ spotAnimId: spec.targetGfx.id, height: spec.targetGfx.height, startCycle: cycleBase() });
+    const fired = spec?.shot ?? shotFor(w.extra, ammoId);
+    const shot = splash && fired ? { ...fired, impact: { id: SPLASH.spot, height: SPLASH.height } } : fired;
+    fireShot(shot, target, d);
+    if (shot && splash) log.sounds.push({ soundId: SPLASH.sound, startCycle: cycleBase() + flightEnd(shot.flight, d), loops: 1, tile: target.tile, range: 10 });
+    else if (shot && w.extra.impactSound !== undefined) {
+      log.sounds.push({ soundId: w.extra.impactSound, startCycle: cycleBase() + flightEnd(shot.flight, d), loops: 1, tile: target.tile, range: 10 });
+    }
+    const p = hitChance(att, def);
+    const expected = special ? special.expected : claws ? clawExpected(p, max) : sweepExpected(p, max, sweeps);
+    events.push({ kind: 'attack', tick, source: PLAYER_REF, target: refOf(target), style: style.style, maxHit: max, expected });
+    giveXp(style.style, style.stance, damage);
+    run?.instance.onPlayerAttack?.(target, ctx);
+    return true;
+  }
+
+  /**
+   * One combat spell cast (manual or autocast): runes, then per target an accuracy roll against Magic defence,
+   * the impact or splash at the projectile's end, freeze on the cast tick (npcs freeze on the
+   * cast, players on landing; UNVERIFIED), and the hit 2 + floor((1 + d) / 3) ticks after the cast, every target at the
+   * primary's delay (engine.md 6).
+   */
+  function castOn(target: NpcInternal, spell: CombatSpell): boolean {
+    const manual = player.castSpell !== null;
+    const row = spellRow(spell.id);
+    const supply = runeSupply(player.equipment, player.inventory, player.runePouch);
+    const why = row ? castProblem(row, player.skills.magic.current, supply, player.equipment) : 'You can not cast that spell.';
+    if (why || !row) {
+      ctx.message(why ?? '');
+      clearInteraction();
+      return false;
+    }
+    payRunes(row, supply, player.inventory, player.runePouch);
+    const it = items();
+    const w = weaponOf(player, it);
+    const worn = wornBonuses(player, it);
+    const defensive = !manual && player.autocast?.defensive === true;
+    const attacker: Attacker = {
+      levels: levels(), prayers: player.prayers, bonuses: worn, style: defensive ? SPELL_STYLE_DEFENSIVE : SPELL_STYLE,
+      voidSet: voidSet(player), gearAccuracy: 1, gearDamage: 1,
+    };
+    const eliteVoid = attacker.voidSet === 'elite_magic' ? 5 : 0;
+    const max = magicMaxHit(spellBaseMax(spell, player.skills.magic.current), worn.magicDamage, eliteVoid + magicDamagePercent(player.prayers));
+    const baseAtt = playerAttackRoll(attacker);
+    const d = areaDistance(playerArea(), npcArea(target));
+    const delay = playerHitDelay('staff', d) + 1;
+    const land = flightEnd(FLIGHT.staff, d);
+    const live = npcs.filter((n) => !n.dead && !n.removed && n.spawn.attackable !== false);
+    const targets = spell.effect?.multi ? [target, ...multiTargets(target, live)] : [target];
+    const freeze = freezeTicks(spell, w.id);
+    const heal = healShare(spell, w.id);
+    const drain = drainShare(spell, w.id);
+    const poison = poisonSeverity(spell, w.id);
+    let primary = 0;
+    let expected = 0;
+    for (const t of targets) {
+      const freezable = t.spawn.freezable ?? t.spawn.boss !== true;
+      const frozen = tick <= t.frozenUntil;
+      const att = Math.floor(baseAtt * accuracyFactor(spell, w.id, freezable, frozen));
+      const def = npcDefenceRoll(combatNow(t), 'magic');
+      const hit = rollAccuracy(rng, att, def);
+      const dmg = hit ? (t === target && tick <= boostUntil ? max : playerHitDamage(rng, max)) : 0;
+      expected += hitChance(att, def) * meanHit(max);
+      if (t === target) primary = dmg;
+      const at = cycleBase() + land;
+      if (!hit) {
+        // A splash: the cloud and its sound, no hitsplat.
+        t.spotAnims.push({ spotAnimId: SPLASH.spot, height: SPLASH.height, startCycle: at });
+        log.sounds.push({ soundId: SPLASH.sound, startCycle: at, loops: 1, tile: t.tile, range: 10 });
+        continue;
+      }
+      // Smoke: no roll on a poison-immune npc [W Smoke_Barrage update history].
+      const poisons = poison > 0 && dmg > 0 && !poisonImmune(t) && rng.int(SMOKE_POISON_CHANCE - 1) === 0;
+      npcHits.push({
+        npcIndex: t.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'magic', label: 'player',
+        ...(heal > 0 ? { healShare: heal } : {}), ...(drain > 0 ? { drainAttack: drain } : {}), ...(poisons ? { poison } : {}),
+      });
+      t.spotAnims.push({ spotAnimId: spell.impact.id, height: spell.impact.height, startCycle: at });
+      if (spell.impactSound !== undefined) log.sounds.push({ soundId: spell.impactSound, startCycle: at, loops: 1, tile: t.tile, range: 10 });
+      if (freeze > 0 && freezable && !frozen && tick > t.freezeImmuneUntil) {
+        t.frozenUntil = tick + freeze;
+        t.freezeImmuneUntil = t.frozenUntil + FREEZE_IMMUNITY;
+      }
+      const xp = spellDamageXp(dmg, defensive);
+      addXpTenths('magic', xp.magic);
+      addXpTenths('defence', xp.defence);
+      addXpTenths('hitpoints', xp.hitpoints);
+    }
+    boostUntil = -1;
+    addXpTenths('magic', spell.xpTenths);
+    player.attackTimer = SPELL_ATTACK_SPEED;
+    player.actionSeq = { seqId: spell.seq, startCycle: cycleBase() };
+    if (spell.castGfx) player.spotAnims.push({ spotAnimId: spell.castGfx.id, height: spell.castGfx.height, startCycle: cycleBase() });
+    sound(spell.castSound);
+    const p = spell.projectile;
+    if (p) {
+      log.projectiles.push({
+        id: log.nextId++, spotAnimId: p.id,
+        source: p.fall ? target.key : player.key, sourceTile: p.fall ? target.tile : player.tile,
+        target: target.key, targetTile: target.tile,
+        startCycle: cycleBase() + FLIGHT.staff.start, endCycle: cycleBase() + land,
+        startHeight: p.startHeight, endHeight: p.endHeight, slope: FLIGHT.staff.slope, progress: p.fall ? 0 : FLIGHT.staff.progress,
+      });
+    }
+    player.predictedHit = primary;
+    events.push({ kind: 'attack', tick, source: PLAYER_REF, target: refOf(target), style: 'magic', maxHit: max, expected });
+    // A manual cast is one cast: with no autocast the player stops attacking, still facing the target.
+    if (manual) {
+      player.castSpell = null;
+      const w2 = weaponOf(player, it);
+      if (!player.autocast || !canAutocast(player.autocast, w2.id, w2.category, player.spellbook)) clearInteraction();
+    }
+    player.facing = refOf(target);
+    run?.instance.onPlayerAttack?.(target, ctx, spell.id);
+    return true;
+  }
+
+  /** Heals up to the Hitpoints level, never lowering an overheal. */
+  function healPlayer(amount: number): void {
+    const hp = player.skills.hitpoints;
+    hp.current = Math.max(hp.current, Math.min(hp.base, hp.current + amount));
+  }
+
+  function specCostOf(weaponId: number | undefined): number {
+    return weaponId !== undefined ? items().combat(weaponId)?.weapon?.specCost ?? 0 : 0;
+  }
+
+  /** An npc's combat numbers now: drained Defence, and the magic defence bonus less Soul Rend (a positive bonus floors at 0). */
+  function combatNow(n: NpcInternal): NpcCombat {
+    const c = n.spawn.combat;
+    const m = c.defenceBonus.magic;
+    const magic = m > 0 ? Math.max(0, m - n.magicDefenceDrain) : m;
+    return { ...c, defence: n.defence, ...(magic !== m ? { defenceBonus: { ...c.defenceBonus, magic } } : {}) };
+  }
+
+  /** Blood Moon helm, chestplate and tassets all worn (any charge state) [W Blood_Moon_armour]. */
+  function bloodMoonSet(): boolean {
+    const n = (s: EquipSlot): string => (player.equipment[s] ? itemName(player.equipment[s]!.id) ?? '' : '');
+    return /^Blood Moon helm/i.test(n('head')) && /^Blood Moon chestplate/i.test(n('body')) && /^Blood Moon tassets/i.test(n('legs'));
+  }
+
+  /** Staff of the Dead family worn (Power of Death holds only while one is). */
+  function powerOfDeathStaff(): boolean {
+    return weaponOf(player, items()).extra.spec?.meleeShield === true;
+  }
+
+  /** The player's projectile, launch gfx and impact gfx for one attack (recorded wire shapes). */
+  function fireShot(shot: Shot | null, target: NpcInternal, d: number): void {
+    if (!shot) return;
+    const end = flightEnd(shot.flight, d);
+    if (shot.launch) player.spotAnims.push({ spotAnimId: shot.launch.id, height: shot.launch.height, startCycle: cycleBase() });
+    log.projectiles.push({
+      id: log.nextId++,
+      spotAnimId: shot.projectile,
+      source: player.key,
+      sourceTile: player.tile,
+      target: target.key,
+      targetTile: target.tile,
+      startCycle: cycleBase() + shot.flight.start,
+      endCycle: cycleBase() + end,
+      startHeight: shot.flight.startHeight,
+      endHeight: shot.flight.endHeight,
+      slope: shot.flight.slope,
+      progress: shot.flight.progress,
+    });
+    if (shot.impact) target.spotAnims.push({ spotAnimId: shot.impact.id, height: shot.impact.height, startCycle: cycleBase() + end });
+  }
+
+  /** Combat xp per damage, in tenths (wiki Combat: 4 per damage, 1.33 hitpoints, split styles). */
+  function giveXp(style: string, stance: string, damage: number): void {
+    if (damage <= 0) return;
+    addXpTenths('hitpoints', (40 * damage) / 3);
+    if (style === 'ranged') {
+      if (stance === 'longrange') {
+        addXpTenths('ranged', 20 * damage);
+        addXpTenths('defence', 20 * damage);
+      } else addXpTenths('ranged', 40 * damage);
+    } else if (style === 'magic') {
+      if (stance === 'longrange') {
+        addXpTenths('magic', 15 * damage);
+        addXpTenths('defence', 10 * damage);
+      } else addXpTenths('magic', 20 * damage);
+    } else {
+      const skill: Skill = stance === 'aggressive' ? 'strength' : stance === 'defensive' ? 'defence' : 'attack';
+      if (stance === 'controlled') {
+        for (const s of ['attack', 'strength', 'defence'] as const) addXpTenths(s, (40 * damage) / 3);
+      } else addXpTenths(skill, 40 * damage);
+    }
+  }
+
+  // ---- packets ----
+
+  /** The player's own move or attack click stops a home teleport cast and its animation. */
+  function cancelHomeTele(): void {
+    if (player.homeTele === null) return;
+    player.homeTele = null;
+    if (player.actionSeq && HOME_TELE_SEQS.includes(player.actionSeq.seqId)) player.actionSeq = null;
+  }
+
+  /**
+   * A spell with no target: a Greater thrall or Death Charge (src/engine/thrall.ts). Combat goes on; the
+   * refusal texts are UNVERIFIED against a recording.
+   */
+  function castSelf(spellId: number): string | null {
+    const row = spellRow(spellId);
+    const kind = THRALLS.get(spellId);
+    if (!row || player.spellbook !== 'arceuus' || (!kind && spellId !== DEATH_CHARGE)) return 'not a spell the sim casts';
+    const supply = runeSupply(player.equipment, player.inventory, player.runePouch);
+    const why = castProblem(row, player.skills.magic.current, supply, player.equipment);
+    if (why) return say(why);
+    if (kind) {
+      if (tick < player.thrallReadyTick) return say('You can only cast resurrection spells every 10 seconds.');
+      const book = player.equipment.shield?.id === BOOK_OF_THE_DEAD || player.inventory.some((s) => s?.id === BOOK_OF_THE_DEAD);
+      if (!book) return say('You must have a Book of the Dead in your possession to use this spell.');
+      if (player.prayerPoints < THRALL_PRAYER) return say("You don't have enough Prayer points to cast that spell.");
+      payRunes(row, supply, player.inventory, player.runePouch);
+      player.prayerPoints -= THRALL_PRAYER;
+      addXpTenths('magic', THRALL_XP_TENTHS);
+      dismissThrall(true);
+      const dirs = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]] as const;
+      const [dx, dy] = dirs[rng.int(dirs.length - 1)]!;
+      const def = run?.assets.npc(kind.npcId);
+      const npc = ctx.spawnNpc({
+        npcId: kind.npcId, name: 'Thrall', combatLevel: 0, tile: { x: player.tile.x + dx, y: player.tile.y + dy, plane: player.tile.plane },
+        size: 1, standSeq: def?.standSeq ?? -1, walkSeq: def?.walkSeq ?? -1, orientation: player.orientation, combat: THRALL_COMBAT, attackable: false, blocksNpcs: false,
+      }) as NpcInternal;
+      npc.actionSeq = { seqId: kind.spawnSeq, startCycle: cycleBase() };
+      npc.spotAnims.push({ spotAnimId: kind.spawnGfx, height: 0, startCycle: cycleBase() });
+      player.thrall = { npcIndex: npc.index, spell: spellId, until: tick + thrallTicks(player.skills.magic.current), nextAttack: tick + THRALL_FIRST_ATTACK, sayTick: tick + 3 };
+      player.thrallReadyTick = tick + THRALL_COOLDOWN;
+      player.spotAnims.push({ spotAnimId: kind.castGfx, height: 0, startCycle: cycleBase() });
+    } else {
+      if (tick < player.deathChargeReadyTick) return say('You can only cast Death Charge every 60 seconds.');
+      payRunes(row, supply, player.inventory, player.runePouch);
+      addXpTenths('magic', DEATH_CHARGE_XP_TENTHS);
+      player.deathChargeUntil = tick + DEATH_CHARGE_TICKS;
+      player.deathChargeReadyTick = tick + DEATH_CHARGE_TICKS;
+    }
+    player.actionSeq = { seqId: THRALL_CAST_SEQ, startCycle: cycleBase() };
+    return null;
+  }
+
+  function say(text: string): string {
+    ctx.message(text);
+    return text;
+  }
+
+  /** The thrall goes back to the grave (recast, time up, player death). */
+  function dismissThrall(message: boolean): void {
+    const t = player.thrall;
+    if (!t) return;
+    player.thrall = null;
+    const n = findNpc(t.npcIndex);
+    if (n) ctx.despawnNpc(n);
+    if (message) ctx.message(`<col=ef1020>Your ${THRALLS.get(t.spell)!.name} returns to the grave.</col>`);
+  }
+
+  /**
+   * The thrall's turn in the npc phase: follow the player, or attack the player's target every 4 ticks from
+   * range (ghost and skeleton 6, zombie beside it), 0..3 always hitting [W Thrall 15384891].
+   */
+  function thrallTurn(n: NpcInternal): void {
+    const t = player.thrall!;
+    const kind = THRALLS.get(t.spell)!;
+    if (tick >= t.until || player.dead) return dismissThrall(tick >= t.until);
+    if (tick === t.sayTick) ctx.message(`<col=ef1020>You resurrect a ${kind.name}.</col>`);
+    const target = player.interaction ? findNpc(player.interaction.npcIndex) : undefined;
+    if (!target || target.dead || target.spawn.attackable === false) {
+      ctx.face(n, null);
+      if (areaDistance(npcArea(n), playerArea()) > 1) ctx.stepToward(n, player.tile);
+      return;
+    }
+    const d = areaDistance(npcArea(n), npcArea(target));
+    const inRange = kind.range === 1 ? inMeleeDistance(npcArea(n), npcArea(target)) : d <= kind.range;
+    if (!inRange) {
+      ctx.stepToward(n, target.tile);
+      return;
+    }
+    ctx.face(n, refOf(target));
+    if (tick < t.nextAttack) return;
+    t.nextAttack = tick + THRALL_ATTACK_SPEED;
+    n.actionSeq = { seqId: kind.attackSeq, startCycle: cycleBase() };
+    if (kind.projectile) {
+      log.projectiles.push({
+        id: log.nextId++, spotAnimId: kind.projectile.id, source: n.key, sourceTile: n.tile, target: target.key, targetTile: target.tile,
+        startCycle: cycleBase() + kind.projectile.start, endCycle: cycleBase() + thrallFlightEnd(kind, d),
+        startHeight: kind.projectile.startHeight, endHeight: kind.projectile.endHeight, slope: 15, progress: 0,
+      });
+    }
+    const damage = THRALL_IMMUNE.has(target.spawn.npcId) ? 0 : rng.int(THRALL_MAX_HIT);
+    npcHits.push({ npcIndex: target.index, damage, applyTick: tick + thrallHitDelay(kind, d), source: PLAYER_REF, style: kind.style, label: 'thrall' });
+  }
+
+  function applyPacket(p: InputPacket, isLastMove: boolean): string | null {
+    if (player.dead) return 'player is dead';
+    if ((p.kind === 'walk' || p.kind === 'opnpc' || p.kind === 'cast') && player.stunned && tick <= player.heldUntil) return 'stunned';
+    switch (p.kind) {
+      case 'spell':
+        return castSelf(p.spell);
+      case 'hometele': {
+        if (player.homeTele !== null) return 'already casting the home teleport';
+        clearInteraction();
+        player.route = [];
+        player.destination = null;
+        player.homeTele = tick;
+        return null;
+      }
+      case 'walk': {
+        if (!isLastMove) return 'superseded by a later move or attack click this tick';
+        cancelHomeTele();
+        clearInteraction();
+        const r = findPath(collision, player.tile, { kind: 'tile', x: p.x, y: p.y });
+        if (!r.found) {
+          player.route = [];
+          player.destination = null;
+          return 'no path';
+        }
+        player.route = r.checkpoints;
+        player.routeRun = player.running !== p.ctrl;
+        player.destination = r.checkpoints[r.checkpoints.length - 1] ?? null;
+        return null;
+      }
+      case 'opnpc': {
+        if (!isLastMove) return 'superseded by a later move or attack click this tick';
+        const npc = findNpc(p.index);
+        if (!npc || npc.dead) return 'no such npc';
+        if (npc.spawn.attackable === false) return 'npc cannot be attacked';
+        cancelHomeTele();
+        // Re-clicking the npc being attacked keeps the timer and the path (engine.md 3.3).
+        if (player.interaction?.npcIndex !== npc.index) {
+          clearInteraction();
+          player.route = [];
+        }
+        player.interaction = { npcIndex: npc.index, op: p.op };
+        player.castSpell = null;
+        player.destination = null;
+        player.facing = refOf(npc);
+        return null;
+      }
+      case 'cast': {
+        if (!isLastMove) return 'superseded by a later move or attack click this tick';
+        const spell = COMBAT_SPELLS.get(p.spell);
+        if (!spell || spell.book !== player.spellbook) return 'not a combat spell of this spellbook';
+        const npc = findNpc(p.index);
+        if (!npc || npc.dead) return 'no such npc';
+        if (npc.spawn.attackable === false) return 'npc cannot be attacked';
+        cancelHomeTele();
+        if (player.interaction?.npcIndex !== npc.index) {
+          clearInteraction();
+          player.route = [];
+        }
+        player.interaction = { npcIndex: npc.index, op: 2 };
+        player.castSpell = p.spell;
+        player.destination = null;
+        player.facing = refOf(npc);
+        return null;
+      }
+      case 'autocast': {
+        if (p.spell === null) {
+          player.autocast = null;
+          return null;
+        }
+        const w = weaponOf(player, items());
+        const a = { spell: p.spell, defensive: p.defensive };
+        if (!canAutocast(a, w.id, w.category, player.spellbook)) return 'this weapon cannot autocast that spell';
+        player.autocast = a;
+        return null;
+      }
+      case 'prayer':
+        return togglePrayer(p.prayer);
+      case 'quickprayer': {
+        if (player.quickPrayers.length === 0) {
+          ctx.message("You haven't selected any quick-prayers.");
+          return 'no quick prayers selected';
+        }
+        if (player.quickPrayersOn) {
+          // Live: the orb switches every prayer off, not only the quick ones (UNVERIFIED).
+          if (player.prayers.size > 0) sound(SOUND_PRAYER_OFF);
+          player.prayers = new Set();
+          player.activatedThisTick.clear();
+          player.quickPrayersOn = false;
+          return null;
+        }
+        if (player.prayerPoints <= 0) {
+          ctx.message('You have run out of prayer points, you can recharge at an altar.');
+          sound(SOUND_PRAYER_OUT);
+          return 'no prayer points';
+        }
+        for (const q of player.quickPrayers) if (canUsePrayer(q) && !prayerDisabled(q)) turnOn(q);
+        player.quickPrayersOn = true;
+        return null;
+      }
+      case 'inv':
+        return invOp(p.slot, p.obj, p.op);
+      case 'invswap': {
+        const inv = player.inventory;
+        if (p.from < 0 || p.to < 0 || p.from >= INVENTORY_SIZE || p.to >= INVENTORY_SIZE) return 'bad slot';
+        [inv[p.from], inv[p.to]] = [inv[p.to] ?? null, inv[p.from] ?? null];
+        return null;
+      }
+      case 'unequip': {
+        const it = player.equipment[p.slot];
+        if (!it) return 'nothing worn there';
+        const free = player.inventory.findIndex((s) => s === null);
+        if (free < 0) {
+          ctx.message("You don't have enough free space to do that.");
+          return 'not enough inventory space';
+        }
+        player.inventory[free] = it;
+        delete player.equipment[p.slot];
+        if (p.slot === 'weapon') player.specArmed = false;
+        return null;
+      }
+      case 'spec': {
+        if (player.specArmed) {
+          player.specArmed = false;
+          return null;
+        }
+        const w = weaponOf(player, items());
+        if (!w.extra.spec) return 'this weapon has no special attack in the sim';
+        if (player.specEnergy < specCostOf(w.id) * 10) {
+          ctx.message('You do not have enough power left.');
+          return 'not enough special attack energy';
+        }
+        // Power of Death needs no target: it fires on the click.
+        const s = w.extra.spec;
+        if (s.meleeShield) {
+          player.specEnergy -= specCostOf(w.id) * 10;
+          player.meleeShieldUntil = tick + POWER_OF_DEATH_TICKS;
+          if (s.anim) player.actionSeq = { seqId: s.anim.seq, startCycle: cycleBase() + s.anim.delay };
+          if (s.gfx) player.spotAnims.push({ spotAnimId: s.gfx.id, height: s.gfx.height, startCycle: cycleBase() + s.gfx.delay });
+          for (const x of s.sounds ?? []) sound(x.id, x.delay);
+          ctx.message(POWER_OF_DEATH_MESSAGE);
+          return null;
+        }
+        player.specArmed = true;
+        return null;
+      }
+      case 'run': {
+        if (!player.running && player.runEnergy < 100) return 'not enough run energy';
+        player.running = !player.running;
+        player.routeRun = player.running;
+        return null;
+      }
+      case 'combat': {
+        if (p.styleIndex !== undefined) {
+          const w = weaponOf(player, items());
+          if (p.styleIndex < 0 || p.styleIndex >= w.styles.length) return 'no such style';
+          player.styleIndex = p.styleIndex;
+          // A style button replaces the autocast (one selection on the combat tab).
+          player.autocast = null;
+        }
+        if (p.autoRetaliate !== undefined) player.autoRetaliate = p.autoRetaliate;
+        return null;
+      }
+    }
+  }
+
+  function canUsePrayer(prayer: Prayer): boolean {
+    if (player.skills.prayer.base < PRAYER_INFO[prayer].level) return false;
+    if ((prayer === 'deadeye' || prayer === 'mystic_vigour') && !player.unlocks.deadeyeMysticVigour) return false;
+    return true;
+  }
+
+  /** The refusal message while an encounter keeps this prayer off, else null. */
+  function prayerDisabled(prayer: Prayer): string | null {
+    const d = disabledPrayers.get(prayer);
+    return d && tick <= d.until ? d.message : null;
+  }
+
+  function turnOn(prayer: Prayer): void {
+    const before = player.prayers;
+    player.prayers = activate(before, prayer);
+    if (!before.has(prayer)) player.activatedThisTick.add(prayer);
+  }
+
+  function togglePrayer(prayer: Prayer): string | null {
+    if (player.prayers.has(prayer)) {
+      player.prayers.delete(prayer);
+      player.activatedThisTick.delete(prayer);
+      sound(SOUND_PRAYER_OFF);
+      return null;
+    }
+    if (!canUsePrayer(prayer)) return 'prayer level or unlock missing';
+    if (player.prayerPoints <= 0) return 'no prayer points';
+    const off = prayerDisabled(prayer);
+    if (off) {
+      ctx.message(off);
+      return 'prayer disabled by the encounter';
+    }
+    turnOn(prayer);
+    sound(PRAYER_SOUND[prayer]);
+    return null;
+  }
+
+  function invOp(slot: number, obj: number, op: number): string | null {
+    const it = player.inventory[slot];
+    if (!it || it.id !== obj) return 'item no longer in that slot';
+    if (op === OP_DROP) {
+      player.inventory[slot] = null;
+      return null;
+    }
+    const tables = items();
+    const food = tables.consumable(obj);
+    if (food) {
+      const why = consume(player, food);
+      if (why) return why;
+      if (hpCap !== null) player.skills.hitpoints.current = Math.min(player.skills.hitpoints.current, hpCap);
+      player.inventory[slot] = food.next >= 0 ? { id: food.next, qty: 1 } : null;
+      player.actionSeq = { seqId: SEQ_EAT, startCycle: cycleBase() };
+      sound(food.kind === 'potion' ? SOUND_DRINK : SOUND_EAT);
+      return null;
+    }
+    const stats = tables.combat(obj);
+    if (stats) return equip(slot, it, stats.slot, stats.twoHanded);
+    return 'nothing interesting happens';
+  }
+
+  function equip(slot: number, it: { id: number; qty: number }, target: EquipSlot, twoHanded: boolean): string | null {
+    const e = player.equipment;
+    const tables = items();
+    if (target === 'ammo' && e.ammo?.id === it.id) {
+      e.ammo = { id: it.id, qty: e.ammo.qty + it.qty };
+      player.inventory[slot] = null;
+      return null;
+    }
+    const off: EquipSlot[] = [target];
+    if (twoHanded && e.shield) off.push('shield');
+    if (target === 'shield' && e.weapon && tables.combat(e.weapon.id)?.twoHanded) off.push('weapon');
+    const removed = off.map((s) => e[s]).filter((x): x is { id: number; qty: number } => !!x);
+    const free = player.inventory.filter((s, i) => s === null && i !== slot).length + 1;
+    if (removed.length > free) {
+      // Text for a 2h over weapon + shield with a full inventory (UNVERIFIED).
+      ctx.message("You don't have enough free inventory space to do that.");
+      return 'not enough inventory space';
+    }
+    player.inventory[slot] = null;
+    for (const s of off) delete e[s];
+    e[target] = { ...it };
+    for (const r of removed) {
+      const at = player.inventory[slot] === null ? slot : player.inventory.findIndex((x) => x === null);
+      player.inventory[at] = r;
+    }
+    if (target === 'weapon' || off.includes('weapon')) player.specArmed = false;
+    if (target === 'weapon') {
+      const w = weaponOf(player, tables);
+      player.styleIndex = Math.min(player.styleIndex, w.styles.length - 1);
+    }
+    return null;
+  }
+
+  // ---- hits ----
+
+  function resolvePlayerHits(): void {
+    playerHits = playerHits.filter((h) => h.resolved || h.spec.prayerTick > tick || !h.cancelIf?.());
+    for (const h of playerHits) {
+      if (h.resolved || h.spec.prayerTick > tick) continue;
+      h.resolved = true;
+      const prot = protectionFor(h.spec.style);
+      let range = { min: h.spec.minHit ?? 0, max: h.spec.maxHit };
+      if (h.spec.blockedByPrayer && prot && player.prayers.has(prot)) {
+        h.prayed = prot;
+        if (!h.spec.prayed) {
+          h.damage = 0;
+          continue;
+        }
+        range = { min: h.spec.prayed.minHit, max: h.spec.prayed.maxHit };
+      }
+      let hit = true;
+      if (h.spec.accuracy === 'roll' && h.combat) hit = rollAccuracy(rng, attackRollOf(h.combat, h.spec), defenceRollOf(h.spec));
+      let dmg = hit ? rollRange(range.min, range.max) : 0;
+      if (h.spec.capped) dmg = Math.min(dmg, player.skills.hitpoints.current);
+      h.damage = dmg;
+    }
+    const due = playerHits.filter((h) => h.resolved && h.spec.applyTick <= tick);
+    playerHits = playerHits.filter((h) => !(h.resolved && h.spec.applyTick <= tick));
+    for (const h of due) {
+      if (player.dead) break;
+      const hp = player.skills.hitpoints;
+      // Power of Death: melee halved (floor, UNVERIFIED rounding) while the staff is worn; damage taken without it ends the effect.
+      let taken = h.damage;
+      if (tick <= player.meleeShieldUntil && taken > 0) {
+        if (!powerOfDeathStaff()) player.meleeShieldUntil = -1;
+        else if (h.spec.style === 'melee') taken = Math.floor(taken / 2);
+      }
+      const dmg = Math.min(taken, hp.current);
+      hp.current -= dmg;
+      log.hitsplats.push({ target: player.key, kind: dmg > 0 ? h.spec.splat ?? 'damage' : 'block', value: dmg, mine: true, startCycle: cycleBase() });
+      sound(dmg > 0 ? SOUNDS_HIT[cosmetic.int(SOUNDS_HIT.length - 1)]! : SOUND_BLOCKED, HIT_SOUND_DELAY);
+      if (hp.current > 0) playBlock();
+      player.healthUntil = cycleBase() + HEALTH_BAR_CYCLES;
+      events.push({ kind: 'hit', tick, source: h.spec.source, target: PLAYER_REF, style: h.spec.style, damage: dmg, prayed: h.prayed, label: h.spec.label });
+      if (hp.current <= 0 && !avertDeath()) die();
+      else if (player.autoRetaliate && player.homeTele === null && !player.interaction && player.route.length === 0 && h.spec.source.kind === 'npc') {
+        const src = findNpc(h.spec.source.index);
+        if (src && !src.dead && src.spawn.attackable !== false) player.interaction = { npcIndex: src.index, op: 2 };
+      }
+      run?.instance.onPlayerHit?.(dmg, h.spec.label, ctx);
+    }
+  }
+
+  function applyNpcHits(npc: NpcInternal): void {
+    const due = npcHits.filter((h) => h.npcIndex === npc.index && h.applyTick <= tick);
+    if (due.length === 0) return;
+    npcHits = npcHits.filter((h) => !due.includes(h));
+    for (const h of due) {
+      if (npc.dead || npc.removed) return;
+      const dealt = landOnNpc(npc, h.damage, h.source, h.style, h.label, h.spot, true);
+      if (h.drainDefence && h.damage > 0) npc.defence = drainedDefence(npc.defence, h.drainDefence, npc.spawn.combat.defenceFloor);
+      if (h.drainMagicDefence && dealt > 0) npc.magicDefenceDrain += dealt;
+      const flat = h.damage > 0 ? (h.drainDefenceFlat ?? 0) + (h.drainByDamage ? h.damage : 0) : 0;
+      if (flat > 0) npc.defence = Math.max(Math.min(npc.defence, npc.spawn.combat.defenceFloor ?? 0), npc.defence - flat);
+      if (h.healPlayer) healPlayer(h.healPlayer);
+      // Blood spells heal from the rolled damage, even past the target's hp [W Blood_Barrage].
+      if (h.healShare) healPlayer(Math.floor(h.damage * h.healShare + 1e-9));
+      if (h.drainAttack && !npc.attackDrained) {
+        npc.attack -= Math.floor(npc.attack * h.drainAttack + 1e-9);
+        npc.attackDrained = true;
+      }
+      if (h.poison && dealt > 0) poisonNpc(npc, h.poison);
+    }
+  }
+
+  const poisonImmune = (npc: NpcInternal): boolean => npcStats(npc.spawn.npcId)?.immunePoison === true;
+
+  /** Poison an npc: a weaker poison than the running one does nothing; a new poison procs 30 ticks on. */
+  function poisonNpc(npc: NpcInternal, severity: number): void {
+    if (poisonImmune(npc) || poisonDamage(npc.poisonSeverity) > poisonDamage(severity)) return;
+    if (npc.poisonSeverity <= 0) npc.poisonNextTick = tick + POISON_INTERVAL;
+    npc.poisonSeverity = severity;
+  }
+
+  /** A due poison proc: a green splat of floor((s + 4) / 5), then one less severity [W Poison 15385381]. */
+  function tickPoison(npc: NpcInternal): void {
+    if (npc.poisonSeverity <= 0 || tick < npc.poisonNextTick || npc.dead) return;
+    landOnNpc(npc, poisonDamage(npc.poisonSeverity), PLAYER_REF, 'typeless', 'poison', undefined, true, 'poison');
+    npc.poisonSeverity--;
+    npc.poisonNextTick = tick + POISON_INTERVAL;
+  }
+
+  /** One hit landing on an npc now: modifyIncoming, hp, splat, onHit, death. */
+  function landOnNpc(npc: NpcInternal, damage: number, source: ActorRef, style: HitSpec['style'], label: string, spot: number | undefined, modify: boolean, splat: 'damage' | 'poison' = 'damage'): number {
+    const controller = run?.instance.controller(npc);
+    const before = npc.hp;
+    const raw = modify && controller?.modifyIncoming ? controller.modifyIncoming(npc, { source, style, damage }, ctx) : damage;
+    const dmg = Math.max(0, Math.min(raw, npc.hp));
+    npc.hp -= dmg;
+    const mine = source.kind === 'player';
+    log.hitsplats.push({ target: npc.key, kind: dmg > 0 ? splat : 'block', value: dmg, mine, startCycle: cycleBase() });
+    if (spot !== undefined) npc.spotAnims.push({ spotAnimId: spot, height: 0, startCycle: cycleBase() });
+    npc.healthUntil = cycleBase() + HEALTH_BAR_CYCLES;
+    events.push({ kind: 'hit', tick, source, target: refOf(npc), style, damage: dmg, prayed: null, label });
+    controller?.onHit?.(npc, dmg, before, ctx, source);
+    if (npc.hp <= 0 && !npc.dead) {
+      npc.dead = true;
+      // Death Charge: the player's killing blow within its minute gives 15% spec once [W Death_Charge 15384888].
+      if (mine && tick <= player.deathChargeUntil) {
+        player.specEnergy = Math.min(1000, player.specEnergy + DEATH_CHARGE_ENERGY);
+        player.deathChargeUntil = -1;
+      }
+      // Death resets its face, keeping the angle (Jad, Zuk's Jad, Sol, Ocellus P4 recordings).
+      ctx.face(npc, null);
+      events.push({ kind: 'death', tick, actor: refOf(npc) });
+      if (player.interaction?.npcIndex === npc.index) clearInteraction();
+      controller?.onDeath?.(npc, ctx);
+    }
+    return dmg;
+  }
+
+  // ---- movement ----
+
+  /** One step along the route; false when blocked or done. */
+  function stepPlayer(): boolean {
+    const next = player.route[0];
+    if (!next) return false;
+    const step = naiveStep(collision, playerArea(), next.x, next.y);
+    if (!step) {
+      player.route = [];
+      player.destination = null;
+      return false;
+    }
+    player.tile = { x: player.tile.x + step[0], y: player.tile.y + step[1], plane: player.tile.plane };
+    player.steps.push(player.tile);
+    if (!player.facing) player.orientation = stepDirection(step[0], step[1], player.orientation);
+    if (player.tile.x === next.x && player.tile.y === next.y) player.route.shift();
+    return true;
+  }
+
+  function chase(target: NpcInternal): void {
+    const moved = player.chaseTile && (player.chaseTile.x !== target.tile.x || player.chaseTile.y !== target.tile.y);
+    if (player.route.length > 0 && !(moved && player.route.length <= 1)) return;
+    const r = findPath(collision, player.tile, { kind: 'area', area: npcArea(target) });
+    player.chaseTile = target.tile;
+    player.route = r.found ? r.checkpoints : [];
+    if (!r.found || (r.checkpoints.length === 0 && !r.reached)) {
+      if (!player.cantReachSaid) ctx.message("I can't reach that!");
+      player.cantReachSaid = true;
+    }
+  }
+
+  function playerCombatAndMove(): void {
+    let target = player.interaction ? findNpc(player.interaction.npcIndex) : undefined;
+    if (player.interaction && (!target || target.dead)) {
+      clearInteraction();
+      target = undefined;
+    }
+    let attacked = false;
+    // holdPlayer: rooted (web) = no steps; stunned (slam) = no attack either.
+    if (tick <= player.heldUntil) {
+      player.route = [];
+      player.destination = null;
+      if (player.stunned) target = undefined;
+    }
+    if (target) {
+      const why = ammoProblem();
+      if (why) {
+        ctx.message(why);
+        clearInteraction();
+        target = undefined;
+      }
+    }
+    if (target) {
+      if (canAttackFrom(target)) {
+        player.route = [];
+        attacked = tryAttack(target);
+      } else if (tick > player.heldUntil) chase(target);
+    }
+    const running = target ? player.running : player.routeRun;
+    const wantSteps = running && player.runEnergy > 0 ? 2 : 1;
+    let steps = 0;
+    while (steps < wantSteps && player.route.length > 0) {
+      if (target && canAttackFrom(target)) break;
+      if (!stepPlayer()) break;
+      steps++;
+    }
+    if (player.route.length === 0) player.destination = null;
+    if (steps > 0) player.moveMode = steps === 2 ? 'run' : 'walk';
+    if (target && !attacked && steps > 0 && canAttackFrom(target)) {
+      player.route = [];
+      tryAttack(target);
+    }
+    // Energy (engine.md 10): only 2-tile ticks drain, faster with carried weight.
+    const agility = player.skills.agility.current;
+    if (steps === 2) {
+      player.runEnergy = Math.max(0, player.runEnergy - runDrain(carriedWeight(), agility));
+      if (player.runEnergy === 0) {
+        player.running = false;
+        player.routeRun = false;
+      }
+    } else player.runEnergy = Math.min(MAX_RUN_ENERGY, player.runEnergy + runRegen(agility));
+  }
+
+  function endOfTickTimers(): void {
+    const bonus = wornBonuses(player, items()).prayer;
+    const d = drainTick(player.drainCounter, player.prayers, player.activatedThisTick, bonus);
+    player.drainCounter = d.counter;
+    player.prayerPoints = Math.max(0, player.prayerPoints - d.lost);
+    if (player.prayerPoints === 0 && player.prayers.size > 0) {
+      player.prayers = new Set();
+      player.quickPrayersOn = false;
+      sound(SOUND_PRAYER_OUT);
+      ctx.message('You have run out of prayer points, you can recharge at an altar.');
+    }
+    player.attackTimer = Math.max(0, player.attackTimer - 1);
+    player.foodTimer = Math.max(0, player.foodTimer - 1);
+    player.potionTimer = Math.max(0, player.potionTimer - 1);
+    player.comboTimer = Math.max(0, player.comboTimer - 1);
+    if (player.soulStacks > 0) {
+      const worn = weaponOf(player, items()).extra.passive === 'soulreaper';
+      if (tick - player.soulTick >= (worn ? SOUL_DECAY_WORN : SOUL_DECAY_OFF)) {
+        player.soulStacks--;
+        player.soulTick = tick;
+      }
+    }
+    if (++player.specTicks >= SPEC_TICKS) {
+      player.specTicks = 0;
+      player.specEnergy = Math.min(1000, player.specEnergy + 100);
+    }
+    if (++player.statTicks >= STAT_TICKS) {
+      player.statTicks = 0;
+      for (const k of Object.keys(player.skills) as Skill[]) {
+        if (k === 'prayer') continue;
+        const s = player.skills[k];
+        if (s.current < s.base) s.current++;
+        else if (s.current > s.base) s.current--;
+      }
+    }
+  }
+
+  // ---- tick ----
+
+  function runTick(packets: readonly InputPacket[]): TickReport {
+    tick++;
+    events = [];
+    // Tick 1 keeps what encounter.create() logged; start()'s snapshot may never have been drawn.
+    if (tick > 1) log = { ...log, hitsplats: [], sounds: [], chat: [] };
+    // Chat already shown from the start snapshot (the countdown draws it) must not repeat on tick 1.
+    else if (startSeen) log = { ...log, chat: [] };
+    const cb = cycleBase();
+    // Keep projectiles until they land and anims for a few ticks; the renderer ends seqs by their length.
+    log.projectiles = log.projectiles.filter((p) => p.endCycle >= cb);
+    log.mapAnims = log.mapAnims.filter((m) => m.startCycle >= cb - KEEP_CYCLES);
+    for (const a of [player, ...npcs]) {
+      a.prevTile = a.tile;
+      a.moveMode = 'none';
+      a.steps = [];
+      a.spotAnims = a.spotAnims.filter((s) => s.startCycle >= cb - KEEP_CYCLES);
+    }
+    player.activatedThisTick = new Set();
+    player.xpDrops = {};
+    player.predictedHit = null;
+    const applied: InputPacket[] = [];
+    const refused: { packet: InputPacket; reason: string }[] = [];
+
+    if (run) {
+      run.instance.onTickStart?.(ctx);
+      // 2. npcs in index order (a copy: controllers may spawn or despawn).
+      for (const npc of [...npcs]) {
+        if (npc.removed) continue;
+        tickPoison(npc);
+        applyNpcHits(npc);
+        if (npc.removed) continue;
+        if (player.thrall?.npcIndex === npc.index) thrallTurn(npc);
+        else run.instance.controller(npc)?.tick(npc, ctx);
+      }
+    }
+
+    // 3. player: packets in arrival order; only the last walk/opnpc sets the route or interaction.
+    let lastMove = -1;
+    packets.forEach((p, i) => {
+      if (p.kind === 'walk' || p.kind === 'opnpc' || p.kind === 'cast') lastMove = i;
+    });
+    packets.forEach((p, i) => {
+      if (!player.dead && run?.instance.onPacket?.(p, ctx)) {
+        applied.push(p);
+        return;
+      }
+      const why = applyPacket(p, i === lastMove);
+      if (why) refused.push({ packet: p, reason: why });
+      else applied.push(p);
+    });
+    resolvePlayerHits();
+    if (!player.dead) {
+      playerCombatAndMove();
+      endOfTickTimers();
+    }
+    let homeTeleport = false;
+    if (player.homeTele !== null && !player.dead) {
+      const step = homeTeleStep(tick - player.homeTele);
+      if (step.stage) {
+        player.actionSeq = { seqId: step.stage.seq, startCycle: cycleBase() };
+        if (step.stage.spot >= 0) player.spotAnims.push({ spotAnimId: step.stage.spot, height: 0, startCycle: cycleBase() });
+      }
+      if (step.done) {
+        player.homeTele = null;
+        homeTeleport = true;
+      }
+    }
+
+    status = player.dead ? 'lost' : run ? run.instance.status(ctx) : 'running';
+    snap = makeSnapshot();
+    return homeTeleport ? { tick, applied, refused, events, status, homeTeleport } : { tick, applied, refused, events, status };
+  }
+
+  return {
+    world,
+    start(s) {
+      tick = 0;
+      rng = createRng(s.seed);
+      cosmetic = createRng((s.seed ^ 0x5eed) >>> 0 || 1);
+      collision = layeredCollision(s.collision);
+      dynLocs = new Map();
+      removedLocs = new Set();
+      disabledPrayers = new Map();
+      boostUntil = -1;
+      startSeen = false;
+      hpCap = null;
+      rangeDelta = 0;
+      marks = [];
+      varbits = new Map();
+      bossBarExtra = null;
+      npcs = [];
+      nextNpcIndex = 0;
+      npcHits = [];
+      playerHits = [];
+      events = [];
+      log = emptyLog();
+      startOptions = s.options;
+      player = createPlayer(s.loadout, { x: collision.baseX + (collision.width >> 1), y: collision.baseY + (collision.height >> 1), plane: 0 });
+      if (s.options[SETUP_OPTION.prepot] === true) prepot(player.skills, player.inventory, (id) => s.items.consumable(id));
+      run = { encounter: s.encounter, instance: undefined as unknown as EncounterInstance, items: s.items, assets: s.assets };
+      run.instance = s.encounter.create(ctx);
+      // After create, so prayers the encounter disables stay off.
+      if (s.options[SETUP_OPTION.quickPrayers] === true && player.quickPrayers.length > 0) {
+        for (const q of player.quickPrayers) if (canUsePrayer(q) && !prayerDisabled(q)) turnOn(q);
+        player.quickPrayersOn = player.prayers.size > 0;
+      }
+      status = 'running';
+      snap = makeSnapshot();
+    },
+    runTick,
+    snapshot() {
+      if (tick === 0) startSeen = true;
+      return snap ?? makeSnapshot();
+    },
+    cameraTarget: () => run?.instance.cameraTarget?.() ?? null,
+  };
+};
+
+/** Overhead text shows for 150 client cycles (5 ticks). UNVERIFIED for npc say. */
+const OVERHEAD_TEXT_CYCLES = 5 * CYCLES_PER_TICK;
+const PROTECT_PRAYER = { melee: 'protect_from_melee', ranged: 'protect_from_missiles', magic: 'protect_from_magic' } as const;
+/** markTiles colours (our choice). */
+const MARK_DANGER = 'rgba(255, 40, 40, 0.9)';
+const MARK_SAFE = 'rgba(60, 220, 90, 0.9)';
+
+/** How long spotanims and mapanims stay in the snapshot after they start (the renderer ends them earlier). */
+const KEEP_CYCLES = 10 * CYCLES_PER_TICK;
+/** Soul stacks cap and decay: one stack 50 ticks after the last axe attack, then every 50; 20 with the axe off [W Soulreaper_axe]. */
+const SOUL_STACKS_MAX = 5;
+const SOUL_DECAY_WORN = 50;
+const SOUL_DECAY_OFF = 20;
+/** Power of Death lasts one minute [W Staff_of_the_Dead]. */
+const POWER_OF_DEATH_TICKS = 100;
+const POWER_OF_DEATH_MESSAGE = '<col=00ff00>Spirits of deceased evildoers offer you their protection.</col>';
+
+function emptyLog(): SnapshotLog {
+  return { nextId: 1, projectiles: [], mapAnims: [], hitsplats: [], sounds: [], chat: [] };
+}
+
+function emptyLoadout() {
+  return {
+    name: '',
+    equipment: {},
+    inventory: new Array<null>(INVENTORY_SIZE).fill(null),
+    stats: { attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1, prayer: 1, hitpoints: 10, agility: 1 },
+    unlocks: { deadeyeMysticVigour: false },
+  };
+}

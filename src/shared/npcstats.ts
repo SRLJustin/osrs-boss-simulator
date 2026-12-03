@@ -1,0 +1,154 @@
+// Combat stats of the sim's bosses and their adds, per npc form (docs/combat.md 5). Levels are the cache npc
+// def's (ops 74..79, cache 2746); bonuses, max hits and speeds are server values from the wiki infoboxes, which
+// the cache does not carry. Sources per row: [W page oldid] as fetched 2026-10-28.
+
+import type { NpcCombat, RangedDefence } from './engine';
+
+export interface NpcStatRow {
+  readonly name: string;
+  readonly hitpoints: number;
+  readonly attack: number;
+  readonly strength: number;
+  readonly defence: number;
+  readonly ranged: number;
+  readonly magic: number;
+  /** Attack bonus per style; absent = not on the wiki (keep the encounter's). */
+  readonly attackBonuses?: { readonly melee: number; readonly ranged: number; readonly magic: number };
+  readonly defenceBonus?: { readonly stab: number; readonly slash: number; readonly crush: number; readonly magic: number; readonly ranged: number };
+  readonly rangedDefence?: RangedDefence;
+  /** Wiki max hit per attack style (data for the encounter's HitSpec; the engine does not apply it). */
+  readonly maxHit: { readonly melee?: number; readonly ranged?: number; readonly magic?: number; readonly typeless?: number };
+  readonly attackSpeed?: number;
+  /** Lowest Defence level drains reach; absent = 0. */
+  readonly defenceFloor?: number;
+  /** Infobox Immunities, poison 100% resistance (fetched 2026-10-30, Ocellus 15385501); absent = 0%, poisonable. */
+  readonly immunePoison?: boolean;
+}
+
+/** Rows list rangedDefence only where the three differ; absent = defenceBonus.ranged for all three. */
+const NO_DEF = { stab: 0, slash: 0, crush: 0, magic: 0, ranged: 0 } as const;
+
+/** [W TzTok-Jad 15373735]: magic attack +60, all defence 0. */
+const TZTOK_JAD: NpcStatRow = {
+  name: 'TzTok-Jad', hitpoints: 250, attack: 640, strength: 960, defence: 480, ranged: 960, magic: 480,
+  attackBonuses: { melee: 0, ranged: 0, magic: 60 }, defenceBonus: NO_DEF,
+  maxHit: { melee: 97, ranged: 97, magic: 95 }, attackSpeed: 8,
+};
+/** [W JalTok-Jad 15316953]: magic +100, ranged +80 (magic strength +75 does not change the listed max). */
+const JALTOK_JAD: NpcStatRow = {
+  name: 'JalTok-Jad', hitpoints: 350, attack: 750, strength: 1020, defence: 480, ranged: 1020, magic: 510,
+  attackBonuses: { melee: 0, ranged: 80, magic: 100 }, defenceBonus: NO_DEF,
+  maxHit: { melee: 113, ranged: 113, magic: 113 }, attackSpeed: 8, immunePoison: true,
+};
+/** Inferno Yt-HurKot: levels [CACHE]; bonuses are not in the wiki text read (left to the encounter). */
+const INFERNO_HURKOT: NpcStatRow = {
+  name: 'Yt-HurKot', hitpoints: 90, attack: 165, strength: 125, defence: 100, ranged: 150, magic: 150,
+  maxHit: { melee: 18 }, attackSpeed: 4,
+};
+
+export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
+  3127: TZTOK_JAD,
+  /** [W Yt-HurKot 15363464] Fight Caves form. */
+  3128: {
+    name: 'Yt-HurKot', hitpoints: 60, attack: 140, strength: 100, defence: 60, ranged: 120, magic: 120,
+    attackBonuses: { melee: 0, ranged: 0, magic: 0 }, defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 100, ranged: 100 },
+    maxHit: { melee: 14 }, attackSpeed: 4,
+  },
+  7700: JALTOK_JAD,
+  7704: JALTOK_JAD,
+  10623: JALTOK_JAD,
+  7701: INFERNO_HURKOT,
+  7705: INFERNO_HURKOT,
+  10624: INFERNO_HURKOT,
+  /**
+   * [W TzKal-Zuk 15316929]: magic and ranged attack +550 each (melee attack 0); one typeless roll averaging the
+   * ranged and magic rolls, damage 0..148 (Mod Ash, 10 July 2022 and 27 September 2023).
+   */
+  7706: {
+    name: 'TzKal-Zuk', hitpoints: 1200, attack: 350, strength: 600, defence: 260, ranged: 400, magic: 150,
+    attackBonuses: { melee: 0, ranged: 550, magic: 550 }, defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 350, ranged: 100 },
+    maxHit: { typeless: 148 }, attackSpeed: 10, immunePoison: true,
+  },
+  /** [W Ancestral_Glyph 15350504]. */
+  7707: { name: 'Ancestral Glyph', hitpoints: 600, attack: 1, strength: 1, defence: 50, ranged: 1, magic: 0, maxHit: {} },
+  /** [W Jal-MejJak 15316954]: rocks 5..10 that roll no accuracy. */
+  7708: {
+    name: 'Jal-MejJak', hitpoints: 75, attack: 1, strength: 1, defence: 100, ranged: 1, magic: 1,
+    attackBonuses: { melee: 0, ranged: 0, magic: 0 }, defenceBonus: NO_DEF, maxHit: { typeless: 10 }, attackSpeed: 3, immunePoison: true,
+  },
+  /** [W Jal-Xil 15316952]: ranged attack +40. */
+  7702: {
+    name: 'Jal-Xil', hitpoints: 125, attack: 140, strength: 180, defence: 60, ranged: 250, magic: 90,
+    attackBonuses: { melee: 0, ranged: 40, magic: 0 }, defenceBonus: NO_DEF, maxHit: { ranged: 46, melee: 19 }, attackSpeed: 4,
+  },
+  /** [W Jal-Zek 15363202]: magic attack +80. */
+  7703: {
+    name: 'Jal-Zek', hitpoints: 220, attack: 370, strength: 510, defence: 260, ranged: 510, magic: 300,
+    attackBonuses: { melee: 0, ranged: 0, magic: 80 }, defenceBonus: NO_DEF, maxHit: { magic: 70, melee: 52 }, attackSpeed: 4,
+  },
+  /**
+   * [W Ocellus 15383967] phase 1 (hp for 1-2 players; the encounter scales it). Defence drains stop at 60% of
+   * base, 129 (21 October 2026 hotfix; P3 150, P2 0).
+   */
+  16674: {
+    name: 'Ocellus', hitpoints: 2500, attack: 1, strength: 1, defence: 215, ranged: 250, magic: 350,
+    attackBonuses: { melee: 1, ranged: 150, magic: 150 }, defenceBonus: { stab: 150, slash: 95, crush: 60, magic: 100, ranged: 50 },
+    rangedDefence: { light: 50, standard: 135, heavy: 50 }, maxHit: { magic: 24, ranged: 24 }, attackSpeed: 5, defenceFloor: 129, immunePoison: true,
+  },
+  /**
+   * Phase 2. The cache def decodes with the P3 levels, and the recorded HUD base hp (varbit 6100) jumps at the
+   * P1 -> P2 transform by the factor 5250 / 2500 (3630 -> 7610, 5730 -> 12020 x2 fights): P2 shares the P3/P4
+   * pool and levels, not the wiki's 1000 hp P2 row. Defence bonuses are the wiki P2 row (UNVERIFIED).
+   */
+  16675: {
+    name: 'Ocellus', hitpoints: 5250, attack: 325, strength: 250, defence: 250, ranged: 300, magic: 300,
+    attackBonuses: { melee: 0, ranged: 0, magic: 0 }, defenceBonus: { stab: 150, slash: 120, crush: 10, magic: 100, ranged: 110 },
+    rangedDefence: { light: 100, standard: 110, heavy: 80 }, maxHit: { magic: 24, ranged: 24 }, immunePoison: true,
+  },
+  /** [W Ocellus 15383967] phases 3 and 4 (the cache combat level 1197, the wiki 1601). */
+  16677: {
+    name: 'Ocellus', hitpoints: 5250, attack: 325, strength: 250, defence: 250, ranged: 300, magic: 300,
+    attackBonuses: { melee: 150, ranged: 0, magic: 350 }, defenceBonus: { stab: 150, slash: 100, crush: 30, magic: 200, ranged: 250 },
+    maxHit: { magic: 24, ranged: 24 }, attackSpeed: 6, defenceFloor: 150, immunePoison: true,
+  },
+  /** [W Sol_Heredit 15379686]: melee attack +250, ranged +150. */
+  12821: {
+    name: 'Sol Heredit', hitpoints: 1500, attack: 350, strength: 400, defence: 200, ranged: 350, magic: 300,
+    attackBonuses: { melee: 250, ranged: 150, magic: 0 }, defenceBonus: { stab: 65, slash: 5, crush: 30, magic: 750, ranged: 825 },
+    maxHit: { typeless: 44 }, immunePoison: true,
+  },
+  /** [W Xarpus 15315550] combat form, normal / entry / hard (hp scales with the party; the encounter sets it). */
+  8340: XARPUS(5000, 250, 220, 100, 160),
+  10768: XARPUS(3400, 100, 80, 50, 100),
+  10772: XARPUS(6000, 200, 220, 100, 160),
+};
+
+/** Xarpus: attack and strength 1, typeless spits, poison immune; ranged defence by mode. */
+function XARPUS(hitpoints: number, defence: number, magic: number, ranged: number, rangedDefence: number): NpcStatRow {
+  return {
+    name: 'Xarpus', hitpoints, attack: 1, strength: 1, defence, ranged, magic, attackBonuses: { melee: 0, ranged: 0, magic: 0 },
+    defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 0, ranged: rangedDefence }, maxHit: { typeless: 11 }, attackSpeed: 4, immunePoison: true,
+  };
+}
+
+export function npcStats(npcId: number): NpcStatRow | undefined {
+  return NPC_STATS[npcId];
+}
+
+/**
+ * The encounter's numbers with the per-style attack bonuses and the ranged defence split filled in from
+ * NPC_STATS where the encounter left them out. Levels, hp, defence bonuses and speed stay the encounter's.
+ */
+export function withNpcStats(npcId: number, combat: NpcCombat): NpcCombat {
+  const row = NPC_STATS[npcId];
+  if (!row) return combat;
+  const attackBonuses = combat.attackBonuses ?? row.attackBonuses;
+  const rangedDefence = combat.rangedDefence ?? row.rangedDefence;
+  const defenceFloor = combat.defenceFloor ?? row.defenceFloor;
+  return {
+    ...combat,
+    ...(attackBonuses ? { attackBonuses } : {}),
+    ...(rangedDefence ? { rangedDefence } : {}),
+    ...(defenceFloor !== undefined ? { defenceFloor } : {}),
+  };
+}

@@ -1,0 +1,194 @@
+// Settings model (docs/ux.md 5-7, our names). Defaults are those of docs/ux.md 5 unless noted.
+
+import type { FpsCap } from './clock';
+import type { Unsubscribe } from './types';
+
+/** Actions that can be bound to keys. */
+export const KEY_ACTIONS = [
+  'tab.combat', 'tab.skills', 'tab.inventory', 'tab.equipment', 'tab.prayer', 'tab.spellbook', 'tab.settings',
+  'camera.left', 'camera.right', 'camera.up', 'camera.down',
+  'sim.restart', 'sim.quickSearch', 'sim.close',
+  'replay.playPause', 'replay.back', 'replay.forward', 'replay.start', 'replay.end',
+] as const;
+export type KeyAction = (typeof KEY_ACTIONS)[number];
+
+/** A key chord in KeyboardEvent.code terms, e.g. "F1", "Ctrl+KeyR". */
+export type KeyChord = string;
+
+export interface Settings {
+  readonly simulation: {
+    readonly playbackSpeed: 0.5 | 1 | 2;
+    /** Deliberate delay before a click counts (0..1000, step 10). */
+    readonly inputLagMs: number;
+  };
+  readonly countdown: {
+    readonly enabled: boolean;
+    /** 1..5 ticks. */
+    readonly lengthTicks: number;
+    readonly pauseWhenUnfocused: boolean;
+  };
+  readonly graphics: {
+    /** 0.40..1.20. */
+    readonly brightness: number;
+    /** 0.50..2.00. */
+    readonly contrast: number;
+    /** 0..2. */
+    readonly saturation: number;
+    /** 0.25..1.00. */
+    readonly renderScale: number;
+    readonly fpsCap: FpsCap;
+    readonly antiAliasing: 'auto' | 'on' | 'off';
+    readonly banding: 'game' | 'smooth';
+    readonly smoothAnimations: boolean;
+    readonly removeVertexSnapping: boolean;
+    readonly drawDistance: number;
+    readonly fogDepth: number;
+  };
+  readonly interface: {
+    readonly layout: 'fixed' | 'resizable-classic' | 'resizable-modern';
+    /** 1..3 in 1/6 steps. */
+    readonly uiScale: number;
+    readonly infoboxOutline: boolean;
+    readonly transparentSidePanel: boolean;
+    readonly hotkeysCloseSidePanel: boolean;
+    readonly transparentChatbox: boolean;
+    readonly clickThroughChatbox: boolean;
+    /** Alt + drag HUD positions, JSON per layout and window size (src/ui/hud/move.ts); '' = defaults. */
+    readonly hudPositions: string;
+  };
+  readonly audio: {
+    /** 0..1. */
+    readonly master: number;
+    readonly muteWhenUnfocused: boolean;
+    readonly soundEffects: number;
+    readonly areaSounds: number;
+  };
+  readonly keybinds: { readonly [K in KeyAction]: KeyChord };
+  readonly plugins: {
+    readonly antiDrag: { readonly on: boolean; readonly requireShift: boolean; readonly ctrlDragsNow: boolean; readonly delayMs: number };
+    readonly attackTimer: { readonly on: boolean; readonly bar: boolean; readonly cooldownTicks: boolean };
+    readonly bossHealthBar: { readonly on: boolean; readonly name: boolean; readonly hitpoints: boolean; readonly percent: boolean };
+    readonly camera: { readonly on: boolean; readonly expandPitch: boolean; readonly invertYaw: boolean; readonly invertPitch: boolean; readonly rightClickMoves: boolean; readonly keySpeed: number; readonly dragSpeed: number; readonly innerLimit: boolean; readonly outerLimit: number; readonly zoomSpeed: number };
+    readonly tickCounter: { readonly on: boolean; readonly infobox: boolean; readonly aboveHead: boolean; readonly cycleLength: number; readonly colors: readonly string[] };
+    readonly tileIndicators: {
+      readonly on: boolean;
+      readonly trueTile: TileStyle;
+      readonly hoverTile: TileStyle;
+      readonly destinationTile: TileStyle;
+    };
+    readonly tileGrid: { readonly on: boolean; readonly color: string; readonly opacity: number; readonly width: number };
+    /** RuneLite Ground Markers: colour of a newly marked tile, outline width, fill alpha 0..255. */
+    readonly groundMarkers: { readonly on: boolean; readonly color: string; readonly borderWidth: number; readonly fillOpacity: number };
+    readonly npcHighlight: { readonly on: boolean; readonly trueTile: boolean };
+    readonly xpDrops: { readonly on: boolean; readonly predictedHit: boolean; readonly group: boolean; readonly icons: boolean; readonly speed: number };
+    /** Prayer overlay: the queue box (prayer icon + ticks left) and the prayer book highlights. */
+    readonly prayerOverlay: { readonly on: boolean; readonly queue: boolean; readonly upcoming: number; readonly ticks: boolean; readonly widget: boolean; readonly redOnOne: boolean };
+    /** RuneLite Mouse Tooltips: the top menu entry in a box under the cursor. */
+    readonly mouseTooltips: { readonly on: boolean };
+  };
+}
+
+/** Outline style of a tile indicator. */
+export interface TileStyle {
+  readonly on: boolean;
+  readonly color: string;
+  readonly width: number;
+  readonly cornersOnly: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  // Input lag 30 ms: the default (a typical connection's click delay).
+  simulation: { playbackSpeed: 1, inputLagMs: 30 },
+  countdown: { enabled: true, lengthTicks: 3, pauseWhenUnfocused: true },
+  graphics: {
+    brightness: 0.6,
+    contrast: 1,
+    saturation: 1,
+    renderScale: 1,
+    fpsCap: 144,
+    antiAliasing: 'auto',
+    // Rendering extras: banding .. fogDepth.
+    banding: 'game',
+    smoothAnimations: false,
+    removeVertexSnapping: true,
+    drawDistance: 0,
+    fogDepth: 0,
+  },
+  interface: {
+    layout: 'resizable-modern',
+    uiScale: 1,
+    infoboxOutline: true,
+    transparentSidePanel: true,
+    hotkeysCloseSidePanel: false,
+    transparentChatbox: true,
+    clickThroughChatbox: true,
+    hudPositions: '',
+  },
+  // Effects and area at the client's default 127 (100%); master is ours, half for headroom.
+  audio: { master: 0.5, muteWhenUnfocused: true, soundEffects: 1, areaSounds: 1 },
+  keybinds: {
+    'tab.combat': 'F1',
+    'tab.skills': 'F2',
+    'tab.inventory': 'F3',
+    'tab.equipment': 'F4',
+    'tab.prayer': 'F5',
+    'tab.spellbook': 'F6',
+    'tab.settings': 'F11',
+    'camera.left': 'KeyA',
+    'camera.right': 'KeyD',
+    'camera.up': 'KeyW',
+    'camera.down': 'KeyS',
+    'sim.restart': 'Ctrl+KeyR',
+    'sim.quickSearch': 'Ctrl+KeyK',
+    'sim.close': 'Escape',
+    'replay.playPause': 'Space',
+    'replay.back': 'ArrowLeft',
+    'replay.forward': 'ArrowRight',
+    'replay.start': 'Home',
+    'replay.end': 'End',
+  },
+  plugins: {
+    antiDrag: { on: true, requireShift: false, ctrlDragsNow: true, delayMs: 300 },
+    attackTimer: { on: true, bar: true, cooldownTicks: false },
+    bossHealthBar: { on: true, name: true, hitpoints: true, percent: true },
+    camera: { on: true, expandPitch: true, invertYaw: false, invertPitch: false, rightClickMoves: false, keySpeed: 1, dragSpeed: 1, innerLimit: true, outerLimit: 400, zoomSpeed: 25 },
+    tickCounter: { on: true, infobox: true, aboveHead: false, cycleLength: 4, colors: ['#d2bea0', '#d2bea0', '#d4a84b', '#dc8c33', '#d67c7c'] },
+    tileIndicators: {
+      on: true,
+      trueTile: { on: true, color: '#0e8fdb', width: 1.5, cornersOnly: false },
+      hoverTile: { on: true, color: '#ed2420', width: 1.5, cornersOnly: true },
+      destinationTile: { on: true, color: '#14d60a', width: 1.5, cornersOnly: true },
+    },
+    tileGrid: { on: false, color: '#ffffff', opacity: 0.3, width: 1 },
+    // GroundMarkerConfig defaults: markerColor YELLOW, borderWidth 2, fillOpacity 50.
+    groundMarkers: { on: true, color: '#ffff00', borderWidth: 2, fillOpacity: 50 },
+    npcHighlight: { on: true, trueTile: true },
+    xpDrops: { on: true, predictedHit: true, group: true, icons: true, speed: 44 },
+    prayerOverlay: { on: true, queue: true, upcoming: 2, ticks: true, widget: true, redOnOne: true },
+    mouseTooltips: { on: true },
+  },
+};
+
+/**
+ * Schema version stored beside the settings. Bump it with a step in migrateStored (src/ui/settings/store.ts)
+ * when a new default must replace what an older build saved. 2: volumes raised from 0.1. 3: attack timer on.
+ * 4: saved prayer helper positions dropped (its default moved above the chatbox). 5: input lag 0 -> 30 ms. 6: Camera plugin pitch limit expanded.
+ * A setting removed from DEFAULT_SETTINGS needs no step: mergeOverDefaults keeps only the keys it has.
+ */
+export const SETTINGS_VERSION = 6;
+
+/** Settings section names. */
+export type SettingsSection = keyof Settings;
+
+/** Persisted settings (localStorage, every access in try/catch). */
+export interface SettingsStore {
+  get(): Settings;
+  /** Replace one section (shallow-merged into the section). */
+  set<S extends SettingsSection>(section: S, patch: Partial<Settings[S]>): void;
+  /** Reset one dotted path ("graphics.fpsCap") or everything when omitted. */
+  reset(path?: string): void;
+  subscribe(fn: (s: Settings) => void): Unsubscribe;
+}
+
+/** Factory src/ui exports as createSettingsStore. */
+export type CreateSettingsStore = (storageKey: string) => SettingsStore;

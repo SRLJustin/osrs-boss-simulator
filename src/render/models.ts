@@ -1,0 +1,249 @@
+// Turning cache defs into lit models: merge parts, recolour, bake loc rotation/scale, light once, cache.
+
+import type { Assets, LocDef, ModelData, PlayerAppearance } from '../shared';
+import { lightModel, locLight, npcLight, spotLight, type LitModel } from './lighting';
+import { COSINE, SINE } from './trig';
+
+/** Concatenate models (npc parts, player kits + worn items) into one; per-face arrays default where absent. */
+export function mergeModels(parts: readonly ModelData[]): ModelData {
+  if (parts.length === 1) return parts[0]!;
+  let vc = 0, fc = 0;
+  for (const p of parts) {
+    vc += p.vertexCount;
+    fc += p.faceCount;
+  }
+  const any = <K extends keyof ModelData>(k: K): boolean => parts.some((p) => p[k] != null);
+  const vx = new Int32Array(vc), vy = new Int32Array(vc), vz = new Int32Array(vc);
+  const fa = new Int32Array(fc), fb = new Int32Array(fc), fcc = new Int32Array(fc);
+  const colors = new Uint16Array(fc);
+  const rt = any('faceRenderTypes') ? new Int8Array(fc) : null;
+  const pri = any('facePriorities') ? new Int8Array(fc) : null;
+  const alpha = any('faceAlphas') ? new Uint8Array(fc) : null;
+  const tex = any('faceTextures') ? new Int16Array(fc).fill(-1) : null;
+  const bias = any('faceBias') ? new Int8Array(fc) : null;
+  const uvs = any('faceUVs') ? new Float32Array(fc * 6) : null;
+  const vskin = any('vertexSkins') ? new Int32Array(vc).fill(-1) : null;
+  const fskin = any('faceSkins') ? new Int32Array(fc).fill(-1) : null;
+  let vo = 0, fo = 0;
+  for (const p of parts) {
+    vx.set(p.vertexX, vo);
+    vy.set(p.vertexY, vo);
+    vz.set(p.vertexZ, vo);
+    for (let f = 0; f < p.faceCount; f++) {
+      fa[fo + f] = p.faceA[f]! + vo;
+      fb[fo + f] = p.faceB[f]! + vo;
+      fcc[fo + f] = p.faceC[f]! + vo;
+    }
+    colors.set(p.faceColors, fo);
+    if (rt && p.faceRenderTypes) rt.set(p.faceRenderTypes, fo);
+    if (pri) {
+      if (p.facePriorities) pri.set(p.facePriorities, fo);
+      else pri.fill(p.modelPriority, fo, fo + p.faceCount);
+    }
+    if (alpha && p.faceAlphas) alpha.set(p.faceAlphas, fo);
+    if (tex && p.faceTextures) tex.set(p.faceTextures, fo);
+    if (bias && p.faceBias) bias.set(p.faceBias, fo);
+    if (uvs && p.faceUVs) uvs.set(p.faceUVs, fo * 6);
+    if (vskin && p.vertexSkins) vskin.set(p.vertexSkins, vo);
+    if (fskin && p.faceSkins) fskin.set(p.faceSkins, fo);
+    vo += p.vertexCount;
+    fo += p.faceCount;
+  }
+  return {
+    id: parts[0]!.id,
+    vertexCount: vc,
+    faceCount: fc,
+    vertexX: vx,
+    vertexY: vy,
+    vertexZ: vz,
+    faceA: fa,
+    faceB: fb,
+    faceC: fcc,
+    faceColors: colors,
+    faceRenderTypes: rt,
+    facePriorities: pri,
+    modelPriority: parts[0]!.modelPriority,
+    faceAlphas: alpha,
+    faceTextures: tex,
+    faceTextureCoords: null,
+    texTriangleP: null,
+    texTriangleM: null,
+    texTriangleN: null,
+    texRenderTypes: null,
+    vertexSkins: vskin,
+    faceSkins: fskin,
+    faceBias: bias,
+    boneWeights: any('boneWeights') ? parts.flatMap((p) => p.boneWeights ?? Array.from({ length: p.vertexCount }, () => [])) : null,
+    vertexNormals: null,
+    faceNormals: null,
+    faceUVs: uvs,
+    vertexGroups: null,
+    faceGroups: null,
+  };
+}
+
+/**
+ * Rotate by quarter turns (ModelDefinition.rotate1: x' = z, z' = -x), scale (128 = 1.0) and offset vertices.
+ * Returns a copy; animation tables are rebuilt by lightModel from the skins.
+ */
+export function transformModel(
+  m: ModelData, quarterTurns: number, sx = 128, sy = 128, sz = 128, ox = 0, oy = 0, oz = 0, yaw = 0,
+): ModelData {
+  const x = new Int32Array(m.vertexCount), y = new Int32Array(m.vertexCount), z = new Int32Array(m.vertexCount);
+  const ys = SINE[yaw & 2047]!, yc = COSINE[yaw & 2047]!;
+  for (let v = 0; v < m.vertexCount; v++) {
+    let a = m.vertexX[v]!, c = m.vertexZ[v]!;
+    for (let r = 0; r < (quarterTurns & 3); r++) {
+      const t = a;
+      a = c;
+      c = -t;
+    }
+    if (yaw !== 0) {
+      // Same turn as a dynamic orientation (dynamic.ts), in the client's integer tables.
+      const t = (c * ys + a * yc) >> 16;
+      c = (c * yc - a * ys) >> 16;
+      a = t;
+    }
+    x[v] = Math.trunc((a * sx) / 128) + ox;
+    y[v] = Math.trunc((m.vertexY[v]! * sy) / 128) + oy;
+    z[v] = Math.trunc((c * sz) / 128) + oz;
+  }
+  return { ...m, vertexX: x, vertexY: y, vertexZ: z, vertexNormals: null, faceNormals: null };
+}
+
+/**
+ * Whether a loc placement draws its model mirrored (ObjectComposition.getModelData): typed models mirror when
+ * op 62 XOR rotation > 3; the shape-agnostic list flips op 62 only for shape 2 with rotation > 3.
+ */
+export function locMirrored(def: LocDef, shape: number, rotation: number): boolean {
+  const m = def.mirror === true;
+  if (def.models.some((x) => x.shape === -1)) return shape === 2 && rotation > 3 ? !m : m;
+  return m !== rotation > 3;
+}
+
+/** Mirror on z (ModelData mirror: z = -z, faces swap their first and third vertex to keep the winding). */
+export function mirrorModel(m: ModelData): ModelData {
+  const z = new Int32Array(m.vertexCount);
+  for (let v = 0; v < m.vertexCount; v++) z[v] = -m.vertexZ[v]!;
+  const a = m.faceC.slice(), c = m.faceA.slice();
+  let uvs = m.faceUVs;
+  if (uvs) {
+    uvs = uvs.slice();
+    for (let f = 0; f < m.faceCount; f++) {
+      const o = f * 6;
+      const u = uvs[o]!, w = uvs[o + 1]!;
+      uvs[o] = uvs[o + 4]!;
+      uvs[o + 1] = uvs[o + 5]!;
+      uvs[o + 4] = u;
+      uvs[o + 5] = w;
+    }
+  }
+  return { ...m, vertexZ: z, faceA: a, faceC: c, faceUVs: uvs, vertexNormals: null, faceNormals: null };
+}
+
+/**
+ * Loc ops 70-72 are signed shorts: the Fight Caves floor plates (locs 11847-11850) carry offsetHeight 65533 = -3;
+ * read unsigned they sink 65533 units under the floor and the arena draws flat black.
+ */
+export function s16(v: number): number {
+  return (v << 16) >> 16;
+}
+
+/** Shape 11 (diagonal centrepiece) draws shape 10's models turned 45 degrees, JAU11. */
+export const DIAGONAL_YAW = 256;
+
+/**
+ * Loc model ids for a placement shape: 11 uses 10's models; the shape-agnostic list (op 5, shape -1) serves
+ * shapes 10/11 only, other shapes then have no model (UNVERIFIED against a client dump, audit wave 1).
+ */
+export function locModelIds(def: LocDef, shape: number): number[] {
+  const want = shape === 11 ? 10 : shape;
+  const generic = def.models.filter((m) => m.shape === -1);
+  if (generic.length > 0) return want === 10 ? generic.map((m) => m.model) : [];
+  return def.models.filter((m) => m.shape === want).map((m) => m.model);
+}
+
+/** Lit models by def, built on first use from finished Assets (null until every part is loaded). */
+export class ModelStore {
+  private readonly cache = new Map<string, LitModel | null>();
+
+  constructor(private readonly assets: Assets) {}
+
+  private parts(ids: readonly number[]): ModelData[] | null {
+    const out: ModelData[] = [];
+    for (const id of ids) {
+      const m = this.assets.model(id);
+      if (!m) return null;
+      out.push(m);
+    }
+    return out.length > 0 ? out : null;
+  }
+
+  private memo(key: string, build: () => LitModel | null): LitModel | null {
+    if (this.cache.has(key)) return this.cache.get(key)!;
+    const m = build();
+    if (m) this.cache.set(key, m);
+    return m;
+  }
+
+  npc(id: number): LitModel | null {
+    return this.memo(`n${id}`, () => {
+      const def = this.assets.npc(id);
+      const parts = def && this.parts(def.models);
+      if (!def || !parts) return null;
+      return lightModel(mergeModels(parts), npcLight(def.ambient, def.contrast), def);
+    });
+  }
+
+  spot(id: number): LitModel | null {
+    return this.memo(`s${id}`, () => {
+      const def = this.assets.spotAnim(id);
+      const parts = def && this.parts([def.model]);
+      if (!def || !parts) return null;
+      // Resize and the quarter turn apply after posing (docs/skeletal.md 6): the renderer's Placement does them.
+      return lightModel(mergeModels(parts), spotLight(def.ambient, def.contrast), def);
+    });
+  }
+
+  /** Loc model for one placement, rotation and def scale/offset baked in (static scene). */
+  /** SpotAnimDef.rotation (degrees, 0/90/180/270) as quarter turns (x' = z, z' = -x). */
+  static spotTurns(rotation: number): number {
+    return Math.round(rotation / 90) & 3;
+  }
+
+  loc(id: number, shape: number, rotation: number): LitModel | null {
+    return this.memo(`l${id}:${shape}:${rotation}`, () => {
+      const def = this.assets.loc(id);
+      if (!def) return null;
+      const parts = this.parts(locModelIds(def, shape));
+      if (!parts) return null;
+      const merged = mergeModels(parts);
+      const m = transformModel(
+        locMirrored(def, shape, rotation) ? mirrorModel(merged) : merged, rotation, def.modelSizeX, def.modelSizeHeight, def.modelSizeY,
+        s16(def.offsetX), s16(def.offsetHeight), s16(def.offsetY), shape === 11 ? DIAGONAL_YAW : 0,
+      );
+      return lightModel(m, locLight(def.ambient, def.contrast), def);
+    });
+  }
+
+  /** Player from kits + worn items (body colour recolours not applied: client tables, UNVERIFIED). */
+  player(a: PlayerAppearance): LitModel | null {
+    return this.memo(`p${JSON.stringify(a)}`, () => {
+      const ids: number[] = [];
+      for (const k of a.kits) {
+        if (k < 0) continue;
+        const kit = this.assets.kit(k);
+        if (!kit) return null;
+        ids.push(...kit.models);
+      }
+      for (const objId of Object.values(a.worn)) {
+        if (objId == null) continue;
+        const obj = this.assets.obj(objId);
+        if (!obj) return null;
+        ids.push(...(a.female ? obj.female : obj.male).models.filter((m) => m >= 0));
+      }
+      const parts = this.parts(ids);
+      return parts ? lightModel(mergeModels(parts), npcLight(0, 0)) : null;
+    });
+  }
+}

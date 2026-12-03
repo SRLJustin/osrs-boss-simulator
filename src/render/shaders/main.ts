@@ -1,0 +1,143 @@
+// Scene shader pair, after RuneLite gpu/vert.glsl + frag.glsl (BSD-2): packed abhsl per vertex, palette colour,
+// banded (per-pixel palette lookup of the interpolated HSL) or smooth (interpolated RGB), depth bias, linear fog.
+// GLSL ES 3.00 has no noperspective: the HSL varying is perspective-correct, unlike RuneLite's.
+// `#ifdef GL1` blocks are the WebGL1 variant (toGlsl100, render.md 12.6): abhsl read as 4 unsigned bytes, the
+// palette an RGBA8 texture, textures one 8x8 atlas of 128px layers, flat ints as rounded float varyings.
+
+export const VERT = `#version 300 es
+precision highp float;
+precision highp int;
+layout(location = 0) in vec3 aPos;
+#ifdef GL1
+in vec4 aAbhsl;
+in vec4 aTex;
+uniform sampler2D uPalette;
+#define vSmooth vSmoothF
+#define vTex vTexF
+#else
+layout(location = 1) in int aAbhsl;
+layout(location = 2) in ivec4 aTex;
+uniform highp usampler2D uPalette;
+#endif
+
+uniform mat4 uViewProj;
+uniform vec3 uEye;
+uniform float uFogStart;
+uniform float uFogDepth;
+
+out vec4 vColor;
+#ifdef GL1
+out float vHsl;
+out float vSmooth;
+out float vTex;
+#else
+centroid out float vHsl;
+flat out int vSmooth;
+flat out int vTex;
+#endif
+out vec2 vUv;
+out float vFog;
+
+#ifdef GL1
+vec3 palette(int hsl) {
+  float h = float(hsl);
+  return texture(uPalette, (vec2(mod(h, 256.0), floor(h / 256.0)) + 0.5) / 256.0).rgb;
+}
+#else
+vec3 palette(int hsl) {
+  uint c = texelFetch(uPalette, ivec2(hsl & 255, (hsl >> 8) & 255), 0).r;
+  return vec3(float((c >> 16) & 255u), float((c >> 8) & 255u), float(c & 255u)) / 255.0;
+}
+#endif
+
+void main() {
+#ifdef GL1
+  int hsl = int(aAbhsl.x + aAbhsl.y * 256.0);
+  float a = aAbhsl.w / 255.0;
+  int bias = int(aAbhsl.z);
+#else
+  int hsl = aAbhsl & 0xffff;
+  float a = float((aAbhsl >> 24) & 0xff) / 255.0;
+  int bias = (aAbhsl >> 16) & 0xff;
+#endif
+  vec4 p = uViewProj * vec4(aPos, 1.0);
+  p.z += float(bias) / 128.0;
+  gl_Position = p;
+  vColor = vec4(palette(hsl), 1.0 - a);
+  vHsl = float(hsl);
+  // aTex.w = 1: corners carry different hues (terrain), so the packed value must not be interpolated.
+  vSmooth = aTex.w;
+  // aTex.x = texture array layer + 1 (0 = untextured); aTex.yz = uv * 256. Textured faces carry a light level.
+  vTex = aTex.x;
+  vUv = vec2(aTex.yz) / 256.0;
+  float d = length(aPos.xz - uEye.xz);
+  vFog = uFogDepth > 0.0 ? clamp((d - uFogStart) / uFogDepth, 0.0, 1.0) : 0.0;
+}
+`;
+
+export const FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+uniform int uBanded;
+uniform vec3 uFogColor;
+uniform float uContrast;
+uniform float uSaturation;
+uniform float uBrightness;
+
+in vec4 vColor;
+#ifdef GL1
+uniform sampler2D uPalette;
+uniform sampler2D uTextures;
+in float vHsl;
+in float vSmoothF;
+in float vTexF;
+vec3 palette(int hsl) {
+  float h = float(hsl);
+  return texture(uPalette, (vec2(mod(h, 256.0), floor(h / 256.0)) + 0.5) / 256.0).rgb;
+}
+// Atlas cell of the layer, wrapped by hand (REPEAT works on the whole atlas only); no mips, so no bleed.
+vec4 layerTexel(vec3 tc) {
+  vec2 cell = vec2(mod(tc.z, 8.0), floor(tc.z / 8.0));
+  return texture(uTextures, (fract(tc.xy) + cell) / 8.0);
+}
+vec4 layerTexel0(vec3 tc) { return layerTexel(tc); }
+#else
+uniform highp usampler2D uPalette;
+uniform highp sampler2DArray uTextures;
+centroid in float vHsl;
+flat in int vSmooth;
+flat in int vTex;
+vec3 palette(int hsl) {
+  uint c = texelFetch(uPalette, ivec2(hsl & 255, (hsl >> 8) & 255), 0).r;
+  return vec3(float((c >> 16) & 255u), float((c >> 8) & 255u), float(c & 255u)) / 255.0;
+}
+vec4 layerTexel(vec3 tc) { return texture(uTextures, tc); }
+vec4 layerTexel0(vec3 tc) { return textureLod(uTextures, tc, 0.0); }
+#endif
+in vec2 vUv;
+in float vFog;
+out vec4 outColor;
+
+void main() {
+#ifdef GL1
+  int vSmooth = int(vSmoothF + 0.5);
+  int vTex = int(vTexF + 0.5);
+#endif
+  vec3 rgb;
+  if (vTex > 0) {
+    // render.md 6: texel ^ brightness * light / 127; RGB 0 texels are transparent.
+    // Transparency from mip 0 (as RuneLite): mips average alpha at texel edges.
+    vec3 tc = vec3(vUv, float(vTex - 1));
+    if (layerTexel0(tc).a < 0.5) discard;
+    vec4 t = layerTexel(tc);
+    rgb = pow(t.rgb, vec3(uBrightness)) * (vHsl / 127.0);
+  } else {
+    rgb = uBanded == 1 && vSmooth == 0 ? palette(int(vHsl)) : vColor.rgb;
+  }
+  float grey = dot(rgb, vec3(0.299, 0.587, 0.114));
+  rgb = mix(vec3(grey), rgb, uSaturation);
+  rgb = (rgb - 0.5) * uContrast + 0.5;
+  rgb = mix(rgb, uFogColor, vFog);
+  outColor = vec4(clamp(rgb, 0.0, 1.0), vColor.a);
+}
+`;

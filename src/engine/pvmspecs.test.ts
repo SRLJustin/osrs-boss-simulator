@@ -1,0 +1,257 @@
+// Special attacks and passives of the PvM weapons added after the first weapon pass (items/weapons.ts rules,
+// weaponhits.ts): Quick Smash, Sever, Saradomin's Lightning (both swords), Power of Death, Burning barrage, soul
+// stacks and Behead, Soul Rend, Duality, Brutal Swing, Zorya's flow, Bloodrager, and the thrown / staff shots.
+
+import { afterAll, describe, expect, it } from 'vitest';
+import type { CombatEvent, EncounterContext, Loadout, NpcCombat, Rng } from '../shared';
+import { createCollisionMap } from './collision';
+import { createEngine } from './engine';
+import { JAD_COMBAT, loadout, pk, scripted, spawnAt } from './enginetest';
+import type { CatalogueItem } from './items/catalogue';
+import { createItemTables, HAND_INDEX, shotFor, weaponExtra } from './items/table';
+import { NO_ASSETS, type PlayerInternal } from './state';
+import { burningClawSplats, weaponHits } from './weaponhits';
+
+const P = { x: 3010, y: 3010, plane: 0 };
+const T = (x: number, y: number) => ({ x, y, plane: 0 });
+const one = (id: number) => ({ id, qty: 1 });
+const SOFT: NpcCombat = { ...JAD_COMBAT, hitpoints: 1e7, defenceBonus: { stab: -64, slash: -64, crush: -64, magic: -64, ranged: -64 } };
+const SPEC = { t: 0, frameId: 0, kind: 'spec' } as const;
+
+// Cache 2746 obj rows (id, name, slot, op94, speed, range, bonuses, spec cost), dumped 2026-10-30.
+const row = (id: number, name: string, op94: number, speed: number, range: number, b: number[], o: Partial<CatalogueItem> = {}, slot = 3): CatalogueItem => ({
+  id, name, kind: 'equip', slot, twoHanded: false, bonuses: b, speed, range, category: op94, specCost: 0, reqs: [], weight: 0, members: true,
+  stackable: false, tradeable: true, ammoFamily: 0, ammoTier: 0, potionFamily: 0, aliases: [], ...o,
+});
+const EXTRA: CatalogueItem[] = [
+  row(4153, 'Granite maul', 26, 7, 1, [0, 0, 81, 0, 0, 0, 0, 0, 0, 0, 79, 0, 0, 0], { twoHanded: true, specCost: 60 }),
+  row(4587, 'Dragon scimitar', 21, 4, 1, [8, 67, -2, 0, 0, 0, 1, 0, 0, 0, 66, 0, 0, 0], { specCost: 55 }),
+  row(11838, 'Saradomin sword', 61, 4, 1, [0, 82, 60, 0, 0, 0, 0, 0, 0, 0, 82, 0, 0, 2], { twoHanded: true, specCost: 100 }),
+  row(12809, "Saradomin's blessed sword", 61, 4, 1, [0, 100, 60, 0, 0, 0, 0, 0, 0, 0, 88, 0, 0, 2], { twoHanded: true, specCost: 65 }),
+  row(11791, 'Staff of the Dead', 1, 4, 1, [55, 70, 0, 17, 0, 0, 3, 3, 17, 0, 72, 0, 15, 0], { specCost: 100 }),
+  row(29577, 'Burning claws', 65, 4, 1, [43, 54, 0, 0, 0, 3, 6, 1, 0, 0, 32, 0, 0, 0], { twoHanded: true, specCost: 35 }),
+  row(28338, 'Soulreaper axe', 35, 5, 1, [28, 134, 66, 0, 0, 0, 0, 0, 0, 0, 125, 0, 0, 0], { twoHanded: true }),
+  row(31113, 'Eye of Ayak', 1, 3, 6, [0, 0, 0, 30, 0, 1, 5, 5, 10, 0, 0, 0, 0, 2], { specCost: 50 }),
+  row(22804, 'Dragon knife', 24, 3, 4, [0, 0, 0, 0, 28, 0, 0, 0, 0, 0, 0, 30, 0, 0], { specCost: 25, stackable: true }),
+  row(33631, 'Crimson kisten', 39, 4, 1, [0, 0, 80, 0, 0, 0, 0, 0, 0, 0, 56, 0, 0, 0], { twoHanded: true, specCost: 50 }),
+  row(34725, "Zorya's tome", 2544, 3, 7, [0, 0, 0, 45, 0, 1, 5, 5, 10, 0, 0, 0, 15, 2], { twoHanded: true, specCost: 50 }),
+  row(28997, 'Dual macuahuitl', 39, 4, 1, [115, -4, 121, -4, 0, 0, 0, 0, 0, 0, 81, 0, 0, 0], { twoHanded: true, specCost: 25 }),
+  row(29028, 'Blood Moon helm', 2, 0, 0, [0, 0, 0, -6, -2, 20, 31, 34, 7, 29, 4, 0, 0, 0], {}, 0),
+  row(29022, 'Blood Moon chestplate', 7, 0, 0, [0, 0, 0, -15, -10, 60, 80, 80, 40, 79, 4, 0, 0, 0], {}, 4),
+  row(29025, 'Blood Moon tassets', 8, 0, 0, [0, 0, 0, -21, -7, 30, 50, 49, 32, 46, 2, 0, 0, 0], {}, 7),
+  row(11908, 'Uncharged trident', 1, 4, 7, [0, 0, 0, 15, 0, 2, 3, 1, 15, 0, 0, 0, 0, 0]),
+  row(12900, 'Uncharged toxic trident', 1, 4, 7, [0, 0, 0, 25, 0, 2, 3, 1, 15, 0, 0, 0, 0, 0]),
+  row(22555, "Thammaron's sceptre", 1, 4, 7, [0, 0, 0, 15, 0, 0, 0, 0, 20, 0, 0, 0, 0, 0]),
+  row(27665, 'Accursed sceptre', 1, 4, 7, [0, 0, 0, 22, 0, 0, 0, 0, 20, 0, 0, 0, 0, 0], { specCost: 50 }),
+  row(23898, 'Crystal staff (basic)', 1, 4, 10, [0, 0, 0, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]),
+  row(23853, 'Corrupted staff (attuned)', 1, 4, 10, [0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
+  row(22516, 'Dawnbringer', 1, 4, 10, [0, 0, 0, 25, 0, 2, 3, 1, 15, 0, 0, 0, 0, 0], { specCost: 35 }),
+  row(6522, 'Toktz-xil-ul', 24, 4, 7, [0, 0, 0, 0, 69, 0, 0, 0, 0, 0, 0, 49, 0, 0], { stackable: true }),
+  row(22634, "Morrigan's throwing axe", 24, 5, 4, [0, 0, 0, 0, 93, 0, 0, 0, 0, 0, 0, 117, 0, 0], { specCost: 25, stackable: true }),
+  row(22636, "Morrigan's javelin", 24, 6, 5, [0, 0, 0, 0, 105, 0, 0, 0, 0, 0, 0, 145, 0, 0], { specCost: 50, stackable: true }),
+  row(732, 'Holy water', 24, 4, 4, [0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 12, 0, 0], { stackable: true }),
+  row(28773, "Sage's axe", 24, 3, 5, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+  row(29305, "Hunter's spear", 24, 6, 5, [0, 0, 0, 0, 73, 0, 0, 0, 0, 0, 48, 0, 0, 1]),
+  row(33716, 'Blisterwood stake', 24, 3, 6, [0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 14, 0, 0], { stackable: true }),
+  row(33790, 'Spine', 24, 3, 4, [0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 26, 0, 0], { stackable: true }),
+];
+const tables = () => createItemTables({ cacheId: 1, items: [...HAND_INDEX.items, ...EXTRA] });
+afterAll(() => createItemTables());
+
+function start(l: Loadout, combat: NpcCombat = SOFT, seed = 1, onCreate?: (c: EncounterContext) => void) {
+  const e = createEngine();
+  const enc = scripted({ start: P, npc: spawnAt(T(3011, 3008), 5, combat), ...(onCreate ? { onCreate } : {}) });
+  e.start({ encounter: enc, options: {}, loadout: l, collision: createCollisionMap(3000, 3000, 64, 64), items: tables(), assets: NO_ASSETS, seed });
+  return e;
+}
+const wield = (id: number, more: Loadout['equipment'] = {}, qty = 1) => loadout({ equipment: { weapon: { id, qty }, ...more } });
+
+interface Seen { tick: number; kind: 'attack' | 'hit'; maxHit?: number; expected?: number; damage?: number; style?: string; seq?: number }
+/** Player attacks and hits on the npc for `ticks` ticks; packets[i] go in on tick i + 1. */
+function run(e: ReturnType<typeof start>, ticks: number, packets: Record<number, Parameters<typeof e.runTick>[0]> = { 0: [pk.attack(0)] }) {
+  const out: Seen[] = [];
+  for (let i = 0; i < ticks; i++) {
+    const r = e.runTick(packets[i] ?? []);
+    for (const ev of r.events as CombatEvent[]) {
+      if (ev.kind === 'attack' && ev.source.kind === 'player') out.push({ tick: ev.tick, kind: 'attack', maxHit: ev.maxHit, expected: ev.expected, seq: e.snapshot().actors[0]!.actionSeq?.seqId ?? -1 });
+      if (ev.kind === 'hit' && ev.target.kind === 'npc' && ev.source.kind === 'player') out.push({ tick: ev.tick, kind: 'hit', damage: ev.damage, style: ev.style });
+    }
+  }
+  return out;
+}
+const me = (e: ReturnType<typeof start>): PlayerInternal => e.world.player as unknown as PlayerInternal;
+const attacks = (s: Seen[]) => s.filter((x) => x.kind === 'attack');
+const hits = (s: Seen[]) => s.filter((x) => x.kind === 'hit');
+
+/** Queued ints, then 0. */
+const seqRng = (ints: number[]): Rng => ({ int: () => ints.shift() ?? 0, next: () => 0, state: () => 0 });
+const MELEE = { name: 'Slash', style: 'melee', meleeType: 'slash', stance: 'aggressive', speedDelta: 0, rangeDelta: 0 } as const;
+
+describe('Granite maul Quick Smash (wiki: an instant attack that keeps the attack delay)', () => {
+  it('fires on the tick it is armed while the maul is cooling down, and the next normal attack keeps its time', () => {
+    const s = run(start(wield(4153)), 12, { 0: [pk.attack(0)], 2: [SPEC] });
+    const a = attacks(s);
+    // Old code: no spec (the bar refuses), attacks only every 7 ticks.
+    expect(a.map((x) => x.tick)).toEqual([1, 3, 8]);
+    expect(a[1]!.seq).toBe(1667);
+  });
+});
+
+describe('Dragon scimitar Sever and the Saradomin swords', () => {
+  it('Sever: 1.25x accuracy against slash with seq 1872', () => {
+    tables();
+    const sp = weaponExtra(4587).spec!;
+    expect([sp.accuracy, sp.damage, sp.meleeType, sp.anim?.seq]).toEqual([1.25, 1, 'slash', 1872]);
+  });
+
+  it("Saradomin's Lightning: a x1.1 melee hit plus a 1-16 magic splat on the same tick when it hits", () => {
+    const s = run(start(wield(11838)), 4, { 0: [SPEC, pk.attack(0)] });
+    const h = hits(s);
+    expect(h).toHaveLength(2);
+    expect(h[0]!.tick).toBe(h[1]!.tick);
+    expect(h[1]!.style).toBe('magic');
+    expect(h[1]!.damage).toBeGreaterThanOrEqual(1);
+    expect(h[1]!.damage).toBeLessThanOrEqual(16);
+    const r = weaponHits({ rng: seqRng([5, 0, 9, 15]), att: 10, def: 10, max: 40, baseMax: 40, style: MELEE, extra: weaponExtra(11838), spec: weaponExtra(11838).spec, target: { size: 1, combat: SOFT } })!;
+    expect(r.splats.map((x) => x.damage)).toEqual([9, 16]);
+  });
+
+  it("the blessed sword's spec rolls against magic defence: a high magic defence makes it miss", () => {
+    const WARD: NpcCombat = { ...SOFT, magic: 400, defenceBonus: { ...SOFT.defenceBonus, magic: 400 } };
+    const normal = attacks(run(start(wield(12809), WARD), 2))[0]!;
+    const spec = attacks(run(start(wield(12809), WARD), 2, { 0: [SPEC, pk.attack(0)] }))[0]!;
+    expect(spec.maxHit).toBe(Math.floor(normal.maxHit! * 1.25));
+    // Old code: no spec; the normal roll against slash -64 nearly always hits.
+    expect(spec.expected! / spec.maxHit!).toBeLessThan(0.2 * (normal.expected! / normal.maxHit!));
+  });
+});
+
+describe('Staff of the Dead Power of Death (wiki: melee damage halved for a minute)', () => {
+  it('needs no target, and halves a melee hit while the staff is worn', () => {
+    let ctx!: EncounterContext;
+    const e = start(wield(11791), SOFT, 1, (c) => (ctx = c));
+    e.runTick([SPEC]);
+    expect(e.world.player.specEnergy).toBe(0);
+    expect(e.snapshot().chat.map((c) => c.text).join()).toMatch(/Spirits of deceased evildoers/);
+    const hp0 = e.world.player.skills.hitpoints.current;
+    ctx.queueHit({ source: { kind: 'npc', index: 0 }, target: { kind: 'player', pid: 0 }, style: 'melee', maxHit: 40, minHit: 40, prayerTick: 2, applyTick: 2, accuracy: 'always', blockedByPrayer: false, capped: false, label: 't' });
+    e.runTick([]);
+    // Old code: the spec bar refused, the hit took 40.
+    expect(hp0 - e.world.player.skills.hitpoints.current).toBe(20);
+  });
+});
+
+describe('Burning claws Burning barrage (wiki: three rolls, 25/25/50 splits)', () => {
+  it('splits as the wiki examples: 29 -> 7 7 14, 16 -> 7 2 7, 9 -> 1 1 7', () => {
+    expect(burningClawSplats(0, 29)).toEqual([7, 7, 14]);
+    expect(burningClawSplats(1, 16)).toEqual([7, 2, 7]);
+    expect(burningClawSplats(2, 9)).toEqual([1, 1, 7]);
+  });
+
+  it('the first roll landing deals 75%..175% of the max in three splats, the big one a tick later', () => {
+    // Roll 1 hits (5 > 0); total = floor(0.75 * 40) + 20 = 50.
+    const r = weaponHits({ rng: seqRng([5, 0, 20]), att: 10, def: 10, max: 40, baseMax: 40, style: MELEE, extra: weaponExtra(29577), spec: weaponExtra(29577).spec, target: { size: 1, combat: SOFT } })!;
+    expect(r.splats.map((x) => [x.damage, x.extraTicks])).toEqual([[12, 0], [12, 0], [25, 1]]);
+    const s = hits(run(start(wield(29577)), 4, { 0: [SPEC, pk.attack(0)] }));
+    expect(s).toHaveLength(3);
+    expect(s[2]!.tick).toBe(s[0]!.tick + 1);
+  });
+});
+
+describe('Soulreaper axe soul stacks and Behead (wiki)', () => {
+  it('gains a stack per attack up to five, each +6% Strength, and Behead spends them', () => {
+    const e = start(wield(28338));
+    const s = run(e, 40);
+    const maxes = attacks(s).map((x) => x.maxHit!);
+    expect(me(e).soulStacks).toBe(5);
+    // Old code: the same max on every swing.
+    expect(maxes[5]!).toBeGreaterThan(maxes[0]!);
+    expect(maxes.slice(0, 6)).toEqual([...maxes.slice(0, 6)].sort((a, b) => a - b));
+    // Behead consumes all five; the next swing starts over at one.
+    let seen = false;
+    for (let i = 0; i < 8 && !seen; i++) seen = attacks(run(e, 1, i === 0 ? { 0: [SPEC] } : {})).some((x) => x.seq === 10173);
+    expect(seen).toBe(true);
+    expect(me(e).soulStacks).toBe(0);
+  });
+
+  it('Behead with five stacks: damage 30%..130% of the unboosted max', () => {
+    const x = weaponExtra(28338);
+    const r = weaponHits({ rng: seqRng([5, 0, 0]), att: 10, def: 10, max: 50, baseMax: 50, style: MELEE, extra: x, spec: x.spec, target: { size: 1, combat: SOFT }, stacks: 5 })!;
+    expect(r.splats[0]!.damage).toBe(15);
+    const hi = weaponHits({ rng: seqRng([5, 0, 50]), att: 10, def: 10, max: 50, baseMax: 50, style: MELEE, extra: x, spec: x.spec, target: { size: 1, combat: SOFT }, stacks: 5 })!;
+    expect(hi.splats[0]!.damage).toBe(65);
+  });
+
+  it('stacks decay one every 50 ticks without an attack', () => {
+    const e = start(wield(28338));
+    run(e, 30);
+    me(e).interaction = null;
+    const at = me(e).soulStacks;
+    run(e, 120, {});
+    expect(me(e).soulStacks).toBe(at - 2);
+  });
+});
+
+describe('Eye of Ayak Soul Rend (wiki: 2x accuracy, 1.3x base max, 5 ticks, drains magic defence)', () => {
+  it('spends 5 ticks, hits 1.3x the base max and lowers the magic defence bonus by the damage', () => {
+    const WARD: NpcCombat = { ...SOFT, defenceBonus: { ...SOFT.defenceBonus, magic: 500 } };
+    const e = start(wield(31113), WARD);
+    const s = run(e, 12, { 0: [SPEC, pk.attack(0)] });
+    const a = attacks(s);
+    // 99 Magic: floor(99 / 3) - 6 = 27; x1.3 = 35.
+    expect(a[0]!.maxHit).toBe(35);
+    expect(a[1]!.tick - a[0]!.tick).toBe(5);
+    const dealt = hits(s).filter((x) => x.tick <= a[1]!.tick).reduce((n, x) => n + x.damage!, 0);
+    expect((e.world.npcs[0] as unknown as { magicDefenceDrain: number }).magicDefenceDrain).toBe(dealt);
+  });
+});
+
+describe('Dragon knife Duality, Crimson kisten Brutal Swing', () => {
+  it('Duality throws two knives on one tick with seq 8194 and projectile 699', () => {
+    const s = run(start(wield(22804, {}, 1000)), 5, { 0: [SPEC, pk.attack(0)] });
+    const h = hits(s);
+    expect(h).toHaveLength(2);
+    expect(h[0]!.tick).toBe(h[1]!.tick);
+    expect(attacks(s)[0]!.seq).toBe(8194);
+    expect(weaponExtra(22804).spec?.shot?.projectile).toBe(699);
+  });
+
+  it('Brutal Swing: n of 4 rolls landed = (50 + 20n)%..(90 + 20n)% of the max', () => {
+    const x = weaponExtra(33631);
+    // Rolls: hit, miss, hit, hit = 3 landed -> 110%..150% of 40 = 44..60; damage roll 6 -> 50.
+    const r = weaponHits({ rng: seqRng([5, 0, 0, 5, 5, 0, 5, 0, 6]), att: 10, def: 10, max: 40, baseMax: 40, style: MELEE, extra: x, spec: x.spec, target: { size: 1, combat: SOFT } })!;
+    expect(r.splats[0]!.damage).toBe(50);
+    expect(x.spec?.meleeType).toBe('crush');
+  });
+});
+
+describe("Zorya's tome and the Blood Moon set", () => {
+  it("a landed Zorya's flow makes the next three tome attacks 2 ticks apart, then 3 again", () => {
+    const s = run(start(wield(34725)), 20, { 0: [SPEC, pk.attack(0)] });
+    const t = attacks(s).map((x) => x.tick);
+    // Old code: no spec, every 3 ticks.
+    expect(t.slice(0, 6).map((v, i, a) => (i ? v - a[i - 1]! : 0)).slice(1)).toEqual([3, 2, 2, 2, 3]);
+  });
+
+  it('Bloodrager: with the full set some macuahuitl attacks come a tick early; without it never', () => {
+    const gaps = (l: Loadout) => {
+      const t = attacks(run(start(l), 200)).map((x) => x.tick);
+      return new Set(t.slice(1).map((v, i) => v - t[i]!));
+    };
+    const set = { head: one(29028), body: one(29022), legs: one(29025) };
+    expect([...gaps(wield(28997))]).toEqual([4]);
+    expect(gaps(wield(28997, set)).has(3)).toBe(true);
+  });
+});
+
+describe('projectiles and max hits of the staves and thrown weapons that lacked them', () => {
+  it('every one has a shot; the uncharged tridents fight as the charged ones', () => {
+    tables();
+    const shot = (id: number) => shotFor(weaponExtra(id), undefined)?.projectile;
+    expect([6522, 22634, 22636, 732, 28773, 29305, 33716, 33790].map(shot)).toEqual([442, 1623, 1620, 192, 2600, 2661, 3987, 3988]);
+    expect([22555, 27665, 23898, 23853, 22516, 34725, 11908, 12900].map(shot)).toEqual([2340, 2337, 1720, 1723, 1544, 4427, 1252, 1040]);
+    expect(weaponExtra(11908).staffMax?.(99)).toBe(28);
+    expect(weaponExtra(12900).staffMax?.(99)).toBe(31);
+    expect(weaponExtra(22516).staffMax?.(99)).toBe(15);
+  });
+});

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Audio harness</title>
+  <style>body { background: #111; color: #ddd; font: 13px monospace; padding: 16px; } button { font: inherit; }</style>
+</head>
+<body>
+  <p>Click Play: loads the listed synth sounds from OpenRS2 and plays one per tick through src/audio.</p>
+  <p>?ids=159,162,163,408,409,410 &amp;master=1 &amp;effects=1</p>
+  <button id="play">Play</button>
+  <pre id="log"></pre>
+  <script type="module" src="./harness.ts"></script>
+</body>
+</html>

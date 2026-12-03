@@ -1,0 +1,218 @@
+import { describe, expect, it } from 'vitest';
+import type { ActorView, InputPacket, MenuContext, NpcDef, ObjDef, WorldSnapshot } from '../../shared';
+import { buildEquipmentMenu, buildInventoryMenu, buildPrayerMenu, buildWorldMenu, entryText, levelColor, prayerName, type MenuDeps } from './entries';
+import { createContextMenu } from './contextMenu';
+import { fakeSnapshot } from '../dev/fakes';
+
+function deps(over: Partial<MenuDeps> = {}): MenuDeps & { packets: InputPacket[]; chat: string[] } {
+  const packets: InputPacket[] = [];
+  const chat: string[] = [];
+  return {
+    packets,
+    chat,
+    input: { push: (p) => void packets.push(p) },
+    npcDef: () => undefined,
+    objDef: () => undefined,
+    message: (t) => void chat.push(t),
+    ctrl: () => false,
+    frameId: () => 7,
+    ...over,
+  };
+}
+
+const npc = (index: number, name: string, level: number, npcId = 1): ActorView => ({
+  ...fakeSnapshot().actors[1]!,
+  key: `n${index}`,
+  npcId,
+  name,
+  combatLevel: level,
+});
+
+function ctx(snapshot: WorldSnapshot, actors: MenuContext['actors'], tile = { x: 10, y: 20, plane: 0 }): MenuContext {
+  return { actors, tile, snapshot, shift: false, t: 100, frameId: 7 };
+}
+
+describe('world menu order', () => {
+  const snap = fakeSnapshot();
+  it('npc: Attack, Walk here, Examine, Cancel (ux.md 2 and 4)', () => {
+    const s = { ...snap, actors: [snap.actors[0]!, npc(3, 'TzTok-Jad', 702)] };
+    const m = buildWorldMenu(ctx(s, ['n3']), deps());
+    expect(m.map(entryText)).toEqual(['Attack TzTok-Jad  (level-702)', 'Walk here', 'Examine TzTok-Jad  (level-702)', 'Cancel']);
+  });
+
+  it('uses the def ops in op order and skips its Examine op', () => {
+    const def = { ops: ['Talk-to', 'Attack', null, null, 'Examine'] } as unknown as NpcDef;
+    const s = { ...snap, actors: [npc(1, 'Yt-HurKot', 108)] };
+    const m = buildWorldMenu(ctx(s, ['n1']), deps({ npcDef: () => def }));
+    expect(m.map((e) => e.option)).toEqual(['Talk-to', 'Attack', 'Walk here', 'Examine', 'Cancel']);
+  });
+
+  it('stacks several npcs front to back, examines after Walk here', () => {
+    const s = { ...snap, actors: [npc(1, 'Yt-HurKot', 108), npc(2, 'TzTok-Jad', 702)] };
+    const m = buildWorldMenu(ctx(s, ['n2', 'n1']), deps());
+    expect(m.map(entryText)).toEqual([
+      'Attack TzTok-Jad  (level-702)',
+      'Attack Yt-HurKot  (level-108)',
+      'Walk here',
+      'Examine TzTok-Jad  (level-702)',
+      'Examine Yt-HurKot  (level-108)',
+      'Cancel',
+    ]);
+  });
+
+  it('"depends" puts Attack on a higher-level npc below Walk here', () => {
+    const s = { ...snap, actors: [npc(2, 'TzTok-Jad', 702)] };
+    const m = buildWorldMenu(ctx(s, ['n2']), deps(), 'depends');
+    expect(m[0]!.option).toBe('Walk here');
+    expect(m[1]!.option).toBe('Attack');
+  });
+
+  describe('attack tiles', () => {
+    // Ocellus 3x3 on (10, 20)..(12, 22); a Void Rift beside him.
+    const boss = { ...npc(4, 'Ocellus', 1601), tile: { x: 10, y: 20, plane: 0 }, size: 3 };
+    const rift = { ...npc(5, 'Void Rift', 50), tile: { x: 14, y: 20, plane: 0 }, size: 1 };
+    const marked = { ...snap, actors: [snap.actors[0]!, boss, rift], overlay: [{ kind: 'attackTiles' as const, actor: boss.key }] };
+    const at = (x: number, y: number) => ({ x, y, plane: 0 });
+
+    it('a footprint tile off his clickbox: Attack him on top, Walk here below', () => {
+      const d = deps();
+      const m = buildWorldMenu(ctx(marked, [], at(12, 22)), d);
+      expect(m.map(entryText)).toEqual(['Attack Ocellus  (level-1601)', 'Walk here', 'Cancel']);
+      m[0]!.select(5);
+      expect(d.packets[0]).toMatchObject({ kind: 'opnpc', index: 4, op: 2 });
+    });
+
+    it('off his footprint, or without the item: Walk here', () => {
+      expect(buildWorldMenu(ctx(marked, [], at(13, 22)), deps())[0]!.option).toBe('Walk here');
+      expect(buildWorldMenu(ctx({ ...marked, overlay: [] }, [], at(11, 21)), deps())[0]!.option).toBe('Walk here');
+    });
+
+    it('lifts his Attack over Walk here once ("depends"), and leaves another npc under the cursor alone', () => {
+      expect(buildWorldMenu(ctx(marked, ['n4'], at(11, 21)), deps(), 'depends').map((e) => e.option)).toEqual(['Attack', 'Walk here', 'Examine', 'Cancel']);
+      expect(buildWorldMenu(ctx(marked, ['n5'], at(11, 21)), deps())[0]!.target).toBe('Void Rift');
+    });
+  });
+
+  it('skips the local player and dead npcs; empty ground is Walk here, Cancel', () => {
+    const dead = { ...npc(4, 'Dead', 10), dead: true };
+    const s = { ...snap, actors: [snap.actors[0]!, dead] };
+    expect(buildWorldMenu(ctx(s, ['p0', 'n4']), deps()).map((e) => e.option)).toEqual(['Walk here', 'Cancel']);
+    expect(buildWorldMenu({ ...ctx(s, []), tile: null }, deps()).map((e) => e.option)).toEqual(['Cancel']);
+  });
+
+  it('entries enqueue packets with the selecting press time', () => {
+    const d = deps({ ctrl: () => true });
+    const s = { ...snap, actors: [npc(3, 'TzTok-Jad', 702)] };
+    const m = buildWorldMenu(ctx(s, ['n3']), d);
+    m[0]!.select(1234.5);
+    m[1]!.select(1300);
+    expect(d.packets).toEqual([
+      { kind: 'opnpc', index: 3, op: 2, t: 1234.5, frameId: 7 },
+      { kind: 'walk', x: 10, y: 20, ctrl: true, t: 1300, frameId: 7 },
+    ]);
+  });
+});
+
+describe('item menus', () => {
+  const potion = { name: 'Bastion potion(4)', iops: ['Drink', null, 'Empty', null, 'Drop'] } as unknown as ObjDef;
+  it('inventory: iops 0-2, Use, iops 3-4, Examine, Cancel (ux.md 4)', () => {
+    const m = buildInventoryMenu(5, { id: 22461, qty: 1 }, deps({ objDef: () => potion }));
+    expect(m.map((e) => e.option)).toEqual(['Drink', 'Empty', 'Use', 'Drop', 'Examine', 'Cancel']);
+    expect(m[0]!.target).toBe('Bastion potion(4)');
+    expect(m[0]!.targetColor).toBe('item');
+  });
+
+  it('wieldable item: Wield first, sends its iop index', () => {
+    const bow = { name: 'Twisted bow', iops: [null, 'Wield', null, null, 'Drop'] } as unknown as ObjDef;
+    const d = deps({ objDef: () => bow });
+    const m = buildInventoryMenu(0, { id: 20997, qty: 1 }, d);
+    expect(m.map((e) => e.option)).toEqual(['Wield', 'Use', 'Drop', 'Examine', 'Cancel']);
+    m[0]!.select(50);
+    expect(d.packets).toEqual([{ kind: 'inv', slot: 0, obj: 20997, op: 1, t: 50, frameId: 7 }]);
+  });
+
+  it('equipment: Remove sends unequip', () => {
+    const d = deps();
+    const m = buildEquipmentMenu('weapon', { id: 1, qty: 1 }, d);
+    expect(m.map((e) => e.option)).toEqual(['Remove', 'Examine', 'Cancel']);
+    m[0]!.select(9);
+    expect(d.packets).toEqual([{ kind: 'unequip', slot: 'weapon', t: 9, frameId: 7 }]);
+  });
+
+  it('prayer: Activate / Deactivate with the book name', () => {
+    expect(prayerName('protect_from_missiles')).toBe('Protect from Missiles');
+    expect(prayerName('burst_of_strength')).toBe('Burst of Strength');
+    expect(entryText(buildPrayerMenu('piety', false, deps())[0]!)).toBe('Activate Piety');
+    expect(entryText(buildPrayerMenu('piety', true, deps())[0]!)).toBe('Deactivate Piety');
+  });
+});
+
+describe('level colours', () => {
+  it('follow the OSRS combat difference bands', () => {
+    expect(levelColor(126, 702)).toBe('#ff0000');
+    expect(levelColor(126, 126)).toBe('#ffff00');
+    expect(levelColor(126, 127)).toBe('#ffb000');
+    expect(levelColor(126, 123)).toBe('#c0ff00');
+    expect(levelColor(126, 2)).toBe('#00ff00');
+  });
+});
+
+describe('context menu box', () => {
+  const entries = buildWorldMenu(ctx(fakeSnapshot(), []), deps());
+  it('centres on the cursor, clamps to the screen and hit-tests rows', () => {
+    const m = createContextMenu((t) => t.length * 6);
+    m.setBounds(800, 600);
+    m.show(400, 300, entries);
+    const r = m.rect;
+    expect(r.x).toBe(Math.round(400 - r.w / 2));
+    expect(r.y).toBe(300);
+    expect(m.rowAt(r.x + 5, r.y + 19 + 2)).toBe(0);
+    expect(m.rowAt(r.x + 5, r.y + 19 + 15 + 2)).toBe(1);
+    expect(m.rowAt(r.x + 5, r.y + 5)).toBe(-1);
+    m.show(799, 599, entries);
+    expect(m.rect.x + m.rect.w).toBeLessThanOrEqual(800);
+    expect(m.rect.y + m.rect.h).toBeLessThanOrEqual(600);
+  });
+
+  it('closes when the mouse leaves by more than 10 px, not on Esc-free moves inside', () => {
+    const m = createContextMenu((t) => t.length * 6);
+    m.show(400, 300, entries);
+    const r = m.rect;
+    m.pointerMove(r.x + r.w + 9, r.y);
+    expect(m.open).toBe(true);
+    m.pointerMove(r.x + r.w + 11, r.y);
+    expect(m.open).toBe(false);
+  });
+});
+
+describe('ground marker entries (RuneLite GroundMarkerPlugin)', () => {
+  const snap = fakeSnapshot();
+  const markers = (marked: boolean, on = true) => {
+    const calls: string[] = [];
+    return {
+      calls,
+      gm: { on: () => on, marked: () => marked, toggle: () => void calls.push('toggle'), label: () => void calls.push('label'), color: () => void calls.push('color') },
+    };
+  };
+  const shifted = (c: MenuContext): MenuContext => ({ ...c, shift: true });
+
+  it('Shift on an unmarked tile: Mark Tile on top (Shift + left click marks)', () => {
+    const { gm, calls } = markers(false);
+    const m = buildWorldMenu(shifted(ctx(snap, [])), deps({ groundMarkers: gm }));
+    expect(m.map(entryText)).toEqual(['Mark Tile', 'Walk here', 'Cancel']);
+    m[0]!.select(1);
+    expect(calls).toEqual(['toggle']);
+  });
+
+  it('Shift on a marked tile: Unmark, Label, Color', () => {
+    const { gm } = markers(true);
+    const m = buildWorldMenu(shifted(ctx(snap, [])), deps({ groundMarkers: gm }));
+    expect(m.map(entryText)).toEqual(['Unmark Tile', 'Label Tile', 'Color Tile', 'Walk here', 'Cancel']);
+  });
+
+  it('nothing without Shift, with the plugin off or with no tile', () => {
+    expect(buildWorldMenu(ctx(snap, []), deps({ groundMarkers: markers(false).gm })).map(entryText)).toEqual(['Walk here', 'Cancel']);
+    expect(buildWorldMenu(shifted(ctx(snap, [])), deps({ groundMarkers: markers(false, false).gm })).map(entryText)).toEqual(['Walk here', 'Cancel']);
+    expect(buildWorldMenu({ ...shifted(ctx(snap, [])), tile: null }, deps({ groundMarkers: markers(false).gm })).map(entryText)).toEqual(['Cancel']);
+  });
+});

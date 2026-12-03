@@ -14,7 +14,7 @@ export function createLoadingScreen(parent: HTMLElement): LoadingScreen {
     'position:absolute;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;' +
     'gap:10px;background:#0c0907;color:#d8c8a8;font:13px sans-serif;pointer-events:auto';
   const title = document.createElement('div');
-  title.textContent = 'WebGL2 Cache Simulator';
+  title.textContent = 'OSRS Boss Simulator';
   title.style.cssText = 'font-size:22px;color:#ff981f;letter-spacing:2px';
   const bar = document.createElement('div');
   bar.style.cssText = 'width:300px;height:20px;border:1px solid #3a3226;background:#17130f;position:relative';

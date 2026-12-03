@@ -14,7 +14,7 @@ Allowed sources:
   with its copyright line in `THIRD-PARTY-NOTICES.md`.
 
 No game assets in the repository: models, sprites, sounds and the like are fetched from OpenRS2 at runtime.
-That includes screenshots of the running page.
+The only pictures are the README's four screenshots in `docs/screenshots/`.
 
 ## Before a pull request
 

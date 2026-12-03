@@ -8,6 +8,16 @@ The whole app is one HTML file of code. No game data is stored in this repositor
 browser reads an Old School RuneScape cache from the public [OpenRS2 archive](https://archive.openrs2.org) at
 runtime and keeps the groups it has decoded in IndexedDB.
 
+Try it: https://roe69.github.io/cache-simulator/
+
+| | |
+|---|---|
+| ![The lobby with one boss per spot](docs/screenshots/lobby.jpg) | ![The setup screen: gear, stats and fight options](docs/screenshots/setup.jpg) |
+| ![A fight in a lava arena](docs/screenshots/fight-zuk.jpg) | ![A fight in a throne room](docs/screenshots/fight-verzik.jpg) |
+
+The screenshots show game art that the page loaded at runtime; that art is the property of Jagex Ltd and is not
+covered by this project's licence.
+
 ## What is in it
 
 - Cache reader: containers (gzip, bzip2), reference tables, config / model / animation / map / sprite / font /

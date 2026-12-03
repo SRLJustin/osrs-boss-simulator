@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { inlineSingleFile } from './build/inline-single-file';
 
 /** Commit (+ when the tree has edits) and UTC build time; the dev server says dev. */
@@ -13,6 +13,17 @@ function buildId(command: 'build' | 'serve'): string {
     // Built outside a checkout: the time still tells builds apart.
   }
   return `${sha} ${new Date().toISOString().slice(0, 16).replace('T', ' ')}Z`;
+}
+
+/** A site that hosts the page under its own icon sets VITE_SIM_ICON to that icon's URL. */
+function hostIcon(): Plugin {
+  return {
+    name: 'host-icon',
+    transformIndexHtml(html) {
+      const icon = process.env.VITE_SIM_ICON;
+      return icon ? html.replace(/(<link rel="icon" href=")[^"]*(")/, `$1${icon}$2`) : html;
+    },
+  };
 }
 
 // Production output is one self-contained dist/index.html (JS and CSS inlined, no other files).
@@ -33,6 +44,6 @@ export default defineConfig(({ command }) => {
         output: { codeSplitting: false },
       },
     },
-    plugins: [inlineSingleFile({ maxBytes: 2 * 1024 * 1024 })],
+    plugins: [hostIcon(), inlineSingleFile({ maxBytes: 2 * 1024 * 1024 })],
   };
 });

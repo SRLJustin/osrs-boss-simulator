@@ -8,7 +8,7 @@ The whole app is one HTML file of code. No game data is stored in this repositor
 browser reads an Old School RuneScape cache from the public [OpenRS2 archive](https://archive.openrs2.org) at
 runtime and keeps the groups it has decoded in IndexedDB.
 
-Try it: https://roe69.github.io/cache-simulator/
+Try it: https://roe69.github.io/osrs-boss-simulator/
 
 | | |
 |---|---|
@@ -64,7 +64,7 @@ npm run build       # one self-contained dist/index.html (fails above 2 MB)
 
 Helper overlays (the setup screen's Helpers section, Auto pray and the Prayer Overlay plugin) are compiled in only
 when `VITE_SIM_HELPERS=1` is set for `npm run dev` / `npm run build`; without it they are absent and fights start
-with them off.
+with them off. A site that hosts the page under its own icon builds with `VITE_SIM_ICON=<icon URL>`.
 
 Enable the commit hooks once per clone: `git config core.hooksPath .githooks`.
 

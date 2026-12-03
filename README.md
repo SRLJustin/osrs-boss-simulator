@@ -1,4 +1,4 @@
-# WebGL2 Cache Simulator
+# <img src="docs/logo.svg" width="36" alt="" align="top"> WebGL2 Cache Simulator
 
 A boss fight simulator that runs in the browser. It decodes a game cache on the fly (models, skeletal
 animations, textures, sprites, synth sounds, maps and configs), draws it with WebGL2 and runs the fights on a

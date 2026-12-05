@@ -36,11 +36,14 @@ const shots = [
 // SHOTS=name,name limits the run.
 const only = process.env.SHOTS ? new Set(process.env.SHOTS.split(',')) : null;
 
+const GPU = { linux: ['--use-gl=angle', '--use-angle=gl-egl'], win32: ['--use-angle=d3d11'], darwin: ['--use-angle=metal'] };
+
 fs.mkdirSync(out, { recursive: true });
 const browser = await puppeteer.launch({
   executablePath: edge,
   headless: 'new',
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1280,800'],
+  // The real GPU: headless WebGL is otherwise drawn in software on every core.
+  args: [...(GPU[process.platform] ?? []), '--enable-gpu', '--ignore-gpu-blocklist', '--window-size=1280,800'],
 });
 try {
   const page = await browser.newPage();

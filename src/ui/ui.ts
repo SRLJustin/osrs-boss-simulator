@@ -104,6 +104,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     homeTeleport: () => actions.returnToLobby(),
     mouse: () => (mouse ? { x: mouse.x / scale(), y: mouse.y / scale() } : null),
     weaponCategory: (id) => deps.items.combat(id)?.weapon?.category ?? null,
+    weaponStyles: (id) => deps.items.combat(id)?.weapon?.styles ?? null,
   };
 
   // Alt + drag moves the minimap, chatbox, side panel, plugin overlays and Plugins panel (move.ts).

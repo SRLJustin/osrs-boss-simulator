@@ -10,6 +10,7 @@ import type { Press, UiPanel } from '../input/layer';
 import type { Rect } from '../menu/contextMenu';
 import { buildEquipmentMenu, buildInventoryMenu, buildPrayerMenu, CANCEL, prayerName, simpleEntry } from '../menu/entries';
 import { COLORS, stackLabel, stoneBox, type HudEnv } from './env';
+import { STYLE_TOOLTIP_COLORS, STYLE_TOOLTIP_METRICS, styleTooltipLines, styleTooltipRect } from './styleTooltip';
 import { inside, inventorySlotAt, inventorySlotRect, prayerAt, prayerRect } from './layout';
 import { createSettingsTab, type SettingsTabHooks } from './settingsTab';
 import { drawSpellbook, spellbookEntries } from './spellbook';
@@ -365,6 +366,26 @@ function combatBox(ctx: CanvasRenderingContext2D, env: HudEnv, r: Rect, on: bool
   if (!env.sprites.nineSlice(ctx, on ? COMBAT_BOX_ON : COMBAT_BOX_OFF, r.x, r.y, r.w, r.h)) stoneBox(ctx, r, 1, on);
 }
 
+/** Hover text of the style button under the pointer (styleTooltip.ts); none for an unknown weapon. */
+function drawStyleTooltip(ctx: CanvasRenderingContext2D, env: HudEnv, hud: EffectiveHud, c: Rect, category: string | null, slots: number[], staff: boolean): void {
+  const mouse = env.mouse?.() ?? null;
+  const id = hud.equipment.weapon?.id;
+  if (!mouse || id === undefined) return;
+  const styles = env.weaponStyles?.(id);
+  if (!styles || styles.length !== hud.styles.length) return;
+  const i = hud.styles.findIndex((_, k) => inside(styleRect(c, slots[k]!, staff), mouse.x, mouse.y));
+  const lines = i < 0 ? [] : styleTooltipLines(styles[i]!);
+  if (lines.length === 0) return;
+  const m = STYLE_TOOLTIP_METRICS;
+  const r = styleTooltipRect(lines.map((l) => env.text.width(l, 'p12')), mouse, { x: c.x - 40, y: c.y, w: c.w + 80, h: c.h });
+  ctx.fillStyle = STYLE_TOOLTIP_COLORS.fill;
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = STYLE_TOOLTIP_COLORS.border;
+  ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+  lines.forEach((l, k) => env.text.draw(ctx, l, r.x + m.padX, r.y + m.padY + 11 + k * m.lineH, STYLE_TOOLTIP_COLORS.text, { font: 'p12', shadow: false }));
+}
+
 function drawCombat(ctx: CanvasRenderingContext2D, env: HudEnv, hud: EffectiveHud, c: Rect): void {
   const category = weaponCategory(env, hud);
   if (autocastPick.defensive !== null) {
@@ -388,6 +409,7 @@ function drawCombat(ctx: CanvasRenderingContext2D, env: HudEnv, hud: EffectiveHu
     if (s && icon !== undefined) env.sprites.draw(ctx, icon, r.x + Math.round((r.w - s.maxWidth) / 2), r.y + iconMid - Math.round(s.maxHeight / 2));
     env.text.draw(ctx, name, r.x + r.w / 2, r.y + textBase, COLORS.orange, { font: 'p11', align: 'center' });
   });
+  drawStyleTooltip(ctx, env, hud, c, category, slots, staff);
   const ar = autoRetaliateRect(c);
   combatBox(ctx, env, ar, hud.autoRetaliate);
   const ari = hud.autoRetaliate ? AUTO_RETALIATE.on : AUTO_RETALIATE.off;

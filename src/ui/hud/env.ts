@@ -1,6 +1,6 @@
 // What every HUD panel draws with and reads from.
 
-import type { Assets, InputSink, Renderer, SettingsStore, SideTab, WorldSnapshot } from '../../shared';
+import type { Assets, InputSink, Renderer, SettingsStore, SideTab, WeaponStyle, WorldSnapshot } from '../../shared';
 import type { SpriteCache } from '../draw/sprites';
 import type { TextRenderer } from '../draw/text';
 import type { MenuDeps } from '../menu/entries';
@@ -31,6 +31,8 @@ export interface HudEnv {
   lobby?(): boolean;
   /** Weapon category of an item (combat tab icons and button slots); absent = unknown. */
   weaponCategory?(objId: number): string | null;
+  /** Combat style buttons of an item's weapon (hover text); absent or null = unknown. */
+  weaponStyles?(objId: number): readonly WeaponStyle[] | null;
   /** Pointer in ui units (hover looks); absent or null = not over the game. */
   mouse?(): { readonly x: number; readonly y: number } | null;
   /** Spell picked in the spellbook, waiting for a target click (client state); absent = never. */

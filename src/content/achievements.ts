@@ -2,7 +2,9 @@
 
 import type { EncounterAchievements } from '../shared/achievements';
 import { jadAchievements } from './jad/achievements';
+import { yamaAchievements } from './yama/achievements';
 
 export const ACHIEVEMENTS: Readonly<Record<string, EncounterAchievements>> = {
   jad: jadAchievements,
+  yama: yamaAchievements,
 };

@@ -27,6 +27,7 @@ import {
 } from '../shared';
 import { ammoKind, itemName, UNARMED, VOID, weaponExtra, type WeaponExtra } from './items/table';
 import type { VoidSet } from './combat';
+import type { ActiveTimed } from './consumables';
 import { VOID_MELEE_HELM } from './gear';
 
 export type MutableSkills = { [K in Skill]: { base: number; current: number } };
@@ -140,6 +141,9 @@ export interface PlayerInternal extends Presentation {
   foodTimer: number;
   potionTimer: number;
   comboTimer: number;
+  /** Running timed potions and the hitpoints a potion took since its hitsplat was drawn (consumables.ts). */
+  timed: ActiveTimed[];
+  selfDamage: number;
   interaction: { npcIndex: number; op: number } | null;
   route: Tile[];
   dead: boolean;
@@ -217,6 +221,8 @@ export function createPlayer(loadout: Loadout, tile: Tile): PlayerInternal {
     foodTimer: 0,
     potionTimer: 0,
     comboTimer: 0,
+    timed: [],
+    selfDamage: 0,
     interaction: null,
     route: [],
     dead: false,

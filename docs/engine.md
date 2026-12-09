@@ -292,6 +292,20 @@ shapes); .
   (t258) was accepted. The t254 click on the same shark produced nothing (cause unverified: late packet or a
   lock). Combo eating is not in our own recordings (no karambwan click in the index): UNVERIFIED by [REC].
 - Order matters: food then combo food in that order inside the tick (packet order, 2.).
+- Potions acting over time (`ConsumableDef.timed`, `tickTimed` in `src/engine/consumables.ts`, once a tick):
+  the Chambers of Xeric overload boosts Attack, Strength, Defence, Ranged and Magic by 10% + 4 / 13% + 5 /
+  16% + 6 on the drink and again every 25 ticks for 500, hits for 10 on drink + 3, 5, 7, 9, 11, and at 500
+  puts the stats back to their levels and heals 50 [WIKI Overload_(Chambers_of_Xeric) 15188136; hit ticks and
+  the 25-tick repeat from a solo raid recording]. Refused at 50 hitpoints or fewer, and while any overload runs.
+  The standard strength is wiki; the (-) and (+) strengths and the hits leaving 1 hitpoint at least are
+  UNVERIFIED. The prayer enhance restores a Prayer point every floor(500 / n) ticks, n = floor(level / 2 + 31)
+  (UNVERIFIED rhythm; the recording shows every 6 ticks at 86). Pre-pot starts an overload's boost and timer
+  without its hits. A death drops running timed potions without their end.
+- Divine potions cost 10 hitpoints (never below 1, shown as a hitsplat) and are refused at 10 or fewer with
+  "You need more than 10 hitpoints to survive the power of a divine potion." [WIKI Divine_potion 15413456].
+  The forgotten brew restores Prayer by 2 + 10% of the base level, up to 5% over it (103 at 99) [WIKI
+  Forgotten_brew 15400934]. Xeric's aid (12% + 2 Hitpoints, 18% + 2 Defence, -9% - 2 offence at the standard
+  strength [WIKI Xeric's_aid 15385394]) and the revitalisation (+) (11 + 30%) are instant effects.
 
 ## 10. Run energy [WIKI Run_energy 15359614]
 

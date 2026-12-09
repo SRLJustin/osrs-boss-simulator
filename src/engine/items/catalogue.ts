@@ -5,8 +5,9 @@
 import type { Bonuses, ConsumableDef, EquipSlot, ItemCombatStats, ItemTables, WeaponStyle } from '../../shared';
 import {
   AMMO_FAMILY_OP94, AMMO_FAMILY_PARAM, COMBO_FOOD, DIVINE_BASE, FOOD_HEALS, MIX_BASE, MIX_HEAL, POTIONS,
-  STYLES_BY_CATEGORY, anglerfishHeal, tierByName, weaponCategory, type AmmoFamily, type PotionFact,
+  STYLES_BY_CATEGORY, anglerfishHeal, tierByName, weaponCategory, type AmmoFamily,
 } from './facts';
+import { DIVINE_ROW, FORGOTTEN_BREW, RAID_POTION_BY_ID, type PotionRow } from './potions';
 
 /** Same shape as src/cache CacheItem (docs/items.md 5). */
 export interface CatalogueItem {
@@ -115,7 +116,10 @@ export function splitDose(name: string): readonly [string, number] {
   return mm ? [mm[1]!, Number(mm[2])] : [name, 0];
 }
 
-function potionFact(base: string): { fact: PotionFact; divine: boolean; mix: boolean } | null {
+function potionFact(base: string, id: number): { fact: PotionRow; divine: boolean; mix: boolean } | null {
+  const raid = RAID_POTION_BY_ID.get(id);
+  if (raid) return { fact: raid, divine: false, mix: false };
+  if (base === 'Forgotten brew') return { fact: FORGOTTEN_BREW, divine: false, mix: false };
   const div = DIVINE_BASE[base];
   if (div && POTIONS[div]) return { fact: POTIONS[div]!, divine: true, mix: false };
   const mix = MIX_BASE[base];
@@ -153,9 +157,10 @@ function consumableOf(item: CatalogueItem, byName: ReadonlyMap<string, readonly 
     return { def: { id: item.id, kind: COMBO_FOOD.has(item.name) ? 'combo_food' : 'food', heal, next: -1 }, detail: `Heals ${heal}` };
   }
   const [base] = splitDose(item.name);
-  const p = potionFact(base);
+  const p = potionFact(base, item.id);
   if (!p) return { detail: 'no effect' };
   const { fact, divine, mix } = p;
+  const extra: Partial<PotionRow> = divine ? DIVINE_ROW : fact;
   const def = {
     id: item.id,
     kind: mix ? ('barbarian_mix' as const) : ('potion' as const),
@@ -164,6 +169,10 @@ function consumableOf(item: CatalogueItem, byName: ReadonlyMap<string, readonly 
     ...(fact.boosts ? { boosts: fact.boosts } : {}),
     ...(fact.restorePrayer ? { restorePrayer: fact.restorePrayer } : {}),
     ...(fact.restoreStats ? { restoreStats: fact.restoreStats } : {}),
+    ...(extra.refuseAtHp ? { refuseAtHp: extra.refuseAtHp } : {}),
+    ...(extra.selfDamage ? { selfDamage: extra.selfDamage } : {}),
+    ...(extra.refusedWhile ? { refusedWhile: extra.refusedWhile } : {}),
+    ...(extra.timed ? { timed: extra.timed } : {}),
     ...(divine ? { divine: true } : {}),
   };
   return { def, detail: divine ? `${fact.label}, held 5 min` : mix ? `${fact.label}, heals ${MIX_HEAL}` : fact.label };

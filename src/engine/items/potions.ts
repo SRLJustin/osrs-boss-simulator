@@ -1,0 +1,90 @@
+// Potions beyond facts.ts's POTIONS: the Chambers of Xeric potions (matched by item id, their names collide with
+// the Nightmare Zone overload), the forgotten brew, and the divine potions' hitpoint rule.
+
+import type { ConsumableDef, Skill } from '../../shared';
+import type { PotionFact } from './facts';
+
+/** A potion fact plus the rules a timed or self-damaging potion adds. */
+export interface PotionRow extends PotionFact {
+  readonly refuseAtHp?: ConsumableDef['refuseAtHp'];
+  readonly selfDamage?: number;
+  readonly refusedWhile?: ConsumableDef['refusedWhile'];
+  readonly timed?: ConsumableDef['timed'];
+}
+
+/** Divine potions cost 10 hitpoints and are refused at 10 or fewer [WIKI Divine_potion 15413456; line: wiki Divine_super_combat_potion]. */
+export const DIVINE_DAMAGE = 10;
+export const DIVINE_REFUSAL = 'You need more than 10 hitpoints to survive the power of a divine potion.';
+export const DIVINE_ROW: Pick<PotionRow, 'selfDamage' | 'refuseAtHp'> = {
+  selfDamage: DIVINE_DAMAGE,
+  refuseAtHp: { hp: DIVINE_DAMAGE, message: DIVINE_REFUSAL },
+};
+
+const b = (skill: Skill, flat: number, percent: number) => ({ skill, flat, percent });
+
+/**
+ * Forgotten brew: Magic +3 + 8% of base, Prayer 2 + 10% of base up to 5% over the base level, Attack / Strength /
+ * Defence -2 - 10% of current [WIKI Forgotten_brew 15400934].
+ */
+export const FORGOTTEN_BREW: PotionRow = {
+  boosts: [b('magic', 3, 8), b('attack', -2, -10), b('strength', -2, -10), b('defence', -2, -10)],
+  restorePrayer: { flat: 2, percent: 10, over: 5 },
+  label: '+3+8% Magic, Prayer 2+10%',
+};
+
+const COMBAT = ['attack', 'strength', 'defence', 'ranged', 'magic'] as const;
+const OVERLOAD_REFUSAL = 'You need more than 50 hitpoints to survive the power of overload.';
+
+/**
+ * Overload: every combat stat boosted by percent + flat; the standard strength is 13% + 5 [WIKI
+ * Overload_(Chambers_of_Xeric) 15188136]. UNVERIFIED here: the (-) 10% + 4 and (+) 16% + 6 strengths, the
+ * 50-hitpoint refusal line and the hit timing (OBS from a solo raid recording).
+ */
+function overload(percent: number, flat: number, name: string): PotionRow {
+  return {
+    boosts: COMBAT.map((s) => b(s, flat, percent)),
+    timed: { kind: 'overload', percent, flat },
+    refuseAtHp: { hp: 50, message: OVERLOAD_REFUSAL },
+    refusedWhile: 'overload',
+    label: `${name}: +${flat}+${percent}% combat stats, 50 damage`,
+  };
+}
+
+/**
+ * Xeric's aid: Hitpoints and Defence boosted (Hitpoints above its level), Attack / Strength / Ranged / Magic drained
+ * by a share of the current level. Standard 12% + 2, 18% + 2, 9% + 2 [WIKI Xeric's_aid 15385394]; the (-) 7% + 1,
+ * 14% + 1, 7% + 1 and (+) 15% + 5, 20% + 5, 10% + 4 are UNVERIFIED (OBS: a (+) took 120 to 104).
+ */
+function aid(hp: readonly [number, number], def: readonly [number, number], drain: readonly [number, number], name: string): PotionRow {
+  return {
+    boosts: [b('hitpoints', hp[1], hp[0]), b('defence', def[1], def[0]), ...(['attack', 'strength', 'ranged', 'magic'] as const).map((s) => b(s, -drain[1], -drain[0]))],
+    label: `${name}: +${hp[1]}+${hp[0]}% Hitpoints, +${def[1]}+${def[0]}% Def, -${drain[0]}% offence`,
+  };
+}
+
+/** Revitalisation (+): drained stats and Prayer back by 11 + 30% of the level [WIKI Revitalisation_potion]; the other strengths have no numbers. */
+const REVITALISATION_PLUS: PotionRow = {
+  restoreStats: { flat: 11, percent: 30 },
+  restorePrayer: { flat: 11, percent: 30 },
+  label: 'Restores stats and Prayer 11+30%',
+};
+
+/** Prayer enhance (+): a point per interval, floor(level / 2 + 31) points over 500 ticks (UNVERIFIED, the wiki has no numbers). */
+const PRAYER_ENHANCE_PLUS: PotionRow = {
+  timed: { kind: 'prayer_enhance' },
+  label: 'A Prayer point every few ticks for 500',
+};
+
+/** Item id of each dose, 4 to 1, of a Chambers of Xeric potion. */
+const RAID: readonly (readonly [readonly number[], PotionRow])[] = [
+  [[20988, 20987, 20986, 20985], overload(10, 4, 'Overload (-)')],
+  [[20992, 20991, 20990, 20989], overload(13, 5, 'Overload')],
+  [[20996, 20995, 20994, 20993], overload(16, 6, 'Overload (+)')],
+  [[20976, 20975, 20974, 20973], aid([7, 1], [14, 1], [7, 1], "Xeric's aid (-)")],
+  [[20980, 20979, 20978, 20977], aid([12, 2], [18, 2], [9, 2], "Xeric's aid")],
+  [[20984, 20983, 20982, 20981], aid([15, 5], [20, 5], [10, 4], "Xeric's aid (+)")],
+  [[20960, 20959, 20958, 20957], REVITALISATION_PLUS],
+  [[20972, 20971, 20970, 20969], PRAYER_ENHANCE_PLUS],
+];
+
+export const RAID_POTION_BY_ID: ReadonlyMap<number, PotionRow> = new Map(RAID.flatMap(([ids, row]) => ids.map((id) => [id, row] as const)));

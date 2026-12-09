@@ -166,6 +166,8 @@ describe('consumables (engine.md 9)', () => {
     foodTimer: 0,
     potionTimer: 0,
     comboTimer: 0,
+    timed: [],
+    selfDamage: 0,
   });
 
   it('Saradomin brew: +15%+2 hp and +20%+2 defence over base, -10%-2 of current offence', () => {

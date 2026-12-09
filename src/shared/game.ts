@@ -108,10 +108,26 @@ export interface ConsumableDef {
   /** Item left after use (next dose, or -1). */
   readonly next: number;
   readonly boosts?: readonly { readonly skill: Skill; readonly flat: number; readonly percent: number }[];
-  readonly restorePrayer?: { readonly flat: number; readonly percent: number };
+  /** `over`: percent of the base level the restore may carry Prayer above it (forgotten brew). */
+  readonly restorePrayer?: { readonly flat: number; readonly percent: number; readonly over?: number };
   /** Drained stats back toward base by flat + percent of base (super restore). */
   readonly restoreStats?: { readonly flat: number; readonly percent: number };
+  /** Refused at this many hitpoints or fewer; the message is the game line said then. */
+  readonly refuseAtHp?: { readonly hp: number; readonly message: string };
+  /** Hitpoints lost on drinking (a divine potion), never below 1. */
+  readonly selfDamage?: number;
+  /** Refused while this timed potion runs, of any strength. */
+  readonly refusedWhile?: TimedPotion['kind'];
+  /** A potion that goes on acting after the drink. */
+  readonly timed?: TimedPotion;
 }
+
+/** A potion acting over time (docs/engine.md 9). */
+export type TimedPotion =
+  /** Combat stats boosted by percent + flat now and every 25 ticks for 500, five hits of 10 early on, the boost removed and 50 healed at the end. */
+  | { readonly kind: 'overload'; readonly percent: number; readonly flat: number }
+  /** One Prayer point per interval: floor(prayer level / 2 + 31) points spread over 500 ticks. */
+  | { readonly kind: 'prayer_enhance' };
 
 /** Player setup an encounter starts from (encounter modal). */
 export interface Loadout {

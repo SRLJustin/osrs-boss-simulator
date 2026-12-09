@@ -190,7 +190,7 @@ describe('anglerfish (wiki Anglerfish "Healing")', () => {
     const lv = { base: 99, current: 99 };
     return {
       skills: { attack: { ...lv }, strength: { ...lv }, defence: { ...lv }, ranged: { ...lv }, magic: { ...lv }, prayer: { ...lv }, agility: { ...lv }, hitpoints: { base, current } },
-      prayerPoints: 99, attackTimer: 0, foodTimer: 0, potionTimer: 0, comboTimer: 0,
+      prayerPoints: 99, attackTimer: 0, foodTimer: 0, potionTimer: 0, comboTimer: 0, timed: [], selfDamage: 0,
     };
   };
   const angler = () => createItemTables().consumable(13441)!;

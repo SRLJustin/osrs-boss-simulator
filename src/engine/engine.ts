@@ -80,7 +80,7 @@ import {
   twistedBow,
   type Attacker,
 } from './combat';
-import { consume, prepot } from './consumables';
+import { consume, prepot, tickTimed } from './consumables';
 import { crystalFactors, rangedClassOf, rubyCanFire, SANG_PROC, SANGUINESTI_STAFF, specBoltChance, staffBaseMax, TUMEKENS_SHADOW, TWISTED_BOW } from './gear';
 import { MAX_RUN_ENERGY, runDrain, runRegen } from './energy';
 import { HOME_TELE_SEQS, homeTeleStep } from './hometele';
@@ -1378,8 +1378,13 @@ export const createEngine: CreateEngine = () => {
     const tables = items();
     const food = tables.consumable(obj);
     if (food) {
-      const why = consume(player, food);
-      if (why) return why;
+      const why = consume(player, food, tick);
+      if (why) {
+        // A refusal for hitpoints is the game's own line.
+        if (why === food.refuseAtHp?.message) ctx.message(why);
+        return why;
+      }
+      showPotionDamage();
       if (hpCap !== null) player.skills.hitpoints.current = Math.min(player.skills.hitpoints.current, hpCap);
       player.inventory[slot] = food.next >= 0 ? { id: food.next, qty: 1 } : null;
       player.actionSeq = { seqId: SEQ_EAT, startCycle: cycleBase() };
@@ -1625,6 +1630,13 @@ export const createEngine: CreateEngine = () => {
     } else player.runEnergy = Math.min(MAX_RUN_ENERGY, player.runEnergy + runRegen(agility));
   }
 
+  /** The hitsplat of hitpoints a potion took (a divine potion, an overload hit). */
+  function showPotionDamage(): void {
+    if (player.selfDamage <= 0) return;
+    log.hitsplats.push({ target: player.key, kind: 'damage', value: player.selfDamage, mine: true, startCycle: cycleBase() });
+    player.selfDamage = 0;
+  }
+
   function endOfTickTimers(): void {
     const bonus = wornBonuses(player, items()).prayer;
     const d = drainTick(player.drainCounter, player.prayers, player.activatedThisTick, bonus);
@@ -1640,6 +1652,10 @@ export const createEngine: CreateEngine = () => {
     player.foodTimer = Math.max(0, player.foodTimer - 1);
     player.potionTimer = Math.max(0, player.potionTimer - 1);
     player.comboTimer = Math.max(0, player.comboTimer - 1);
+    if (!player.dead) {
+      tickTimed(player, tick);
+      showPotionDamage();
+    } else player.timed = [];
     if (player.soulStacks > 0) {
       const worn = weaponOf(player, items()).extra.passive === 'soulreaper';
       if (tick - player.soulTick >= (worn ? SOUL_DECAY_WORN : SOUL_DECAY_OFF)) {
@@ -1762,7 +1778,7 @@ export const createEngine: CreateEngine = () => {
       log = emptyLog();
       startOptions = s.options;
       player = createPlayer(s.loadout, { x: collision.baseX + (collision.width >> 1), y: collision.baseY + (collision.height >> 1), plane: 0 });
-      if (s.options[SETUP_OPTION.prepot] === true) prepot(player.skills, player.inventory, (id) => s.items.consumable(id));
+      if (s.options[SETUP_OPTION.prepot] === true) prepot(player, player.inventory, (id) => s.items.consumable(id));
       run = { encounter: s.encounter, instance: undefined as unknown as EncounterInstance, items: s.items, assets: s.assets };
       run.instance = s.encounter.create(ctx);
       // After create, so prayers the encounter disables stay off.

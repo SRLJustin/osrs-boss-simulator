@@ -349,7 +349,12 @@ row (sec. 5).
   stun are not modelled) and the Ancient mace's Prayer restore, which may pass the base level by the amount.
   Dinh's bulwark: Block makes no attack and cuts npc damage by 20% (floored); Pummel adds
   max(0, floor((stab + slash + crush + ranged defence - 800) / 12 - 38)) to the strength bonus; the 8-tick delays
-  of the wiki (after wielding, Block to Pummel) and Shield Bash are not modelled. Not modelled: Eclipse's
+  of the wiki (after wielding, Block to Pummel) are not modelled. Shield Bash [W Dinh's_bulwark "Special attack"]:
+  50%, x1.2 accuracy rolled against crush, no damage bonus; the target is hit twice and up to 9 other npcs within 5
+  tiles once (nearest first, UNVERIFIED order); a hit that deals damage takes 5% (floored, UNVERIFIED) off the npc's
+  highest of Attack, Strength, Ranged and Magic, not the target's second hit; on a tie Attack and Strength go first
+  (both), then Ranged, then Magic. Every arena counts as multicombat (UNVERIFIED), and the hit ticks, spot and sound
+  are unknown (hits on one tick, seq 7511). Not modelled: Eclipse's
   burn, Blood Sacrifice's delayed hit and specs with no PvM damage effect.
 - Soulreaper axe: +1 soul stack per axe attack (max 5, after its damage), each +6% to the Strength prayer multiplier;
   one decays 50 ticks after the last attack (20 with the axe off); Behead: +12% accuracy and 6% / 100 + 6% of the

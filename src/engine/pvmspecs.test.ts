@@ -361,6 +361,75 @@ describe("Dinh's bulwark (wiki: no attack in Block, 20% less damage taken, Pumme
   });
 });
 
+describe("Dinh's bulwark Shield Bash (wiki: the target twice, up to 9 others within 5 tiles once, -5% highest offensive level)", () => {
+  const STRONG: NpcCombat = { ...SOFT, attack: 1000, strength: 100, ranged: 100, magic: 100 };
+  interface Pack { want: number | null; others: number[] }
+  const field = (at: [number, number][], combat: NpcCombat = STRONG) => {
+    const pack: Pack = { want: null, others: [] };
+    const e = createEngine();
+    const enc = scripted({
+      start: P,
+      npc: spawnAt(T(3011, 3008), 5, SOFT),
+      onCreate: (c) => {
+        for (const [x, y] of at) pack.others.push(c.spawnNpc({ ...spawnAt(T(x, y), 1, combat), boss: false }).index);
+      },
+      script: (_n, c) => {
+        if (pack.want === null) return;
+        c.queueHit({ source: { kind: 'npc', index: pack.want }, target: { kind: 'player', pid: 0 }, style: 'melee', maxHit: 1, prayerTick: 1e6, applyTick: 1e6, accuracy: 'roll', blockedByPrayer: false, capped: false, label: 't' });
+        pack.want = null;
+      },
+    });
+    e.start({ encounter: enc, options: {}, loadout: wield(21015), collision: createCollisionMap(3000, 3000, 64, 64), items: tables(), assets: NO_ASSETS, seed: 1 });
+    return { e, pack };
+  };
+  const perTarget = (e: ReturnType<typeof start>, ticks: number, packets: Record<number, Parameters<typeof e.runTick>[0]>) => {
+    const n = new Map<number, number>();
+    for (let i = 0; i < ticks; i++) {
+      for (const ev of e.runTick(packets[i] ?? []).events as CombatEvent[]) {
+        if (ev.kind === 'hit' && ev.target.kind === 'npc' && ev.source.kind === 'player') n.set(ev.target.index, (n.get(ev.target.index) ?? 0) + 1);
+      }
+    }
+    return n;
+  };
+  const rollOf = (e: ReturnType<typeof start>, pack: Pack, index: number): number => {
+    pack.want = index;
+    const a = (e.runTick([]).events as CombatEvent[]).find((x) => x.kind === 'attack' && x.source.kind === 'npc');
+    return a?.kind === 'attack' ? a.expected : 0;
+  };
+
+  it('is a 1.2x crush roll with two hits, from the Pummel swing', () => {
+    tables();
+    const sp = weaponExtra(21015).spec!;
+    expect([sp.accuracy, sp.meleeType, sp.hits, sp.anim?.seq, sp.shieldBash]).toEqual([1.2, 'crush', 2, 7511, true]);
+  });
+
+  it('hits the target twice, each other npc within 5 tiles once, and none beyond', () => {
+    const { e } = field([[3014, 3014], [3013, 3010], [3017, 3010]]);
+    const n = perTarget(e, 6, { 0: [SPEC, pk.attack(0)] });
+    expect(n.get(0)).toBe(2);
+    const near = [...n.entries()].filter(([i]) => i !== 0).map(([, c]) => c);
+    expect(near).toEqual([1, 1]);
+    expect(e.world.player.specEnergy).toBe(500);
+  });
+
+  it('takes at most 9 others', () => {
+    const { e } = field(Array.from({ length: 12 }, (_, i): [number, number] => [3013 + (i % 4), 3013 + Math.floor(i / 4)]));
+    const n = perTarget(e, 6, { 0: [SPEC, pk.attack(0)] });
+    expect(n.size).toBe(10);
+  });
+
+  it("a hit that deals damage lowers the other's highest offensive level by 5% (Attack 1000 -> 950)", () => {
+    const { e, pack } = field([[3014, 3014]]);
+    const before = rollOf(e, pack, pack.others[0]!);
+    perTarget(e, 5, { 0: [SPEC, pk.attack(0)] });
+    const after = rollOf(e, pack, pack.others[0]!);
+    expect(after).toBeLessThan(before);
+    // (1000 + 9) / (950 + 9) of the roll, to the rounding of the hit chance.
+    expect(after / before).toBeGreaterThan(0.93);
+    expect(after / before).toBeLessThan(0.97);
+  });
+});
+
 describe('spear Shove (wiki: refused on a target over 1x1)', () => {
   it('on a big target: a message, no energy spent, a normal attack follows', () => {
     const e = start(wield(1249));

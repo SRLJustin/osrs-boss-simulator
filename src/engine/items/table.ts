@@ -243,6 +243,8 @@ export interface SpecDef {
   readonly magicExtra?: readonly [lo: number, hi: number];
   /** Rolls against the target's magic defence (Saradomin's blessed sword). */
   readonly defenceStyle?: 'magic';
+  /** Shield Bash: Pummel style only; also hits up to 9 other npcs within 5 tiles once, each draining its highest offensive level. */
+  readonly shieldBash?: boolean;
   /** Burning barrage: three accuracy rolls, the first to land picks the damage range and split. */
   readonly burningClaws?: boolean;
   /** Behead: per soul stack +12% accuracy and +6% max and min hit, stacks consumed. */

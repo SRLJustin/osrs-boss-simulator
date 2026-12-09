@@ -126,6 +126,10 @@ const HIT_SOUND_DELAY = 20;
 /** Ticks between natural stat restore / hp regen steps and special attack regen (wiki: 60 s, 10% per 30 s). */
 const STAT_TICKS = 100;
 const SPEC_TICKS = 50;
+/** Shield Bash: 9 others (10 with the target) within 5 tiles, -5% of the highest offensive level [W Dinh's_bulwark]. */
+const SHIELD_BASH_OTHERS = 9;
+const SHIELD_BASH_RADIUS = 5;
+const SHIELD_BASH_DRAIN = 0.05;
 
 const OP_DROP = 4;
 
@@ -504,7 +508,7 @@ export const createEngine: CreateEngine = () => {
     const src = spec.source.kind === 'npc' ? findNpc(spec.source.index) : undefined;
     if (spec.target.kind === 'player') {
       // Attack as drained by a Shadow spell.
-      const combat = src ? (src.attack === src.spawn.combat.attack ? src.spawn.combat : { ...src.spawn.combat, attack: src.attack }) : null;
+      const combat = src ? offenceNow(src) : null;
       playerHits.push({ spec, combat, resolved: false, damage: 0, prayed: null, ...(cancelIf ? { cancelIf } : {}) });
       const chance = combat && spec.accuracy === 'roll' ? hitChance(attackRollOf(combat, spec), defenceRollOf(spec)) : 1;
       const lo = spec.minHit ?? 0;
@@ -847,11 +851,25 @@ export const createEngine: CreateEngine = () => {
         ...(i === 0 && bolt && proc ? { spot: bolt.spot } : {}),
         ...(i === 0 && spec?.drainDefence ? { drainDefence: spec.drainDefence } : {}),
         ...(i === 0 && spec?.drainMagicDefence ? { drainMagicDefence: true } : {}),
+        ...(i === 0 && spec?.shieldBash ? { drainHighest: SHIELD_BASH_DRAIN } : {}),
         ...(i === 0 && landHeal > 0 ? { healPlayer: landHeal } : {}),
         ...(special?.splats[i]?.drainDefenceFlat ? { drainDefenceFlat: special.splats[i]!.drainDefenceFlat } : {}),
         ...(special?.splats[i]?.drainByDamage ? { drainByDamage: true } : {}),
       }),
     );
+    // Shield Bash: one hit on the nearest others within 5 tiles, each rolled on its own crush defence. Every arena
+    // counts as multicombat (UNVERIFIED: the sim has no single-combat rule).
+    if (spec?.shieldBash) {
+      const me = playerArea();
+      const others = npcs
+        .filter((n) => n !== target && !n.dead && !n.removed && n.spawn.attackable !== false && areaDistance(me, npcArea(n)) <= SHIELD_BASH_RADIUS)
+        .sort((a, b) => areaDistance(me, npcArea(a)) - areaDistance(me, npcArea(b)) || a.index - b.index)
+        .slice(0, SHIELD_BASH_OTHERS);
+      for (const o of others) {
+        const dmg = rollAccuracy(rng, att, npcDefenceRoll(combatNow(o), 'melee', 'crush')) ? playerHitDamage(rng, max) : 0;
+        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'melee', label: 'player', drainHighest: SHIELD_BASH_DRAIN });
+      }
+    }
     // Chinchompas: every other npc in the 3x3 around the target rolls its own accuracy and damage.
     if (w.extra.area && style.style === 'ranged') {
       const live = npcs.filter((n) => !n.dead && !n.removed && n.spawn.attackable !== false);
@@ -1041,10 +1059,38 @@ export const createEngine: CreateEngine = () => {
 
   /** An npc's combat numbers now: drained Defence, and the magic defence bonus less Soul Rend (a positive bonus floors at 0). */
   function combatNow(n: NpcInternal): NpcCombat {
-    const c = n.spawn.combat;
+    const c = offenceNow(n);
     const m = c.defenceBonus.magic;
     const magic = m > 0 ? Math.max(0, m - n.magicDefenceDrain) : m;
     return { ...c, defence: n.defence, ...(magic !== m ? { defenceBonus: { ...c.defenceBonus, magic } } : {}) };
+  }
+
+  /** Levels Shield Bash took off an npc's Strength, Ranged and Magic by npc index (its Attack is `NpcInternal.attack`). */
+  const levelDrain = new Map<number, { strength: number; ranged: number; magic: number }>();
+
+  /** The npc's combat numbers with its drained offensive levels. */
+  function offenceNow(n: NpcInternal): NpcCombat {
+    const c = n.spawn.combat;
+    const d = levelDrain.get(n.index);
+    if (!d && n.attack === c.attack) return c;
+    return { ...c, attack: n.attack, ...(d ? { strength: c.strength - d.strength, ranged: c.ranged - d.ranged, magic: c.magic - d.magic } : {}) };
+  }
+
+  /**
+   * Shield Bash: the highest of Attack, Strength, Ranged and Magic loses `share` of its level (floored,
+   * UNVERIFIED); on a tie Attack and Strength go first, then Ranged, then Magic [W Dinh's_bulwark].
+   */
+  function drainHighestOffensive(n: NpcInternal, share: number): void {
+    const c = offenceNow(n);
+    const d = levelDrain.get(n.index) ?? { strength: 0, ranged: 0, magic: 0 };
+    const cut = (level: number): number => Math.floor(level * share + 1e-9);
+    const top = Math.max(c.attack, c.strength, c.ranged, c.magic);
+    if (c.attack === top || c.strength === top) {
+      if (c.attack === top) n.attack -= cut(c.attack);
+      if (c.strength === top) d.strength += cut(c.strength);
+    } else if (c.ranged === top) d.ranged += cut(c.ranged);
+    else d.magic += cut(c.magic);
+    levelDrain.set(n.index, d);
   }
 
   /** Blood Moon helm, chestplate and tassets all worn (any charge state) [W Blood_Moon_armour]. */
@@ -1554,6 +1600,7 @@ export const createEngine: CreateEngine = () => {
       if (h.healPlayer) healPlayer(h.healPlayer);
       // Blood spells heal from the rolled damage, even past the target's hp [W Blood_Barrage].
       if (h.healShare) healPlayer(Math.floor(h.damage * h.healShare + 1e-9));
+      if (h.drainHighest && h.damage > 0) drainHighestOffensive(npc, h.drainHighest);
       if (h.drainAttack && !npc.attackDrained) {
         npc.attack -= Math.floor(npc.attack * h.drainAttack + 1e-9);
         npc.attackDrained = true;

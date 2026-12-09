@@ -351,6 +351,13 @@ export const WEAPON_RULES: readonly WeaponRule[] = [
     extra: () => ({ spec: { name: 'Sever', accuracy: 1.25, damage: 1, meleeType: 'slash', anim: { seq: 1872, delay: 0 }, gfx: { id: 347, height: 100, delay: 0 }, sounds: [snd(2540)] } }),
   },
   {
+    // Shield Bash [W Dinh's_bulwark "Special attack"]: Pummel only, +20% accuracy rolled against crush, the target
+    // hit twice and up to 9 others once, each hit one's highest offensive level -5%. Seq 7511 (the Pummel swing);
+    // no spot or synth of its own is known (UNVERIFIED).
+    name: /^Dinh's (blazing )?bulwark/i,
+    extra: () => ({ spec: { name: 'Shield Bash', accuracy: 1.2, damage: 1, meleeType: 'crush', hits: 2, shieldBash: true, anim: { seq: 7511, delay: 0 } } }),
+  },
+  {
     // Saradomin's Lightning [W Saradomin_sword]: x1.1 melee rolled against slash, and 1-16 magic damage when it hits;
     // seq 1132, spot 1213, target spot 1196, synths 3869 / 3887 (UNVERIFIED).
     name: /^Saradomin sword$/i,

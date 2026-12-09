@@ -110,6 +110,8 @@ export interface NpcHit {
   readonly poison?: number;
   /** Lowers the npc's magic defence bonus by the damage dealt (Soul Rend). */
   readonly drainMagicDefence?: boolean;
+  /** Share removed from the npc's highest offensive level when it lands for damage (Shield Bash). */
+  readonly drainHighest?: number;
 }
 
 /** An npc hit on the player: prayer + roll at prayerTick, damage at applyTick. */

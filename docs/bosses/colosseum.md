@@ -89,3 +89,10 @@ Shaman, shockwave and manticore orb timings and projectile flights beyond what s
 warband hit ticks; the high javelin's damage and landing tick; death ticks; the spawn point list and exclusion radius;
 the offer order after wave 1; Quartet and Reentry placement; Volatility's damage; the warband's weakness to one style
 (a hit of that style always max) is not simulated.
+
+## 7. Combat achievements (`achievements.ts`)
+
+Furball (wave 4, no unprayed damage from a manticore; UNVERIFIED reading of "avoidable") and Denied (wave 7, no monster
+heals) are judged; waves are counted from the first tick a wave monster is up to the tick none is. Left out: I was here
+first! (attacks carry no special flag), One-off (modifiers taken in the run are not in it; no Red Flag), the two speed
+tasks, and Sol Heredit's own tasks.

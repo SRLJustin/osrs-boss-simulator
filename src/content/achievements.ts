@@ -3,6 +3,7 @@
 import type { EncounterAchievements } from '../shared/achievements';
 import { araxxorAchievements } from './araxxor/achievements';
 import { colosseumAchievements } from './colosseum/achievements';
+import { doomAchievements } from './doom/achievements';
 import { dukeAchievements } from './duke/achievements';
 import { hunllefAchievements } from './hunllef/achievements';
 import { hydraAchievements } from './hydra/achievements';
@@ -21,6 +22,7 @@ import { zukAchievements } from './zuk/achievements';
 export const ACHIEVEMENTS: Readonly<Record<string, EncounterAchievements>> = {
   araxxor: araxxorAchievements,
   colosseum: colosseumAchievements,
+  doom: doomAchievements,
   duke: dukeAchievements,
   hunllef: hunllefAchievements,
   hydra: hydraAchievements,

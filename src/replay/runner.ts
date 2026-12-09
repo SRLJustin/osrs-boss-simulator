@@ -3,6 +3,7 @@
 
 import type { Encounter, EncounterInstance, Engine, EngineStart, TickReport } from '../shared';
 import { toPacket, type Recording } from './recording';
+import { describeTick, type TickRow } from './tracelog';
 
 /** Wraps an encounter so practice action ids pushed to `queue` run at the start of the next tick. */
 export function withPractice(enc: Encounter, queue: string[]): Encounter {
@@ -33,7 +34,16 @@ export interface ReplayRunner {
   step(): TickReport | null;
   /** Jump to a tick (clamped to 0..length). */
   seek(tick: number): void;
+  /**
+   * The tick log of the whole recording (ticks with entries only). The first call runs the fight through and
+   * returns to the tick on screen; later calls are free.
+   */
+  log(): readonly TickRow[];
 }
+
+const logs = new WeakMap<Recording, () => readonly TickRow[]>();
+/** The log of the runner made for `rec` (the replay bar reads it from here), or null before one exists. */
+export const logOf = (rec: Recording): readonly TickRow[] | null => logs.get(rec)?.() ?? null;
 
 /**
  * `start` builds the run's EngineStart; its encounter must apply ids pushed to `practice` at the start of the
@@ -47,13 +57,43 @@ export function createReplayRunner(recording: Recording, engine: Engine, start: 
     engine.start(start(practice));
     engine.snapshot();
   };
+  const rowAt = new Map<number, TickRow>();
+  const names = new Map<number, string>();
+  let complete = false;
   const step = (): TickReport | null => {
     if (engine.world.tick >= recording.ticks) return null;
     const input = byTick.get(engine.world.tick + 1);
     if (input) practice.push(...input.practice);
-    return engine.runTick(input?.packets ?? []);
+    const before = complete ? null : { prayers: new Set(engine.world.player.prayers), npcs: new Set(engine.world.npcs.map((n) => n.index)) };
+    const report = engine.runTick(input?.packets ?? []);
+    if (before) {
+      for (const n of engine.world.npcs) names.set(n.index, n.spawn.name);
+      const entries = describeTick(report.applied, report.events, {
+        npcName: (i) => names.get(i) ?? `Npc ${i}`,
+        prayersBefore: before.prayers,
+        prayersAfter: engine.world.player.prayers,
+        spawned: engine.world.npcs.filter((n) => !before.npcs.has(n.index)).map((n) => n.spawn.name),
+      });
+      if (entries.length) rowAt.set(report.tick, { tick: report.tick, entries });
+    }
+    return report;
+  };
+  const seek = (tick: number): void => {
+    const to = Math.max(0, Math.min(recording.ticks, Math.round(tick)));
+    if (to < engine.world.tick) restart();
+    while (engine.world.tick < to && step());
+  };
+  const log = (): readonly TickRow[] => {
+    if (!complete) {
+      const at = engine.world.tick;
+      seek(recording.ticks);
+      complete = true;
+      seek(at);
+    }
+    return [...rowAt.values()].sort((a, b) => a.tick - b.tick);
   };
   restart();
+  logs.set(recording, log);
   return {
     recording,
     get tick() {
@@ -66,10 +106,7 @@ export function createReplayRunner(recording: Recording, engine: Engine, start: 
       return engine.world.tick >= recording.ticks;
     },
     step,
-    seek(tick) {
-      const to = Math.max(0, Math.min(recording.ticks, Math.round(tick)));
-      if (to < engine.world.tick) restart();
-      while (engine.world.tick < to && step());
-    },
+    seek,
+    log,
   };
 }

@@ -9,7 +9,8 @@ import { NO_ASSETS } from '../engine/state';
 import { createRng } from '../engine/rng';
 import { jadEncounter } from '../content/jad';
 import { createRecorder, decodeRecording, encodeRecording, stateHash, type Recording } from './recording';
-import { createReplayRunner, withPractice } from './runner';
+import { createReplayRunner, logOf, withPractice } from './runner';
+import { autoMarks, columnsOf, logText, neighbourMark, sentence, tickAtX, tickX, toggleMark, traceOf } from './tracelog';
 import { duplicateOf, pruneIds, recordingKey } from './store';
 
 const OPTIONS = { spawn: 'Centre', invincible: true };
@@ -127,5 +128,60 @@ describe('replay file codec', () => {
     expect(recordingKey(back)).toBe(recordingKey(rec));
     expect(duplicateOf([{ id: 3, rec }], back)).toBe(3);
     expect(duplicateOf([{ id: 3, rec }], { ...back, at: back.at + 1 })).toBeNull();
+  });
+});
+
+describe('replay tick log', () => {
+  const { rec, hashes } = liveFight(300);
+
+  it('lists what happened, leaves the run untouched and is the same however it was reached', () => {
+    const e = createEngine();
+    const run = createReplayRunner(rec, e, startFor);
+    run.seek(120);
+    const rows = run.log();
+    expect(run.tick).toBe(120);
+    expect(stateHash(e.world)).toBe(hashes[120]);
+    expect(rows.length).toBeGreaterThan(20);
+    expect(rows.some((r) => r.entries.some((x) => x.kind === 'attack'))).toBe(true);
+    expect(rows.every((r, i) => i === 0 || rows[i - 1]!.tick < r.tick)).toBe(true);
+    run.seek(300);
+    expect(stateHash(e.world)).toBe(rec.hash);
+    const other = createReplayRunner(rec, createEngine(), startFor);
+    expect(other.log()).toEqual(rows);
+    expect(other.tick).toBe(0);
+    expect(logOf(rec)).toEqual(rows);
+  });
+});
+
+describe('trace and marks', () => {
+  const rows = [
+    { tick: 3, entries: [{ kind: 'taken' as const, text: 'Jad magic', amount: 24 }, { kind: 'prayer' as const, text: 'Protect from magic on' }] },
+    { tick: 9, entries: [{ kind: 'hit' as const, text: 'On Jad', amount: 40 }, { kind: 'death' as const, text: 'Jad died' }] },
+    { tick: 10, entries: [{ kind: 'hit' as const, text: 'Jad healed', amount: 5, heal: true as const }] },
+  ];
+
+  it('adds damage up by pixel column and leaves healing out', () => {
+    const t = traceOf(rows);
+    expect(t.map((p) => p.tick)).toEqual([3, 9]);
+    expect(t[1]).toMatchObject({ dealt: 40, kills: 1 });
+    const cols = columnsOf(t, 100, 10);
+    expect(cols.map((c) => c.x)).toEqual([0, 1]);
+    expect(cols[0]!.taken).toBe(24);
+    expect(tickAtX(tickX(57, 100, 400), 100, 400)).toBe(57);
+    expect(tickAtX(-5, 100, 400)).toBe(0);
+  });
+
+  it('marks: toggles, finds the neighbours, adds the fight end', () => {
+    expect(toggleMark([2, 8], 5)).toEqual([2, 5, 8]);
+    expect(toggleMark([2, 5, 8], 5)).toEqual([2, 8]);
+    expect(neighbourMark([2, 5, 8], 1, 5)).toBe(8);
+    expect(neighbourMark([2, 5, 8], -1, 5)).toBe(2);
+    expect(neighbourMark([2, 5, 8], 1, 8)).toBeNull();
+    expect(autoMarks(rows, 12, 'Kill').map((m) => m.tick)).toEqual([9, 12]);
+  });
+
+  it('says a hit in words and exports the log as text', () => {
+    expect(sentence({ kind: 'taken', text: 'Jad magic', amount: 0, note: 'Protect from magic' })).toBe('Jad magic took 0 (Protect from magic)');
+    expect(logText(rows, (k) => k !== 'prayer').split('\n')[0]).toBe('tick 3: Jad magic took 24');
   });
 });

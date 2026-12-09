@@ -4,6 +4,8 @@
 import { h } from '../ui/screens/dom';
 import { tickTime, type Recording } from './recording';
 import type { StoredReplay } from './store';
+import { logOf } from './runner';
+import { createTraceView, TRACE_CSS } from './trace';
 
 /** Playback speeds offered (x real time). */
 export const REPLAY_SPEEDS = [0.25, 0.5, 1, 2, 4] as const;
@@ -24,8 +26,8 @@ const CSS = `
 .rl-replays th { color: var(--dim); font-weight: normal; font-size: 11px; }
 .rl-replays td.won { color: #6cc070; } .rl-replays td.lost { color: var(--red); } .rl-replays td.left { color: var(--dim); }
 .rl-replays td.acts { text-align: right; } .rl-replays td.acts button { padding: 3px 8px; margin-left: 4px; }
-`;
-const style = (): void => {
+${TRACE_CSS}`;
+const style =(): void => {
   if (styled || typeof document === 'undefined') return;
   styled = true;
   document.head.append(h('style', { text: CSS }));
@@ -60,6 +62,8 @@ export function createReplayBar(rec: Recording, handlers: ReplayBarHandlers): Re
   const speeds = REPLAY_SPEEDS.map((x) => h('button', { text: `${x}x`, onclick: () => handlers.speed(x) }));
   const free = h('button', { text: 'Free camera', title: 'Drag with the left mouse button to move the camera', onclick: () => handlers.freeCamera(!free.classList.contains('on')) });
   const warn = h('span', { class: 'warn', text: '' });
+  // The tick log and trace strip come from the runner made for this recording (a bar without one has none).
+  const view = createTraceView(rec, logOf(rec) ?? [], (t) => handlers.seek(t));
   const el = h(
     'div',
     { class: 'rl-replay rl-ui', 'data-replay': '' },
@@ -68,6 +72,7 @@ export function createReplayBar(rec: Recording, handlers: ReplayBarHandlers): Re
       { class: 'row' },
       h('span', { class: 'title', text: `Replay - ${rec.name} - ${RESULT_TEXT[rec.result]}` }),
       warn,
+      view.toggleLog,
       free,
       h('button', { text: 'Export', title: 'Save this replay as a file to share', onclick: handlers.exportFile }),
       h('button', { text: 'Replays', onclick: handlers.list }),
@@ -85,6 +90,8 @@ export function createReplayBar(rec: Recording, handlers: ReplayBarHandlers): Re
       time,
       h('span', { class: 'row speeds' }, ...speeds),
     ),
+    h('div', { class: 'row' }, view.prevMark, view.markButton, view.nextMark, h('div', { style: 'flex:1;min-width:120px' }, view.strip)),
+    view.log,
   );
   // Clicks on the bar never reach the game.
   for (const ev of ['pointerdown', 'contextmenu', 'wheel']) el.addEventListener(ev, (e) => e.stopPropagation());
@@ -94,7 +101,8 @@ export function createReplayBar(rec: Recording, handlers: ReplayBarHandlers): Re
       at = s.tick;
       play.textContent = s.playing ? 'Pause' : s.tick >= s.length ? 'Replay' : 'Play';
       if (document.activeElement !== scrub) scrub.value = String(s.tick);
-      time.textContent = `${s.tick} / ${s.length}  ${tickTime(s.tick)} / ${tickTime(s.length)}`;
+      view.update(s.tick);
+      time.textContent =`${s.tick} / ${s.length}  ${tickTime(s.tick)} / ${tickTime(s.length)}`;
       speeds.forEach((b, i) => b.classList.toggle('on', REPLAY_SPEEDS[i] === s.speed));
       free.classList.toggle('on', s.freeCamera);
       warn.textContent = s.desynced ? 'Desynced: this build plays the fight differently' : '';

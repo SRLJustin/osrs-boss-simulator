@@ -3,6 +3,7 @@
 import type { SettingsSection, SettingsStore } from '../../shared';
 import { DEFAULT_SETTINGS } from '../../shared';
 import { getPath, setPath } from '../settings/store';
+import { ACHIEVEMENT_CSS } from './achievementsCss';
 import { SETUP_CSS } from './setupCss';
 
 type Attrs = Record<string, string | number | boolean | ((e: Event) => void) | undefined>;
@@ -41,7 +42,7 @@ let injected = false;
 export function injectStyles(): void {
   if (injected || typeof document === 'undefined') return;
   injected = true;
-  document.head.append(h('style', { text: CSS + SETUP_CSS }));
+  document.head.append(h('style', { text: CSS + SETUP_CSS + ACHIEVEMENT_CSS }));
 }
 
 export const CSS = `

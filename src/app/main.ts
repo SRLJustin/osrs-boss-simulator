@@ -13,6 +13,9 @@ import { buildCollision, createCollisionMap, createEngine, createInputQueue, cre
 import { createFrameLimiter, createRenderer, NO_WEBGL, standingExtent, yawToward, type SimSceneSpec } from '../render';
 import { createSettingsStore, createUi } from '../ui';
 import { ENCOUNTERS } from '../content';
+import { ACHIEVEMENTS } from '../content/achievements';
+import { achievementStore, createTracker } from '../achievements';
+import type { AchievementOutcome } from '../shared/achievements';
 import { createLoadingScreen } from './loading';
 import { LOBBY_CAMERA, LOBBY_LOADOUT, lobbyCollision, lobbyEncounter, lobbyLayout, lobbyScene, lobbySquare } from './lobby';
 import { createAssistLayer, type GroundMark } from './assists';
@@ -194,6 +197,9 @@ async function boot(): Promise<void> {
   let starting = false;
   let practice: string[] = [];
   let lastReport: TickReport | null = null;
+  // Combat achievements of the fight running (docs/achievements.md); replays are not tracked.
+  const tracker = createTracker(ACHIEVEMENTS, achievementStore());
+  let achievements: AchievementOutcome | null = null;
   const packetLog: InputPacket[] = [];
   // Replays: every fight is recorded (seed + setup + each tick's packets) and saved when it ends or is left.
   const replays = createReplayStore();
@@ -218,7 +224,10 @@ async function boot(): Promise<void> {
       practice: (id) => {
         if (id === 'start') {
           if (lastReq) void startFight(lastReq);
-        } else practice.push(id);
+        } else {
+          practice.push(id);
+          tracker.notePractice();
+        }
       },
       setMenuPause: (p) => {
         menuPaused = p;
@@ -412,6 +421,8 @@ async function boot(): Promise<void> {
       encounter: withPractice(enc, practice), options, loadout: req.loadout,
       collision: arena.collision, items, assets, seed,
     });
+    tracker.begin(enc.info, options, engine.world);
+    achievements = null;
     // Its own stream off the fight's seed; its clicks are recorded as packets, so a replay never re-runs it.
     autoPray = options[AUTO_PRAY_OPTION] === true ? createAutoPray(createRng((seed ^ 0x9a7e) >>> 0 || 1)) : null;
     recorder = createRecorder({ build: SIM_BUILD, encounterId: enc.info.id, name: enc.info.name, options, loadout: req.loadout, seed, at: Date.now() });
@@ -513,7 +524,9 @@ async function boot(): Promise<void> {
       if (click) ui.pressPrayer(click.prayer, click.on, snap);
     }
     for (const e of r.events) if (e.kind === 'hit' && e.target.kind === 'player') damage.push(e);
+    if (phase === 'fight') tracker.observe(engine.world, r);
     if (phase === 'fight' && r.status !== 'running') {
+      achievements = tracker.finish(r.status, engine.world);
       phase = 'over';
       result = { status: r.status, tick: r.tick, shown: false };
     }
@@ -521,7 +534,7 @@ async function boot(): Promise<void> {
       result.shown = true;
       endRecording();
       const avoided = engine.world.player.deathsAvoided;
-      const summary: RunSummary = { result: result.status, ticks: result.tick, damageTaken: damage, ...(avoided > 0 ? { deathsAvoided: avoided } : {}) };
+      const summary: RunSummary = { result: result.status, ticks: result.tick, damageTaken: damage, ...(avoided > 0 ? { deathsAvoided: avoided } : {}), achievements };
       ui.showSummary(summary);
     }
   };

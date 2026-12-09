@@ -2,6 +2,7 @@
 
 import { TICK_MS, type RunSummary } from '../../shared';
 import { chordLabel } from '../input/keys';
+import { createOutcomeBox } from './achievements';
 import { h } from './dom';
 
 /** Labels of the countdown track: "3", "2", "1", "GO" for length 3. */
@@ -44,6 +45,7 @@ export function damageRows(summary: RunSummary): { tick: number; source: string;
 export function createSummary(summary: RunSummary, restartChord: string, handlers: { restart(): void; lobby(): void; replay?(): void }): HTMLElement {
   const won = summary.result === 'won';
   const rows = damageRows(summary);
+  const tasks = createOutcomeBox(summary.achievements);
   return h(
     'div',
     { class: 'rl-death rl-ui' },
@@ -55,7 +57,7 @@ export function createSummary(summary: RunSummary, restartChord: string, handler
       : []),
     h(
       'div',
-      { class: 'box' },
+      { class: tasks ? 'box short' : 'box' },
       h('div', { class: 'rl-label', text: 'Damage taken' }),
       rows.length
         ? h(
@@ -66,6 +68,7 @@ export function createSummary(summary: RunSummary, restartChord: string, handler
           )
         : h('div', { class: 'rl-hint', text: 'No damage taken.' }),
     ),
+    tasks,
     h(
       'div',
       { style: 'display:flex;gap:8px' },

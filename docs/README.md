@@ -4,6 +4,7 @@ Specs and research behind the sim. Numbers in the code cite these files by secti
 
 ## Start here
 - [adding-a-boss.md](adding-a-boss.md) - add or patch a boss: the content module, registry, tests, assets.
+- [achievements.md](achievements.md) - a boss's combat achievement tasks: judges, tracker, summary and setup list.
 - [architecture.md](architecture.md) - modules, the tick and frame loops, and the contracts between them.
 
 ## Specs

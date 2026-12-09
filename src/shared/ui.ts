@@ -1,6 +1,7 @@
 // UI contract (docs/ux.md). Implemented in src/ui: overlay canvas + HTML chrome + the one input layer.
 
 import type { Assets } from './cache';
+import type { AchievementOutcome } from './achievements';
 import type { CombatEvent, ItemTables } from './engine';
 import type { EncounterInfo, EncounterOptions } from './encounter';
 import type { Loadout, Prayer } from './game';
@@ -76,6 +77,8 @@ export interface RunSummary {
   readonly damageTaken: readonly Extract<CombatEvent, { kind: 'hit' }>[];
   /** Deaths the Invincible option turned into a reset; absent = none. */
   readonly deathsAvoided?: number;
+  /** The encounter's combat achievements outcome; absent = it has none. */
+  readonly achievements?: AchievementOutcome | null;
 }
 
 /** App-level actions the ui can ask for. */

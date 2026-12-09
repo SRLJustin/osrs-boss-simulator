@@ -10,6 +10,9 @@ import {
 import { PRAYER_GLOW, PRAYER_ICON, SKILL_ICON, TAB_ICON, WORN_ICON } from '../draw/ids';
 import { createSpriteCache, type SpriteCache } from '../draw/sprites';
 import { asExternal, boostDetail, buildCatalogue, CATEGORIES, CATEGORY_LABEL, enumerateObjs, search, searchExternal, type Category, type CatalogueEntry } from './catalogue';
+import { achievementStore } from '../../achievements/store';
+import { ACHIEVEMENTS } from '../../content/achievements';
+import { createTaskList } from './achievements';
 import { h } from './dom';
 import { autocastChoices, clampPouchQty, POUCH_MAX, POUCH_RUNES, pouchTypes, runeLabel, withAutocast, withPouch, withSpellbook } from './magicSetup';
 import { applyPick, boostedLevels, boostGroups, clampLevel, combatLevel, moveItem, setQuantity, setupWarnings, wornTotals, type PickTarget } from './loadoutCalc';
@@ -1258,6 +1261,24 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     done(req);
   };
 
+  // The encounter's combat achievements: a list over the modal, with what is done so far.
+  const tasks = ACHIEVEMENTS[info.id]?.tasks;
+  const tasksButton = (): HTMLElement | null => {
+    if (!tasks?.length) return null;
+    const store = achievementStore();
+    const done = (): number => tasks.filter((t) => store.isDone(info.id, t.id)).length;
+    const btn = h('button', { class: 'btn tasks-btn', text: 'Tasks', title: 'Combat achievements' });
+    const label = (): void => void (btn.textContent = 'Tasks ' + done() + '/' + tasks.length);
+    btn.addEventListener('click', () => {
+      if (popover) return void closePopover();
+      popover = createTaskList(tasks, store.doneIds(info.id), store.kills(info.id), () => void closePopover());
+      modal.append(popover);
+      label();
+    });
+    label();
+    return btn;
+  };
+
   const modal = h(
     'div',
     { class: 'rl-setup', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${id}-title`, tabindex: -1 },
@@ -1272,7 +1293,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
       h('button', { class: 'btn icon close', text: 'X', 'aria-label': 'Close', title: 'Close (Esc)', onclick: () => close(null) }),
     ),
     h('div', { class: 'body' }, gearPanel, playerPanel, encPanel),
-    h('footer', {}, status, h('button', { class: 'btn', text: 'Cancel', onclick: () => close(null) }), h('button', { class: 'btn primary', text: 'Start encounter', onclick: start })),
+    h('footer', {}, status, tasksButton(), h('button', { class: 'btn', text: 'Cancel', onclick: () => close(null) }), h('button', { class: 'btn primary', text: 'Start encounter', onclick: start })),
   );
 
   modal.addEventListener('keydown', (e) => {
@@ -1293,7 +1314,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     }
   });
   modal.addEventListener('mousedown', (e) => {
-    if (popover && !popover.contains(e.target as Node) && !(e.target as HTMLElement).closest('.presets-btn, .import-btn')) closePopover();
+    if (popover && !popover.contains(e.target as Node) && !(e.target as HTMLElement).closest('.presets-btn, .import-btn, .tasks-btn')) closePopover();
   });
 
   renderGear();

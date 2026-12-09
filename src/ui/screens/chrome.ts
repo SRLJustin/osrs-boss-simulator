@@ -8,6 +8,7 @@ import { AUDIO_ROWS, matchesSearch, pluginGroups, SETTINGS_GROUPS } from '../set
 import { buildLine } from './build';
 import { h } from './dom';
 import { renderGroups, renderKeybinds } from './rows';
+import { softwareTips } from './softwareTips';
 import type { SettingsHooks } from '../hud/settingsUi';
 
 /**
@@ -114,7 +115,7 @@ export function createSoftwareWarning(renderer: string): HTMLElement {
     { class: 'rl-toast' },
     h('b', { text: 'Software rendering' }),
     h('div', { class: 'rl-hint', text: `Detected renderer: ${renderer}` }),
-    h('ul', {}, h('li', { text: 'Turn hardware acceleration on in your browser settings.' }), h('li', { text: 'Lower the 3D render scale in Settings.' })),
+    h('ul', {}, ...softwareTips(renderer, navigator.userAgent).map((t) => h('li', { text: t }))),
     h('button', { text: 'Dismiss', onclick: () => wrap.replaceChildren(pill) }),
   );
   wrap.append(toast);

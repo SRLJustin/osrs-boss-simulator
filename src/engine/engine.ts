@@ -83,7 +83,7 @@ import {
   type Attacker,
 } from './combat';
 import { consume, prepot, tickTimed } from './consumables';
-import { crystalFactors, obsidianBonus, rangedClassOf, rubyCanFire, SANG_PROC, SANGUINESTI_STAFF, spellStages, specBoltChance, staffBaseMax, targetStages, TUMEKENS_SHADOW, TWISTED_BOW } from './gear';
+import { crystalFactors, obsidianBonus, rangedClassOf, rubyCanFire, SANG_PROC, SANGUINESTI_STAFF, spellStages, specBoltChance, staffBaseMax, targetStages, TUMEKENS_SHADOW, TWINFLAME_SPEED, twinflameSecond, TWISTED_BOW } from './gear';
 import { MAX_RUN_ENERGY, runDrain, runRegen } from './energy';
 import { HOME_TELE_SEQS, homeTeleStep } from './hometele';
 import { BULWARK_BLOCK_DAMAGE, bulwarkBlocks, pummelStrength } from './items/facts';
@@ -1007,6 +1007,11 @@ export const createEngine: CreateEngine = () => {
         npcIndex: t.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'magic', label: 'player',
         ...(heal > 0 ? { healShare: heal } : {}), ...(drain > 0 ? { drainAttack: drain } : {}), ...(poisons ? { poison } : {}),
       });
+      // Twinflame staff: a second hit a tick later; no projectile, runes or xp of its own.
+      const second = twinflameSecond(player.equipment, spell, itemName, dmg);
+      if (second !== undefined) {
+        npcHits.push({ npcIndex: t.index, damage: second, applyTick: tick + delay + 1, source: PLAYER_REF, style: 'magic', label: 'player' });
+      }
       t.spotAnims.push({ spotAnimId: spell.impact.id, height: spell.impact.height, startCycle: at });
       if (spell.impactSound !== undefined) log.sounds.push({ soundId: spell.impactSound, startCycle: at, loops: 1, tile: t.tile, range: 10 });
       if (freeze > 0 && freezable && !frozen && tick > t.freezeImmuneUntil) {
@@ -1020,7 +1025,7 @@ export const createEngine: CreateEngine = () => {
     }
     boostUntil = -1;
     addXpTenths('magic', spell.xpTenths);
-    player.attackTimer = SPELL_ATTACK_SPEED;
+    player.attackTimer = w.id !== undefined && itemName(w.id)?.toLowerCase() === 'twinflame staff' ? TWINFLAME_SPEED : SPELL_ATTACK_SPEED;
     player.actionSeq = { seqId: spell.seq, startCycle: cycleBase() };
     if (spell.castGfx) player.spotAnims.push({ spotAnimId: spell.castGfx.id, height: spell.castGfx.height, startCycle: cycleBase() });
     sound(spell.castSound);

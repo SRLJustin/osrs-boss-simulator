@@ -143,7 +143,7 @@ Each piece is a ratio stage (`Attacker.accuracyStages` / `damageStages`, `applyS
 | Obsidian set | helmet + platebody + platelegs with Toktz-xil-ak / -ek, Tzhaar-ket-em / -om (the (t) too, UNVERIFIED): + floor(base / 10) added to the roll and to the max hit after the salve / slayer stage | W Obsidian_armour 15161777 |
 | Berserker necklace | (or) too: max hit x 6/5 with the same weapons, after the set | W Berserker_necklace 15386870 |
 | Tome of fire / water / earth | charged, in the shield slot: +10 % damage on the standard spellbook spells of its element (npcs); water also +20 % accuracy. After the magic damage sum; order against the slayer stage UNVERIFIED | W Tome_of_fire 15362122, Tome_of_water 15409521, Tome_of_earth 15310850 |
-| Twinflame staff | +10 % accuracy and damage on standard spells. Its second hit (40 % of the first, a tick later, bolt / blast / wave) is not done | W Twinflame_staff 15389683 |
+| Twinflame staff | +10 % accuracy and damage on standard spells. Casts every 6 ticks. Bolt / blast / wave also land a second hit a tick later for floor(40 %) of the first's damage, with no runes, xp or projectile; only after a first that passed its roll, by hand and by autocast (UNVERIFIED) | W Twinflame_staff 15389683 |
 
 The engine builds the stages when it makes the `Attacker` (weapon attacks and `castOn`): `targetStages(...)` for the style, `spellStages(...)` for a cast, `obsidianBonus(...)` for melee.
 

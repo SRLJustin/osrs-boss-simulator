@@ -171,8 +171,8 @@ const TOME_ELEMENT: { readonly [id: number]: NonNullable<CombatSpell['element']>
  * Standard spellbook elemental spells: a charged tome of the spell's element +10% damage on npcs, water also +20%
  * accuracy [W Tome_of_fire 15362122, Tome_of_water 15409521, Tome_of_earth 15310850]; a Twinflame staff +10% accuracy
  * and damage on all of them [W Twinflame_staff 15389683]. All multiply after the magic damage sum; their order
- * against the slayer helmet's stage is UNVERIFIED. The staff's second hit (40% a tick later) is not done. Ice and
- * the other books get nothing.
+ * against the slayer helmet's stage is UNVERIFIED. The staff's second hit is `twinflameSecond`. Ice and the other
+ * books get nothing.
  */
 export function spellStages(worn: Worn, spell: CombatSpell, nameOf: NameOf): { accuracy: readonly Ratio[]; damage: readonly Ratio[] } {
   if (spell.book !== 'standard' || !spell.element) return { accuracy: [], damage: [] };
@@ -188,4 +188,19 @@ export function spellStages(worn: Worn, spell: CombatSpell, nameOf: NameOf): { a
     damage.push(TENTH);
   }
   return { accuracy, damage };
+}
+
+/** Twinflame staff cast speed in ticks [W Twinflame_staff 15389683: "an attack and cast speed of 6"]. */
+export const TWINFLAME_SPEED = 6;
+
+/**
+ * Twinflame staff second spell: on elemental standard spells but Strikes and Surges it lands a tick after the first
+ * for 40% of the first's damage, floored, with no runes and no experience [W Twinflame_staff 15389683]. Undefined
+ * when it does not apply. Only after a first that passed its accuracy roll, by hand and by autocast (UNVERIFIED:
+ * the wiki gives neither).
+ */
+export function twinflameSecond(worn: Worn, spell: CombatSpell, nameOf: NameOf, firstDamage: number): number | undefined {
+  if (lower(worn, 'weapon', nameOf) !== 'twinflame staff' || spell.book !== 'standard' || !spell.element) return undefined;
+  if (spell.tier === undefined || spell.tier === 'strike' || spell.tier === 'surge') return undefined;
+  return Math.floor(firstDamage * 0.4);
 }

@@ -59,6 +59,7 @@ const EXTRA: CatalogueItem[] = [
   row(1377, 'Dragon battleaxe', 35, 5, 1, [105, 0, 0, 0, 0, 0, 0, 0, 0, 0, 108, 0, 0, 0], { specCost: 100 }),
   row(21015, "Dinh's bulwark", 1014, 7, 1, [0, 0, 0, 0, 0, 400, 400, 400, 0, 400, 0, 0, 0, 0], { twoHanded: true, specCost: 50 }),
   row(1249, 'Dragon spear', 36, 4, 1, [55, 55, 55, 0, 0, 5, 5, 5, 0, 5, 56, 0, 0, 0], { twoHanded: true, specCost: 25 }),
+  row(30634, 'Twinflame staff', 1, 6, 10, [0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
   row(33716, 'Blisterwood stake', 24, 3, 6, [0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 14, 0, 0], { stackable: true }),
   row(33790, 'Spine', 24, 3, 4, [0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 26, 0, 0], { stackable: true }),
 ];
@@ -427,6 +428,49 @@ describe("Dinh's bulwark Shield Bash (wiki: the target twice, up to 9 others wit
     // (1000 + 9) / (950 + 9) of the roll, to the rounding of the hit chance.
     expect(after / before).toBeGreaterThan(0.93);
     expect(after / before).toBeLessThan(0.97);
+  });
+});
+
+describe('Twinflame staff second spell (wiki: elemental spells but Strikes and Surges, 40% floored, a tick later, no xp)', () => {
+  const WIND_STRIKE = 3273, WIND_BOLT = 3281, FIRE_SURGE = 21879;
+  const cast = (spell: number) => ({ t: 0, frameId: 0, kind: 'cast' as const, spell, index: 0 });
+  const mage = (weapon: number) => wield(weapon, {}, 1);
+  const withRunes = (l: Loadout): Loadout => ({ ...l, runePouch: [one(562), one(556), one(554), one(558), one(21880)].map((s) => ({ ...s, qty: 500 })) });
+
+  it('adds floor(40%) of the first hit one tick after it, for a Bolt', () => {
+    const e = start(withRunes(mage(30634)), SOFT, 1, undefined, T(3011, 3010), 1);
+    const got: { tick: number; damage: number }[] = [];
+    for (let i = 0; i < 8; i++) {
+      for (const ev of e.runTick(i === 0 ? [cast(WIND_BOLT)] : []).events as CombatEvent[]) {
+        if (ev.kind === 'hit' && ev.target.kind === 'npc' && ev.source.kind === 'player') got.push({ tick: ev.tick, damage: ev.damage });
+      }
+    }
+    expect(got).toHaveLength(2);
+    expect(got[1]!.tick).toBe(got[0]!.tick + 1);
+    expect(got[1]!.damage).toBe(Math.floor(got[0]!.damage * 0.4));
+  });
+
+  it('a Strike, a Surge or another staff gets no second hit', () => {
+    const hitsOf = (id: number, spell: number): number => {
+      const e = start(withRunes(mage(id)), SOFT, 1, undefined, T(3011, 3010), 1);
+      let n = 0;
+      for (let i = 0; i < 8; i++) {
+        for (const ev of e.runTick(i === 0 ? [cast(spell)] : []).events as CombatEvent[]) n += ev.kind === 'hit' && ev.target.kind === 'npc' && ev.source.kind === 'player' ? 1 : 0;
+      }
+      return n;
+    };
+    expect(hitsOf(30634, WIND_STRIKE)).toBe(1);
+    expect(hitsOf(30634, FIRE_SURGE)).toBe(1);
+    expect(hitsOf(1381, WIND_BOLT)).toBe(1);
+  });
+
+  it('the staff casts every 6 ticks, one more than other staves', () => {
+    const timer = (id: number): number => {
+      const e = start(withRunes(mage(id)), SOFT, 1, undefined, T(3011, 3010), 1);
+      e.runTick([cast(WIND_BOLT)]);
+      return e.world.player.attackTimer;
+    };
+    expect(timer(30634)).toBe(timer(1381) + 1);
   });
 });
 

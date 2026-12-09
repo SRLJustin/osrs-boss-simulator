@@ -191,7 +191,7 @@ export interface SpecDef {
   /** Dragon claws Slice and Dice: up to four accuracy rolls, four hits in two ticks. */
   readonly claws?: boolean;
   /** Healing Blade: on a successful hit restore share x damage, rounded up (at least min), of hitpoints and prayer. */
-  readonly restore?: { readonly hp: number; readonly minHp: number; readonly prayer: number; readonly minPrayer: number };
+  readonly restore?: { readonly hp: number; readonly minHp: number; readonly prayer: number; readonly minPrayer: number; readonly overflow?: boolean };
   /** Share of the target's current Defence removed when the hit deals damage (Smash). */
   readonly drainDefence?: number;
   /** Player seq in place of the attack seq, started `delay` cycles after the attack. */
@@ -233,6 +233,12 @@ export interface SpecDef {
   readonly instant?: boolean;
   /** No attack: halves melee damage taken for 100 ticks while the staff is worn (Power of Death). */
   readonly meleeShield?: boolean;
+  /** No attack: Attack, Defence, Ranged and Magic drop 10% and Strength rises by 10 + a quarter of the drain (Rampage). */
+  readonly rampage?: boolean;
+  /** Shove: no damage; refused on a target larger than 1x1 (no energy spent, a normal attack follows). */
+  readonly shove?: boolean;
+  /** A runeless magic hit: base max from the Magic level, cast from `range` tiles (Immolate). */
+  readonly magicHit?: { readonly max: (magic: number) => number; readonly range: number };
   /** On a successful hit a second, magic splat of lo..hi on the same tick (Saradomin's Lightning). */
   readonly magicExtra?: readonly [lo: number, hi: number];
   /** Rolls against the target's magic defence (Saradomin's blessed sword). */

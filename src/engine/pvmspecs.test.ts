@@ -8,7 +8,7 @@ import { createCollisionMap } from './collision';
 import { createEngine } from './engine';
 import { JAD_COMBAT, loadout, pk, scripted, spawnAt } from './enginetest';
 import type { CatalogueItem } from './items/catalogue';
-import { STYLES_BY_CATEGORY, weaponCategory } from './items/facts';
+import { pummelStrength, STYLES_BY_CATEGORY, weaponCategory } from './items/facts';
 import { createItemTables, HAND_INDEX, shotFor, weaponExtra } from './items/table';
 import { NO_ASSETS, type PlayerInternal } from './state';
 import { burningClawSplats, weaponHits } from './weaponhits';
@@ -55,15 +55,19 @@ const EXTRA: CatalogueItem[] = [
   row(732, 'Holy water', 24, 4, 4, [0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 12, 0, 0], { stackable: true }),
   row(28773, "Sage's axe", 24, 3, 5, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
   row(29305, "Hunter's spear", 24, 6, 5, [0, 0, 0, 0, 73, 0, 0, 0, 0, 0, 48, 0, 0, 1]),
+  row(24424, 'Volatile nightmare staff', 1, 4, 1, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], { twoHanded: true, specCost: 55 }),
+  row(1377, 'Dragon battleaxe', 35, 5, 1, [105, 0, 0, 0, 0, 0, 0, 0, 0, 0, 108, 0, 0, 0], { specCost: 100 }),
+  row(21015, "Dinh's bulwark", 1014, 7, 1, [0, 0, 0, 0, 0, 400, 400, 400, 0, 400, 0, 0, 0, 0], { twoHanded: true, specCost: 50 }),
+  row(1249, 'Dragon spear', 36, 4, 1, [55, 55, 55, 0, 0, 5, 5, 5, 0, 5, 56, 0, 0, 0], { twoHanded: true, specCost: 25 }),
   row(33716, 'Blisterwood stake', 24, 3, 6, [0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 14, 0, 0], { stackable: true }),
   row(33790, 'Spine', 24, 3, 4, [0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 26, 0, 0], { stackable: true }),
 ];
 const tables = () => createItemTables({ cacheId: 1, items: [...HAND_INDEX.items, ...EXTRA] });
 afterAll(() => createItemTables());
 
-function start(l: Loadout, combat: NpcCombat = SOFT, seed = 1, onCreate?: (c: EncounterContext) => void) {
+function start(l: Loadout, combat: NpcCombat = SOFT, seed = 1, onCreate?: (c: EncounterContext) => void, npcAt = T(3011, 3008), size = 5) {
   const e = createEngine();
-  const enc = scripted({ start: P, npc: spawnAt(T(3011, 3008), 5, combat), ...(onCreate ? { onCreate } : {}) });
+  const enc = scripted({ start: P, npc: spawnAt(npcAt, size, combat), ...(onCreate ? { onCreate } : {}) });
   e.start({ encounter: enc, options: {}, loadout: l, collision: createCollisionMap(3000, 3000, 64, 64), items: tables(), assets: NO_ASSETS, seed });
   return e;
 }
@@ -251,7 +255,7 @@ describe('Ancient mace Favour of the War God and the Infernal tecpatl styles', (
   it('the mace spec is an ordinary hit (seq 6147) that restores Prayer by the damage dealt', () => {
     tables();
     const sp = weaponExtra(11061).spec!;
-    expect([sp.accuracy, sp.damage, sp.anim?.seq, sp.restore]).toEqual([1, 1, 6147, { hp: 0, minHp: 0, prayer: 1, minPrayer: 0 }]);
+    expect([sp.accuracy, sp.damage, sp.anim?.seq, sp.restore]).toEqual([1, 1, 6147, { hp: 0, minHp: 0, prayer: 1, minPrayer: 0, overflow: true }]);
   });
 
   it('the tecpatl (op 94 2418) fights with Poke, Slash, Pound and Block, not the unarmed punch and kick', () => {
@@ -271,5 +275,120 @@ describe('projectiles and max hits of the staves and thrown weapons that lacked 
     expect(weaponExtra(11908).staffMax?.(99)).toBe(28);
     expect(weaponExtra(12900).staffMax?.(99)).toBe(31);
     expect(weaponExtra(22516).staffMax?.(99)).toBe(15);
+  });
+});
+
+describe('Volatile nightmare staff Immolate (wiki: a runeless magic hit, 10 tiles, max by Magic level)', () => {
+  it('casts from 9 tiles, max 58 at 99 Magic, a magic hit two ticks later', () => {
+    const e = start(wield(24424), SOFT, 1, undefined, T(3019, 3010), 1);
+    const s = run(e, 8, { 0: [SPEC, pk.attack(0)] });
+    const a = attacks(s)[0]!;
+    expect(a.maxHit).toBe(58);
+    expect(a.seq).toBe(8532);
+    const h = hits(s)[0]!;
+    expect(h.style).toBe('magic');
+    expect(h.tick - a.tick).toBe(2);
+    expect(e.world.player.specEnergy).toBe(450);
+  });
+
+  it('base max by Magic level: 29 at 50, capped at 58', () => {
+    const f = weaponExtra(24424).spec!.magicHit!.max;
+    expect([f(1), f(50), f(99)]).toEqual([1, 30, 58]);
+    expect(weaponExtra(24424).spec!.accuracy).toBe(1.5);
+  });
+
+  it('a normal attack with the staff stays melee (no cast out of reach)', () => {
+    const e = start(wield(24424), SOFT, 1, undefined, T(3019, 3010), 1);
+    const s = run(e, 3, { 0: [pk.attack(0)] });
+    expect(attacks(s)).toHaveLength(0);
+  });
+});
+
+describe('Dragon battleaxe Rampage (wiki: no attack, four levels -10%, Strength up)', () => {
+  it('drops Attack, Defence, Ranged and Magic by a tenth and raises Strength by 10 + a quarter of the drain', () => {
+    const e = start(wield(1377));
+    const s = run(e, 3, { 0: [SPEC] });
+    const k = e.world.player.skills;
+    expect([k.attack.current, k.defence.current, k.ranged.current, k.magic.current]).toEqual([90, 90, 90, 90]);
+    // 4 x 9 drained: 99 + 10 + 9.
+    expect(k.strength.current).toBe(118);
+    expect(e.world.player.specEnergy).toBe(0);
+    expect(attacks(s)).toHaveLength(0);
+  });
+
+  it('leaves a higher Strength alone', () => {
+    const e = start(wield(1377));
+    me(e).skills.strength.current = 130;
+    run(e, 2, { 0: [SPEC] });
+    expect(e.world.player.skills.strength.current).toBe(130);
+  });
+});
+
+describe("Dinh's bulwark (wiki: no attack in Block, 20% less damage taken, Pummel strength from defences)", () => {
+  const BLOCK = pk.style(1);
+  const hitMe = (c: EncounterContext, at: number) =>
+    c.queueHit({ source: { kind: 'npc', index: 0 }, target: { kind: 'player', pid: 0 }, style: 'melee', maxHit: 40, minHit: 40, prayerTick: at, applyTick: at, accuracy: 'always', blockedByPrayer: false, capped: false, label: 't' });
+
+  it('Block makes no attack, Pummel does', () => {
+    expect(attacks(run(start(wield(21015)), 6))).not.toHaveLength(0);
+    expect(attacks(run(start(wield(21015)), 6, { 0: [BLOCK, pk.attack(0)] }))).toHaveLength(0);
+  });
+
+  it('Block cuts an npc hit by 20%, floored; Pummel does not', () => {
+    let ctx!: EncounterContext;
+    const blocked = start(wield(21015), SOFT, 1, (c) => (ctx = c));
+    blocked.runTick([BLOCK]);
+    const before = blocked.world.player.skills.hitpoints.current;
+    hitMe(ctx, 3);
+    run(blocked, 3, {});
+    expect(before - blocked.world.player.skills.hitpoints.current).toBe(32);
+    const open = start(wield(21015), SOFT, 1, (c) => (ctx = c));
+    open.runTick([]);
+    const b2 = open.world.player.skills.hitpoints.current;
+    hitMe(ctx, 3);
+    run(open, 3, {});
+    expect(b2 - open.world.player.skills.hitpoints.current).toBe(40);
+  });
+
+  it('Pummel adds max(0, (stab + slash + crush + ranged defence - 800) / 12 - 38) to the strength bonus', () => {
+    const pummel = STYLES_BY_CATEGORY.bulwark![0]!;
+    const block = STYLES_BY_CATEGORY.bulwark![1]!;
+    const d = (n: number) => ({ stab: n, slash: n, crush: n, ranged: n });
+    expect(pummelStrength('bulwark', pummel, d(314))).toBe(0);
+    expect(pummelStrength('bulwark', pummel, d(400))).toBe(28);
+    expect(pummelStrength('bulwark', block, d(400))).toBe(0);
+    expect(pummelStrength('blunt', pummel, d(400))).toBe(0);
+  });
+});
+
+describe('spear Shove (wiki: refused on a target over 1x1)', () => {
+  it('on a big target: a message, no energy spent, a normal attack follows', () => {
+    const e = start(wield(1249));
+    const said: string[] = [];
+    const s: Seen[] = [];
+    for (let i = 0; i < 4; i++) {
+      s.push(...run(e, 1, i === 0 ? { 0: [SPEC, pk.attack(0)] } : {}));
+      said.push(...e.snapshot().chat.map((c) => c.text));
+    }
+    expect(e.world.player.specEnergy).toBe(1000);
+    expect(attacks(s)).not.toHaveLength(0);
+    expect(said.join()).toMatch(/too large to knock back/);
+  });
+
+  it('on a 1x1 target: the energy is spent and no damage is dealt', () => {
+    const e = start(wield(1249), SOFT, 1, undefined, T(3011, 3010), 1);
+    const s = run(e, 2, { 0: [SPEC, pk.attack(0)] });
+    expect(e.world.player.specEnergy).toBe(750);
+    expect(hits(s)).toHaveLength(0);
+  });
+});
+
+describe('Ancient mace Favour of the War God passes the Prayer level', () => {
+  it('restores Prayer by the damage dealt, above the base level', () => {
+    const e = start(wield(11061));
+    const s = run(e, 4, { 0: [SPEC, pk.attack(0)] });
+    const dealt = hits(s).reduce((n, x) => n + x.damage!, 0);
+    expect(dealt).toBeGreaterThan(0);
+    expect(me(e).prayerPoints).toBe(99 + dealt);
   });
 });

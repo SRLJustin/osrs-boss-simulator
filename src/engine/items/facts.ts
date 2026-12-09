@@ -45,6 +45,20 @@ export function weaponCategory(name: string, op94: number): string | null {
   return CATEGORY_BY_OP94[op94] ?? null;
 }
 
+/**
+ * Dinh's bulwark [W Dinh's_bulwark]: "while the Block style is chosen, players lose the ability to attack"; it cuts
+ * damage taken by 20% (floored, UNVERIFIED rounding) and Pummel adds
+ * max(0, floor((stab + slash + crush + ranged defence - 800) / 12 - 38)) to the melee strength bonus.
+ */
+export const BULWARK_BLOCK_DAMAGE = 0.8;
+export function bulwarkBlocks(category: string, style: WeaponStyle): boolean {
+  return category === 'bulwark' && style.stance === 'defensive';
+}
+export function pummelStrength(category: string, style: WeaponStyle, def: { readonly stab: number; readonly slash: number; readonly crush: number; readonly ranged: number }): number {
+  if (category !== 'bulwark' || style.stance === 'defensive') return 0;
+  return Math.max(0, Math.floor((def.stab + def.slash + def.crush + def.ranged - 800) / 12 - 38));
+}
+
 // ---- interface buttons ---------------------------------------------------------------------------------
 
 type Stance = 'accurate' | 'aggressive' | 'controlled' | 'defensive' | 'rapid' | 'longrange';

@@ -18,6 +18,9 @@ export interface WeaponKit {
 const bas = (ready: number, turn: number, walk: number, walkBack: number, walkLeft: number, walkRight: number, run: number): Bas => ({ ready, turn, walk, walkBack, walkLeft, walkRight, run });
 const snd = (id: number, delay = 0) => ({ id, delay });
 
+/** Spear Shove; seq 1064 UNVERIFIED (the wiki gives none). */
+const SHOVE: SpecDef = { name: 'Shove', accuracy: 1, damage: 1, shove: true, anim: { seq: 1064, delay: 0 } };
+
 // Movement sets, cache seq families (gameval AnimationID); the walk fills the back / side slots where the family
 // has none, as live does for the bludgeon, elder maul and ballista.
 export const WEAPON_BAS = {
@@ -220,10 +223,11 @@ export const WEAPON_RULES: readonly WeaponRule[] = [
   },
   {
     // cache: human_zamorakspear_* (the Sunspear renders as bas.zamorakian_spear in 16/17 files).
-    // Shove only pushes and stuns, which bosses ignore: the spec is not modelled.
+    // Shove [W Dragon_spear]: a push and a stun (not modelled, bosses ignore it), refused on a target over 1x1.
     name: /^Zamorakian (hasta|spear)/i,
-    extra: () => ({ styleSeqs: [1711, 1712, 1710, 1711], blockSeq: 1709, bas: WEAPON_BAS.zspear }),
+    extra: () => ({ styleSeqs: [1711, 1712, 1710, 1711], blockSeq: 1709, bas: WEAPON_BAS.zspear, spec: SHOVE }),
   },
+  { name: /^Dragon spear/i, extra: () => ({ spec: SHOVE }) },
   {
     // rec: 7516 on Pound / Pummel (165/7) -> synth 3454 (268/10), 7517 on Block (309/5). Pulverize: 1.25x
     // accuracy, -35% current Defence on a hit (wiki); spec seq 11124 (rec 28/7).
@@ -315,10 +319,10 @@ export const WEAPON_RULES: readonly WeaponRule[] = [
   },
   {
     // Cache slice_player_mace_special_attack 6147. Favour of the War God [W Ancient_mace]: an ordinary hit that
-    // restores Prayer by the damage dealt. UNVERIFIED gaps: the wiki lets Prayer pass the maximum by that much
-    // (the engine caps at the base level); the hit also ignores npc protection prayers (no sim boss reads one).
+    // restores Prayer by the damage dealt, up to that much over the base level. UNVERIFIED gap: the hit also
+    // ignores npc protection prayers (no sim boss reads one).
     name: /^Ancient mace/i,
-    extra: () => ({ spec: { name: 'Favour of the War God', accuracy: 1, damage: 1, restore: { hp: 0, minHp: 0, prayer: 1, minPrayer: 0 }, anim: { seq: 6147, delay: 0 } } }),
+    extra: () => ({ spec: { name: 'Favour of the War God', accuracy: 1, damage: 1, restore: { hp: 0, minHp: 0, prayer: 1, minPrayer: 0, overflow: true }, anim: { seq: 6147, delay: 0 } } }),
   },
   {
     // rec: 8010 ivandis / 14244 hallowed -> 1713; hallowed render set from 2/2 files.
@@ -376,6 +380,23 @@ export const WEAPON_RULES: readonly WeaponRule[] = [
       const [seq, gfx] = /balance/i.test(name) ? [7967, 1734] : /light/i.test(name) ? [7967, 1517] : /^toxic/i.test(name) ? [/uncharged/i.test(name) ? 1719 : 1720, 1228] : [7083, 1229];
       return { spec: { name: 'Power of Death', accuracy: 1, damage: 1, meleeShield: true, anim: { seq, delay: 0 }, gfx: { id: gfx, height: 300, delay: 0 }, sounds: [snd(1595)] } };
     },
+  },
+  {
+    // Immolate [W Volatile_nightmare_staff]: 55%, a runeless magic hit, 50% more accuracy, base max
+    // min(floor(58 x Magic / 99) + 1, 58), cast from 10 tiles. UNVERIFIED: the hit 2 ticks after the cast and the
+    // Eldritch staff's seq 8532 (the wiki names neither).
+    name: /^Volatile nightmare staff/i,
+    extra: () => ({
+      spec: {
+        name: 'Immolate', accuracy: 1.5, damage: 1, fixedDelay: 2, anim: { seq: 8532, delay: 0 },
+        magicHit: { max: (m) => Math.min(Math.floor((58 * m) / 99) + 1, 58), range: 10 },
+      },
+    }),
+  },
+  {
+    // Rampage [W Dragon_battleaxe]: 100%, no attack. Seq 1056 (cache name UNVERIFIED).
+    name: /^Dragon battleaxe/i,
+    extra: () => ({ spec: { name: 'Rampage', accuracy: 1, damage: 1, rampage: true, anim: { seq: 1056, delay: 0 } } }),
   },
   {
     // Duality [W Dragon_knife]: two knives, each its own roll. Seq 8194 / 8195 poisoned (UNVERIFIED), projectile

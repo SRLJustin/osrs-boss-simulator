@@ -327,7 +327,14 @@ row (sec. 5).
   rolled against magic defence), Power of Death (on the click, no target: melee taken halved for 100 ticks while a
   staff of the dead / light / balance is worn), Burning barrage (three rolls; the burn is not modelled), Behead,
   Soul Rend (1.3x the staff's base max, 5 ticks, the magic defence bonus lowered by the damage), Duality, Brutal
-  Swing, Zorya's flow (3 stored attacks at 2.5x accuracy, 1.6x base max, 2 ticks). Not modelled: Shove, Eclipse's
+  Swing, Zorya's flow (3 stored attacks at 2.5x accuracy, 1.6x base max, 2 ticks), Immolate (runeless magic hit from
+  10 tiles, 1.5x accuracy against magic defence, base max min(floor(58 x Magic / 99) + 1, 58), hit 2 ticks later,
+  UNVERIFIED), Rampage (no attack: Attack / Defence / Ranged / Magic -10% each, Strength to base + 10 + a quarter of
+  the drain), Shove (refused on a target over 1x1 with no energy spent; on a 1x1 only the animation, the push and
+  stun are not modelled) and the Ancient mace's Prayer restore, which may pass the base level by the amount.
+  Dinh's bulwark: Block makes no attack and cuts npc damage by 20% (floored); Pummel adds
+  max(0, floor((stab + slash + crush + ranged defence - 800) / 12 - 38)) to the strength bonus; the 8-tick delays
+  of the wiki (after wielding, Block to Pummel) and Shield Bash are not modelled. Not modelled: Eclipse's
   burn, Blood Sacrifice's delayed hit and specs with no PvM damage effect.
 - Soulreaper axe: +1 soul stack per axe attack (max 5, after its damage), each +6% to the Strength prayer multiplier;
   one decays 50 ticks after the last attack (20 with the axe off); Behead: +12% accuracy and 6% / 100 + 6% of the

@@ -36,6 +36,7 @@ import {
   type TickReport,
   type Tile,
   type World,
+  type WeaponStyle,
   type WorldSnapshot,
   ATTACK_TILES_OPTION,
   attackColor,
@@ -84,6 +85,7 @@ import { consume, prepot, tickTimed } from './consumables';
 import { crystalFactors, rangedClassOf, rubyCanFire, SANG_PROC, SANGUINESTI_STAFF, specBoltChance, staffBaseMax, TUMEKENS_SHADOW, TWISTED_BOW } from './gear';
 import { MAX_RUN_ENERGY, runDrain, runRegen } from './energy';
 import { HOME_TELE_SEQS, homeTeleStep } from './hometele';
+import { BULWARK_BLOCK_DAMAGE, bulwarkBlocks, pummelStrength } from './items/facts';
 import { ammoKind, ammoMismatch, attackSeqFor, blockSeqFor, boltEffect, FLIGHT, flightEnd, itemName, itemWeight, shotFor, ZORYA_FLOW, type Shot } from './items/table';
 import { specMax, weaponHits } from './weaponhits';
 import {
@@ -696,6 +698,8 @@ export const createEngine: CreateEngine = () => {
     const style = currentStyle(player, w);
     const d = areaDistance(me, them);
     if (activeSpell()) return d > 0 && d <= Math.max(1, SPELL_RANGE + rangeDelta) && collision.hasLineOfSight(me, them);
+    const cast = player.specArmed ? w.extra.spec?.magicHit : undefined;
+    if (cast) return d > 0 && d <= cast.range && collision.hasLineOfSight(me, them);
     if (style.style === 'melee') {
       return meleeReach(collision.flags, me, them);
     }
@@ -713,7 +717,7 @@ export const createEngine: CreateEngine = () => {
     if (player.attackTimer > 0 && !instant) return false;
     const spell = activeSpell();
     if (spell) return castOn(target, spell);
-    const style = currentStyle(player, w);
+    if (bulwarkBlocks(w.category, currentStyle(player, w))) return false;
     // Special attack (armed bar): energy is checked when the attack fires.
     let spec = player.specArmed ? w.extra.spec : undefined;
     if (player.specArmed) {
@@ -722,7 +726,20 @@ export const createEngine: CreateEngine = () => {
       if (!spec || player.specEnergy < cost) {
         if (spec) ctx.message('You do not have enough power left.');
         spec = undefined;
+      } else if (spec.shove && target.spawn.size > 1) {
+        // Refused: no energy spent, a normal attack follows [W Dragon_spear].
+        ctx.message('That creature is too large to knock back!');
+        spec = undefined;
       } else player.specEnergy -= cost;
+    }
+    // A runeless magic special (Immolate) casts whatever the combat tab says.
+    const style = spec?.magicHit ? CAST_STYLE : currentStyle(player, w);
+    // Shove on a 1x1 target: the push and stun are not modelled, so only the animation and the delay remain.
+    if (spec?.shove && spec.anim) {
+      player.actionSeq = { seqId: spec.anim.seq, startCycle: cycleBase() };
+      player.facing = refOf(target);
+      player.attackTimer = Math.max(1, w.speed + style.speedDelta);
+      return true;
     }
     // Zorya's flow: a stored follow-up boosts this tome attack (a spec spends one too) [W Zorya's_tome].
     const zorya = w.extra.passive === 'zorya' && player.zoryaFlow > 0 && tick <= player.zoryaUntil;
@@ -730,7 +747,9 @@ export const createEngine: CreateEngine = () => {
     const flow = zorya && !spec ? ZORYA_FLOW : undefined;
     // Soul stacks: +6% Strength level each, additive with prayers; Behead uses the unboosted max [W Soulreaper_axe].
     const stacks = w.extra.passive === 'soulreaper' ? player.soulStacks : 0;
-    const worn = wornBonuses(player, it);
+    const worn0 = wornBonuses(player, it);
+    const pummel = style.style === 'melee' ? pummelStrength(w.category, style, worn0.defence) : 0;
+    const worn = pummel > 0 ? { ...worn0, strength: worn0.strength + pummel } : worn0;
     const shadow = w.id === TUMEKENS_SHADOW && style.style === 'magic';
     // Tumeken's shadow triples worn magic attack (combat.md 4).
     const bonuses = shadow ? { ...worn, attack: { ...worn.attack, magic: worn.attack.magic * 3 } } : worn;
@@ -749,7 +768,7 @@ export const createEngine: CreateEngine = () => {
     } else if (style.style === 'ranged') max = rangedMaxHit(attacker);
     else if (style.style === 'magic') {
       const m = player.skills.magic.current;
-      const raw = Math.max(0, staffBaseMax(w.id, m) ?? w.extra.staffMax?.(m) ?? 0);
+      const raw = Math.max(0, spec?.magicHit?.max(m) ?? staffBaseMax(w.id, m) ?? w.extra.staffMax?.(m) ?? 0);
       // Soul Rend / Zorya's flow scale the base max, before magic damage bonuses.
       const base = mulFloor(raw, spec?.staffDamage ?? flow?.damage ?? 1);
       // Elite void mage +5% (29 May 2024) and prayer % add outside the shadow's multiplier (combat.md 3.3).
@@ -842,7 +861,9 @@ export const createEngine: CreateEngine = () => {
       const r = spec.restore;
       heal = Math.max(heal, Math.max(r.minHp, Math.ceil(damage * r.hp - 1e-9)));
       const pr = player.skills.prayer;
-      player.prayerPoints = Math.max(player.prayerPoints, Math.min(pr.base, player.prayerPoints + Math.max(r.minPrayer, Math.ceil(damage * r.prayer - 1e-9))));
+      const back = Math.max(r.minPrayer, Math.ceil(damage * r.prayer - 1e-9));
+      // The Ancient mace may pass the base level by the amount restored [W Ancient_mace].
+      player.prayerPoints = Math.max(player.prayerPoints, Math.min(r.overflow ? pr.base + back : pr.base, player.prayerPoints + back));
     }
     if (selfDamage > 0) {
       player.skills.hitpoints.current -= selfDamage;
@@ -1017,6 +1038,22 @@ export const createEngine: CreateEngine = () => {
   /** Staff of the Dead family worn (Power of Death holds only while one is). */
   function powerOfDeathStaff(): boolean {
     return weaponOf(player, items()).extra.spec?.meleeShield === true;
+  }
+
+  /**
+   * Rampage [W Dragon_battleaxe]: Attack, Defence, Ranged and Magic each drop 10% of their current level (floored,
+   * UNVERIFIED rounding) and Strength rises to base + 10 + a quarter of the levels drained; a higher Strength stays.
+   */
+  function rampage(): void {
+    let drained = 0;
+    for (const k of ['attack', 'defence', 'ranged', 'magic'] as const) {
+      const lvl = player.skills[k];
+      const drop = Math.floor(lvl.current / 10);
+      lvl.current -= drop;
+      drained += drop;
+    }
+    const str = player.skills.strength;
+    str.current = Math.max(str.current, str.base + 10 + Math.floor(drained / 4));
   }
 
   /** The player's projectile, launch gfx and impact gfx for one attack (recorded wire shapes). */
@@ -1299,13 +1336,14 @@ export const createEngine: CreateEngine = () => {
         }
         // Power of Death needs no target: it fires on the click.
         const s = w.extra.spec;
-        if (s.meleeShield) {
+        if (s.meleeShield || s.rampage) {
           player.specEnergy -= specCostOf(w.id) * 10;
-          player.meleeShieldUntil = tick + POWER_OF_DEATH_TICKS;
+          if (s.rampage) rampage();
+          else player.meleeShieldUntil = tick + POWER_OF_DEATH_TICKS;
           if (s.anim) player.actionSeq = { seqId: s.anim.seq, startCycle: cycleBase() + s.anim.delay };
           if (s.gfx) player.spotAnims.push({ spotAnimId: s.gfx.id, height: s.gfx.height, startCycle: cycleBase() + s.gfx.delay });
           for (const x of s.sounds ?? []) sound(x.id, x.delay);
-          ctx.message(POWER_OF_DEATH_MESSAGE);
+          if (s.meleeShield) ctx.message(POWER_OF_DEATH_MESSAGE);
           return null;
         }
         player.specArmed = true;
@@ -1462,6 +1500,11 @@ export const createEngine: CreateEngine = () => {
       if (tick <= player.meleeShieldUntil && taken > 0) {
         if (!powerOfDeathStaff()) player.meleeShieldUntil = -1;
         else if (h.spec.style === 'melee') taken = Math.floor(taken / 2);
+      }
+      // Dinh's bulwark in Block: 20% off what an npc deals.
+      if (taken > 0 && h.spec.source.kind === 'npc') {
+        const bw = weaponOf(player, items());
+        if (bulwarkBlocks(bw.category, currentStyle(player, bw))) taken = Math.floor(taken * BULWARK_BLOCK_DAMAGE);
       }
       const dmg = Math.min(taken, hp.current);
       hp.current -= dmg;
@@ -1811,6 +1854,8 @@ const KEEP_CYCLES = 10 * CYCLES_PER_TICK;
 const SOUL_STACKS_MAX = 5;
 const SOUL_DECAY_WORN = 50;
 const SOUL_DECAY_OFF = 20;
+/** The combat style of a runeless magic special. */
+const CAST_STYLE: WeaponStyle = { name: 'Cast', style: 'magic', stance: 'accurate', speedDelta: 0, rangeDelta: 0 };
 /** Power of Death lasts one minute [W Staff_of_the_Dead]. */
 const POWER_OF_DEATH_TICKS = 100;
 const POWER_OF_DEATH_MESSAGE = '<col=00ff00>Spirits of deceased evildoers offer you their protection.</col>';

@@ -54,8 +54,13 @@ Bonuses: melee attack +190, defence stab 215 / slash 65 / crush 85 / magic 580 /
 - Sets: the first 13 ticks after his first attack, then every 13 (R 52 -> 65, 78, 91, 104 and the same in every
   kill); every 8 once enraged (R 353, 361, 369) and from the start in awakened (A 18965 -> 18973, 18993, 19001,
   19009, 19017).
-- Per set by hp (W): normal 1 above 690, 2 at 231-690 (sometimes 3), 3 below 231; awakened 2 above 1380, 3 at
-  462-1380 (sometimes 4), 4 below 462. "Sometimes" is 1/4 in the sim (UNVERIFIED).
+- Per set by hp, measured over 432 normal sets from 36 kills: 2 above 525, 2 or 3 from 525 to 350 (three 51 times
+  in 93, the sim rolls 51/93), 3 below 350 (272 of 272); the highest set of three was at 522 and 12 of 12 from 525
+  to 549 had two, so 525 is inferred. Awakened, over 450 sets from 14 fights: 2 above 1380 (W), 3 above 1050 (0 of
+  116 sets had a fourth), a fourth 58 times in 121 from 1050 to 700 and 185 times in 213 below 700. One awakened
+  kill (794 to 511: four in 8 of 10; below 462: four in 7 of 8) fits; the 1050 / 700 lines are inferred.
+- The awakened first set is 9 ticks after the first hit on him and then every 8 (14 of 14 fights); the sim's start is
+  the attack click, a tick before the hit, so its 2 + 8 matches.
 - 4.1 Each tendril (12225) rises on one of eight tiles (corners and edge middles, R), throws on +1 and is replaced
   by the flying axe on +3 (R 170/170). The axe starts two steps in from the tendril and moves 0, 2, 4, 6, 7 steps
   on its launch tick and the next four, gone on the fifth (R t68-73). Corners fly diagonally, edges straight.
@@ -70,8 +75,13 @@ Bonuses: melee attack +190, defence stab 215 / slash 65 / crush 85 / magic 580 /
 
 ## 5. Darting spikes
 - A dash replaces an attack slot; each dart is a tick and his attack follows the last (R D 113, 114 -> M 115).
-  Darts per dash by hp (W): 1 above ~500, 2 at 231-500, 3 below ~130; awakened scaled x2 (UNVERIFIED). Chance per
-  attack slot 1/4 (UNVERIFIED; R about one dash per two axe sets).
+  Darts per dash by hp, one above two thirds of his hp (normal: single from 500 to 467 in 7 of 7, no pair above 466,
+  74 pairs from 466 to 131 over 36 kills; awakened: one at 1400 to 939, two at 779 to 419), three below 130
+  normal (W) and below 200 awakened (193 three; 6 of 7 sets at 13% and below, none of 15 from 15% to 25%; lines
+  inferred between those). Awakened darts run on a clock with no roll: the first on his first slot 26 ticks after
+  the fight starts (13 of 14 fights), then on the first slot 24 or more after the last dash started (every time in
+  14 fights). Normal: no dash starts within 31 ticks of the last (36 kills); the chance per slot past that, 1/4,
+  stays UNVERIFIED (R about one dash per two axe sets).
 - 5.1 He lands beside the player (R t82, t113/114). Cracks (2510 warning, delays 3/3/6/9/12 cycles) relative to
   the player: the first dart one half of an X in a 3x5 through the player's tile, the second the other half (R t113,
   t114), the third 5 random tiles of the 5x5 (W). The sim turns the pattern for an east-west dart and mirrors it at
@@ -92,7 +102,10 @@ Bonuses: melee attack +190, defence stab 215 / slash 65 / crush 85 / magic 580 /
   per pair (A).
 
 ## 7. Strangle
-- Below 570 hp an axe set may be replaced by the strangle (sim 1/3, UNVERIFIED): it comes on his next attack slot
+- Below 570 hp an axe set may be replaced by the strangle: never with fewer than 2 axe sets since the last (44 of
+  44 gaps in 36 kills were 2 sets or more), and 79 of the 323 sets that fell due with two behind them were strangles
+  (the sim rolls 79/323 for both modes; awakened spacing inferred). No recorded strangle came above 516 hp where the
+  sim allows one from 570 (UNVERIFIED, left). It comes on his next attack slot
   (R set 104 -> E 120; 141 -> 157), and the next set is 8 ticks after it (R 120 -> 128, 157 -> 165, 9/9).
 - The spore overlay (interface 833) opens 2 ticks after his anim with "Vardorvis entangles you in some tendrils!";
   the player is held until escape (R 10166 each tick). Escape on the tick the last spore is clicked (R 2 or 3

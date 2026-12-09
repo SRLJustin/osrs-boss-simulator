@@ -4,7 +4,7 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, OverlayItem, Tile, World } from '../../shared';
 import {
-  AFTER_STRANGLE, AREA_SOUND, ATTACK_SPEED, AXE_EVERY, AXE_FIRST_HIT_STEP, AXE_LAUNCH, AXE_PATH, BAS, BLEED, BOSS_TILE, DASH_CHANCE,
+  AFTER_STRANGLE, AREA_SOUND, ATTACK_SPEED, AXE_EVERY, AXE_FIRST_HIT_STEP, AXE_LAUNCH, AXE_PATH, AWAKENED_FIRST_DASH, BAS, BLEED, BOSS_TILE, DASH_CHANCE, DASH_GAP, STRANGLE_MIN_SETS,
   DEATH_TICKS, ENRAGE_SHARE, ESCAPE_AFTER, FIRST_ATTACK_DELAY, HEAD_CHANCE, HEAD_DISABLE_TICKS, HEAD_DRAIN, HEAD_LAND, HEAD_LIFE,
   HEAD_PROJ, MELEE_HIT_DELAY, MESSAGES, NPC, PAIR_SHARE, PLAYER_START, RING_DELAY, RING_SHAPE, SEQ, SIZE, SOUND, SPECIAL_SHARE,
   SPIKE_ERUPT, SPIKES, SPOT, STATS, STRANGLE_CHANCE, STRANGLE_NEXT_SET, SPORES_OPEN, TENDRILS, THIRD_DART_DELAYS, axeCount,
@@ -59,6 +59,10 @@ export interface VardorvisState {
   nextSet: number;
   enraged: boolean;
   strangleQueued: boolean;
+  /** Axe sets thrown since the last strangle (starts satisfied). */
+  setsSinceStrangle: number;
+  /** First tick a dash may start. */
+  dartReady: number;
   strangle: Strangle | null;
   /** Darts still to come this dash, and the side of the first. */
   darts: number;
@@ -88,7 +92,7 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
   const st = STATS[mode];
   const s: VardorvisState = {
     phase: 'idle', boss: null, startTick: -1, nextAttack: Infinity, nextSet: Infinity, enraged: false, strangleQueued: false,
-    strangle: null, darts: 0, dartIndex: 0, dartAxis: 'ns', dartSign: 1, tendrils: [], axes: [], heads: [], spikes: [], bleed: null,
+    setsSinceStrangle: STRANGLE_MIN_SETS, dartReady: 0, strangle: null, darts: 0, dartIndex: 0, dartAxis: 'ns', dartSign: 1, tendrils: [], axes: [], heads: [], spikes: [], bleed: null,
     deathTick: -1, log: [],
   };
   const schedule: { tick: number; run: (c: EncounterContext) => void }[] = [];
@@ -118,6 +122,7 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
     s.phase = 'fight';
     s.startTick = c.now;
     s.nextAttack = c.now + FIRST_ATTACK_DELAY;
+    s.dartReady = mode === 'Awakened' ? c.now + AWAKENED_FIRST_DASH : 0;
     s.nextSet = s.nextAttack + (mode === 'Awakened' ? AXE_EVERY.fast : AXE_EVERY.calm);
     c.setTarget(s.boss!, PLAYER);
     c.face(s.boss!, PLAYER);
@@ -135,6 +140,7 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
 
   const axeSet = (c: EncounterContext): void => {
     const boss = s.boss!;
+    s.setsSinceStrangle++;
     const n = axeCount(mode, boss.hp, rng(c).next());
     const lanes = TENDRILS.map((_, i) => i);
     const picked: number[] = [];
@@ -357,7 +363,8 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
     const p = c.world.player.tile;
     if (!s.enraged && hpShare() < ENRAGE_SHARE) s.enraged = true;
     if (s.strangleQueued) return strangle(c);
-    if (rng(c).next() < DASH_CHANCE) {
+    if (c.now >= s.dartReady && (mode === 'Awakened' || rng(c).next() < DASH_CHANCE)) {
+      s.dartReady = c.now + DASH_GAP[mode];
       s.darts = dashCount(mode, boss.hp);
       s.dartIndex = 0;
       s.dartAxis = rng(c).int(1) === 0 ? 'ns' : 'ew';
@@ -444,7 +451,8 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
       bleedTick(c);
       if (!alive() || c.world.player.dead) return;
       if (c.now >= s.nextSet && !s.strangle) {
-        if (specialsOn() && !s.strangleQueued && rng(c).next() < STRANGLE_CHANCE) {
+        if (specialsOn() && !s.strangleQueued && s.setsSinceStrangle >= STRANGLE_MIN_SETS && rng(c).next() < STRANGLE_CHANCE) {
+          s.setsSinceStrangle = 0;
           s.strangleQueued = true;
           s.nextSet = Infinity;
         } else {

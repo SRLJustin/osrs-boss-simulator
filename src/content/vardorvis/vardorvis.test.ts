@@ -110,14 +110,43 @@ describe('Vardorvis', () => {
     }
   });
 
-  it('axe counts by hp (W: normal 1 / 2 / 3, awakened 2 / 3 / 4)', () => {
-    expect(axeCount('Normal', 700, 0.9)).toBe(1);
-    expect(axeCount('Normal', 500, 0.9)).toBe(2);
-    expect(axeCount('Normal', 200, 0.9)).toBe(3);
-    expect(axeCount('Awakened', 1400, 0.9)).toBe(2);
+  it('axe counts by hp (R 432 normal sets: two above 525, 2 or 3 to 350, three below; awakened: no fourth above 1050)', () => {
+    expect(axeCount('Normal', 700, 0)).toBe(2);
+    expect(axeCount('Normal', 526, 0)).toBe(2);
+    expect(axeCount('Normal', 525, 0)).toBe(3);
+    expect(axeCount('Normal', 525, 0.9)).toBe(2);
+    expect(axeCount('Normal', 350, 0.9)).toBe(2);
+    expect(axeCount('Normal', 349, 0.9)).toBe(3);
+    expect(axeCount('Awakened', 1400, 0)).toBe(2);
+    expect(axeCount('Awakened', 1100, 0)).toBe(3);
     expect(axeCount('Awakened', 900, 0.9)).toBe(3);
     expect(axeCount('Awakened', 900, 0.1)).toBe(4);
-    expect(axeCount('Awakened', 400, 0.9)).toBe(4);
+    expect(axeCount('Awakened', 400, 0.9)).toBe(3);
+    expect(axeCount('Awakened', 400, 0.5)).toBe(4);
+  });
+
+  it('a strangle needs two axe sets since the last (R 44 of 44 gaps), and awakened darts keep a clock (26 after the start, then 24)', () => {
+    const r = start({ mode: 'Normal' }, 3);
+    engage(r);
+    r.ctx().setNpcHp(r.engine.world.npc(r.boss.index)!, 300);
+    r.s().setsSinceStrangle = 1;
+    r.s().nextSet = r.engine.world.tick + 1;
+    tick(r);
+    expect(r.s().strangleQueued).toBe(false);
+    expect(r.s().setsSinceStrangle).toBe(2);
+
+    const a = start({ mode: 'Awakened' });
+    const t0 = engage(a);
+    const darts: number[] = [];
+    for (let i = 0; i < 120; i++) {
+      a.s().nextSet = Infinity;
+      const rep = tick(a);
+      if (a.s().log.some((l) => l.what === 'dart' && l.tick === rep.tick) && a.s().dartIndex === 1) darts.push(rep.tick);
+    }
+    expect(darts[0]! - t0).toBeGreaterThanOrEqual(26);
+    expect(darts[0]! - t0).toBeLessThan(31);
+    expect(darts[1]! - darts[0]!).toBeGreaterThanOrEqual(24);
+    expect(darts[1]! - darts[0]!).toBeLessThan(30);
   });
 
   it('flies each axe 3 ticks after its tendril, 0/2/4/6/7 steps, gone on the 6th tick (R t65 tendril, t68-72 axe, t73 gone)', () => {
@@ -243,11 +272,15 @@ describe('Vardorvis', () => {
     expect(healed).toBe(Math.floor(dmg / 2));
   });
 
-  it('darts once above 500 hp, twice from 500, three times below 130 (W)', () => {
-    expect(dashCount('Normal', 600)).toBe(1);
-    expect(dashCount('Normal', 400)).toBe(2);
-    expect(dashCount('Normal', 100)).toBe(3);
-    expect(dashCount('Awakened', 1100)).toBe(1);
+  it('darts once above two thirds of his hp, twice below, three at 130 (awakened 200) or less (R 36 kills, 14 awakened fights)', () => {
+    expect(dashCount('Normal', 500)).toBe(1);
+    expect(dashCount('Normal', 467)).toBe(1);
+    expect(dashCount('Normal', 466)).toBe(2);
+    expect(dashCount('Normal', 131)).toBe(2);
+    expect(dashCount('Normal', 130)).toBe(3);
+    expect(dashCount('Awakened', 939)).toBe(1);
+    expect(dashCount('Awakened', 779)).toBe(2);
+    expect(dashCount('Awakened', 193)).toBe(3);
   });
 
   it('a head gaze lands 3 ticks after it rises: not prayed drains 10 and turns overheads off; prayed does nothing (A t18773 -> 18776)', () => {

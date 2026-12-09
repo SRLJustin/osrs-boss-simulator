@@ -175,12 +175,21 @@ export const AXE_PATH = [0, 2, 4, 6, 7] as const;
  */
 export const AXE_FIRST_HIT_STEP: Readonly<Record<Mode, number>> = { Normal: 1, Awakened: 0 };
 
-/** Axes per set by his hp (W; W-awakened). `chance` = one more axe in the middle band (UNVERIFIED 1/4). */
+/**
+ * Axes per set by his hp. Normal: two above 525, two or three from 525 to 350 (three 51 times in 93), three below
+ * (R 432 sets from 36 kills: the highest three at 522, 12 of 12 from 525 to 549 had two, three in 272 of 272 below
+ * 350). Awakened (R 450 sets from 14 fights): two above 1380 [W], three above 1050, four 58 times in 121 from 1050
+ * to 700 and 185 times in 213 below 700.
+ */
 export function axeCount(m: Mode, hp: number, roll: number): number {
-  const chance = roll < 0.25 ? 1 : 0;
-  if (m === 'Normal') return hp > 690 ? 1 : hp >= 231 ? 2 + chance : 3;
-  return hp > 1380 ? 2 : hp >= 462 ? 3 + chance : 4;
+  if (m === 'Normal') return hp > 525 ? 2 : hp >= 350 ? 2 + (roll < 51 / 93 ? 1 : 0) : 3;
+  if (hp > 1380) return 2;
+  if (hp > 1050) return 3;
+  return 3 + (roll < (hp >= 700 ? 58 / 121 : 185 / 213) ? 1 : 0);
 }
+
+/** Axe sets thrown after a strangle before the next may come (R 44 of 44 gaps were 2 sets or more). */
+export const STRANGLE_MIN_SETS = 2;
 
 /** Bleed (W: 5 splats; R t369, 373, 378 then every tick while running): every 4 ticks, the next tick after a move. */
 export const BLEED = { first: 2, every: 4, splats: 5 } as const;
@@ -204,12 +213,22 @@ export const HEAD_LIFE = 3;
 export const HEAD_DRAIN = 10;
 export const HEAD_DISABLE_TICKS = 3;
 
-/** A dash instead of an attack: 1/4 of attack slots (UNVERIFIED; R ~1 per 2 axe sets). */
+/** Normal: chance a slot past the gap below is a dash (UNVERIFIED; R ~1 per 2 axe sets). Awakened has no roll. */
 export const DASH_CHANCE = 1 / 4;
-/** Darts per dash by hp (W: 1 above ~500, 2 at 231-500, 3 below ~130; awakened scaled, UNVERIFIED). */
+/**
+ * Ticks from the start of one dash to the next (R normal: none closer than 31 in 36 kills; awakened: on his first
+ * slot 24 or more after the last, every time in 14 fights).
+ */
+export const DASH_GAP: Readonly<Record<Mode, number>> = { Normal: 31, Awakened: 24 };
+/** Awakened: the first dash is on his first slot this many ticks after the fight starts (R 13 of 14 fights). */
+export const AWAKENED_FIRST_DASH = 26;
+/**
+ * Darts per dash by hp: one above two thirds of his hp, two below, three at 130 or less normal [W] / 200 or less
+ * awakened (R normal: single from 500 to 467, no pair above 466, 74 pairs from 466 to 131; awakened: one at 1400 to
+ * 939, two at 779 to 419, three at 193 and in 6 of 7 sets at 13% and below, none of 15 from 15% to 25%).
+ */
 export function dashCount(m: Mode, hp: number): number {
-  const k = STATS[m].hp / 700;
-  return hp < 130 * k ? 3 : hp <= 500 * k ? 2 : 1;
+  return hp <= (m === 'Normal' ? 130 : 200) ? 3 : hp <= (STATS[m].hp * 2) / 3 ? 2 : 1;
 }
 /** Each dart is a tick; his attack follows the last dart (R D 113, 114 -> M 115; W "delays his next attack"). */
 export const SPIKE_ERUPT = 3;
@@ -225,9 +244,9 @@ export const THIRD_DART_DELAYS = [3, 3, 6, 9, 12] as const;
 
 /**
  * Strangle: in place of an axe set (it comes on his next attack slot; the next set 8 ticks later). R: sets 104 ->
- * E 120 -> set 128; 141 -> 157 -> 165. Chance per set once below SPECIAL_SHARE: UNVERIFIED 1/3.
+ * E 120 -> set 128; 141 -> 157 -> 165. Chance per due set once below SPECIAL_SHARE with STRANGLE_MIN_SETS behind it: 79 of 323 (R 36 kills).
  */
-export const STRANGLE_CHANCE = 1 / 3;
+export const STRANGLE_CHANCE = 79 / 323;
 export const STRANGLE_NEXT_SET = 8;
 /** The spore overlay opens 2 ticks after his anim (R E+2 every time). */
 export const SPORES_OPEN = 2;

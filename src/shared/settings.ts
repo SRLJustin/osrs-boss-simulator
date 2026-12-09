@@ -18,6 +18,8 @@ export type KeyChord = string;
 export interface Settings {
   readonly simulation: {
     readonly playbackSpeed: 0.5 | 1 | 2;
+    /** Wall time of one game tick, 300..2400 ms (600 is the game's). */
+    readonly tickLengthMs: number;
     /** Deliberate delay before a click counts (0..1000, step 10). */
     readonly inputLagMs: number;
   };
@@ -96,9 +98,15 @@ export interface TileStyle {
   readonly cornersOnly: boolean;
 }
 
+/** Clock speed for the playback buttons and the tick length together: a 1200 ms tick at 1x runs at 0.5. */
+export function clockSpeed(sim: Pick<Settings['simulation'], 'playbackSpeed' | 'tickLengthMs'>): number {
+  const ms = Math.min(2400, Math.max(300, Number.isFinite(sim.tickLengthMs) ? sim.tickLengthMs : 600));
+  return (sim.playbackSpeed * 600) / ms;
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   // Input lag 30 ms: the default (a typical connection's click delay).
-  simulation: { playbackSpeed: 1, inputLagMs: 30 },
+  simulation: { playbackSpeed: 1, tickLengthMs: 600, inputLagMs: 30 },
   countdown: { enabled: true, lengthTicks: 3, pauseWhenUnfocused: true },
   graphics: {
     brightness: 0.6,

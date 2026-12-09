@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, SETTINGS_VERSION } from '../../shared';
+import { DEFAULT_SETTINGS, SETTINGS_VERSION, clockSpeed } from '../../shared';
 import { makeSettingsStore, mergeOverDefaults, migrateStored, type KeyValueStorage } from './store';
 
 function memory(initial: Record<string, string> = {}): KeyValueStorage & { data: Record<string, string> } {
@@ -111,6 +111,18 @@ describe('settings store', () => {
     expect(makeSettingsStore('k', mem).get().interface.hudPositions).toBe(moved);
   });
 
+  it('turns the tick length and playback speed into one clock speed', () => {
+    const at = (playbackSpeed: 0.5 | 1 | 2, tickLengthMs: number) => clockSpeed({ playbackSpeed, tickLengthMs });
+    expect(DEFAULT_SETTINGS.simulation.tickLengthMs).toBe(600);
+    expect(at(1, 600)).toBe(1);
+    expect(at(1, 1200)).toBe(0.5);
+    expect(at(1, 300)).toBe(2);
+    expect(at(2, 1200)).toBe(1);
+    expect(at(1, 10)).toBe(2);
+    expect(at(1, 99999)).toBe(0.25);
+    expect(at(1, NaN)).toBe(1);
+  });
+
   it('defaults input lag to 30 ms', () => {
     expect(DEFAULT_SETTINGS.simulation.inputLagMs).toBe(30);
     expect(makeSettingsStore('k', memory()).get().simulation.inputLagMs).toBe(30);
@@ -118,7 +130,7 @@ describe('settings store', () => {
 
   it('moves a saved 0 ms input lag (the old default) to 30 ms once, keeping a chosen value', () => {
     const mem = memory({ k: JSON.stringify({ version: 4, simulation: { playbackSpeed: 2, inputLagMs: 0 } }) });
-    expect(makeSettingsStore('k', mem).get().simulation).toEqual({ playbackSpeed: 2, inputLagMs: 30 });
+    expect(makeSettingsStore('k', mem).get().simulation).toEqual({ playbackSpeed: 2, tickLengthMs: 600, inputLagMs: 30 });
     makeSettingsStore('k', mem).set('simulation', { inputLagMs: 0 });
     expect(makeSettingsStore('k', mem).get().simulation.inputLagMs).toBe(0);
     const chosen = memory({ k: JSON.stringify({ version: 4, simulation: { inputLagMs: 120 } }) });

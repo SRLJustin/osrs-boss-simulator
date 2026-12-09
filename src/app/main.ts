@@ -3,7 +3,7 @@
 // Flow: loading -> lobby -> encounter modal -> countdown -> fight -> summary -> restart / lobby.
 
 import {
-  AUTO_PRAY_OPTION, DEFAULT_CACHE_ID, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, HELPERS, REGION_SIZE, fightOptions, trackDevicePixels,
+  AUTO_PRAY_OPTION, DEFAULT_CACHE_ID, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, HELPERS, REGION_SIZE, fightOptions, trackDevicePixels,
   type CollisionMap, type CombatEvent, type Encounter, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
   type RenderOptions, type RunSummary, type Settings, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
 } from '../shared';
@@ -259,7 +259,7 @@ async function boot(): Promise<void> {
     if (!watching) return;
     watching.bar.el.remove();
     watching = null;
-    clock.setSpeed(settings.get().simulation.playbackSpeed, performance.now());
+    clock.setSpeed(clockSpeed(settings.get().simulation), performance.now());
   }
 
   function seekTo(tick: number): void {
@@ -535,7 +535,7 @@ async function boot(): Promise<void> {
     cameraLimits(s);
     renderer.setOptions(renderOptions(s));
     limiter.setCap(s.graphics.fpsCap);
-    clock.setSpeed(s.simulation.playbackSpeed, performance.now());
+    if (!watching) clock.setSpeed(clockSpeed(s.simulation), performance.now());
     audio.setSettings(s);
   });
   const focus = (): void => audio.setFocused(document.visibilityState === 'visible' && document.hasFocus());

@@ -3,7 +3,7 @@
 
 import type { AudioDeps, AudioOut, AudioSnapshot, AreaSoundExtras, CreateAudio, SoundPcm } from '../shared/audio';
 import type { SoundView } from '../shared/scene';
-import type { Settings } from '../shared/settings';
+import { clockSpeed, type Settings } from '../shared/settings';
 import { areaAttenuation, channelGain, clientVolume, startDelaySec, unrollPcm } from './mix';
 
 export { areaAttenuation, channelGain, clientVolume, startDelaySec, unrollPcm } from './mix';
@@ -90,7 +90,7 @@ class WebAudioOut implements AudioOut {
     // Before the first gesture the context is suspended; sounds then are dropped, not queued into a burst.
     if (!ctx || ctx.state !== 'running') return;
     const listener = snapshot.actors.find((a) => a.key === snapshot.localPlayer)?.tile ?? null;
-    const speed = this.settings.simulation.playbackSpeed;
+    const speed = clockSpeed(this.settings.simulation);
     for (const view of snapshot.sounds as readonly (SoundView & AreaSoundExtras)[]) {
       const isArea = view.tile !== null;
       if (channelGain(this.settings.audio, isArea, true) <= 0) continue;

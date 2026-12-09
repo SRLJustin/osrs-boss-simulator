@@ -42,6 +42,7 @@ export const SETTINGS_GROUPS: readonly RowGroup[] = [
     title: 'Simulation',
     rows: [
       choice('simulation.playbackSpeed', 'Playback speed', [[0.5, '0.5x'], [1, '1x'], [2, '2x']]),
+      range('simulation.tickLengthMs', 'Tick Length', 300, 2400, 60, 'ms'),
       range('simulation.inputLagMs', 'Input Lag', 0, 1000, 10, 'ms'),
     ],
   },

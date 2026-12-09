@@ -173,7 +173,7 @@ export const OSRS_CATEGORIES: readonly OsrsCategory[] = [
     title: 'Simulator',
     sim: true,
     sections: [
-      { title: 'Simulation', rows: [row('simulation.playbackSpeed'), row('simulation.inputLagMs')] },
+      { title: 'Simulation', rows: [row('simulation.playbackSpeed'), row('simulation.tickLengthMs'), row('simulation.inputLagMs')] },
       { title: 'Start of fight countdown', rows: [row('countdown.enabled'), row('countdown.lengthTicks'), row('countdown.pauseWhenUnfocused')] },
     ],
   },

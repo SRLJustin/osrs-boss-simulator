@@ -53,6 +53,7 @@ import {
   runeSupply,
   spellBaseMax,
   spellRow,
+  BIND_IMMUNITY,
   SPELL_ATTACK_SPEED,
   SPLASH,
   type CombatSpell,
@@ -127,6 +128,7 @@ const HIT_SOUND_DELAY = 20;
 const STAT_TICKS = 100;
 const SPEC_TICKS = 50;
 /** Shield Bash: 9 others (10 with the target) within 5 tiles, -5% of the highest offensive level [W Dinh's_bulwark]. */
+const DEMONBANE_REFUSAL = 'This spell can only be cast on demons.';
 const SHIELD_BASH_OTHERS = 9;
 const SHIELD_BASH_RADIUS = 5;
 const SHIELD_BASH_DRAIN = 0.05;
@@ -942,6 +944,14 @@ export const createEngine: CreateEngine = () => {
    */
   function castOn(target: NpcInternal, spell: CombatSpell): boolean {
     const manual = player.castSpell !== null;
+    // Demonbane spells refuse a target that is not a demon, before any rune is spent; the line is UNVERIFIED (the
+    // wiki gives none).
+    if (spell.demonOnly && !npcHasAttribute(target.spawn.npcId, 'demon')) {
+      ctx.message(DEMONBANE_REFUSAL);
+      if (manual) player.castSpell = null;
+      clearInteraction();
+      return false;
+    }
     const row = spellRow(spell.id);
     const supply = runeSupply(player.equipment, player.inventory, player.runePouch);
     const why = row ? castProblem(row, player.skills.magic.current, supply, player.equipment) : 'You can not cast that spell.';
@@ -987,7 +997,7 @@ export const createEngine: CreateEngine = () => {
       const freezable = t.spawn.freezable ?? t.spawn.boss !== true;
       const frozen = tick <= t.frozenUntil;
       const baseAtt = playerAttackRoll({ ...attacker, accuracyStages: gearStages(t).accuracy });
-      const att = Math.floor(baseAtt * accuracyFactor(spell, w.id, freezable, frozen));
+      const att = Math.floor(baseAtt * accuracyFactor(spell, w.id, freezable, frozen) * (spell.accuracy ?? 1));
       const def = npcDefenceRoll(combatNow(t), 'magic');
       const hit = rollAccuracy(rng, att, def);
       const tMax = t === target ? max : maxFor(t);
@@ -997,7 +1007,8 @@ export const createEngine: CreateEngine = () => {
       const at = cycleBase() + land;
       if (!hit) {
         // A splash: the cloud and its sound, no hitsplat.
-        t.spotAnims.push({ spotAnimId: SPLASH.spot, height: SPLASH.height, startCycle: at });
+        const miss = spell.miss ?? { id: SPLASH.spot, height: SPLASH.height };
+        t.spotAnims.push({ spotAnimId: miss.id, height: miss.height, startCycle: at });
         log.sounds.push({ soundId: SPLASH.sound, startCycle: at, loops: 1, tile: t.tile, range: 10 });
         continue;
       }
@@ -1017,6 +1028,12 @@ export const createEngine: CreateEngine = () => {
       if (freeze > 0 && freezable && !frozen && tick > t.freezeImmuneUntil) {
         t.frozenUntil = tick + freeze;
         t.freezeImmuneUntil = t.frozenUntil + FREEZE_IMMUNITY;
+      }
+      // Grasp: rolled on every roll that passed, binds like a short freeze with a 2-tick immunity.
+      const bind = spell.effect?.bind;
+      if (bind && rng.int(99) < bind.chance && freezable && !frozen && tick > t.freezeImmuneUntil) {
+        t.frozenUntil = tick + bind.ticks;
+        t.freezeImmuneUntil = t.frozenUntil + BIND_IMMUNITY;
       }
       const xp = spellDamageXp(dmg, defensive);
       addXpTenths('magic', xp.magic);

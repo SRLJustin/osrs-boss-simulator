@@ -272,8 +272,16 @@ row (sec. 5).
 ## 10. Combat spells (`src/shared/spells.ts`, `src/engine/magic.ts`, tests `src/engine/magic.test.ts`)
 - Books, levels, runes and sprites are cache rows (enum 1981 -> 1982-1985, spell obj params 365-370 / 606-607
   runes, 597 / 598 sprites, 604 level). Castable: standard elementals (strike to surge) and the 16 Ancient
-  Magicks. Lunar and the other Arceuus spells, god spells, curses and binds show in the book but do not
-  cast; Greater thralls and Death Charge cast (section 11).
+  Magicks, and the six Arceuus attack spells (below). Lunar and the other Arceuus spells, god spells, curses and
+  binds show in the book but do not cast; Greater thralls and Death Charge cast (section 11).
+- Arceuus attack spells [W Demonbane_spells 15148993, Grasp_spells 15393916, each spell page]: Inferior / Superior /
+  Dark Demonbane (max 16 / 23 / 30) and Ghostly / Skeletal / Undead Grasp (12 / 17 / 24), cast seq 8977 / 8972,
+  a cast and a hit spotanim each (grasp also a miss one in place of the splash) and synths from the cache (RuneLite
+  gameval); no projectile; heights UNVERIFIED. Demonbane takes +20% accuracy and is refused on a target without the
+  `demon` attribute (`npcHasAttribute`), with no rune spent and the attack given up; the refusal line is UNVERIFIED.
+  A grasp that passes its roll binds 10 / 25 / 50% of the time for 2 / 3 / 4 ticks, like a freeze (same `boss` rule),
+  then 2 ticks immune. Not modelled: Mark of Darkness, Ward of Arceuus, Undead Grasp's fixed hit delay, autocast
+  of these spells.
 - Max hit: the spell's base (an elemental tier hits like its highest unlocked spell) through 3.3's damage %.
   Accuracy: section 2 with no stance bonus (+8 only); Ice ancient sceptre +10% for ice spells on an unfrozen,
   freezable target. Attack speed 5 for every spell.

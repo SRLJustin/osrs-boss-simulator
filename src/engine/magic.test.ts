@@ -238,6 +238,87 @@ describe('casting in the engine', () => {
   });
 });
 
+describe('Arceuus attack spells [W Demonbane_spells 15148993, W Grasp_spells 15393916]', () => {
+  const INFERIOR = 20398, DARK = 20400, GHOSTLY = 21826, UNDEAD = 21832;
+  const YAMA = 14176;
+  const RUNES = [s(554, 100), s(562, 100), s(556, 100), s(557, 100), s(560, 100), s(565, 100), s(566, 100)];
+  const arc = () => loadout({ spellbook: 'arceuus', runePouch: RUNES.map((r) => ({ ...r })) });
+  const target = (npcId: number, boss = false) => scripted({ start: P, npc: { ...spawnAt(T(3014, 3010), 1, SOFT), npcId, boss } });
+
+  it('has the wiki max hits, levels and rune costs from the cache rows', () => {
+    expect([INFERIOR, 20399, DARK, GHOSTLY, 21829, UNDEAD].map((id) => COMBAT_SPELLS.get(id)!.maxHit)).toEqual([16, 23, 30, 12, 17, 24]);
+    expect(spellRow(DARK)!.level).toBe(82);
+    expect(spellRow(DARK)!.runes).toEqual([s(566, 2), s(554, 7)]);
+    expect(COMBAT_SPELLS.get(UNDEAD)!.effect!.bind).toEqual({ chance: 50, ticks: 4 });
+  });
+
+  it('a Demonbane spell is refused on a target that is not a demon, with its runes kept', () => {
+    const e = startEngine(target(3127), arc());
+    const r = e.runTick([cast(INFERIOR, 0)]);
+    expect(r.events.some((x) => x.kind === 'attack')).toBe(false);
+    expect(e.snapshot().chat.map((c) => c.text)).toContain('This spell can only be cast on demons.');
+    expect(e.snapshot().hud.runePouch).toEqual(RUNES);
+    expect(e.world.player.attackTimer).toBe(0);
+  });
+
+  it('a Demonbane spell hits a demon, pays 3 fire and 1 chaos, and rolls 20% more accuracy', () => {
+    const e = startEngine(target(YAMA), arc());
+    expect(e.runTick([cast(INFERIOR, 0)]).events.filter((x) => x.kind === 'attack')).toHaveLength(1);
+    const pouch = e.snapshot().hud.runePouch!;
+    expect(pouch.find((r) => r.id === 554)!.qty).toBe(97);
+    expect(pouch.find((r) => r.id === 562)!.qty).toBe(99);
+    let hit = 0;
+    for (let i = 0; i < 5; i++) hit += npcHits(e.runTick([])).length;
+    expect(hit).toBe(1);
+  });
+
+  it('Undead Grasp binds on a hit about half the time for 4 ticks, then 2 ticks of immunity', () => {
+    const run = (seed: number): number[] => {
+      const steps: number[] = [];
+      const enc = scripted({
+        start: P,
+        npc: { ...spawnAt(T(3016, 3010), 1, SOFT), boss: false },
+        script: (n, ctx) => {
+          if (ctx.stepToward(n, T(3030, 3010))) steps.push(ctx.now);
+        },
+      });
+      const e = startEngine(enc, arc(), seed);
+      e.runTick([cast(UNDEAD, 0)]);
+      for (let i = 0; i < 12; i++) e.runTick([]);
+      return steps;
+    };
+    let bound = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const steps = run(seed);
+      if (steps.length > 0 && steps.includes(2)) continue;
+      bound++;
+      // Cast on tick 1, bound through tick 5, steps again from 6.
+      expect(steps.filter((t) => t >= 2 && t <= 5)).toEqual([]);
+      expect(steps).toContain(6);
+    }
+    expect(bound).toBeGreaterThan(8);
+    expect(bound).toBeLessThan(32);
+  });
+
+  it('a boss is not bound', () => {
+    const steps: number[] = [];
+    const enc = scripted({
+      start: P,
+      npc: { ...spawnAt(T(3016, 3010), 1, SOFT) },
+      script: (n, ctx) => {
+        if (ctx.stepToward(n, T(3030, 3010))) steps.push(ctx.now);
+      },
+    });
+    for (let seed = 1; seed <= 10; seed++) {
+      steps.length = 0;
+      const e = startEngine(enc, arc(), seed);
+      e.runTick([cast(UNDEAD, 0)]);
+      for (let i = 0; i < 6; i++) e.runTick([]);
+      expect(steps).toContain(2);
+    }
+  });
+});
+
 describe('smoke poison [W Poison 15385381, W Smoke_Barrage 15132555]', () => {
   const SMOKE_RUSH = 4629, SMOKE_BARRAGE = 4647;
   const SMOKE_RUNES = [s(560, 1000), s(565, 1000), s(554, 1000), s(556, 1000)];

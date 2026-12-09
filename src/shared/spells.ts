@@ -263,6 +263,8 @@ export interface SpellEffect {
   readonly drainAttack?: number;
   /** Smoke spells: poison severity a damaging hit applies at a 1/8 chance [W Poison 15385381]. */
   readonly poison?: number;
+  /** Grasp spells: on a successful hit, `chance` percent to bind the target `ticks` ticks [W Grasp_spells 15393916]. */
+  readonly bind?: { readonly chance: number; readonly ticks: number };
 }
 
 export interface CombatSpell {
@@ -285,6 +287,12 @@ export interface CombatSpell {
   /** Base Magic xp in tenths. */
   readonly xpTenths: number;
   readonly effect?: SpellEffect;
+  /** Castable only on demons (Demonbane spells) [W Demonbane_spells 15148993]. */
+  readonly demonOnly?: boolean;
+  /** Attack roll multiplier (Demonbane +20% accuracy [W Demonbane_spells]); absent = 1. */
+  readonly accuracy?: number;
+  /** Spotanim on the target in place of the splash when the roll fails (Grasp spells). */
+  readonly miss?: { readonly id: number; readonly height: number };
 }
 
 /** Splash on a miss: spotanim 85 failedspell_impact h124 and area sound 227 (recorded, t4843 above). */
@@ -337,6 +345,24 @@ const ANCIENT: readonly Anc[] = [
   [4650, 29, ZAROS_V, null, 377, 0, 106, 510, burst({ heal: 0.25 })],
   [4651, 30, ZAROS_V, fall(368), 369, 0, 171, 520, burst({ freeze: 32 })],
 ];
+type Arc = [id: number, max: number, seq: number, cast: number, hit: number, miss: number, castSound: number, hitSound: number, xp: number, extra: Partial<CombatSpell>];
+// Arceuus attack spells: max, xp and rune costs per the wiki spell pages (Inferior / Superior / Dark Demonbane, Ghostly /
+// Skeletal / Undead Grasp, oldids 15353560 / 15353559 / 15353558 / 15394298 / 15394299 / 15395454); seqs 8977 / 8972,
+// spotanims and synths are the cache's (RuneLite gameval AnimationID / SpotanimID / SoundEffectID). They have no
+// projectile. Heights UNVERIFIED (0). Bind chance 10 / 25 / 50% for 2 / 3 / 4 ticks [W Grasp_spells 15393916]; Mark of
+// Darkness, Ward of Arceuus and Undead Grasp's fixed hit delay are not modelled.
+const DEMONBANE = { demonOnly: true, accuracy: 1.2 } as const;
+const ARCEUUS: readonly Arc[] = [
+  [20398, 16, 8977, 1865, 1866, 0, 5038, 5036, 270, DEMONBANE],
+  [20399, 23, 8977, 1867, 1868, 0, 5027, 5060, 360, DEMONBANE],
+  [20400, 30, 8977, 1869, 1870, 0, 5053, 5035, 435, DEMONBANE],
+  [21826, 12, 8972, 1856, 1857, 1858, 5042, 5029, 225, { effect: { bind: { chance: 10, ticks: 2 } } }],
+  [21829, 17, 8972, 1859, 1860, 1861, 5026, 5050, 330, { effect: { bind: { chance: 25, ticks: 3 } } }],
+  [21832, 24, 8972, 1862, 1863, 1864, 5030, 5055, 465, { effect: { bind: { chance: 50, ticks: 4 } } }],
+];
+/** Ticks a bound target cannot be bound again after the bind ends [W Grasp_spells 15393916: "immunity period of 2 ticks"]. */
+export const BIND_IMMUNITY = 2;
+
 /** Impact area sounds [168 recorded on the TFA cast above; 102 UNVERIFIED]. */
 const IMPACT_SOUND: { readonly [id: number]: number } = { 4650: 102, 4651: 168 };
 
@@ -349,6 +375,12 @@ export const COMBAT_SPELLS: ReadonlyMap<number, CombatSpell> = new Map<number, C
     id, {
       id, book: 'ancient', maxHit, seq, impact: { id: impact, height }, castSound, xpTenths, effect,
       ...(proj ? { projectile: proj } : {}), ...(IMPACT_SOUND[id] !== undefined ? { impactSound: IMPACT_SOUND[id] } : {}),
+    },
+  ]),
+  ...ARCEUUS.map(([id, maxHit, seq, cast, hit, miss, castSound, impactSound, xpTenths, extra]): [number, CombatSpell] => [
+    id, {
+      id, book: 'arceuus', maxHit, seq, castGfx: { id: cast, height: 0 }, impact: { id: hit, height: 0 }, castSound, impactSound, xpTenths,
+      ...(miss > 0 ? { miss: { id: miss, height: 0 } } : {}), ...extra,
     },
   ]),
 ]);

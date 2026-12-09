@@ -171,7 +171,8 @@ export function createFight(ctx: EncounterContext): YamaInstance {
       c.spotAnim(PLAYER, g.element === 'fire' ? SPOT.fireImmune : SPOT.shadowImmune, 0);
       c.message(MESSAGES.absorb(g.element));
       const d = s.yama ? c.world.distance({ ...s.yama.tile, size: 5 }, { ...g.tile, size: 3 }) : 9;
-      const pen = DAMAGE.glyph[Math.min(d, 4)]! * r.glyphPenalty;
+      // Shadow drains 1 from 5 tiles out (R 49 shadow glyphs in 43 duo kills: a fall of 1 in 24 of 33, 2 in 8).
+      const pen = (g.element === 'shadow' && d >= 5 ? 1 : DAMAGE.glyph[Math.min(d, 4)]!) * r.glyphPenalty;
       if (g.element === 'fire') typeless(c, 'Glyph of Fire', pen, c.now, pen);
       else c.drainPrayer(pen);
       const until = s.immune[g.element];
@@ -576,7 +577,9 @@ export function createFight(ctx: EncounterContext): YamaInstance {
     const n = ++s.judgeAttacks;
     c.playSeq(refOf(j), SEQ.judgeAttack);
     log(c, `judge attack ${n}`);
-    const hopping = c.now < s.judgeLand + STONES[STONES.length - 1]!.at;
+    // Fireball once you stand on the last stone (end of the tick before): spells on the first 3 attacks at the
+    // recorded hops (R 73 of 73 attacks from the 3rd with the player there, 11 of 11 spells without).
+    const hopping = c.now - 1 < s.judgeLand + STONES[STONES.length - 2]!.at;
     if (hopping && !contract) {
       const cols = [...SPELL_COLUMNS].sort(() => rng().next() - 0.5).slice(0, 2);
       for (const x of cols) s.spells.push({ npc: c.spawnNpc(spellSpawn(x)) });

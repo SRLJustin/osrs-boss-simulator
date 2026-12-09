@@ -54,7 +54,8 @@ kill); A holds the element of the first special.
 
 Stand on a glyph's centre: absorbed the next tick (80 t4034 -> t4035), immunity 10 ticks (t4035 -> fades t4045; Glyphic
 Attenuation 3 [W]) against that element's autos, specials, meteor / stomp and flare blasts. Fire: 2 / 6 / 9 / 12
-damage by Yama's distance; shadow drains as much prayer [W] (x3 Glyphic). A used glyph stays used for the phase
+damage by Yama's distance; shadow drains as much prayer [W] (x3 Glyphic), except 1 from 5 tiles out (49 shadow
+glyphs in 43 duo kills: a fall of 1 in 24 of 33, never above 2 at that range; the one at 4 tiles fell 3, left). A used glyph stays used for the phase
 (recordings); contracts respawn them after 20 ticks (UNVERIFIED time, [W] "faster").
 
 ## 4. Specials and hazards
@@ -85,9 +86,12 @@ their health [W] and healing Yama as much (UNVERIFIED amount). P3 flares spawn a
 ## 6. Judge of Yama
 
 The portal (slot), the teleport 6 ticks later to (1479,10077), the Judge at (1478,10098). The stones are hopped for
-you on the recorded ticks (80 t4108-4122); the game needs a Jump click per stone. While you hop the Judge drops
-fire spells down the columns (visual here); then bombs on your tile every 5 ticks (attacks at land + 1, 5, 9, 13,
-18, 23 ...: 80 t4109-4146), landing 4 ticks later (20 UNVERIFIED max). Cavern shake 5-7 on its 5th and 13th attack
+you on the recorded ticks (80 t4108-4122); the game needs a Jump click per stone. Until you stand on the last stone
+(end of the tick before his attack) the Judge drops fire spells down the columns (visual here); from then on bombs
+on your tile (43 duo kills: his 3rd attack was a bomb 73 of 73 times with the player on the last stone or the
+platform and spells 11 of 11 without; 1st and 2nd always spells; 4th on 337 of 337 bombs). At the recorded hops
+that is spells on attacks 1-3, then a bomb every 5 ticks (attacks at land + 1, 5, 9, 13, 18, 23 ...: 80
+t4109-4146), landing 4 ticks later (20 UNVERIFIED max). Cavern shake 5-7 on its 5th and 13th attack
 [W]. 400 hp, prays ranged and your last style (melee first), you always hit its max [W]. Its death returns you to
 (1504,10086) 9 ticks later and Yama to his tile (t4150 -> t4159).
 

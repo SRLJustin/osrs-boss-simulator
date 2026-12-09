@@ -127,6 +127,20 @@ describe('Yama phase 1 (file 80 t4022-4102, every kill in 80 and 664)', () => {
     f.run(8);
     expect(f.s().immune[g.element]).toBe(7 + 10);
   });
+
+  it('a Glyph of Shadow taken 5 tiles or more from Yama drains 1 prayer point (R 49 glyphs in 43 duo kills)', () => {
+    const f = start();
+    f.run(6);
+    const y = f.s().yama!;
+    const far = f.s().glyphs[0]!;
+    f.ctx().moveNpc(y, { ...far.tile, x: far.tile.x + 12 }, 'teleport');
+    expect(f.engine.world.distance({ ...y.tile, size: 5 }, { ...far.tile, size: 3 })).toBeGreaterThanOrEqual(5);
+    (far as { element: string }).element = 'shadow';
+    const before = f.engine.world.player.prayerPoints;
+    f.ctx().placePlayer({ x: far.tile.x + 1, y: far.tile.y + 1, plane: 0 });
+    f.run(8);
+    expect(before - f.engine.world.player.prayerPoints).toBe(1);
+  });
 });
 
 describe('Yama hazards', () => {
@@ -200,6 +214,20 @@ describe('Yama transitions (portal 6-15 ticks after the threshold, 47 phase ends
     const land = f.s().judgeLand;
     f.run(land + 24);
     expect(ticksOf(f.s(), /^judge attack/).map((t) => t - land)).toEqual([1, 5, 9, 13, 18, 23]);
+  });
+
+  it('the Judge casts spells on his first 3 attacks and throws the fireball from the 3rd-or-later with you on the last stone (R 73 of 73)', () => {
+    const f = start();
+    f.run(20);
+    f.ctx().setNpcHp(f.s().yama!, 1600);
+    while (!f.s().log.some((x) => x.what === 'judge')) f.run(f.engine.world.tick + 1);
+    const land = f.s().judgeLand;
+    f.run(land + 12);
+    expect(f.s().spells).toHaveLength(6);
+    expect(f.s().bombs).toHaveLength(0);
+    f.run(land + 14);
+    expect(f.s().spells).toHaveLength(6);
+    expect(f.s().bombs).toHaveLength(1);
   });
 
   it('killing the Judge brings you back to the arena 9 ticks later and phase 2 starts', () => {

@@ -295,17 +295,21 @@ shapes); .
 - Potions acting over time (`ConsumableDef.timed`, `tickTimed` in `src/engine/consumables.ts`, once a tick):
   the Chambers of Xeric overload boosts Attack, Strength, Defence, Ranged and Magic by 10% + 4 / 13% + 5 /
   16% + 6 on the drink and again every 25 ticks for 500, hits for 10 on drink + 3, 5, 7, 9, 11, and at 500
-  puts the stats back to their levels and heals 50 [WIKI Overload_(Chambers_of_Xeric) 15188136; hit ticks and
-  the 25-tick repeat from a solo raid recording]. Refused at 50 hitpoints or fewer, and while any overload runs.
-  The standard strength is wiki; the (-) and (+) strengths and the hits leaving 1 hitpoint at least are
-  UNVERIFIED. The prayer enhance restores a Prayer point every floor(500 / n) ticks, n = floor(level / 2 + 31)
-  (UNVERIFIED rhythm; the recording shows every 6 ticks at 86). Pre-pot starts an overload's boost and timer
+  puts the stats back to their levels and heals 50 [WIKI Overload_(Chambers_of_Xeric) 15188136, Overload_(-),
+  Overload_(+); REC replays/bosses/cox/OSRS-COX-Solo.bin: a (+) drunk at t325 hit 10 at t328, 330, 332, 334, 336,
+  reboosted at t350, 375, 400, and ended at t825 with stats at their levels and hitpoints back up 50]. Refused at 50
+  hitpoints or fewer, and while any overload runs. UNVERIFIED: that refusal and its line (no recording drinks at 50
+  or less) and the hits leaving 1 hitpoint at least. The prayer enhance restores a Prayer point every
+  floor(500 / n) ticks, n = floor(level / 2 + 31) [WIKI Prayer_enhance_(+), a developer quote; 6 ticks at 82+, and
+  the recording's rate varbit reads 6]. Pre-pot starts an overload's boost and timer
   without its hits. A death drops running timed potions without their end.
 - Divine potions cost 10 hitpoints (never below 1, shown as a hitsplat) and are refused at 10 or fewer with
   "You need more than 10 hitpoints to survive the power of a divine potion." [WIKI Divine_potion 15413456].
   The forgotten brew restores Prayer by 2 + 10% of the base level, up to 5% over it (103 at 99) [WIKI
   Forgotten_brew 15400934]. Xeric's aid (12% + 2 Hitpoints, 18% + 2 Defence, -9% - 2 offence at the standard
-  strength [WIKI Xeric's_aid 15385394]) and the revitalisation (+) (11 + 30%) are instant effects.
+  strength [WIKI Xeric's_aid 15385394], the (-) and (+) strengths on their wiki pages; REC replays/bosses/cox/OSRS-COX-Solo.bin: a (+)
+  gave Hitpoints +19, Defence to 123, offence 120 to 104) and the revitalisation (+) (11 + 30%; Prayer 0 to 40 at
+  99 in the same recording) are instant effects.
 
 ## 10. Run energy [WIKI Run_energy 15359614]
 

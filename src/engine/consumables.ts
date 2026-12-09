@@ -14,11 +14,11 @@ export const POTION_DELAY = 3;
 export const OVERLOAD_DURATION = 500;
 export const OVERLOAD_BOOST_EVERY = 25;
 export const OVERLOAD_HEAL = 50;
-/** Five hits of 10 on drink + 3, 5, 7, 9, 11 (OBS, a solo raid recording; the wiki says "hits of 10 over a few ticks"). */
+/** Five hits of 10 on drink + 3, 5, 7, 9, 11 (replays/bosses/cox/OSRS-COX-Solo.bin: drink t325, hits t328, 330, 332, 334, 336; the wiki says "hits of 10 over a few ticks"). */
 export const OVERLOAD_HIT = 10;
 export const OVERLOAD_HIT_TICKS: readonly number[] = [3, 5, 7, 9, 11];
 export const OVERLOAD_STATS = ['attack', 'strength', 'defence', 'ranged', 'magic'] as const;
-/** Prayer enhance: floor(level / 2 + 31) points over 500 ticks [WIKI Prayer_enhance 15267306 asks for the numbers; OBS: a point every 6 ticks at 86]. */
+/** Prayer enhance: floor(level / 2 + 31) points, one every floor(500 / points) ticks [WIKI Prayer_enhance_(+) 15267305, a developer quote; the recording's rate varbit reads 6 at 86]. */
 export const ENHANCE_DURATION = 500;
 
 /** A timed potion that is running; `prepot` ones were drunk before the fight: their first hits are skipped. */

@@ -37,8 +37,10 @@ const OVERLOAD_REFUSAL = 'You need more than 50 hitpoints to survive the power o
 
 /**
  * Overload: every combat stat boosted by percent + flat; the standard strength is 13% + 5 [WIKI
- * Overload_(Chambers_of_Xeric) 15188136]. UNVERIFIED here: the (-) 10% + 4 and (+) 16% + 6 strengths, the
- * 50-hitpoint refusal line and the hit timing (OBS from a solo raid recording).
+ * Overload_(Chambers_of_Xeric) 15188136]; (-) 10% + 4 and (+) 16% + 6 are on the wiki too [WIKI Overload_(-),
+ * Overload_(+) 15188137], and the (+) boost (99 -> 120), the 25-tick reboost, the 500-tick end and the hits of 10
+ * on drink + 3, 5, 7, 9, 11 match replays/bosses/cox/OSRS-COX-Solo.bin (ticks 325 to 825). UNVERIFIED: the
+ * 50-hitpoint refusal and its line (no recording drinks at 50 or less).
  */
 function overload(percent: number, flat: number, name: string): PotionRow {
   return {
@@ -52,8 +54,9 @@ function overload(percent: number, flat: number, name: string): PotionRow {
 
 /**
  * Xeric's aid: Hitpoints and Defence boosted (Hitpoints above its level), Attack / Strength / Ranged / Magic drained
- * by a share of the current level. Standard 12% + 2, 18% + 2, 9% + 2 [WIKI Xeric's_aid 15385394]; the (-) 7% + 1,
- * 14% + 1, 7% + 1 and (+) 15% + 5, 20% + 5, 10% + 4 are UNVERIFIED (OBS: a (+) took 120 to 104).
+ * by a share of the current level. Standard 12% + 2, 18% + 2, 9% + 2 [WIKI Xeric's_aid 15385394]; (-) 7% + 1,
+ * 14% + 1, 7% + 1 and (+) 15% + 5, 20% + 5, 10% + 4 are on the wiki too [WIKI Xeric's_aid_(-), Xeric's_aid_(+)]. A (+)
+ * drink in replays/bosses/cox/OSRS-COX-Solo.bin: Hitpoints +19, Defence 120 to 123, offence 120 to 104.
  */
 function aid(hp: readonly [number, number], def: readonly [number, number], drain: readonly [number, number], name: string): PotionRow {
   return {
@@ -62,14 +65,14 @@ function aid(hp: readonly [number, number], def: readonly [number, number], drai
   };
 }
 
-/** Revitalisation (+): drained stats and Prayer back by 11 + 30% of the level [WIKI Revitalisation_potion]; the other strengths have no numbers. */
+/** Revitalisation (+): drained stats and Prayer back by 11 + 30% of the level (Prayer 0 to 40 at 99 in replays/bosses/cox/OSRS-COX-Solo.bin); the other strengths have no numbers. */
 const REVITALISATION_PLUS: PotionRow = {
   restoreStats: { flat: 11, percent: 30 },
   restorePrayer: { flat: 11, percent: 30 },
   label: 'Restores stats and Prayer 11+30%',
 };
 
-/** Prayer enhance (+): a point per interval, floor(level / 2 + 31) points over 500 ticks (UNVERIFIED, the wiki has no numbers). */
+/** Prayer enhance (+): floor(level / 2 + 31) points, one every floor(500 / points) ticks [WIKI Prayer_enhance_(+) 15267305, a developer quote; 6 ticks at 82+, as the recording's rate varbit reads]. */
 const PRAYER_ENHANCE_PLUS: PotionRow = {
   timed: { kind: 'prayer_enhance' },
   label: 'A Prayer point every few ticks for 500',

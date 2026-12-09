@@ -164,7 +164,7 @@ describe("Xeric's aid and the revitalisation potion", () => {
 });
 
 describe('prayer enhance (+)', () => {
-  it('floor(level / 2 + 31) points, a point every floor(500 / points) ticks (UNVERIFIED rhythm, OBS 6 at 86)', () => {
+  it('floor(level / 2 + 31) points, a point every floor(500 / points) ticks (wiki: 6 ticks at level 82+)', () => {
     expect(enhanceRhythm(99)).toEqual({ points: 80, every: 6 });
     expect(enhanceRhythm(86)).toEqual({ points: 74, every: 6 });
     expect(enhanceRhythm(50)).toEqual({ points: 56, every: 8 });

@@ -51,6 +51,8 @@ export interface Settings {
     /** 1..3 in 1/6 steps. */
     readonly uiScale: number;
     readonly infoboxOutline: boolean;
+    /** Draw an npc's health bar at its current hitpoints before anything has hit it. */
+    readonly alwaysShowNpcHealth: boolean;
     readonly transparentSidePanel: boolean;
     readonly hotkeysCloseSidePanel: boolean;
     readonly transparentChatbox: boolean;
@@ -71,6 +73,8 @@ export interface Settings {
     readonly attackTimer: { readonly on: boolean; readonly bar: boolean; readonly cooldownTicks: boolean };
     readonly bossHealthBar: { readonly on: boolean; readonly name: boolean; readonly hitpoints: boolean; readonly percent: boolean };
     readonly camera: { readonly on: boolean; readonly expandPitch: boolean; readonly invertYaw: boolean; readonly invertPitch: boolean; readonly rightClickMoves: boolean; readonly keySpeed: number; readonly dragSpeed: number; readonly innerLimit: boolean; readonly outerLimit: number; readonly zoomSpeed: number };
+    /** The Defence level an npc has left after drains (Dragon warhammer, Bandos godsword, Arclight...). */
+    readonly defenceTracker: { readonly on: boolean; readonly overhead: boolean; readonly infobox: boolean };
     readonly tickCounter: { readonly on: boolean; readonly infobox: boolean; readonly aboveHead: boolean; readonly cycleLength: number; readonly colors: readonly string[] };
     readonly tileIndicators: {
       readonly on: boolean;
@@ -126,6 +130,7 @@ export const DEFAULT_SETTINGS: Settings = {
     layout: 'resizable-modern',
     uiScale: 1,
     infoboxOutline: true,
+    alwaysShowNpcHealth: false,
     transparentSidePanel: true,
     hotkeysCloseSidePanel: false,
     transparentChatbox: true,
@@ -160,6 +165,7 @@ export const DEFAULT_SETTINGS: Settings = {
     attackTimer: { on: true, bar: true, cooldownTicks: false },
     bossHealthBar: { on: true, name: true, hitpoints: true, percent: true },
     camera: { on: true, expandPitch: true, invertYaw: false, invertPitch: false, rightClickMoves: false, keySpeed: 1, dragSpeed: 1, innerLimit: true, outerLimit: 400, zoomSpeed: 25 },
+    defenceTracker: { on: true, overhead: true, infobox: true },
     tickCounter: { on: true, infobox: true, aboveHead: false, cycleLength: 4, colors: ['#d2bea0', '#d2bea0', '#d4a84b', '#dc8c33', '#d67c7c'] },
     tileIndicators: {
       on: true,

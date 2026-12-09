@@ -392,3 +392,18 @@ describe('Ancient mace Favour of the War God passes the Prayer level', () => {
     expect(me(e).prayerPoints).toBe(99 + dealt);
   });
 });
+
+describe('snapshot npc hitpoints and drained Defence (health bar setting, Defence tracker)', () => {
+  it('carries the hitpoints share and the Defence only while a drain holds it down', () => {
+    const e = start(wield(4151));
+    e.runTick([]);
+    const npc = () => e.snapshot().actors.find((a) => a.kind === 'npc')!;
+    expect(npc().hpRatio).toBe(1);
+    expect(npc().defence).toBeUndefined();
+    (e.world.npcs[0] as unknown as { defence: number; hp: number }).defence = 360;
+    (e.world.npcs[0] as unknown as { hp: number }).hp = SOFT.hitpoints / 2;
+    e.runTick([]);
+    expect(npc().hpRatio).toBe(0.5);
+    expect(npc().defence).toEqual({ base: SOFT.defence, current: 360 });
+  });
+});

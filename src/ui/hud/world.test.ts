@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, type ActorAnchor, type MenuEntry, type Renderer } fro
 import { fakeSnapshot } from '../dev/fakes';
 import type { SpriteCache } from '../draw/sprites';
 import type { TextRenderer } from '../draw/text';
-import { createWorldOverlay, tooltipRect, tooltipText } from './world';
+import { createWorldOverlay, defenceColor, defenceText, healthRatio, tooltipRect, tooltipText } from './world';
 
 /** A 2D context that records the calls the test cares about and ignores the rest. */
 function recordingCtx(log: string[]): CanvasRenderingContext2D {
@@ -82,5 +82,25 @@ describe('mouse tooltips (RuneLite Mouse Tooltips)', () => {
     w.drawHover(ctx, args(DEFAULT_SETTINGS.plugins));
     expect(drawn).toHaveLength(2);
     expect(drawn[1]!.slice(1)).toEqual([304, 239]);
+  });
+});
+
+describe('always-shown health bar and the defence tracker text', () => {
+  const npc = { ...fakeSnapshot().actors[0]!, kind: 'npc' as const, health: null, healthUntil: 0, hpRatio: 0.4 };
+  it('shows the hitpoints before any hit only with the setting on, and a hit bar wins', () => {
+    expect(healthRatio(npc, 10, false)).toBeNull();
+    expect(healthRatio(npc, 10, true)).toBe(0.4);
+    expect(healthRatio({ ...npc, health: 0.9, healthUntil: 20 }, 10, true)).toBe(0.9);
+    expect(healthRatio({ ...npc, health: 0.9, healthUntil: 5 }, 10, true)).toBe(0.4);
+  });
+
+  it('never draws the always-on bar for an npc the player cannot attack or a player', () => {
+    expect(healthRatio({ ...npc, attackable: false }, 10, true)).toBeNull();
+    expect(healthRatio({ ...npc, kind: 'player' }, 10, true)).toBeNull();
+  });
+
+  it('writes the Defence as current/spawn (-drain), red at 0', () => {
+    expect(defenceText({ base: 480, current: 360 })).toBe('360/480 (-120)');
+    expect([defenceColor({ current: 360 }), defenceColor({ current: 0 })]).toEqual(['#ffffff', '#ff5050']);
   });
 });

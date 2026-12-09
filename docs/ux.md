@@ -121,6 +121,7 @@ prayer is "None" when no prayer was up and "-" for typeless hits). Buttons: `Res
 | Interface | Layout | Fixed / Resizable - Classic / Resizable - Modern | Modern |
 | | Interface scaling | 100% to 300% in 1/6 steps | 100% |
 | | Infobox text outline | checkbox | on |
+| | Always show npc health bars | checkbox | off |
 | | Transparent side panel | checkbox | on |
 | | Hotkeys close side panel | checkbox | off |
 | | Transparent chatbox | checkbox | on |
@@ -141,6 +142,8 @@ in the browser's local storage.
 - Boss Health Bar [on]: Show boss name / hitpoints / percentage [all on].
 - Camera [on]: Expand pitch limit [on]; Invert yaw, Invert pitch, Right-click moves camera [all off]; Keyboard
   speed 1; Middle-mouse drag speed 1x; Expand inner zoom limit [on]; Expand outer zoom limit 400; Zoom speed 25.
+- Defence Tracker [on]: Show over the npc [on]; Show infobox [on]. The npc's Defence level as current/spawn (-drain)
+  above its health bar, and an infobox, only while a drain (Dragon warhammer, Bandos godsword, Arclight...) holds it down.
 - Ground Markers [on]: Tile color yellow; Border width 2; Fill opacity 50. Shift+Right-click a tile to mark it.
 - Mouse Tooltips [on]: what a left click does, in a box under the cursor.
 - Prayer Overlay [on]: Show queue overlay [on]; Upcoming prayers 2; Show tick count [on]; Show on the prayer book

@@ -157,6 +157,8 @@ export function buildSnapshot(
       spotAnims: n.spotAnims,
       health: n.healthUntil >= cycleBase ? n.hp / Math.max(1, n.maxHp) : null,
       healthUntil: n.healthUntil,
+      hpRatio: n.hp / Math.max(1, n.maxHp),
+      ...(n.defence < n.spawn.combat.defence ? { defence: { base: n.spawn.combat.defence, current: n.defence } } : {}),
       overhead: n.overhead,
       dead: n.dead,
       tint: null,

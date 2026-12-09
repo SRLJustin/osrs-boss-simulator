@@ -158,6 +158,7 @@ export const OSRS_CATEGORIES: readonly OsrsCategory[] = [
           },
           row('interface.uiScale'),
           row('interface.infoboxOutline'),
+          row('interface.alwaysShowNpcHealth'),
           row('interface.hudPositions'),
         ],
       },
@@ -183,6 +184,7 @@ export const OSRS_CATEGORIES: readonly OsrsCategory[] = [
     sim: true,
     sections: [
       { title: 'Attack Timer', rows: plugin('attackTimer') },
+      { title: 'Defence Tracker', rows: plugin('defenceTracker') },
       { title: 'Prayer Overlay', rows: plugin('prayerOverlay') },
       { title: 'Tick Counter', rows: plugin('tickCounter') },
       { title: 'XP Drops', rows: plugin('xpDrops') },

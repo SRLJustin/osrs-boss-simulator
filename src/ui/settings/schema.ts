@@ -76,6 +76,7 @@ export const SETTINGS_GROUPS: readonly RowGroup[] = [
       choice('interface.layout', 'Layout', [['fixed', 'Fixed'], ['resizable-classic', 'Classic'], ['resizable-modern', 'Modern']], 'Fixed, Resizable - Classic or Resizable - Modern.'),
       range('interface.uiScale', 'Interface scaling', 1, 3, 1 / 6, '%'),
       toggle('interface.infoboxOutline', 'Infobox text outline'),
+      toggle('interface.alwaysShowNpcHealth', 'Always show npc health bars'),
       toggle('interface.transparentSidePanel', 'Transparent side panel'),
       toggle('interface.hotkeysCloseSidePanel', 'Hotkeys close side panel'),
       toggle('interface.transparentChatbox', 'Transparent chatbox'),
@@ -171,6 +172,12 @@ export const PLUGIN_GROUPS: readonly RowGroup[] = [
       toggle('plugins.prayerOverlay.widget', 'Show on the prayer book'),
       toggle('plugins.prayerOverlay.redOnOne', 'Colour on 1'),
     ],
+  },
+  {
+    title: 'Defence Tracker',
+    toggle: 'plugins.defenceTracker.on',
+    help: "The Defence level an npc has left once something has drained it, over its head and as an infobox.",
+    rows: [toggle('plugins.defenceTracker.overhead', 'Show over the npc'), toggle('plugins.defenceTracker.infobox', 'Show infobox')],
   },
   {
     title: 'Tick Counter',

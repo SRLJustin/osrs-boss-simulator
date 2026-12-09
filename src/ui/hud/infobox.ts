@@ -5,6 +5,7 @@ import { HELPERS, type OverlayItem, type Settings, type Skill, type WorldSnapsho
 import type { Rect } from '../menu/contextMenu';
 import { SKILL_ICON, XP_COUNTER_ICON } from '../draw/ids';
 import { stoneBox, type HudEnv } from './env';
+import { defenceColor } from './world';
 import type { OverlayPart } from './layout';
 import { activeOptions, drawPrayerQueue, type PrayerItem } from './prayerOverlay';
 import { counterNumber, counterText, createXpTracker } from './xp';
@@ -118,9 +119,15 @@ export function createInfoboxes(env: HudEnv): Infoboxes {
 function drawInfoRow(ctx: CanvasRenderingContext2D, env: HudEnv, snap: WorldSnapshot, s: Settings, drawn: Map<OverlayPart, Rect>): void {
   const L = env.layout();
   const outline = s.interface.infoboxOutline;
-  const box = (x: number, y: number, label: string, value: string, color: string): void => {
+  const box = (x: number, y: number, label: string, value: string, color: string, iconId?: number): void => {
     const r = { x, y, w: 32, h: 32 };
     stoneBox(ctx, r, 0.75);
+    const icon = iconId !== undefined ? env.sprites.sprite(iconId) : undefined;
+    if (icon && iconId !== undefined) {
+      env.sprites.draw(ctx, iconId, r.x + Math.floor((32 - icon.maxWidth) / 2), r.y + 2);
+      env.text.draw(ctx, value, r.x + 16, r.y + 28, color, { font: 'p11', align: 'center', shadow: outline });
+      return;
+    }
     if (label) env.text.draw(ctx, label, r.x + 16, r.y + 12, '#c8b591', { font: 'p11', align: 'center', shadow: outline });
     env.text.draw(ctx, value, r.x + 16, r.y + (label ? 27 : 21), color, { font: label ? 'p11' : 'b12', align: 'center', shadow: outline });
   };
@@ -136,7 +143,12 @@ function drawInfoRow(ctx: CanvasRenderingContext2D, env: HudEnv, snap: WorldSnap
     drawn.set('tickCounter', t);
     shared = t.x === row.x && t.y === row.y;
   }
-  const items: [string, string, string][] = [];
+  const items: [string, string, string, number?][] = [];
+  // Defence tracker: each npc whose Defence a drain holds down, the level now beside the skill icon.
+  const dt = s.plugins.defenceTracker;
+  if (dt.on && dt.infobox) {
+    for (const a of snap.actors) if (a.kind === 'npc' && !a.dead && a.defence) items.push(['', String(a.defence.current), defenceColor(a.defence), SKILL_ICON.defence]);
+  }
   const at = s.plugins.attackTimer;
   if (at.on && at.cooldownTicks) items.push(['Atk', String(snap.hud.attackTimer), snap.hud.attackTimer === 0 ? '#00ff00' : '#ffffff']);
   for (const skill of BOOSTED) {
@@ -145,7 +157,7 @@ function drawInfoRow(ctx: CanvasRenderingContext2D, env: HudEnv, snap: WorldSnap
   }
   if (!items.length) return;
   const x0 = row.x + (shared ? 34 : 0);
-  items.forEach(([label, value, color], i) => box(x0 + i * 34, row.y, label, value, color));
+  items.forEach(([label, value, color, icon], i) => box(x0 + i * 34, row.y, label, value, color, icon));
   drawn.set('infobox', { x: x0, y: row.y, w: items.length * 34 - 2, h: 32 });
 }
 

@@ -97,6 +97,10 @@ export interface ActorView {
   readonly health: number | null;
   /** Health bar hides after this cycle. */
   readonly healthUntil: Cycle;
+  /** Npcs: hitpoints 0..1 now, for the always-shown health bar setting (the bar before any hit). */
+  readonly hpRatio?: number;
+  /** Npcs: Defence level now and at spawn, present only while a drain holds it below the spawn level. */
+  readonly defence?: { readonly base: number; readonly current: number };
   readonly overhead: OverheadIcon | null;
   readonly dead: boolean;
   /** HSL tint (docs/render.md 3.5), null = none. */

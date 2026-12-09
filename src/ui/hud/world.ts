@@ -2,7 +2,7 @@
 // hitsplats at the renderer's anchors, click crosses and (drawn last) the mouse-over text.
 
 import type { ActorAnchor, ActorView, HitsplatView, MenuEntry, Renderer, Settings, Tile, TileQuad, TileStyle, WorldSnapshot } from '../../shared';
-import { CROSS, HEADICONS_PRAYER, HITMARK, HITMARK_OTHER, OVERHEAD_FRAME } from '../draw/ids';
+import { CROSS, HEADICONS_PRAYER, HITMARK, HITMARK_OTHER, OVERHEAD_FRAME, SKILL_ICON } from '../draw/ids';
 import type { SpriteCache } from '../draw/sprites';
 import { mouseoverJitter } from '../draw/tags';
 import type { TextRenderer } from '../draw/text';
@@ -99,16 +99,32 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
     ctx.stroke();
   };
 
-  const drawHealth = (ctx: CanvasRenderingContext2D, a: ActorView, anchor: ActorAnchor, cycle: number): number => {
-    if (a.health === null || cycle > a.healthUntil || a.dead) return anchor.head.y;
+  const drawHealth = (ctx: CanvasRenderingContext2D, a: ActorView, anchor: ActorAnchor, cycle: number, always: boolean): number => {
+    const ratio = healthRatio(a, cycle, always);
+    if (ratio === null || a.dead) return anchor.head.y;
     const w = 30;
     const x = Math.round(anchor.head.x - w / 2);
     const y = Math.round(anchor.head.y - 10);
     ctx.fillStyle = '#ff0000';
     ctx.fillRect(x, y, w, 5);
     ctx.fillStyle = '#00ff00';
-    ctx.fillRect(x, y, Math.round(w * Math.max(0, Math.min(1, a.health))), 5);
+    ctx.fillRect(x, y, Math.round(w * Math.max(0, Math.min(1, ratio))), 5);
     return y;
+  };
+
+  /** The Defence an npc has left, above its health bar; returns the new top. */
+  const drawDefence = (ctx: CanvasRenderingContext2D, a: ActorView, x: number, top: number): number => {
+    if (!a.defence) return top;
+    const label = defenceText(a.defence);
+    const icon = sprites.sprite(SKILL_ICON.defence);
+    const w = text.width(label, 'b12') + (icon ? icon.maxWidth + 2 : 0);
+    let left = x - w / 2;
+    if (icon) {
+      sprites.draw(ctx, SKILL_ICON.defence, left, top - 4 - icon.maxHeight);
+      left += icon.maxWidth + 2;
+    }
+    text.draw(ctx, label, left, top - 4, defenceColor(a.defence), { font: 'b12' });
+    return top - 16;
   };
 
   const drawOverhead = (ctx: CanvasRenderingContext2D, a: ActorView, x: number, top: number): number => {
@@ -192,8 +208,9 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
       for (const actor of snap.actors) {
         const anchor = a.anchors.get(actor.key);
         if (!anchor || !anchor.visible) continue;
-        const barTop = drawHealth(ctx, actor, anchor, a.cycle);
-        const iconTop = drawOverhead(ctx, actor, anchor.head.x, barTop);
+        const barTop = drawHealth(ctx, actor, anchor, a.cycle, !a.lobby && a.settings.interface.alwaysShowNpcHealth);
+        const defTop = p.defenceTracker.on && p.defenceTracker.overhead && !a.lobby ? drawDefence(ctx, actor, anchor.head.x, barTop) : barTop;
+        const iconTop = drawOverhead(ctx, actor, anchor.head.x, defTop);
         if (p.tickCounter.on && p.tickCounter.aboveHead && actor.key === snap.localPlayer) {
           const n = (snap.tick % p.tickCounter.cycleLength) + 1;
           text.draw(ctx, String(n), anchor.head.x, iconTop - 4, p.tickCounter.colors[Math.min(n, 4)] ?? '#ffffff', { font: 'b12', align: 'center' });
@@ -223,6 +240,25 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
       if (tip) drawTooltip(ctx, text, tip, a.mouse, ctx.canvas.width / (globalThis.devicePixelRatio || 1), ctx.canvas.height / (globalThis.devicePixelRatio || 1));
     },
   };
+}
+
+/**
+ * The health bar fill: the last hit's (while it shows), else with the always-show setting the npc's hitpoints now;
+ * null = no bar. Npcs the player cannot attack never get the always-on bar.
+ */
+export function healthRatio(a: ActorView, cycle: number, always: boolean): number | null {
+  if (a.health !== null && cycle <= a.healthUntil) return a.health;
+  return always && a.kind === 'npc' && a.attackable !== false && a.hpRatio !== undefined ? a.hpRatio : null;
+}
+
+/** "Current/spawn (-drain)" of a drained Defence. */
+export function defenceText(d: { readonly base: number; readonly current: number }): string {
+  return `${d.current}/${d.base} (-${d.base - d.current})`;
+}
+
+/** Defence text colour: white while there is room to drain, red at 0. */
+export function defenceColor(d: { readonly current: number }): string {
+  return d.current <= 0 ? '#ff5050' : '#ffffff';
 }
 
 /**

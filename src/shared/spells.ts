@@ -272,6 +272,8 @@ export interface CombatSpell {
   readonly maxHit: number;
   /** Standard elemental tier: every spell of a tier hits like the highest one unlocked [W Standard_spellbook 15318342]. */
   readonly tier?: 'strike' | 'bolt' | 'blast' | 'wave' | 'surge';
+  /** Standard elemental spells only: the element a tome of that element boosts. */
+  readonly element?: 'air' | 'water' | 'earth' | 'fire';
   readonly seq: number;
   readonly castGfx?: { readonly id: number; readonly height: number };
   readonly projectile?: SpellProjectile;
@@ -309,6 +311,8 @@ const STANDARD: readonly Std[] = [
   [21878, 23, 'surge', SURGE, 1461, 1462, 1463, 4025, 485], [21879, 24, 'surge', SURGE, 1464, 1465, 1466, 4032, 505],
 ];
 
+const STANDARD_ELEMENTS = ['air', 'water', 'earth', 'fire'] as const;
+
 type Anc = [id: number, max: number, seq: number, proj: SpellProjectile | null, impact: number, height: number, sound: number, xp: number, effect: SpellEffect];
 const rush = (e: SpellEffect): SpellEffect => e;
 const burst = (e: SpellEffect): SpellEffect => ({ ...e, multi: true });
@@ -337,8 +341,9 @@ const ANCIENT: readonly Anc[] = [
 const IMPACT_SOUND: { readonly [id: number]: number } = { 4650: 102, 4651: 168 };
 
 export const COMBAT_SPELLS: ReadonlyMap<number, CombatSpell> = new Map<number, CombatSpell>([
-  ...STANDARD.map(([id, maxHit, tier, seq, cast, proj, impact, castSound, xpTenths]): [number, CombatSpell] => [
-    id, { id, book: 'standard', maxHit, tier, seq, castGfx: { id: cast, height: 92 }, projectile: fly(proj), impact: { id: impact, height: 124 }, castSound, xpTenths },
+  ...STANDARD.map(([id, maxHit, tier, seq, cast, proj, impact, castSound, xpTenths], i): [number, CombatSpell] => [
+    // Each tier lists wind, water, earth, fire in that order.
+    id, { id, book: 'standard', maxHit, tier, element: STANDARD_ELEMENTS[i % 4]!, seq, castGfx: { id: cast, height: 92 }, projectile: fly(proj), impact: { id: impact, height: 124 }, castSound, xpTenths },
   ]),
   ...ANCIENT.map(([id, maxHit, seq, proj, impact, height, castSound, xpTenths, effect]): [number, CombatSpell] => [
     id, {

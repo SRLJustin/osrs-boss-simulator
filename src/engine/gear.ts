@@ -1,7 +1,8 @@
 // Gear effects the combat maths applies by obj id (docs/combat.md 3-4). Obj ids from the cache objtypes names;
 // each rule cites its wiki page [W page oldid].
 
-import type { EquipSlot, ItemStack, RangedClass } from '../shared';
+import type { CombatSpell, EquipSlot, ItemStack, RangedClass } from '../shared';
+import type { Ratio } from './combat';
 
 export const TWISTED_BOW = 20997;
 export const ARMADYL_CROSSBOW = 11785;
@@ -94,4 +95,97 @@ export function specBoltChance(weaponId: number | undefined): number {
  */
 export function rubyCanFire(hp: number): boolean {
   return hp >= 2;
+}
+
+// ---- target-dependent gear (docs/combat.md 4.2) -------------------------------------------------------------
+
+/** Item name by id (the engine passes its item table's); names keep every recolour and imbued variant covered. */
+export type NameOf = (id: number) => string | undefined;
+type Worn = { readonly [K in EquipSlot]?: ItemStack };
+
+const SIXTH: Ratio = { n: 7, d: 6 };
+const FIFTH: Ratio = { n: 6, d: 5 };
+const IMBUED: Ratio = { n: 23, d: 20 };
+const TENTH: Ratio = { n: 11, d: 10 };
+
+const lower = (worn: Worn, slot: EquipSlot, nameOf: NameOf): string => {
+  const id = worn[slot]?.id;
+  return id === undefined ? '' : (nameOf(id) ?? '').toLowerCase();
+};
+
+export interface TargetStages {
+  readonly accuracy: readonly Ratio[];
+  readonly damage: readonly Ratio[];
+  /** Whole percent added to the magic damage sum (imbued salve amulet on the undead). */
+  readonly magicDamagePercent: number;
+}
+
+const NO_STAGES: TargetStages = { accuracy: [], damage: [], magicDamagePercent: 0 };
+const both = (r: Ratio): TargetStages => ({ accuracy: [r], damage: [r], magicDamagePercent: 0 });
+const HELMET = /^(?:(?:black|green|red|purple|turquoise|hydra|twisted) )?slayer helmet(?: \(i\))?$|^black mask(?: \(\d+\))?(?: \(i\))?$/;
+
+/**
+ * Salve amulet and slayer helmet / black mask. Against the undead a salve amulet gives melee 7/6 (plain) or 6/5
+ * (e); (i) 7/6 melee and ranged and +15% magic; (ei) 6/5 for all three [W Salve_amulet(ei) 15365051]. The amulet
+ * and the helmet do not stack: when the amulet applies it replaces the helmet. A salve amulet's magic damage is
+ * added to the magic damage sum, only its accuracy is a stage [W Maximum_magic_hit 15414371]. A slayer helmet or
+ * black mask gives melee 7/6; the (i) versions 23/20 ranged and magic, accuracy and damage [W Slayer_helmet
+ * 15389555]. The helmet needs a slayer task: `onTask` defaults to true: the sim has no slayer task choice (UNVERIFIED assumption).
+ */
+export function targetStages(worn: Worn, style: 'melee' | 'ranged' | 'magic', undead: boolean, nameOf: NameOf, onTask = true): TargetStages {
+  const amulet = /^salve amulet ?(?:\((e|i|ei)\))?$/.exec(lower(worn, 'amulet', nameOf));
+  if (amulet && undead) {
+    const kind = amulet[1] ?? '';
+    const strong = kind === 'e' || kind === 'ei';
+    if (style === 'melee') return both(strong ? FIFTH : SIXTH);
+    if (kind === 'i' || kind === 'ei') {
+      if (style === 'ranged') return both(kind === 'ei' ? FIFTH : SIXTH);
+      return { accuracy: [kind === 'ei' ? FIFTH : IMBUED], damage: [], magicDamagePercent: kind === 'ei' ? 20 : 15 };
+    }
+  }
+  const head = lower(worn, 'head', nameOf);
+  if (!onTask || !HELMET.test(head)) return NO_STAGES;
+  if (style === 'melee') return both(SIXTH);
+  return head.endsWith('(i)') ? both(IMBUED) : NO_STAGES;
+}
+
+const OBSIDIAN_WEAPONS: ReadonlySet<string> = new Set(['toktz-xil-ak', 'toktz-xil-ek', 'tzhaar-ket-em', 'tzhaar-ket-om', 'tzhaar-ket-om (t)']);
+
+/**
+ * Obsidian melee weapons: the helmet, platebody and platelegs give +10% accuracy and damage, the berserker
+ * necklace +20% damage, and they stack [W Obsidian_armour 15161777, Berserker_necklace 15386870]. The ornamented
+ * Tzhaar-ket-om (t) counting and the order (set: a tenth of the base roll / max added; necklace multiplies after)
+ * are UNVERIFIED. Undefined when the weapon is not an obsidian one.
+ */
+export function obsidianBonus(worn: Worn, nameOf: NameOf): { set: boolean; necklace: boolean } | undefined {
+  if (!OBSIDIAN_WEAPONS.has(lower(worn, 'weapon', nameOf))) return undefined;
+  return {
+    set: lower(worn, 'head', nameOf) === 'obsidian helmet' && lower(worn, 'body', nameOf) === 'obsidian platebody' && lower(worn, 'legs', nameOf) === 'obsidian platelegs',
+    necklace: /^berserker necklace(?: \(or\))?$/.test(lower(worn, 'amulet', nameOf)),
+  };
+}
+
+const TOME_ELEMENT: { readonly [id: number]: NonNullable<CombatSpell['element']> } = { 20714: 'fire', 25574: 'water', 30064: 'earth' };
+
+/**
+ * Standard spellbook elemental spells: a charged tome of the spell's element +10% damage on npcs, water also +20%
+ * accuracy [W Tome_of_fire 15362122, Tome_of_water 15409521, Tome_of_earth 15310850]; a Twinflame staff +10% accuracy
+ * and damage on all of them [W Twinflame_staff 15389683]. All multiply after the magic damage sum; their order
+ * against the slayer helmet's stage is UNVERIFIED. The staff's second hit (40% a tick later) is not done. Ice and
+ * the other books get nothing.
+ */
+export function spellStages(worn: Worn, spell: CombatSpell, nameOf: NameOf): { accuracy: readonly Ratio[]; damage: readonly Ratio[] } {
+  if (spell.book !== 'standard' || !spell.element) return { accuracy: [], damage: [] };
+  const accuracy: Ratio[] = [];
+  const damage: Ratio[] = [];
+  const shield = worn.shield?.id;
+  if (shield !== undefined && TOME_ELEMENT[shield] === spell.element) {
+    damage.push(TENTH);
+    if (spell.element === 'water') accuracy.push(FIFTH);
+  }
+  if (lower(worn, 'weapon', nameOf) === 'twinflame staff') {
+    accuracy.push(TENTH);
+    damage.push(TENTH);
+  }
+  return { accuracy, damage };
 }

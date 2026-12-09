@@ -131,6 +131,24 @@ function XARPUS(hitpoints: number, defence: number, magic: number, ranged: numbe
   };
 }
 
+/** Infobox "Attribute" tags the gear and spell rules read; only these two are modelled. */
+export type NpcAttribute = 'demon' | 'undead';
+
+const DEMON = ['demon'] as const;
+/**
+ * Npcs with an attribute (wiki infoboxes fetched 2026-12-10: Duke Sucellus 15429910, Yama, Judge of Yama, Void
+ * Flare, Ocellus). The wiki lists none for the other bosses and adds: Jad, Zuk and the Inferno / Caves
+ * npcs, Sol Heredit, Xarpus, Verzik, Vardorvis, the Leviathan, the Whisperer. The Great Olm's "Draconic" is not
+ * modelled (no rule reads it).
+ */
+const NPC_ATTRIBUTES: { readonly [npcId: number]: readonly NpcAttribute[] } = {
+  12167: DEMON, 12191: DEMON, 12192: DEMON, // Duke Sucellus: asleep, awake, dead
+  14176: DEMON, 14179: DEMON, 14180: DEMON, // Yama, Void Flare, Judge of Yama
+  16674: DEMON, 16675: DEMON, 16677: DEMON, // Ocellus P1 / P2 / P3-P4
+};
+
+export const npcHasAttribute = (npcId: number, attribute: NpcAttribute): boolean => NPC_ATTRIBUTES[npcId]?.includes(attribute) === true;
+
 export function npcStats(npcId: number): NpcStatRow | undefined {
   return NPC_STATS[npcId];
 }

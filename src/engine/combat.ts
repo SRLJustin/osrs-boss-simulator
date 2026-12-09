@@ -27,7 +27,24 @@ export interface Attacker {
   readonly gearDamage: number;
   /** Added to the Strength prayer multiplier (soul stacks 0.06 each, additive with prayers [W Soulreaper_axe]). */
   readonly strengthBoost?: number;
+  /**
+   * Target-dependent stages (salve amulet, slayer helmet, tomes) applied in order to the roll / the max hit after
+   * the base value and before gearAccuracy / gearDamage, each rounded down (docs/combat.md 4.2).
+   */
+  readonly accuracyStages?: readonly Ratio[];
+  readonly damageStages?: readonly Ratio[];
+  /** Obsidian melee weapon bonuses: armour set (+10% of the base roll and max hit) and berserker necklace (+20% max hit). */
+  readonly obsidian?: { readonly set: boolean; readonly necklace: boolean };
 }
+
+/** A multiplier n / d. */
+export interface Ratio {
+  readonly n: number;
+  readonly d: number;
+}
+
+/** floor(x * n / d) for each ratio in turn. */
+export const applyStages = (x: number, stages: readonly Ratio[] | undefined): number => (stages ?? []).reduce((v, r) => Math.floor((v * r.n) / r.d), x);
 
 /** floor(x * f), robust to binary fractions (1.4 * 5 = 6.999...). */
 export const mulFloor = (x: number, f: number): number => Math.floor(x * f + 1e-9);
@@ -44,42 +61,48 @@ export function playerAttackRoll(a: Attacker): number {
   if (s.style === 'ranged') {
     const v = a.voidSet === 'ranged' || a.voidSet === 'elite_ranged' ? 1.1 : 1;
     const eff = mulFloor(Math.floor(a.levels.ranged * multiplier(a.prayers, 'rngAtt')) + stanceAttack(s) + 8, v);
-    return mulFloor(eff * (a.bonuses.attack.ranged + 64), a.gearAccuracy);
+    return mulFloor(applyStages(eff * (a.bonuses.attack.ranged + 64), a.accuracyStages), a.gearAccuracy);
   }
   if (s.style === 'magic') {
     const v = a.voidSet === 'magic' || a.voidSet === 'elite_magic' ? 1.45 : 1;
     const stance = s.stance === 'accurate' ? 3 : s.stance === 'longrange' ? 1 : 0;
     const eff = mulFloor(Math.floor(a.levels.magic * multiplier(a.prayers, 'magAtt')), v) + stance + 8;
-    return mulFloor(eff * (a.bonuses.attack.magic + 64), a.gearAccuracy);
+    return mulFloor(applyStages(eff * (a.bonuses.attack.magic + 64), a.accuracyStages), a.gearAccuracy);
   }
   const v = a.voidSet === 'melee' ? 1.1 : 1;
   const eff = mulFloor(Math.floor(a.levels.attack * multiplier(a.prayers, 'att')) + stanceAttack(s) + 8, v);
   const type: MeleeType = s.meleeType ?? 'crush';
-  return mulFloor(eff * (a.bonuses.attack[type] + 64), a.gearAccuracy);
+  const base = eff * (a.bonuses.attack[type] + 64);
+  return mulFloor(applyStages(base, a.accuracyStages) + (a.obsidian?.set ? Math.floor(base / 10) : 0), a.gearAccuracy);
 }
 
 /** Melee max hit: floor((effStr * (str + 64) + 320) / 640), then gear bonus (combat.md 3.1). */
 export function meleeMaxHit(a: Attacker): number {
   const v = a.voidSet === 'melee' ? 1.1 : 1;
   const eff = mulFloor(Math.floor(a.levels.strength * (multiplier(a.prayers, 'str') + (a.strengthBoost ?? 0))) + stanceStrength(a.style) + 8, v);
-  return mulFloor(Math.floor((eff * (a.bonuses.strength + 64) + 320) / 640), a.gearDamage);
+  const base = Math.floor((eff * (a.bonuses.strength + 64) + 320) / 640);
+  let max = applyStages(base, a.damageStages);
+  if (a.obsidian?.set) max += Math.floor(base / 10);
+  if (a.obsidian?.necklace) max = Math.floor((max * 6) / 5);
+  return mulFloor(max, a.gearDamage);
 }
 
 /** Ranged max hit: floor(floor(0.5 + effStr * (rangedStr + 64) / 640) * gear bonus) (combat.md 3.2). */
 export function rangedMaxHit(a: Attacker): number {
   const v = a.voidSet === 'elite_ranged' ? 1.125 : a.voidSet === 'ranged' ? 1.1 : 1;
   const eff = mulFloor(Math.floor(a.levels.ranged * multiplier(a.prayers, 'rngStr')) + stanceStrength(a.style) + 8, v);
-  return mulFloor(Math.floor(0.5 + (eff * (a.bonuses.rangedStrength + 64)) / 640), a.gearDamage);
+  return mulFloor(applyStages(Math.floor(0.5 + (eff * (a.bonuses.rangedStrength + 64)) / 640), a.damageStages), a.gearDamage);
 }
 
 /**
  * Magic max hit (combat.md 3.3): floor(base * (1 + min(100%, gear% x shadow) + other%)). gear% is the worn
  * "Magic damage" stat (Tumeken's shadow multiplies it, shadow = 3); other% adds elite void (5) and prayer
- * (1..4), never multiplied. Whole percents, so the sum is exact.
+ * (1..4) and an imbued salve amulet on the undead (15 / 20) are added to the sum, never multiplied. Whole
+ * percents, so the sum is exact. `stages` (slayer helmet, tomes) multiply the result after it.
  */
-export function magicMaxHit(base: number, gearPercent: number, otherPercent = 0, shadow = 1): number {
+export function magicMaxHit(base: number, gearPercent: number, otherPercent = 0, shadow = 1, stages?: readonly Ratio[]): number {
   const pct = 100 + Math.min(100, gearPercent * shadow) + otherPercent;
-  return Math.floor((base * pct) / 100);
+  return applyStages(Math.floor((base * pct) / 100), stages);
 }
 
 /** Damage of a successful player roll: uniform 0..max, a 0 shows as 1 (29 May 2024; combat.md 3.4). */

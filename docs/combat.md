@@ -129,8 +129,23 @@ successful hits can still be 0. Guaranteed-hit effects skip the accuracy roll (d
 | Diamond bolts (e) | 10 % (11 % hard Kandarin diary), rolled regardless of accuracy; on proc the hit is guaranteed and rolls `0 .. floor(max x 1.15)` | W Diamond_bolts_(e) 15332123 |
 | Ruby bolts (e) | 6 % PvM (6.6 % diary), rolled regardless of accuracy; on proc damage = `min(100, floor(target HP x 0.20))` and the player loses floor(own HP / 10); does not fire if the player cannot spare 1 HP | W Ruby_bolts_(e) 15358865 |
 | Dragon crossbow | spec Annihilate 60 %: rolls accuracy, then 1 .. max, +20 % on the primary target, 3x3 splash; enchanted bolts cannot proc on it | W Dragon_crossbow 15352978 |
-| Salve (ei) / slayer helm (i) | 1.2 / 1.15 accuracy and damage; Jad, Zuk, Ocellus and Sol are not undead and not slayer tasks here | W Salve_amulet(ei) 15365051, W Slayer_helmet_(i) 15345654 |
+| Salve amulet / slayer helm | see 4.2 | W Salve_amulet(ei) 15365051, W Slayer_helmet 15389555 |
 | Special energy | 10 % every 30 s (50 ticks); lightbearer doubles it | W Special_attacks 15376316 |
+
+### 4.2 Target-dependent gear (`src/engine/gear.ts`, tests `src/engine/gear.test.ts`)
+
+Each piece is a ratio stage (`Attacker.accuracyStages` / `damageStages`, `applyStages`: floor after each) applied to the roll and the max hit after the base value, before `gearAccuracy` / `gearDamage`. Items are matched by name (`NameOf`), so recolours and imbued versions need no id list. The npc side is `npcHasAttribute(npcId, 'undead' | 'demon')` (`src/shared/npcstats.ts`, infobox "Attribute"; the demon tags are Duke Sucellus, Yama and its Judge and flares, Ocellus; no sim boss is undead).
+
+| piece | rule | source |
+|---|---|---|
+| Salve amulet | undead only. Melee 7/6 plain and (i), 6/5 (e) and (ei); ranged 7/6 (i), 6/5 (ei); magic accuracy 23/20 (i), 6/5 (ei) and magic damage +15 % (i) / +20 % (ei) added to the magic damage sum (`magicMaxHit` `otherPercent`, outside the shadow's multiplier), not a stage. Plain / (e) give nothing to ranged and magic | W Salve_amulet(ei) 15365051, W Maximum_magic_hit 15414371 |
+| Slayer helmet, black mask | melee 7/6 accuracy and damage; the (i) versions 23/20 on ranged and magic (a stage on the whole magic max hit). Not stacked with a salve amulet that applies: the amulet replaces it. Needs a task: `targetStages(..., onTask = true)` assumes on task (UNVERIFIED; no sim boss is a real task, a setup choice is open) | W Slayer_helmet 15389555 |
+| Obsidian set | helmet + platebody + platelegs with Toktz-xil-ak / -ek, Tzhaar-ket-em / -om (the (t) too, UNVERIFIED): + floor(base / 10) added to the roll and to the max hit after the salve / slayer stage | W Obsidian_armour 15161777 |
+| Berserker necklace | (or) too: max hit x 6/5 with the same weapons, after the set | W Berserker_necklace 15386870 |
+| Tome of fire / water / earth | charged, in the shield slot: +10 % damage on the standard spellbook spells of its element (npcs); water also +20 % accuracy. After the magic damage sum; order against the slayer stage UNVERIFIED | W Tome_of_fire 15362122, Tome_of_water 15409521, Tome_of_earth 15310850 |
+| Twinflame staff | +10 % accuracy and damage on standard spells. Its second hit (40 % of the first, a tick later, bolt / blast / wave) is not done | W Twinflame_staff 15389683 |
+
+The engine builds the stages when it makes the `Attacker` (weapon attacks and `castOn`): `targetStages(...)` for the style, `spellStages(...)` for a cast, `obsidianBonus(...)` for melee.
 
 ## 5. Monsters: where the numbers come from
 

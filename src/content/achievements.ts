@@ -3,20 +3,32 @@
 import type { EncounterAchievements } from '../shared/achievements';
 import { araxxorAchievements } from './araxxor/achievements';
 import { dukeAchievements } from './duke/achievements';
+import { hunllefAchievements } from './hunllef/achievements';
 import { jadAchievements } from './jad/achievements';
 import { leviathanAchievements } from './leviathan/achievements';
+import { madAngelAchievements } from './mad-angel/achievements';
+import { maggotKingAchievements } from './maggot-king/achievements';
+import { phosaniAchievements } from './phosani/achievements';
+import { scurriusAchievements } from './scurrius/achievements';
 import { solAchievements } from './sol/achievements';
 import { vardorvisAchievements } from './vardorvis/achievements';
+import { vorkathAchievements } from './vorkath/achievements';
 import { yamaAchievements } from './yama/achievements';
 import { zukAchievements } from './zuk/achievements';
 
 export const ACHIEVEMENTS: Readonly<Record<string, EncounterAchievements>> = {
   araxxor: araxxorAchievements,
   duke: dukeAchievements,
+  hunllef: hunllefAchievements,
   jad: jadAchievements,
   leviathan: leviathanAchievements,
+  'mad-angel': madAngelAchievements,
+  'maggot-king': maggotKingAchievements,
+  phosani: phosaniAchievements,
+  scurrius: scurriusAchievements,
   sol: solAchievements,
   vardorvis: vardorvisAchievements,
+  vorkath: vorkathAchievements,
   yama: yamaAchievements,
   zuk: zukAchievements,
 };

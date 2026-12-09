@@ -6,6 +6,7 @@ import { leviathanAchievements } from './leviathan/achievements';
 import { solAchievements } from './sol/achievements';
 import { vardorvisAchievements } from './vardorvis/achievements';
 import { yamaAchievements } from './yama/achievements';
+import { zukAchievements } from './zuk/achievements';
 
 export const ACHIEVEMENTS: Readonly<Record<string, EncounterAchievements>> = {
   jad: jadAchievements,
@@ -13,4 +14,5 @@ export const ACHIEVEMENTS: Readonly<Record<string, EncounterAchievements>> = {
   sol: solAchievements,
   vardorvis: vardorvisAchievements,
   yama: yamaAchievements,
+  zuk: zukAchievements,
 };

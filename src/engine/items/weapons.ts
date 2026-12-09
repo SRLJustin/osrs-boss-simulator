@@ -74,6 +74,8 @@ export function categoryRows(k: WeaponKit): { readonly [category: string]: Categ
     partisan: { styleSeqs: [386, 386, 401, 386], block: 388, sound: 2549 },
     flail: { styleSeqs: [8010, 8010, 8010], block: 403, sound: 1713 },
     bulwark: { styleSeqs: [7511, 7511], block: 7512, sound: 2566 },
+    // Cache human_infernal_tecpatl_attack 13763 for every style; block and sound the unarmed ones (UNVERIFIED).
+    multi_melee: { styleSeqs: [13763, 13763, 13763, 13763], block: 424, sound: 2566 },
     bludgeon: { styleSeqs: [3298, 3298, 3298], block: 1666, sound: 1309, bas: WEAPON_BAS.bludgeon },
     // Thrust = tfa_human_obligator_multihit, Smash = _attack (cache-seq; which is which UNVERIFIED).
     obligator: { styleSeqs: [15123, 15123, 15122], block: 15133, sound: 2566, bas: WEAPON_BAS.obligator },
@@ -310,6 +312,13 @@ export const WEAPON_RULES: readonly WeaponRule[] = [
       attackSeq: 7555, styleSeqs: [], ammo: 'javelin', bas: WEAPON_BAS.ballista, blockSeq: 7219, attackSound: snd(11985),
       spec: { name: 'Concentrated Shot', accuracy: 1.25, damage: 1.25, anim: { seq: 7556, delay: 0 }, targetGfx: { id: 344, height: 96 } },
     }),
+  },
+  {
+    // Cache slice_player_mace_special_attack 6147. Favour of the War God [W Ancient_mace]: an ordinary hit that
+    // restores Prayer by the damage dealt. UNVERIFIED gaps: the wiki lets Prayer pass the maximum by that much
+    // (the engine caps at the base level); the hit also ignores npc protection prayers (no sim boss reads one).
+    name: /^Ancient mace/i,
+    extra: () => ({ spec: { name: 'Favour of the War God', accuracy: 1, damage: 1, restore: { hp: 0, minHp: 0, prayer: 1, minPrayer: 0 }, anim: { seq: 6147, delay: 0 } } }),
   },
   {
     // rec: 8010 ivandis / 14244 hallowed -> 1713; hallowed render set from 2/2 files.

@@ -15,7 +15,7 @@ export const CATEGORY_BY_OP94: { readonly [op94: number]: string } = {
   1: 'staff', 21: 'slash_sword', 24: 'thrown', 25: 'stab_sword', 26: 'blunt', 35: 'axe', 36: 'spear',
   37: 'crossbow', 39: 'spiked', 42: 'banner', 55: 'blunt', 61: '2h_sword', 64: 'bow', 65: 'claw', 66: 'polearm',
   67: 'pickaxe', 92: 'polestaff', 106: 'bow', 150: 'whip', 273: 'polearm', 567: 'crossbow', 572: 'chinchompa',
-  586: 'salamander', 1014: 'bulwark', 1193: 'scythe', 1588: 'partisan', 2447: 'flail', 2543: 'obligator', 2544: 'powered_staff',
+  586: 'salamander', 1014: 'bulwark', 2418: 'multi_melee', 1193: 'scythe', 1588: 'partisan', 2447: 'flail', 2543: 'obligator', 2544: 'powered_staff',
 };
 
 /**
@@ -80,6 +80,8 @@ export const STYLES_BY_CATEGORY: { readonly [category: string]: readonly WeaponS
   banner: [m('Lunge', 'stab', 'accurate'), m('Swipe', 'slash', 'aggressive'), m('Pound', 'crush', 'controlled'), m('Block', 'stab', 'defensive')],
   partisan: [m('Stab', 'stab', 'accurate'), m('Lunge', 'stab', 'aggressive'), m('Pound', 'crush', 'aggressive'), m('Block', 'stab', 'defensive')],
   flail: [m('Pound', 'crush', 'accurate'), m('Pummel', 'crush', 'controlled'), m('Block', 'crush', 'defensive')],
+  // [W Infernal_tecpatl]: Poke stab, Slash, Pound crush, Block slash; the stances are UNVERIFIED.
+  multi_melee: [m('Poke', 'stab', 'accurate'), m('Slash', 'slash', 'aggressive'), m('Pound', 'crush', 'aggressive'), m('Block', 'slash', 'defensive')],
   bulwark: [m('Pummel', 'crush', 'accurate'), m('Block', 'crush', 'defensive')],
   // [WIKI Obligator 2026-10-29]: Smash attacks in 3 ticks, not 5; the thrust's reach and extra rolls are not modelled.
   obligator: [m('Thrust', 'crush', 'accurate'), m('Thrust', 'crush', 'aggressive'), { ...m('Smash', 'crush', 'aggressive'), speedDelta: -2 }],

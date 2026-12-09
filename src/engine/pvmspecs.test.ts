@@ -8,6 +8,7 @@ import { createCollisionMap } from './collision';
 import { createEngine } from './engine';
 import { JAD_COMBAT, loadout, pk, scripted, spawnAt } from './enginetest';
 import type { CatalogueItem } from './items/catalogue';
+import { STYLES_BY_CATEGORY, weaponCategory } from './items/facts';
 import { createItemTables, HAND_INDEX, shotFor, weaponExtra } from './items/table';
 import { NO_ASSETS, type PlayerInternal } from './state';
 import { burningClawSplats, weaponHits } from './weaponhits';
@@ -33,6 +34,8 @@ const EXTRA: CatalogueItem[] = [
   row(28338, 'Soulreaper axe', 35, 5, 1, [28, 134, 66, 0, 0, 0, 0, 0, 0, 0, 125, 0, 0, 0], { twoHanded: true }),
   row(31113, 'Eye of Ayak', 1, 3, 6, [0, 0, 0, 30, 0, 1, 5, 5, 10, 0, 0, 0, 0, 2], { specCost: 50 }),
   row(22804, 'Dragon knife', 24, 3, 4, [0, 0, 0, 0, 28, 0, 0, 0, 0, 0, 0, 30, 0, 0], { specCost: 25, stackable: true }),
+  row(11061, 'Ancient mace', 39, 5, 1, [0, 0, 65, 0, 0, 0, 0, 0, 0, 0, 63, 0, 0, 0], { specCost: 100 }),
+  row(33243, 'Infernal tecpatl', 2418, 4, 1, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], { specCost: 50 }),
   row(33631, 'Crimson kisten', 39, 4, 1, [0, 0, 80, 0, 0, 0, 0, 0, 0, 0, 56, 0, 0, 0], { twoHanded: true, specCost: 50 }),
   row(34725, "Zorya's tome", 2544, 3, 7, [0, 0, 0, 45, 0, 1, 5, 5, 10, 0, 0, 0, 15, 2], { twoHanded: true, specCost: 50 }),
   row(28997, 'Dual macuahuitl', 39, 4, 1, [115, -4, 121, -4, 0, 0, 0, 0, 0, 0, 81, 0, 0, 0], { twoHanded: true, specCost: 25 }),
@@ -241,6 +244,21 @@ describe("Zorya's tome and the Blood Moon set", () => {
     const set = { head: one(29028), body: one(29022), legs: one(29025) };
     expect([...gaps(wield(28997))]).toEqual([4]);
     expect(gaps(wield(28997, set)).has(3)).toBe(true);
+  });
+});
+
+describe('Ancient mace Favour of the War God and the Infernal tecpatl styles', () => {
+  it('the mace spec is an ordinary hit (seq 6147) that restores Prayer by the damage dealt', () => {
+    tables();
+    const sp = weaponExtra(11061).spec!;
+    expect([sp.accuracy, sp.damage, sp.anim?.seq, sp.restore]).toEqual([1, 1, 6147, { hp: 0, minHp: 0, prayer: 1, minPrayer: 0 }]);
+  });
+
+  it('the tecpatl (op 94 2418) fights with Poke, Slash, Pound and Block, not the unarmed punch and kick', () => {
+    expect(weaponCategory('Infernal tecpatl', 2418)).toBe('multi_melee');
+    expect(STYLES_BY_CATEGORY.multi_melee!.map((x) => [x.name, x.meleeType])).toEqual([['Poke', 'stab'], ['Slash', 'slash'], ['Pound', 'crush'], ['Block', 'slash']]);
+    tables();
+    expect(weaponExtra(33243).styleSeqs).toEqual([13763, 13763, 13763, 13763]);
   });
 });
 

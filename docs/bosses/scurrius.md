@@ -84,7 +84,11 @@ a player of either has. The rat bone weapons (28792, 28794, 28796) are cache row
   rules in the engine (`src/engine/`), outside this module: not done.
 - While he eats he takes slightly less damage (W gives no number): not modelled, UNVERIFIED.
 - His eating stand at a pile (seq 10689): the npc's base stand animation cannot be switched by a module.
-- The pet, drops, the food piles' heal for the player, and Combat Achievements.
+- The pet, drops and the food piles' heal for the player.
+- Combat Achievements (`achievements.ts`): Novice, Champion, Perfect Scurrius (solo lair, no tail swipe or brick
+  damage, every bolt / fur ball landing with a matching prayer) and Efficient Pest Control (six rat deaths within 5
+  ticks, UNVERIFIED reading of "3 seconds"). Sit Rat is left out: a run carries no worn weapon and rat bone weapons
+  are not modelled.
 - Group size: one player, so teammates and the MVP split do not exist.
 
 ## 8. Practice panel

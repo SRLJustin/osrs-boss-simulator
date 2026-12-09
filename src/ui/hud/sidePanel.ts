@@ -131,7 +131,7 @@ export function createSidePanel(env: HudEnv, settingsHooks: SettingsTabHooks = {
       case 'inventory': {
         const slot = inventorySlotAt(c, x, y);
         const stack = slot >= 0 ? h.inventory[slot] : null;
-        return stack ? buildInventoryMenu(slot, stack, d) : [];
+        return stack ? buildInventoryMenu(slot, stack, d, undefined, h.runePouch) : [];
       }
       case 'equipment': {
         const slot = EQUIP_SLOTS.find((s) => inside(dollRect(c, s), x, y));
@@ -209,7 +209,7 @@ export function createSidePanel(env: HudEnv, settingsHooks: SettingsTabHooks = {
       dragAt = { x: p.x, y: p.y };
       // Act on press (engine.md 12 rule 2); a drag that follows still swaps.
       const stack = hud()!.inventory[slot]!;
-      const top = buildInventoryMenu(slot, stack, env.menuDeps)[0];
+      const top = buildInventoryMenu(slot, stack, env.menuDeps, undefined, hud()!.runePouch)[0];
       if (top && top.option !== 'Use') top.select(p.t);
       return true;
     },

@@ -1,8 +1,8 @@
 // Item catalogue for the setup screen's search (docs/setup-ui.md 3.4, docs/items.md 6): every equipable,
 // potion and food obj in the cache, deduped, with category, slot and a short detail, plus the ranked search.
 
-import { RUNE_POUCH_IDS, runeName, type ConsumableDef, type EquipSlot, type ItemTables, type ObjDef, type Skill } from '../../shared';
-import { POUCH_RUNES } from './magicSetup';
+import { RUNE_POUCH_IDS, type ConsumableDef, type EquipSlot, type ItemTables, type ObjDef, type Skill } from '../../shared';
+import { COMBINATION_NAMES, POUCH_RUNES, runeLabel } from './magicSetup';
 import { slotForWearPos } from './setups';
 
 export const CATEGORIES = ['all', 'weapon', 'armour', 'jewellery', 'gloves', 'boots', 'ammo', 'potion', 'food', 'rune'] as const;
@@ -48,16 +48,9 @@ const SKILL_SHORT: Readonly<Record<Skill, string>> = {
   attack: 'Attack', strength: 'Strength', defence: 'Defence', ranged: 'Ranged', magic: 'Magic', prayer: 'Prayer', hitpoints: 'HP', agility: 'Agility',
 };
 
-/** Combination runes the engine splits into their runes when casting (shared/spells.ts COMBINATION_RUNES). */
-const COMBINATION_NAMES: Readonly<Record<number, string>> = {
-  4694: 'Steam rune', 4695: 'Mist rune', 4696: 'Dust rune', 4697: 'Smoke rune', 4698: 'Mud rune', 4699: 'Lava rune',
-  28929: 'Sunfire rune', 30843: 'Aether rune',
-};
-
 /** Runes and the two rune pouches: no combat or consumable data, so they are always listed (not read from the cache scan). */
 export const RUNE_ENTRIES: readonly CatalogueEntry[] = [
-  ...POUCH_RUNES.map((id) => ({ id, name: `${runeName(id)} rune`, detail: 'Rune', stackable: true })),
-  ...Object.entries(COMBINATION_NAMES).map(([id, name]) => ({ id: Number(id), name, detail: 'Combination rune', stackable: true })),
+  ...POUCH_RUNES.map((id) => ({ id, name: runeLabel(id), detail: id in COMBINATION_NAMES ? 'Combination rune' : 'Rune', stackable: true })),
   ...[...RUNE_POUCH_IDS].map((id) => ({ id, name: id === 12791 ? 'Rune pouch' : 'Divine rune pouch', detail: 'Holds 4 rune types', stackable: false })),
 ].map((r): CatalogueEntry => ({ ...r, base: r.name, variant: '', category: 'rune', slot: null, twoHanded: false, known: true, words: nameWords(r.name), norm: normalise(r.name) }));
 

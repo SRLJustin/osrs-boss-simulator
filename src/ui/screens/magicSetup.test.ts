@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { castProblem, COMBAT_SPELLS, payRunes, runeSupply, spellRow, type ItemStack, type ItemTables, type Loadout } from '../../shared';
 import { CATEGORIES, RUNE_ENTRIES, search, searchRunes } from './catalogue';
 import { SETUP_CSS } from './setupCss';
-import { autocastChoices, normalisePouch, POUCH_MAX, withAutocast, withPouch, withSpellbook } from './magicSetup';
+import { autocastChoices, normalisePouch, POUCH_MAX, POUCH_RUNES, runeLabel, withAutocast, withPouch, withSpellbook } from './magicSetup';
 import { exportSetup, importSetup, unknownIds } from './setups';
 
 const s = (id: number, qty: number): ItemStack => ({ id, qty });
@@ -14,8 +14,17 @@ describe('rune pouch editing', () => {
     expect(normalisePouch([s(565, 99999), s(560, 5), s(565, 1), s(554, 3), s(555, 1), s(556, 1)])).toEqual([s(565, POUCH_MAX), s(560, 5), s(554, 3), s(555, 1)]);
   });
 
-  it('drops non-runes, combination runes and empty rows', () => {
-    expect(normalisePouch([s(4151, 1), s(4695, 10), s(560, 0), s(560, 7)])).toEqual([s(560, 7)]);
+  it('drops non-runes and empty rows but keeps combination runes (wiki loadouts hold dust, steam, aether)', () => {
+    expect(normalisePouch([s(4151, 1), s(4695, 10), s(560, 0), s(560, 7)])).toEqual([s(4695, 10), s(560, 7)]);
+    expect(POUCH_RUNES).toHaveLength(23);
+    expect(runeLabel(4696)).toBe('Dust rune');
+    expect(runeLabel(556)).toBe('Air rune');
+  });
+
+  it('a combination rune in the pouch casts for each of its runes', () => {
+    const sup = runeSupply({}, base.inventory, [s(4694, 10), s(560, 1)]);
+    expect(sup.counts.get(554)).toBe(10);
+    expect(sup.counts.get(555)).toBe(10);
   });
 
   it('an empty pouch removes the field; a filled one sets it', () => {

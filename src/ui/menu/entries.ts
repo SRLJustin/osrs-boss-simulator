@@ -17,7 +17,8 @@ import type {
   Tile,
 } from '../../shared';
 import { colTag } from '../draw/tags';
-import { spellRow } from '../../shared';
+import { RUNE_POUCH_IDS, spellRow } from '../../shared';
+import { runeLabel } from '../screens/magicSetup';
 
 export interface MenuDeps {
   readonly input: InputSink;
@@ -180,8 +181,16 @@ export function buildCastMenu(ctx: MenuContext, deps: MenuDeps, target: { select
   return [...out, { ...CANCEL, select: () => (target.selected = null) }];
 }
 
-/** Inventory slot menu. */
-export function buildInventoryMenu(slot: number, stack: ItemStack, deps: MenuDeps, onUse: (slot: number) => void = noop): MenuEntry[] {
+/** Chat lines for a pouch's runes ("Open" shows its storage; the wiki lists up to 16,000 of each rune). */
+export function pouchLines(pouch: readonly ItemStack[], deps: Pick<MenuDeps, 'objDef'>): string[] {
+  if (pouch.length === 0) return ['Your rune pouch is empty.'];
+  return pouch.map((s) => `${s.qty.toLocaleString('en-US')} x ${deps.objDef(s.id)?.name ?? runeLabel(s.id)}`);
+}
+
+/** Inventory slot menu; `pouch` = the rune pouch's runes, shown by a pouch's "Open" instead of a packet. */
+export function buildInventoryMenu(
+  slot: number, stack: ItemStack, deps: MenuDeps, onUse: (slot: number) => void = noop, pouch: readonly ItemStack[] = [],
+): MenuEntry[] {
   const def = deps.objDef(stack.id);
   const name = def?.name ?? `Item ${stack.id}`;
   const iops = def?.iops ?? [null, null, null, null, 'Drop'];
@@ -189,6 +198,9 @@ export function buildInventoryMenu(slot: number, stack: ItemStack, deps: MenuDep
   const op = (i: number): MenuEntry[] => {
     const label = iops[i];
     if (!label) return [];
+    if (label === 'Open' && RUNE_POUCH_IDS.has(stack.id)) {
+      return [{ ...base, option: label, select: () => pouchLines(pouch, deps).forEach((l) => deps.message(l)) }];
+    }
     return [{ ...base, option: label, select: (t) => deps.input.push({ kind: 'inv', slot, obj: stack.id, op: i, t, frameId: deps.frameId() }) }];
   };
   const use: MenuEntry = { ...base, option: 'Use', select: () => onUse(slot) };

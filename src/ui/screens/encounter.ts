@@ -3,7 +3,7 @@
 // options with a setup summary, presets and Inventory Setups import/export.
 
 import {
-  INVENTORY_SIZE, PRAYERS, RUNE_POUCH_IDS, SKILLS, SPELLBOOKS, runeName, spellRow,
+  INVENTORY_SIZE, PRAYERS, RUNE_POUCH_IDS, SKILLS, SPELLBOOKS, spellRow,
   type Assets, type EncounterInfo, type EncounterOptionDef, type EncounterVariant, type EncounterOptions, type EquipSlot, type ItemStack,
   type ItemTables, type Loadout, type Prayer, type Renderer, type Skill, type StartRequest,
 } from '../../shared';
@@ -11,7 +11,7 @@ import { PRAYER_GLOW, PRAYER_ICON, SKILL_ICON, TAB_ICON, WORN_ICON } from '../dr
 import { createSpriteCache, type SpriteCache } from '../draw/sprites';
 import { asExternal, boostDetail, buildCatalogue, CATEGORIES, CATEGORY_LABEL, enumerateObjs, search, searchExternal, type Category, type CatalogueEntry } from './catalogue';
 import { h } from './dom';
-import { autocastChoices, clampPouchQty, POUCH_MAX, POUCH_RUNES, POUCH_TYPES, withAutocast, withPouch, withSpellbook } from './magicSetup';
+import { autocastChoices, clampPouchQty, POUCH_MAX, POUCH_RUNES, POUCH_TYPES, runeLabel, withAutocast, withPouch, withSpellbook } from './magicSetup';
 import { applyPick, boostedLevels, boostGroups, clampLevel, combatLevel, moveItem, setQuantity, setupWarnings, wornTotals, type PickTarget } from './loadoutCalc';
 import { readSaved, removeSaved, saveLoadout, toLoadout, type KeyStore } from './savedLoadouts';
 import { exportSetup, importSetup, slotForWearPos, swapSlots, unknownIds, withAllStats } from './setups';
@@ -814,7 +814,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
   const pouchEditor = (anchor: HTMLElement): void => {
     const cur = loadout.runePouch ?? [];
     const rows = Array.from({ length: POUCH_TYPES }, (_, i) => {
-      const sel = h('select', { 'aria-label': `Rune ${i + 1}` }, h('option', { value: '0', text: 'Empty' }), ...POUCH_RUNES.map((r) => h('option', { value: String(r), text: `${runeName(r)} rune` })));
+      const sel = h('select', { 'aria-label': `Rune ${i + 1}` }, h('option', { value: '0', text: 'Empty' }), ...POUCH_RUNES.map((r) => h('option', { value: String(r), text: runeLabel(r) })));
       sel.value = String(cur[i]?.id ?? 0);
       const qty = h('input', { type: 'text', inputmode: 'numeric', value: cur[i]?.qty ?? '', 'aria-label': `Rune ${i + 1} quantity`, placeholder: 'Qty' });
       return { sel, qty };

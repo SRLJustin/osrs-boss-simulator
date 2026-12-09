@@ -131,6 +131,20 @@ describe('item menus', () => {
     expect(d.packets).toEqual([{ kind: 'inv', slot: 0, obj: 20997, op: 1, t: 50, frameId: 7 }]);
   });
 
+  it('rune pouch: Open lists the stored runes in chat and sends no packet', () => {
+    const pouchDef = { name: 'Rune pouch', iops: ['Open', null, 'Empty', 'Configure', 'Destroy'] } as unknown as ObjDef;
+    const d = deps({ objDef: (id) => (id === 12791 ? pouchDef : undefined) });
+    const msgs = d.chat;
+    const m = buildInventoryMenu(2, { id: 12791, qty: 1 }, d, undefined, [{ id: 560, qty: 16000 }, { id: 4696, qty: 5 }]);
+    expect(m[0]!.option).toBe('Open');
+    m[0]!.select(10);
+    expect(msgs).toEqual(['16,000 x Death rune', '5 x Dust rune']);
+    expect(d.packets).toEqual([]);
+    msgs.length = 0;
+    buildInventoryMenu(2, { id: 12791, qty: 1 }, d)[0]!.select(10);
+    expect(msgs).toEqual(['Your rune pouch is empty.']);
+  });
+
   it('equipment: Remove sends unequip', () => {
     const d = deps();
     const m = buildEquipmentMenu('weapon', { id: 1, qty: 1 }, d);

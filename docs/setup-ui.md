@@ -266,6 +266,8 @@ Keyboard and ARIA:
 - Runes (15 base, 8 combination) and both rune pouches are listed by `RUNE_ENTRIES` in `catalogue.ts` (they have no
   item-table row): found under All items and the Runes chip, inventory targets only, runes stack.
 - A rune pouch slot's right-click menu has "Edit runes...": up to 4 rune types, 1 to 16,000 each, saved on
-  `loadout.runePouch` (`magicSetup.ts`). Combination runes are not offered for the pouch (UNVERIFIED: wiki).
+  `loadout.runePouch` (`magicSetup.ts`), base and combination runes alike (wiki Divine rune pouch loadouts hold
+  dust, steam and aether runes). The wiki gives the plain pouch 3 types and the divine one 4; the setup allows 4.
+  In a fight the pouch's "Open" lists its runes in the chatbox (`pouchLines`, `entries.ts`).
 - The player panel's Magic tab picks the spellbook and, for a staff that can autocast from it, the autocast spell
   (`autocastSpells`); a book change drops an autocast of another book. Saved loadouts keep both.

@@ -1,16 +1,17 @@
 // Item catalogue for the setup screen's search (docs/setup-ui.md 3.4, docs/items.md 6): every equipable,
 // potion and food obj in the cache, deduped, with category, slot and a short detail, plus the ranked search.
 
-import type { ConsumableDef, EquipSlot, ItemTables, ObjDef, Skill } from '../../shared';
+import { RUNE_POUCH_IDS, runeName, type ConsumableDef, type EquipSlot, type ItemTables, type ObjDef, type Skill } from '../../shared';
+import { POUCH_RUNES } from './magicSetup';
 import { slotForWearPos } from './setups';
 
-export const CATEGORIES = ['all', 'weapon', 'armour', 'jewellery', 'gloves', 'boots', 'ammo', 'potion', 'food'] as const;
+export const CATEGORIES = ['all', 'weapon', 'armour', 'jewellery', 'gloves', 'boots', 'ammo', 'potion', 'food', 'rune'] as const;
 export type Category = (typeof CATEGORIES)[number];
 export type ItemCategory = Exclude<Category, 'all'>;
 
 export const CATEGORY_LABEL: Readonly<Record<Category, string>> = {
   all: 'All items', weapon: 'Weapons', armour: 'Armour', jewellery: 'Jewellery', gloves: 'Gloves',
-  boots: 'Boots', ammo: 'Ammo', potion: 'Potions', food: 'Food',
+  boots: 'Boots', ammo: 'Ammo', potion: 'Potions', food: 'Food', rune: 'Runes',
 };
 
 export interface CatalogueEntry {
@@ -47,7 +48,32 @@ const SKILL_SHORT: Readonly<Record<Skill, string>> = {
   attack: 'Attack', strength: 'Strength', defence: 'Defence', ranged: 'Ranged', magic: 'Magic', prayer: 'Prayer', hitpoints: 'HP', agility: 'Agility',
 };
 
-const WEAR_OPS = new Set(['wield', 'wear', 'equip']);
+/** Combination runes the engine splits into their runes when casting (shared/spells.ts COMBINATION_RUNES). */
+const COMBINATION_NAMES: Readonly<Record<number, string>> = {
+  4694: 'Steam rune', 4695: 'Mist rune', 4696: 'Dust rune', 4697: 'Smoke rune', 4698: 'Mud rune', 4699: 'Lava rune',
+  28929: 'Sunfire rune', 30843: 'Aether rune',
+};
+
+/** Runes and the two rune pouches: no combat or consumable data, so they are always listed (not read from the cache scan). */
+export const RUNE_ENTRIES: readonly CatalogueEntry[] = [
+  ...POUCH_RUNES.map((id) => ({ id, name: `${runeName(id)} rune`, detail: 'Rune', stackable: true })),
+  ...Object.entries(COMBINATION_NAMES).map(([id, name]) => ({ id: Number(id), name, detail: 'Combination rune', stackable: true })),
+  ...[...RUNE_POUCH_IDS].map((id) => ({ id, name: id === 12791 ? 'Rune pouch' : 'Divine rune pouch', detail: 'Holds 4 rune types', stackable: false })),
+].map((r): CatalogueEntry => ({ ...r, base: r.name, variant: '', category: 'rune', slot: null, twoHanded: false, known: true, words: nameWords(r.name), norm: normalise(r.name) }));
+
+/** Rune entries matching a query and the filter (none when another category or a worn slot is targeted). */
+export function searchRunes(query: string, f: SearchFilter): CatalogueEntry[] {
+  if ((f.category !== 'all' && f.category !== 'rune') || !fitsTarget(RUNE_ENTRIES[0]!, f.slot)) return [];
+  const q = normalise(query);
+  const ranked: { e: CatalogueEntry; r: number }[] = [];
+  for (const e of RUNE_ENTRIES) {
+    const r = matchRank(e, q);
+    if (r >= 0) ranked.push({ e, r });
+  }
+  return ranked.sort((a, b) => a.r - b.r || a.e.id - b.e.id).map((x) => x.e);
+}
+
+const WEAR_OPS =new Set(['wield', 'wear', 'equip']);
 
 /** Lower case, apostrophes dropped, other punctuation except + as spaces, collapsed. */
 export function normalise(s: string): string {
@@ -167,7 +193,7 @@ export interface ExternalCatalogue {
 }
 
 const GROUP_OF: Readonly<Record<ItemCategory, string>> = {
-  weapon: 'weapons', armour: 'armour', jewellery: 'jewellery', gloves: 'gloves', boots: 'boots', ammo: 'ammo', potion: 'potions', food: 'food',
+  weapon: 'weapons', armour: 'armour', jewellery: 'jewellery', gloves: 'gloves', boots: 'boots', ammo: 'ammo', potion: 'potions', food: 'food', rune: 'runes',
 };
 const CATEGORY_OF: Readonly<Record<string, ItemCategory>> = Object.fromEntries(Object.entries(GROUP_OF).map(([k, v]) => [v, k as ItemCategory]));
 
@@ -189,17 +215,18 @@ export function fromExternal(e: ExternalEntry, items: ItemTables): CatalogueEntr
 /** Search the engine catalogue with the ui's filter; featured ids first on an empty query. */
 export function searchExternal(ext: ExternalCatalogue, items: ItemTables, query: string, f: SearchFilter, memo: Map<number, CatalogueEntry>): SearchResult {
   const slot = f.slot === null || f.slot === 'inventory' ? undefined : f.slot;
-  const hits = ext.search(query, { ...(f.category === 'all' ? {} : { group: GROUP_OF[f.category] }), ...(slot ? { slot } : {}), limit: 1 << 20 });
+  const hits = f.category === 'rune' ? [] : ext.search(query, { ...(f.category === 'all' ? {} : { group: GROUP_OF[f.category] }), ...(slot ? { slot } : {}), limit: 1 << 20 });
   const entries = hits.map((e) => {
     let m = memo.get(e.id);
     if (!m) memo.set(e.id, (m = fromExternal(e, items)));
     return m;
   });
-  if (normalise(query)) return { entries, featuredCount: 0 };
+  const runes = searchRunes(query, f);
+  if (normalise(query)) return { entries: [...entries, ...runes], featuredCount: 0 };
   const feat = f.featured ?? new Set<number>();
   const first = entries.filter((e) => feat.has(e.id));
   const rest = entries.filter((e) => !feat.has(e.id)).sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
-  return { entries: [...first, ...rest], featuredCount: first.length };
+  return { entries: [...first, ...rest, ...runes], featuredCount: first.length };
 }
 
 export interface SearchFilter {
@@ -239,7 +266,7 @@ export function search(cat: readonly CatalogueEntry[], query: string, f: SearchF
   if (!q) {
     const feat = f.featured ?? new Set<number>();
     const first = pool.filter((e) => feat.has(e.id));
-    return { entries: [...first, ...pool.filter((e) => !feat.has(e.id))], featuredCount: first.length };
+    return { entries: [...first, ...pool.filter((e) => !feat.has(e.id)), ...searchRunes('', f)], featuredCount: first.length };
   }
   const ranked: { e: CatalogueEntry; r: number }[] = [];
   for (const e of pool) {
@@ -247,5 +274,5 @@ export function search(cat: readonly CatalogueEntry[], query: string, f: SearchF
     if (r >= 0) ranked.push({ e, r });
   }
   ranked.sort((a, b) => a.r - b.r || a.e.name.localeCompare(b.e.name) || a.e.id - b.e.id);
-  return { entries: ranked.map((x) => x.e), featuredCount: 0 };
+  return { entries: [...ranked.map((x) => x.e), ...searchRunes(query, f)], featuredCount: 0 };
 }

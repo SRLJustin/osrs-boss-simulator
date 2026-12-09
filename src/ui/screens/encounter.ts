@@ -3,7 +3,7 @@
 // options with a setup summary, presets and Inventory Setups import/export.
 
 import {
-  INVENTORY_SIZE, PRAYERS, RUNE_POUCH_IDS, SKILLS,
+  INVENTORY_SIZE, PRAYERS, RUNE_POUCH_IDS, SKILLS, SPELLBOOKS, runeName, spellRow,
   type Assets, type EncounterInfo, type EncounterOptionDef, type EncounterVariant, type EncounterOptions, type EquipSlot, type ItemStack,
   type ItemTables, type Loadout, type Prayer, type Renderer, type Skill, type StartRequest,
 } from '../../shared';
@@ -11,6 +11,7 @@ import { PRAYER_GLOW, PRAYER_ICON, SKILL_ICON, TAB_ICON, WORN_ICON } from '../dr
 import { createSpriteCache, type SpriteCache } from '../draw/sprites';
 import { asExternal, boostDetail, buildCatalogue, CATEGORIES, CATEGORY_LABEL, enumerateObjs, search, searchExternal, type Category, type CatalogueEntry } from './catalogue';
 import { h } from './dom';
+import { autocastChoices, clampPouchQty, POUCH_MAX, POUCH_RUNES, POUCH_TYPES, withAutocast, withPouch, withSpellbook } from './magicSetup';
 import { applyPick, boostedLevels, boostGroups, clampLevel, combatLevel, moveItem, setQuantity, setupWarnings, wornTotals, type PickTarget } from './loadoutCalc';
 import { readSaved, removeSaved, saveLoadout, toLoadout, type KeyStore } from './savedLoadouts';
 import { exportSetup, importSetup, slotForWearPos, swapSlots, unknownIds, withAllStats } from './setups';
@@ -209,7 +210,7 @@ const SKILL_ORDER: readonly Skill[] = ['attack', 'strength', 'defence', 'ranged'
 /** Category chip icons: worn-slot outlines, and a potion and a shark for consumables. */
 const CHIP_ICON: Readonly<Record<Category, { sprite?: number; obj?: number }>> = {
   all: {}, weapon: { sprite: WORN_ICON.weapon }, armour: { sprite: WORN_ICON.body }, jewellery: { sprite: WORN_ICON.amulet },
-  gloves: { sprite: WORN_ICON.hands }, boots: { sprite: WORN_ICON.feet }, ammo: { sprite: WORN_ICON.ammo }, potion: { obj: 2444 }, food: { obj: 385 },
+  gloves: { sprite: WORN_ICON.hands }, boots: { sprite: WORN_ICON.feet }, ammo: { sprite: WORN_ICON.ammo }, potion: { obj: 2444 }, food: { obj: 385 }, rune: { obj: 556 },
 };
 
 interface IconDeps {
@@ -426,7 +427,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
   let catalogue: CatalogueEntry[] | null = null;
   const ext = asExternal(deps.items);
   const memo = new Map<number, CatalogueEntry>();
-  let playerTab: 'skills' | 'prayers' | 'style' = 'skills';
+  let playerTab: 'skills' | 'prayers' | 'style' | 'magic' = 'skills';
   let popover: HTMLElement | null = null;
 
   const setLoadout = (l: Loadout, isEdit = true): void => {
@@ -809,14 +810,41 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     }
   };
 
+  /** Rune pouch contents: up to POUCH_TYPES runes with a quantity each, saved on `loadout.runePouch`. */
+  const pouchEditor = (anchor: HTMLElement): void => {
+    const cur = loadout.runePouch ?? [];
+    const rows = Array.from({ length: POUCH_TYPES }, (_, i) => {
+      const sel = h('select', { 'aria-label': `Rune ${i + 1}` }, h('option', { value: '0', text: 'Empty' }), ...POUCH_RUNES.map((r) => h('option', { value: String(r), text: `${runeName(r)} rune` })));
+      sel.value = String(cur[i]?.id ?? 0);
+      const qty = h('input', { type: 'text', inputmode: 'numeric', value: cur[i]?.qty ?? '', 'aria-label': `Rune ${i + 1} quantity`, placeholder: 'Qty' });
+      return { sel, qty };
+    });
+    const save = (): void => {
+      const list = rows.map((r) => ({ id: Number(r.sel.value), qty: clampPouchQty(Number(r.qty.value.replace(/[^0-9]/g, '')) || POUCH_MAX) }));
+      closePopover();
+      setLoadout(withPouch(loadout, list.filter((r) => r.id > 0)));
+      say('Rune pouch updated.');
+    };
+    const body = h('div', { class: 'menu rp', role: 'dialog', 'aria-label': 'Rune pouch' }, h('div', { class: 'dim', style: 'padding:4px 10px;font-size:12px', text: `Up to ${POUCH_TYPES} runes, ${POUCH_MAX.toLocaleString('en-US')} each` }));
+    for (const r of rows) {
+      r.qty.onkeydown = (e) => e.key === 'Enter' && (e.preventDefault(), e.stopPropagation(), save());
+      body.append(h('div', { class: 'qty' }, r.sel, r.qty));
+    }
+    body.append(h('div', { class: 'qty' }, h('button', { class: 'btn sm', text: 'Save', style: 'width:auto', onclick: save }), h('button', { class: 'btn sm', text: 'Cancel', style: 'width:auto', onclick: () => closePopover() })));
+    openPopover(body, anchor, false);
+  };
+
   const slotMenu = (t: Exclude<PickTarget, null>, anchor: HTMLElement): void => {
     const stack = t.kind === 'equip' ? loadout.equipment[t.slot] : loadout.inventory[t.index];
     if (!stack) return selectTarget(t);
     const stackable = deps.assets.obj(stack.id)?.stackable ?? false;
     const items: HTMLElement[] = [
       h('div', { class: 'dim', style: 'padding:4px 10px;font-size:12px', text: nameOf(stack.id) }),
-      ...(RUNE_POUCH_IDS.has(stack.id) && loadout.runePouch?.length
-        ? [h('div', { class: 'dim', style: 'padding:0 10px 4px;font-size:12px', text: loadout.runePouch.map((r) => `${nameOf(r.id)} x${r.qty}`).join(', ') })]
+      ...(RUNE_POUCH_IDS.has(stack.id)
+        ? [
+            h('div', { class: 'dim', style: 'padding:0 10px 4px;font-size:12px', text: loadout.runePouch?.length ? loadout.runePouch.map((r) => `${nameOf(r.id)} x${r.qty}`).join(', ') : 'Empty' }),
+            h('button', { text: 'Edit runes...', onclick: () => pouchEditor(anchor) }),
+          ]
         : []),
       h('button', { text: 'Replace...', onclick: () => (closePopover(), selectTarget(t)) }),
       h('button', { text: 'Remove', onclick: () => (closePopover(), setLoadout(setQuantity(loadout, t, 0)), say(`${nameOf(stack.id)} removed.`)) }),
@@ -917,7 +945,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     };
     return b;
   };
-  const tabs = h('div', { class: 'tabs', role: 'tablist' }, tabBtn('skills', 'Skills', TAB_ICON.skills), tabBtn('prayers', 'Prayers', TAB_ICON.prayer), tabBtn('style', 'Style', TAB_ICON.combat));
+  const tabs = h('div', { class: 'tabs', role: 'tablist' }, tabBtn('skills', 'Skills', TAB_ICON.skills), tabBtn('prayers', 'Prayers', TAB_ICON.prayer), tabBtn('style', 'Style', TAB_ICON.combat), tabBtn('magic', 'Magic', TAB_ICON.spellbook));
 
   const skillsTab = (): HTMLElement[] => {
     const cur = boostedLevels(loadout.stats, [...boosts], deps.items);
@@ -1056,11 +1084,35 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     ];
   };
 
+  const magicTab = (): HTMLElement[] => {
+    const book = loadout.spellbook ?? 'standard';
+    const w = loadout.equipment.weapon;
+    const spells = autocastChoices(loadout, w ? deps.items.combat(w.id)?.weapon?.category ?? null : null);
+    const at = loadout.autocast?.spell ?? null;
+    const pick = h('select', { 'aria-label': 'Autocast spell', class: 'acast' }, h('option', { value: '0', text: 'None' }), ...spells.map((id) => h('option', { value: String(id), text: `${spellRow(id)?.name ?? id} (level ${spellRow(id)?.level ?? '?'})` })));
+    pick.value = String(at ?? 0);
+    pick.disabled = !spells.length;
+    pick.onchange = () => setLoadout(withAutocast(loadout, Number(pick.value) || null));
+    const note = !w ? 'Wield a staff to autocast.' : spells.length ? '' : `${nameOf(w.id)} cannot autocast from this spellbook.`;
+    return [
+      h('div', { class: 'rowh' }, h('span', { class: 'lbl', text: 'Spellbook' })),
+      h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Spellbook' }, ...SPELLBOOKS.map((b) => {
+        const el = h('button', { role: 'radio', 'aria-checked': b === book ? 'true' : 'false', class: b === book ? 'on' : '', text: b.charAt(0).toUpperCase() + b.slice(1) });
+        el.onclick = () => setLoadout(withSpellbook(loadout, b));
+        return el;
+      })),
+      h('div', { class: 'rowh' }, h('span', { class: 'lbl', text: 'Autocast' })),
+      pick,
+      h('div', { class: 'dim', style: 'font-size:12px', text: note }),
+      h('div', { class: 'dim', style: 'font-size:11px', text: 'Spells use the runes in the inventory and the rune pouch (right-click a pouch).' }),
+    ];
+  };
+
   const renderPlayer = (): void => {
     renderPrayerLevelDependents = () => undefined;
     const keep = playerBody.querySelector('.boosts')?.scrollTop ?? 0;
     playerBody.classList.toggle('stack', playerTab === 'skills');
-    playerBody.replaceChildren(...(playerTab === 'skills' ? skillsTab() : playerTab === 'prayers' ? prayersTab() : styleTab()));
+    playerBody.replaceChildren(...(playerTab === 'skills' ? skillsTab() : playerTab === 'prayers' ? prayersTab() : playerTab === 'magic' ? magicTab() : styleTab()));
     const list = playerBody.querySelector('.boosts');
     if (list) list.scrollTop = keep;
   };

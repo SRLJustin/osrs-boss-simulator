@@ -261,3 +261,11 @@ Keyboard and ARIA:
   expected items with icons; ArrowDown x2 + Enter equips the third result; Shift+Enter puts a potion in the
   inventory.
 - Every control is reachable with Tab and shows the gold focus ring; contrast of all text >= 4.5:1.
+
+### 3.9 Magic setup
+- Runes (15 base, 8 combination) and both rune pouches are listed by `RUNE_ENTRIES` in `catalogue.ts` (they have no
+  item-table row): found under All items and the Runes chip, inventory targets only, runes stack.
+- A rune pouch slot's right-click menu has "Edit runes...": up to 4 rune types, 1 to 16,000 each, saved on
+  `loadout.runePouch` (`magicSetup.ts`). Combination runes are not offered for the pouch (UNVERIFIED: wiki).
+- The player panel's Magic tab picks the spellbook and, for a staff that can autocast from it, the autocast spell
+  (`autocastSpells`); a book change drops an autocast of another book. Saved loadouts keep both.

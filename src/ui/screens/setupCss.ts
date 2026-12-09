@@ -95,7 +95,7 @@ export const SETUP_CSS = `
 .rl-setup .hint { margin-top: 8px; font-size: 11px; color: var(--m-dim); text-align: center; }
 
 .rl-setup .tabs { display: flex; gap: 6px; }
-.rl-setup .tabs button { width: 104px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; border: 1px solid transparent; border-radius: 4px; cursor: pointer; color: var(--m-dim); }
+.rl-setup .tabs button { flex: 1 1 0; min-width: 0; padding: 0 4px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; border: 1px solid transparent; border-radius: 4px; cursor: pointer; color: var(--m-dim); }
 .rl-setup .tabs button.on { background: var(--m-input); border-color: var(--m-gold); color: var(--m-gold-hi); }
 .rl-setup .tabs canvas { max-width: 22px; max-height: 22px; }
 
@@ -206,6 +206,9 @@ export const SETUP_CSS = `
 .rl-setup .menu button:hover, .rl-setup .menu button:focus-visible { background: #3a3026; }
 .rl-setup .menu .qty { display: flex; gap: 6px; align-items: center; padding: 4px 10px; }
 .rl-setup .menu .qty input { width: 96px; height: 26px; font-family: var(--m-mono); background: var(--m-input); border: 1px solid var(--m-line-hi); border-radius: 4px; color: var(--m-input-text); padding: 0 6px; }
+.rl-setup .menu .qty select { width: 120px; height: 26px; background: var(--m-input); border: 1px solid var(--m-line-hi); border-radius: 4px; color: var(--m-input-text); padding: 0 4px; }
+.rl-setup .menu .qty select + input { width: 80px; }
+.rl-setup select.acast { width: 100%; height: 30px; background: var(--m-input); border: 1px solid var(--m-line-hi); border-radius: 4px; color: var(--m-input-text); padding: 0 6px; }
 .rl-setup .menu.presets { width: 300px; }
 .rl-setup .menu.presets button { height: 44px; }
 .rl-setup .menu.presets canvas { flex: 0 0 36px; image-rendering: pixelated; }

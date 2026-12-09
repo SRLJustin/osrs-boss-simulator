@@ -3,7 +3,7 @@
 // export: UNVERIFIED against a real export. Newer exports wrap the setup as {setup: {...}, layout: [...]}; both
 // are read.
 
-import { INVENTORY_SIZE, RUNE_POUCH_IDS, SKILLS, type EquipSlot, type ItemStack, type ItemTables, type Loadout } from '../../shared';
+import { COMBINATION_RUNES, INVENTORY_SIZE, isRune, RUNE_POUCH_IDS, SKILLS, type EquipSlot, type ItemStack, type ItemTables, type Loadout } from '../../shared';
 
 /** EquipmentInventorySlot ordinal per worn slot (quiver has none). */
 export const EQ_INDEX: Readonly<Partial<Record<EquipSlot, number>>> = {
@@ -72,11 +72,11 @@ export function importSetup(text: string, base: Loadout): Loadout | null {
   return { ...rest, name, equipment, inventory, ...(runes.length ? { runePouch: runes } : {}) };
 }
 
-/** Worn and inventory ids the item tables have no row for (rune pouches excepted; pouch runes are not rows). */
+/** Worn and inventory ids the item tables have no row for (runes and rune pouches excepted: they are not rows). */
 export function unknownIds(l: Loadout, items: Pick<ItemTables, 'combat' | 'consumable'>): number[] {
   const all = [...Object.values(l.equipment), ...l.inventory];
   const ids = new Set<number>();
-  for (const s of all) if (s && !RUNE_POUCH_IDS.has(s.id) && !items.combat(s.id) && !items.consumable(s.id)) ids.add(s.id);
+  for (const s of all) if (s && !RUNE_POUCH_IDS.has(s.id) && !isRune(s.id) && !COMBINATION_RUNES[s.id] && !items.combat(s.id) && !items.consumable(s.id)) ids.add(s.id);
   return [...ids];
 }
 

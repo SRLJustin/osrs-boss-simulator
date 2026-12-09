@@ -377,7 +377,7 @@ function drawStyleTooltip(ctx: CanvasRenderingContext2D, env: HudEnv, hud: Effec
   const lines = i < 0 ? [] : styleTooltipLines(styles[i]!);
   if (lines.length === 0) return;
   const m = STYLE_TOOLTIP_METRICS;
-  const r = styleTooltipRect(lines.map((l) => env.text.width(l, 'p12')), mouse, { x: c.x - 40, y: c.y, w: c.w + 80, h: c.h });
+  const r = styleTooltipRect(lines.map((l) => env.text.width(l, 'p12')), styleRect(c, slots[i]!, staff), c);
   ctx.fillStyle = STYLE_TOOLTIP_COLORS.fill;
   ctx.fillRect(r.x, r.y, r.w, r.h);
   ctx.lineWidth = 1;

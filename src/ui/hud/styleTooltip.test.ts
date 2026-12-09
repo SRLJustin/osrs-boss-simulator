@@ -22,11 +22,18 @@ describe('style tooltip', () => {
     expect(styleTooltipLines(style({ stance: 'autocast' }))).toEqual([]);
   });
 
-  it('keeps the box inside its bounds', () => {
-    const bounds = { x: 0, y: 0, w: 200, h: 200 };
-    expect(styleTooltipRect([50, 40], { x: 20, y: 20 }, bounds)).toEqual({ x: 30, y: 38, w: 56, h: 30 });
-    const r = styleTooltipRect([50], { x: 190, y: 195 }, bounds);
-    expect(r.x + r.w).toBe(200);
-    expect(r.y + r.h).toBe(200);
+  it('sits just above its button, clear of the cursor label below the pointer', () => {
+    const bounds = { x: 0, y: 0, w: 200, h: 261 };
+    const button = { x: 20, y: 100, w: 71, h: 47 };
+    const r = styleTooltipRect([50, 40], button, bounds);
+    expect(r).toEqual({ x: 20, y: 69, w: 56, h: 30 });
+    // The cursor label starts 24 px under the pointer, which is inside the button: always below the box.
+    expect(r.y + r.h).toBeLessThan(button.y + 24);
+  });
+
+  it('stays inside the bounds, flipping below when there is no room above', () => {
+    const r = styleTooltipRect([80], { x: 90, y: 5, w: 10, h: 47 }, { x: 0, y: 0, w: 100, h: 261 });
+    expect(r.x + r.w).toBe(100);
+    expect(r.y).toBe(53);
   });
 });

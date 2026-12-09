@@ -38,12 +38,17 @@ const PAD_X = 3;
 const PAD_Y = 2;
 const LINE_H = 13;
 
-/** Box for `lines` at the pointer (below right of it), kept inside `bounds`. */
-export function styleTooltipRect(lineWidths: readonly number[], mouse: { readonly x: number; readonly y: number }, bounds: Rect): Rect {
+/**
+ * Box for the lines, fixed to the hovered button (left edges aligned, just above it), kept inside `bounds`.
+ * Above the button the box never meets the mouse-tooltip label, which hangs below the cursor inside the button.
+ * Flips below the button only when there is no room above.
+ */
+export function styleTooltipRect(lineWidths: readonly number[], button: Rect, bounds: Rect): Rect {
   const w = Math.max(0, ...lineWidths) + 2 * PAD_X;
   const h = lineWidths.length * LINE_H + 2 * PAD_Y;
-  const x = Math.max(bounds.x, Math.min(mouse.x + 10, bounds.x + bounds.w - w));
-  const y = Math.max(bounds.y, Math.min(mouse.y + 18, bounds.y + bounds.h - h));
+  const x = Math.max(bounds.x, Math.min(button.x, bounds.x + bounds.w - w));
+  const above = button.y - h - 1;
+  const y = above >= bounds.y ? above : Math.min(button.y + button.h + 1, bounds.y + bounds.h - h);
   return { x, y, w, h };
 }
 

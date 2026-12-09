@@ -47,7 +47,7 @@ The modal is the "loadout + what to practise" screen; its layout and behaviour a
   `All 99`; a boost preview; quick prayers at start; the Deadeye and Mystic Vigour unlock (replaces Eagle Eye and
   Mystic Might in the prayer book).
 - Encounter options in three sections: Preparation, Mechanics and Assists. Each is a checkbox or a choice with a
-  "?" hover tip. Every encounter lists the setup options Auto-Prepot, Quick prayers on and Invincible (all on) in
+  "?" hover tip. Every encounter lists the setup options Auto-Prepot, Quick prayers on, Invincible (on) and On slayer task (off) in
   Preparation, and Auto pray (off) in Assists. Each boss adds its own; they are in docs/bosses/<boss>.md.
   The Assists section (shown as Helpers), Auto pray and the Prayer Overlay plugin exist only in a build made with
   `VITE_SIM_HELPERS=1`; without it they are not listed and every fight starts with them off.

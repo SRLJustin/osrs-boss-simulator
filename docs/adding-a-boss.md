@@ -48,7 +48,7 @@ engine records them into the snapshot the renderer draws. Never reach into engin
 
 ## 4. index.ts: what the lobby and setup screen show
 
-- `info.options`: start with `...SETUP_OPTIONS` (Auto-Prepot, Quick prayers on, Invincible; all on), then
+- `info.options`: start with `...SETUP_OPTIONS` (Auto-Prepot, Quick prayers on, Invincible: on; On slayer task: off), then
   `toggle` / `choice` options in the `preparation`, `mechanics` or `assists` section. The fight reads them from
   `ctx.options` by id; treat a missing value as the default so tests can start plain.
 - Prayer helper: when the overlay draws no `prayer` item, the engine draws its own from the queued hits. List

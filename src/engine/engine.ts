@@ -42,6 +42,7 @@ import {
   attackColor,
   faceToward,
   PRAYER_HELPER_OPTION,
+  npcHasAttribute,
   SETUP_OPTION,
   stepDirection,
   withNpcStats,
@@ -82,7 +83,7 @@ import {
   type Attacker,
 } from './combat';
 import { consume, prepot, tickTimed } from './consumables';
-import { crystalFactors, rangedClassOf, rubyCanFire, SANG_PROC, SANGUINESTI_STAFF, specBoltChance, staffBaseMax, TUMEKENS_SHADOW, TWISTED_BOW } from './gear';
+import { crystalFactors, obsidianBonus, rangedClassOf, rubyCanFire, SANG_PROC, SANGUINESTI_STAFF, spellStages, specBoltChance, staffBaseMax, targetStages, TUMEKENS_SHADOW, TWISTED_BOW } from './gear';
 import { MAX_RUN_ENERGY, runDrain, runRegen } from './energy';
 import { HOME_TELE_SEQS, homeTeleStep } from './hometele';
 import { BULWARK_BLOCK_DAMAGE, bulwarkBlocks, pummelStrength } from './items/facts';
@@ -756,9 +757,14 @@ export const createEngine: CreateEngine = () => {
     const tc = target.spawn.combat;
     const tb = w.id === TWISTED_BOW ? twistedBow(tc.magic, tc.attackBonuses?.magic ?? tc.attackBonus) : { accuracy: 1, damage: 1 };
     const crystal = style.style === 'ranged' ? crystalFactors(player.equipment) : { accuracy: 1, damage: 1 };
+    const stages = style.style === 'typeless'
+      ? { accuracy: [], damage: [], magicDamagePercent: 0 }
+      : targetStages(player.equipment, style.style, npcHasAttribute(target.spawn.npcId, 'undead'), itemName, startOptions[SETUP_OPTION.onTask] === true);
+    const obsidian = style.style === 'melee' ? obsidianBonus(player.equipment, itemName) : undefined;
     const attacker: Attacker = {
       levels: levels(), prayers: player.prayers, bonuses, style, voidSet: voidSet(player),
       gearAccuracy: tb.accuracy * crystal.accuracy, gearDamage: tb.damage * crystal.damage,
+      accuracyStages: stages.accuracy, damageStages: stages.damage, ...(obsidian ? { obsidian } : {}),
       ...(stacks > 0 && !spec?.soulStacks ? { strengthBoost: 0.06 * stacks } : {}),
     };
     let max: number;
@@ -773,7 +779,7 @@ export const createEngine: CreateEngine = () => {
       const base = mulFloor(raw, spec?.staffDamage ?? flow?.damage ?? 1);
       // Elite void mage +5% (29 May 2024) and prayer % add outside the shadow's multiplier (combat.md 3.3).
       const eliteVoid = attacker.voidSet === 'elite_magic' ? 5 : 0;
-      max = magicMaxHit(base, worn.magicDamage, eliteVoid + magicDamagePercent(player.prayers), shadow ? 3 : 1);
+      max = magicMaxHit(base, worn.magicDamage, eliteVoid + magicDamagePercent(player.prayers) + stages.magicDamagePercent, shadow ? 3 : 1, stages.damage);
     } else max = meleeMaxHit(attacker);
     const baseMax = max;
     if (spec) max = specMax(max, spec, player.skills.prayer.base - player.prayerPoints);
@@ -931,13 +937,23 @@ export const createEngine: CreateEngine = () => {
     const w = weaponOf(player, it);
     const worn = wornBonuses(player, it);
     const defensive = !manual && player.autocast?.defensive === true;
+    const onTask = startOptions[SETUP_OPTION.onTask] === true;
+    const gearStages = (t: NpcInternal) => {
+      const s = targetStages(player.equipment, 'magic', npcHasAttribute(t.spawn.npcId, 'undead'), itemName, onTask);
+      const sp = spellStages(player.equipment, spell, itemName);
+      return { ...s, accuracy: [...s.accuracy, ...sp.accuracy], damage: [...s.damage, ...sp.damage] };
+    };
     const attacker: Attacker = {
       levels: levels(), prayers: player.prayers, bonuses: worn, style: defensive ? SPELL_STYLE_DEFENSIVE : SPELL_STYLE,
       voidSet: voidSet(player), gearAccuracy: 1, gearDamage: 1,
     };
     const eliteVoid = attacker.voidSet === 'elite_magic' ? 5 : 0;
-    const max = magicMaxHit(spellBaseMax(spell, player.skills.magic.current), worn.magicDamage, eliteVoid + magicDamagePercent(player.prayers));
-    const baseAtt = playerAttackRoll(attacker);
+    const baseMax = spellBaseMax(spell, player.skills.magic.current);
+    const maxFor = (t: NpcInternal): number => {
+      const s = gearStages(t);
+      return magicMaxHit(baseMax, worn.magicDamage, eliteVoid + magicDamagePercent(player.prayers) + s.magicDamagePercent, 1, s.damage);
+    };
+    const max = maxFor(target);
     const d = areaDistance(playerArea(), npcArea(target));
     const delay = playerHitDelay('staff', d) + 1;
     const land = flightEnd(FLIGHT.staff, d);
@@ -952,11 +968,13 @@ export const createEngine: CreateEngine = () => {
     for (const t of targets) {
       const freezable = t.spawn.freezable ?? t.spawn.boss !== true;
       const frozen = tick <= t.frozenUntil;
+      const baseAtt = playerAttackRoll({ ...attacker, accuracyStages: gearStages(t).accuracy });
       const att = Math.floor(baseAtt * accuracyFactor(spell, w.id, freezable, frozen));
       const def = npcDefenceRoll(combatNow(t), 'magic');
       const hit = rollAccuracy(rng, att, def);
-      const dmg = hit ? (t === target && tick <= boostUntil ? max : playerHitDamage(rng, max)) : 0;
-      expected += hitChance(att, def) * meanHit(max);
+      const tMax = t === target ? max : maxFor(t);
+      const dmg = hit ? (t === target && tick <= boostUntil ? tMax : playerHitDamage(rng, tMax)) : 0;
+      expected += hitChance(att, def) * meanHit(tMax);
       if (t === target) primary = dmg;
       const at = cycleBase() + land;
       if (!hit) {

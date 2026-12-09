@@ -39,16 +39,17 @@ export type OptionSection = 'preparation' | 'mechanics' | 'assists';
 export type EncounterOptions = Readonly<Record<string, boolean | string>>;
 
 /** Option ids the engine reads for every encounter (absent = off, so tests start plain). */
-export const SETUP_OPTION = { prepot: 'prepot', quickPrayers: 'quickPrayersOn', invincible: 'invincible' } as const;
+export const SETUP_OPTION = { prepot: 'prepot', quickPrayers: 'quickPrayersOn', invincible: 'invincible', onTask: 'onSlayerTask' } as const;
 
 /**
- * Setup options every encounter lists, all on by default: recorded players start boosted and praying, and a
- * practice run keeps going through mistakes.
+ * Setup options every encounter lists: recorded players start boosted and praying, and a practice run keeps
+ * going through mistakes (those on by default); "On slayer task" is off, so a slayer helmet counts only when set.
  */
 export const SETUP_OPTIONS: readonly EncounterOptionDef[] = [
   { kind: 'toggle', id: SETUP_OPTION.prepot, section: 'preparation', label: 'Auto-Prepot', help: "Start boosted by one dose of each boosting potion in the setup's inventory.", default: true },
   { kind: 'toggle', id: SETUP_OPTION.quickPrayers, section: 'preparation', label: 'Quick prayers on', help: "Start with the setup's quick prayers on.", default: true },
   { kind: 'toggle', id: SETUP_OPTION.invincible, section: 'preparation', label: 'Invincible', help: 'Hits still land, but a hit that would kill you resets you to full hitpoints and the fight goes on.', default: true },
+  { kind: 'toggle', id: SETUP_OPTION.onTask, section: 'preparation', label: 'On slayer task', help: 'The boss counts as your slayer task: a slayer helmet or black mask gives its bonus.', default: false },
 ];
 
 /**

@@ -130,7 +130,7 @@ const HELMET = /^(?:(?:black|green|red|purple|turquoise|hydra|twisted) )?slayer 
  * and the helmet do not stack: when the amulet applies it replaces the helmet. A salve amulet's magic damage is
  * added to the magic damage sum, only its accuracy is a stage [W Maximum_magic_hit 15414371]. A slayer helmet or
  * black mask gives melee 7/6; the (i) versions 23/20 ranged and magic, accuracy and damage [W Slayer_helmet
- * 15389555]. The helmet needs a slayer task: `onTask` defaults to true: the sim has no slayer task choice (UNVERIFIED assumption).
+ * 15389555]. The helmet needs a slayer task: `onTask` is the setup option "On slayer task" (the engine passes it).
  */
 export function targetStages(worn: Worn, style: 'melee' | 'ranged' | 'magic', undead: boolean, nameOf: NameOf, onTask = true): TargetStages {
   const amulet = /^salve amulet ?(?:\((e|i|ei)\))?$/.exec(lower(worn, 'amulet', nameOf));

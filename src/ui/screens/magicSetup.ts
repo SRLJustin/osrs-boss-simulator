@@ -4,9 +4,10 @@ import { autocastSpells, COMBAT_SPELLS, runeName, type Autocast, type ItemStack,
 
 /**
  * Rune types a pouch holds and the most of one type (wiki: 16,000 each). The rune pouch holds 3 types and the
- * divine rune pouch 4; the setup does not tell them apart, so it allows 4.
+ * divine rune pouch (27281) 4.
  */
 export const POUCH_TYPES = 4;
+export const pouchTypes = (pouchId: number): number => (pouchId === 27281 ? 4 : 3);
 export const POUCH_MAX = 16000;
 
 /** Combination runes; the wiki's Divine rune pouch loadouts hold dust, steam and aether runes. */
@@ -28,23 +29,23 @@ export const clampPouchQty = (n: number): number => Math.max(1, Math.min(POUCH_M
 
 /**
  * A pouch's rows from an edited list: unknown ids dropped, a rune once (quantities add, capped),
- * at most POUCH_TYPES types, quantities 1..POUCH_MAX.
+ * at most `types` types (default the divine pouch's), quantities 1..POUCH_MAX.
  */
-export function normalisePouch(rows: readonly ItemStack[]): ItemStack[] {
+export function normalisePouch(rows: readonly ItemStack[], types = POUCH_TYPES): ItemStack[] {
   const out: ItemStack[] = [];
   for (const r of rows) {
     if (!POUCH_RUNES.includes(r.id) || r.qty < 1) continue;
     const at = out.findIndex((o) => o.id === r.id);
     if (at >= 0) out[at] = { id: r.id, qty: clampPouchQty(out[at]!.qty + r.qty) };
-    else if (out.length < POUCH_TYPES) out.push({ id: r.id, qty: clampPouchQty(r.qty) });
+    else if (out.length < types) out.push({ id: r.id, qty: clampPouchQty(r.qty) });
   }
   return out;
 }
 
 /** The loadout with this pouch content; an empty one removes the field. */
-export function withPouch(l: Loadout, rows: readonly ItemStack[]): Loadout {
+export function withPouch(l: Loadout, rows: readonly ItemStack[], types = POUCH_TYPES): Loadout {
   const { runePouch: _, ...rest } = l;
-  const pouch = normalisePouch(rows);
+  const pouch = normalisePouch(rows, types);
   return pouch.length ? { ...rest, runePouch: pouch } : rest;
 }
 

@@ -11,7 +11,7 @@ import { PRAYER_GLOW, PRAYER_ICON, SKILL_ICON, TAB_ICON, WORN_ICON } from '../dr
 import { createSpriteCache, type SpriteCache } from '../draw/sprites';
 import { asExternal, boostDetail, buildCatalogue, CATEGORIES, CATEGORY_LABEL, enumerateObjs, search, searchExternal, type Category, type CatalogueEntry } from './catalogue';
 import { h } from './dom';
-import { autocastChoices, clampPouchQty, POUCH_MAX, POUCH_RUNES, POUCH_TYPES, runeLabel, withAutocast, withPouch, withSpellbook } from './magicSetup';
+import { autocastChoices, clampPouchQty, POUCH_MAX, POUCH_RUNES, pouchTypes, runeLabel, withAutocast, withPouch, withSpellbook } from './magicSetup';
 import { applyPick, boostedLevels, boostGroups, clampLevel, combatLevel, moveItem, setQuantity, setupWarnings, wornTotals, type PickTarget } from './loadoutCalc';
 import { readSaved, removeSaved, saveLoadout, toLoadout, type KeyStore } from './savedLoadouts';
 import { exportSetup, importSetup, slotForWearPos, swapSlots, unknownIds, withAllStats } from './setups';
@@ -810,10 +810,11 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     }
   };
 
-  /** Rune pouch contents: up to POUCH_TYPES runes with a quantity each, saved on `loadout.runePouch`. */
-  const pouchEditor = (anchor: HTMLElement): void => {
+  /** Rune pouch contents: up to 3 (rune pouch) or 4 (divine) runes with a quantity each, saved on `loadout.runePouch`. */
+  const pouchEditor = (anchor: HTMLElement, pouchId: number): void => {
+    const types = pouchTypes(pouchId);
     const cur = loadout.runePouch ?? [];
-    const rows = Array.from({ length: POUCH_TYPES }, (_, i) => {
+    const rows = Array.from({ length: types }, (_, i) => {
       const sel = h('select', { 'aria-label': `Rune ${i + 1}` }, h('option', { value: '0', text: 'Empty' }), ...POUCH_RUNES.map((r) => h('option', { value: String(r), text: runeLabel(r) })));
       sel.value = String(cur[i]?.id ?? 0);
       const qty = h('input', { type: 'text', inputmode: 'numeric', value: cur[i]?.qty ?? '', 'aria-label': `Rune ${i + 1} quantity`, placeholder: 'Qty' });
@@ -822,10 +823,10 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     const save = (): void => {
       const list = rows.map((r) => ({ id: Number(r.sel.value), qty: clampPouchQty(Number(r.qty.value.replace(/[^0-9]/g, '')) || POUCH_MAX) }));
       closePopover();
-      setLoadout(withPouch(loadout, list.filter((r) => r.id > 0)));
+      setLoadout(withPouch(loadout, list.filter((r) => r.id > 0), types));
       say('Rune pouch updated.');
     };
-    const body = h('div', { class: 'menu rp', role: 'dialog', 'aria-label': 'Rune pouch' }, h('div', { class: 'dim', style: 'padding:4px 10px;font-size:12px', text: `Up to ${POUCH_TYPES} runes, ${POUCH_MAX.toLocaleString('en-US')} each` }));
+    const body = h('div', { class: 'menu rp', role: 'dialog', 'aria-label': 'Rune pouch' }, h('div', { class: 'dim', style: 'padding:4px 10px;font-size:12px', text: `Up to ${types} runes, ${POUCH_MAX.toLocaleString('en-US')} each` }));
     for (const r of rows) {
       r.qty.onkeydown = (e) => e.key === 'Enter' && (e.preventDefault(), e.stopPropagation(), save());
       body.append(h('div', { class: 'qty' }, r.sel, r.qty));
@@ -843,7 +844,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
       ...(RUNE_POUCH_IDS.has(stack.id)
         ? [
             h('div', { class: 'dim', style: 'padding:0 10px 4px;font-size:12px', text: loadout.runePouch?.length ? loadout.runePouch.map((r) => `${nameOf(r.id)} x${r.qty}`).join(', ') : 'Empty' }),
-            h('button', { text: 'Edit runes...', onclick: () => pouchEditor(anchor) }),
+            h('button', { text: 'Edit runes...', onclick: () => pouchEditor(anchor, stack.id) }),
           ]
         : []),
       h('button', { text: 'Replace...', onclick: () => (closePopover(), selectTarget(t)) }),

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { castProblem, COMBAT_SPELLS, payRunes, runeSupply, spellRow, type ItemStack, type ItemTables, type Loadout } from '../../shared';
 import { CATEGORIES, RUNE_ENTRIES, search, searchRunes } from './catalogue';
 import { SETUP_CSS } from './setupCss';
-import { autocastChoices, normalisePouch, POUCH_MAX, POUCH_RUNES, runeLabel, withAutocast, withPouch, withSpellbook } from './magicSetup';
+import { autocastChoices, normalisePouch, POUCH_MAX, POUCH_RUNES, pouchTypes, runeLabel, withAutocast, withPouch, withSpellbook } from './magicSetup';
 import { exportSetup, importSetup, unknownIds } from './setups';
 
 const s = (id: number, qty: number): ItemStack => ({ id, qty });
@@ -31,6 +31,14 @@ describe('rune pouch editing', () => {
     const filled = withPouch(base, [s(560, 10)]);
     expect(filled.runePouch).toEqual([s(560, 10)]);
     expect(withPouch(filled, []).runePouch).toBeUndefined();
+  });
+
+  it('holds 3 rune types in the plain pouch and 4 in the divine one', () => {
+    const four = [s(560, 1), s(565, 1), s(555, 1), s(556, 1)];
+    expect(pouchTypes(12791)).toBe(3);
+    expect(pouchTypes(27281)).toBe(4);
+    expect(withPouch(base, four, pouchTypes(12791)).runePouch).toEqual(four.slice(0, 3));
+    expect(withPouch(base, four, pouchTypes(27281)).runePouch).toEqual(four);
   });
 
   it('survives an Inventory Setups export and import', () => {

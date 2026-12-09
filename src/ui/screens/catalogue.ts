@@ -51,7 +51,7 @@ const SKILL_SHORT: Readonly<Record<Skill, string>> = {
 /** Runes and the two rune pouches: no combat or consumable data, so they are always listed (not read from the cache scan). */
 export const RUNE_ENTRIES: readonly CatalogueEntry[] = [
   ...POUCH_RUNES.map((id) => ({ id, name: runeLabel(id), detail: id in COMBINATION_NAMES ? 'Combination rune' : 'Rune', stackable: true })),
-  ...[...RUNE_POUCH_IDS].map((id) => ({ id, name: id === 12791 ? 'Rune pouch' : 'Divine rune pouch', detail: 'Holds 4 rune types', stackable: false })),
+  ...[...RUNE_POUCH_IDS].map((id) => ({ id, name: id === 12791 ? 'Rune pouch' : 'Divine rune pouch', detail: id === 12791 ? 'Holds 3 rune types' : 'Holds 4 rune types', stackable: false })),
 ].map((r): CatalogueEntry => ({ ...r, base: r.name, variant: '', category: 'rune', slot: null, twoHanded: false, known: true, words: nameWords(r.name), norm: normalise(r.name) }));
 
 /** Rune entries matching a query and the filter (none when another category or a worn slot is targeted). */

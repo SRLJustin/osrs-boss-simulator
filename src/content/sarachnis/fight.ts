@@ -2,9 +2,10 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile } from '../../shared';
 import {
-  ARANEA_BOOTS, ARANEA_MESSAGE, ATTACK_SPEED, CORNERS, DESPAWN_AFTER_DEATH, FIRST_ATTACK, FLIGHT, HEAL, LEECH_MESSAGE, MAGE_FIRST_CAST, MAGE_RANGE,
-  MAX_HIT, MELEE_TYPE, PLAYER_START, PROJ, RUN_TILES, SEQ, SOUND, SPAWN_AREA, SPAWN_AT, SPAWN_DEATH_RANGE, SPAWN_SPEED, SPOT, WEB_BIND_TICKS,
-  WEB_CHANCE, WEB_MIN_GAP, WEB_SAY, flightEnd, landTicks, sarachnisSpawn, spawnOf, type StartMode,
+  ARANEA_BOOTS, ARANEA_MESSAGE, ATTACK_SPEED, BOLT_GFX, CORNERS, DESPAWN_AFTER_DEATH, FIRST_ATTACK, FLIGHT, HEAL, HEAL_DELAY, LEECH_MESSAGE,
+  MAGE_FIRST_CAST, MAGE_RANGE, MAX_HIT, MELEE_TYPE, PLAYER_START, PROJ, RUN_TILES, SEQ, SOUND, SPAWN_AREA, SPAWN_AT, SPAWN_DEATH_LAG,
+  SPAWN_DEATH_RANGE, SPAWN_SPEED, SPOT, UNDER_STEPS, WEB_BIND_TICKS, WEB_CHANCE, WEB_MIN_GAP, WEB_SAY, flightEnd, landTicks, sarachnisSpawn,
+  spawnOf, type StartMode,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -47,8 +48,10 @@ export interface SarachnisState {
   waves: number;
   /** Ticks the player was bound by a web (for tests and helpers). */
   binds: number[];
-  /** Heals she took from her own hits. */
+  /** Heals she took from her own hits (tick applied). */
   heals: { tick: number; amount: number }[];
+  /** Heals due next tick. */
+  pendingHeals: { tick: number; amount: number }[];
 }
 
 export interface SarachnisInstance extends EncounterInstance { readonly state: SarachnisState }
@@ -58,6 +61,8 @@ const sign = (v: number) => (v > 0 ? 1 : v < 0 ? -1 : 0);
 /** Chebyshev distance from an npc's south-west tile to a tile: what her and the bolt's flight times count. */
 const swDistance = (n: NpcState, p: Tile) => Math.max(Math.abs(p.x - n.tile.x), Math.abs(p.y - n.tile.y));
 const same = (a: Tile, b: Tile) => a.x === b.x && a.y === b.y;
+const overlaps = (a: Tile, sa: number, b: Tile, sb: number) => a.x < b.x + sb && b.x < a.x + sa && a.y < b.y + sb && b.y < a.y + sa;
+const under = (n: NpcState, p: Tile) => p.x >= n.tile.x && p.x < n.tile.x + n.spawn.size && p.y >= n.tile.y && p.y < n.tile.y + n.spawn.size;
 const cornerDistance = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
 export function createFight(ctx: EncounterContext): SarachnisInstance {
@@ -65,8 +70,10 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
   ctx.placePlayer(PLAYER_START[o.start]);
   const s: SarachnisState = {
     boss: null, spawns: [], deaths: new Map(), attacks: [], nextAttack: ctx.now + FIRST_ATTACK, lastWeb: -Infinity, webLands: -1, runTo: null,
-    waves: 0, binds: [], heals: [],
+    waves: 0, binds: [], heals: [], pendingHeals: [],
   };
+  /** Spawns killed with her: tick their death seq and sound play. */
+  const lateDeaths = new Map<number, number>();
   const boss = ctx.spawnNpc(sarachnisSpawn());
   s.boss = boss;
   ctx.setTarget(boss, PLAYER);
@@ -108,6 +115,7 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
     const end = flightEnd('barb', swDistance(n, p));
     const at = c.now + landTicks(end);
     c.playSeq(refOf(n), SEQ.ranged);
+    c.sound(SOUND.ranged);
     c.projectile({
       spotAnimId: SPOT.barb, source: refOf(n), sourceTile: n.tile, target: PLAYER, startCycle: FLIGHT.start, endCycle: end,
       startHeight: PROJ.barb.startHeight, endHeight: PROJ.barb.endHeight, slope: FLIGHT.slope, progress: PROJ.barb.progress,
@@ -155,17 +163,24 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
         }
         return;
       }
+      const p = c.world.player.tile;
+      if (under(n, p)) {
+        stepOff(n, c);
+        return;
+      }
       const webDue = forceWeb || (c.now - s.lastWeb >= WEB_MIN_GAP && c.world.rng.int(WEB_CHANCE.den - 1) < WEB_CHANCE.num);
+      // A web on a tick her attack is due comes with the attack; the web's seq is the one shown.
+      if (c.now >= s.nextAttack) {
+        attack(n, c);
+        s.nextAttack = c.now + ATTACK_SPEED;
+      }
       if (webDue) {
         forceWeb = false;
         web(n, c);
-        return;
       }
-      if (c.now < s.nextAttack) return;
-      attack(n, c);
-      s.nextAttack = c.now + ATTACK_SPEED;
     },
     onHit(n, _damage, hpBefore, c) {
+      c.sound(SOUND.hurt);
       if (!o.spawns || n.hp <= 0) return;
       while (s.waves < SPAWN_AT.length && hpBefore > SPAWN_AT[s.waves]! && n.hp <= SPAWN_AT[s.waves]!) {
         s.waves++;
@@ -181,15 +196,54 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
     },
   };
 
+  /** Killed by the player: seq and sound now. Killed with her: both a tick later, the sound on its tile. */
   function spawnDeath(m: NpcState, c: EncounterContext): void {
+    if (boss.dead) {
+      lateDeaths.set(m.index, c.now + SPAWN_DEATH_LAG);
+      s.deaths.set(m.index, c.now + SPAWN_DEATH_LAG);
+      return;
+    }
     s.deaths.set(m.index, c.now);
     c.playSeq(refOf(m), SEQ.death);
-    c.soundAt(m.tile, SOUND.spawnDeath, SPAWN_DEATH_RANGE);
+    c.sound(SOUND.spawnDeath);
+  }
+  function spawnHit(m: NpcState, _d: number, _hp: number, c: EncounterContext): void {
+    if (boss.dead) c.soundAt(m.tile, SOUND.spawnHurt, SPAWN_DEATH_RANGE);
+    else c.sound(SOUND.spawnHurt);
   }
   function gone(m: NpcState, c: EncounterContext): boolean {
     if (!m.dead) return false;
+    if (lateDeaths.get(m.index) === c.now) {
+      c.playSeq(refOf(m), SEQ.death);
+      c.soundAt(m.tile, SOUND.spawnDeath, SPAWN_DEATH_RANGE);
+    }
     if (c.now >= (s.deaths.get(m.index) ?? Infinity) + DESPAWN_AFTER_DEATH) c.despawnNpc(m);
     return true;
+  }
+
+  /**
+   * One step toward the player: diagonal, else the x step, else the y step, skipping a step that would put the
+   * footprint over the player (R1 t347: diagonal onto the player refused, x step taken, bite that tick).
+   */
+  function followStep(m: NpcState, p: Tile, c: EncounterContext): void {
+    // Signs from its south-west tile, not its footprint (R2 t2167: (1836, 9899) -> (1837, 9900) toward y 9900).
+    const sx = sign(p.x - m.tile.x);
+    const sy = sign(p.y - m.tile.y);
+    const others = s.spawns.filter((o) => o !== m && !o.dead);
+    for (const [dx, dy] of [[sx, sy], [sx, 0], [0, sy]] as const) {
+      if (dx === 0 && dy === 0) continue;
+      const to = { ...m.tile, x: m.tile.x + dx, y: m.tile.y + dy };
+      if (under({ ...m, tile: to }, p) || !c.world.collision.canStep(area(m), dx, dy)) continue;
+      if (others.some((o) => overlaps(to, m.spawn.size, o.tile, o.spawn.size))) continue;
+      c.stepToward(m, { ...m.tile, x: m.tile.x + dx * 20, y: m.tile.y + dy * 20 });
+      return;
+    }
+  }
+
+  /** A random cardinal step (the player under it); none when that way is blocked. */
+  function stepOff(n: NpcState, c: EncounterContext): void {
+    const [dx, dy] = UNDER_STEPS[c.world.rng.int(UNDER_STEPS.length - 1)]!;
+    c.stepToward(n, { ...n.tile, x: n.tile.x + dx * 20, y: n.tile.y + dy * 20 });
   }
 
   function meleeSpawn(): NpcController {
@@ -198,11 +252,10 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
         if (gone(m, c) || c.world.player.dead) return;
         const p = c.world.player.tile;
         if (!c.world.inMeleeRange(area(m), { ...p, size: 1 })) {
-          // Under the player: step off sideways (stepToward cannot reach a tile under its own footprint).
-          const under = p.x >= m.tile.x && p.x < m.tile.x + m.spawn.size && p.y >= m.tile.y && p.y < m.tile.y + m.spawn.size;
-          if (!under) c.stepToward(m, p);
-          else if (!c.stepToward(m, { ...p, x: p.x - m.spawn.size })) c.stepToward(m, { ...p, x: p.x + 1 });
-          return;
+          if (under(m, p)) stepOff(m, c);
+          else followStep(m, p, c);
+          // It bites on the tick its step brings it beside the player (R1 t341).
+          if (!c.world.inMeleeRange(area(m), { ...p, size: 1 })) return;
         }
         if (c.now < (nextSpawn.get(m.index) ?? 0)) return;
         nextSpawn.set(m.index, c.now + SPAWN_SPEED.melee);
@@ -214,6 +267,7 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
         });
         s.attacks.push({ tick: c.now, who: m.index, kind: 'bite', lands: c.now });
       },
+      onHit: spawnHit,
       onDeath: spawnDeath,
     };
   }
@@ -223,14 +277,14 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
       tick(m, c) {
         if (gone(m, c) || c.world.player.dead) return;
         const p = c.world.player.tile;
-        const d = swDistance(m, p);
-        if (d > MAGE_RANGE || !c.world.collision.hasLineOfSight(area(m), { ...p, size: 1 })) {
+        const reach = c.world.distance(area(m), { ...p, size: 1 });
+        if (reach > MAGE_RANGE || !c.world.collision.hasLineOfSight(area(m), { ...p, size: 1 })) {
           c.stepToward(m, p);
           return;
         }
         if (c.now < (nextSpawn.get(m.index) ?? 0)) return;
         nextSpawn.set(m.index, c.now + SPAWN_SPEED.mage);
-        const end = flightEnd('bolt', d);
+        const end = flightEnd('bolt', swDistance(m, p));
         const at = c.now + landTicks(end);
         c.playSeq(refOf(m), SEQ.ranged);
         c.projectile({
@@ -239,10 +293,17 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
         });
         c.queueHit({
           source: refOf(m), target: PLAYER, style: 'magic', maxHit: MAX_HIT.mageSpawn,
-          prayerTick: at, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: LABEL.spawnMagic,
+          // Rolled at the cast like the game, which sends the impact or the splash with the bolt.
+          prayerTick: c.now, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: LABEL.spawnMagic,
+          onRoll: (r) => {
+            const splash = r.accuracy === 'miss';
+            c.spotAnim(PLAYER, splash ? BOLT_GFX.splash : BOLT_GFX.impact, BOLT_GFX.height, end);
+            if (splash) c.sound(SOUND.splash, end);
+          },
         });
         s.attacks.push({ tick: c.now, who: m.index, kind: 'bolt', lands: at });
       },
+      onHit: spawnHit,
       onDeath: spawnDeath,
     };
   }
@@ -253,6 +314,12 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
     state: s,
     controller: (n) => controllers.get(n.index),
     onTickStart(c) {
+      for (const h of s.pendingHeals.filter((x) => x.tick === c.now)) {
+        if (boss.dead) break;
+        c.heal(boss, h.amount, boss.hp < boss.maxHp);
+        s.heals.push(h);
+      }
+      s.pendingHeals = s.pendingHeals.filter((x) => x.tick > c.now);
       if (s.webLands !== c.now) return;
       s.webLands = -1;
       if (c.world.player.dead) return;
@@ -263,12 +330,11 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
       c.holdPlayer(c.now + WEB_BIND_TICKS - 1, false);
       s.binds.push(c.now);
     },
-    onPlayerHit(damage, label, c) {
-      if (damage <= 0 || boss.dead || (label !== LABEL.melee && label !== LABEL.ranged)) return;
-      const amount = label === LABEL.melee ? HEAL.melee : HEAL.ranged;
-      c.heal(boss, amount, true);
+    onPlayerHit(_damage, label, c, hit) {
+      // A successful roll heals her, a 0 included; a prayed or missed one does not.
+      if (hit?.accuracy !== 'hit' || boss.dead || (label !== LABEL.melee && label !== LABEL.ranged)) return;
       c.message(LEECH_MESSAGE);
-      s.heals.push({ tick: c.now, amount });
+      s.pendingHeals.push({ tick: c.now + HEAL_DELAY, amount: label === LABEL.melee ? HEAL.melee : HEAL.ranged });
     },
     status(c) {
       if (c.world.player.dead) return 'lost';

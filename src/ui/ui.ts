@@ -247,8 +247,9 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
         resolve(req);
       };
       pendingModal = finish;
-      const setup = (view: EncounterInfo, key: string, toReq: (r: StartRequest) => StartRequest): void => {
-        const shown = visibleOptions(view, addon);
+      // The add-on's options join before a variant's hide list applies, so a variant can hide them too.
+      const all = visibleOptions(info, addon);
+      const setup = (shown: EncounterInfo, key: string, toReq: (r: StartRequest) => StartRequest): void => {
         const loadout = last ?? lastLoadout.get(key) ?? null;
         if (direct) {
           const req = toReq({ encounterId: info.id, loadout: loadout ?? shown.presets[0] ?? emptyLoadout(), options: defaultOptions(shown) });
@@ -260,10 +261,10 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
           finish(req && toReq(req));
         }));
       };
-      if (!info.variants) return setup(info, info.id, (r) => r);
+      if (!info.variants) return setup(all, info.id, (r) => r);
       openLayer('modal', createVariantChooser(info, (v) => {
         if (!v) return finish(null);
-        setup(variantInfo(info, v), `${info.id}:${v.value}`, (r) => ({ ...r, options: withVariant(info, v, r.options) }));
+        setup(variantInfo(all, all.variants?.list.find((x) => x.value === v.value) ?? v), `${info.id}:${v.value}`, (r) => ({ ...r, options: withVariant(info, v, r.options) }));
       }));
     });
 

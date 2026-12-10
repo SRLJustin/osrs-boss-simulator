@@ -1,7 +1,7 @@
 // Yama, the Master of Pacts (Yama's Domain, Chasm of Fire). Every value cites docs/bosses/yama.md by section;
 // [REC] from the recordings listed there (file ids 80, 664, 321, 252, 226), [CACHE] from the npc / loc defs,
-// [W] from the wiki (Yama oldid 15383867, Yama/Strategies oldid 15383867), [PL] from the helper overlays,
-// UNVERIFIED = no recording, wiki or helper source.
+// [W] from the wiki (Yama oldid 15383867, Yama/Strategies oldid 15383867), [PL] from a client plugin,
+// UNVERIFIED = no recording, wiki or plugin source.
 
 import type { CombatStyle, NpcCombat, NpcSpawn, Tile } from '../../shared';
 

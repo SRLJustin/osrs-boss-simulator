@@ -2,14 +2,13 @@
 // streaks and void flares; the Judge of Yama between phases; phase 3's shadow crashes; and the contracts. The duo
 // fight is played solo: Yama always targets you (yama.md 8).
 
-import type { ActorRef, CombatStyle, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, NpcController, NpcState, OverlayItem, Prayer, Tile, World } from '../../shared';
+import type { ActorRef, CombatStyle, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, NpcController, NpcState, Prayer, Tile } from '../../shared';
 import {
   BREATH, CONSUMABLES, CONTRACTS, DAMAGE, FLARE_HP, FLARE_PAIRS, GLYPHS_A, GLYPHS_B, JUDGE, JUDGE_CENTRE, JUDGE_LAND, LOC, LOC_SHAPE, MESSAGES,
   PLAYER_START, SAY, SEQ, SOUND, SPELL_BOTTOM, SPELL_COLUMNS, SPOT, STONES, STREAK_ROWS, STREAK_WAIT, STYLE_OF, TIMING, FLOOR_ROWS, YAMA_TILE,
   crashShadows, crashSides, flareSpawn, floorTiles, judgeSpawn, meteorSpawn, onFloor, other, p3Slot, rulesOf, spellSpawn, thresholds,
   waveHalfTicks, yamaCombat, yamaSpawn, type Contract, type ContractRules, type CrashLine, type Element,
 } from './data';
-import { yamaOverlay } from './overlay';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const NO_ACTOR: ActorRef = { kind: 'npc', index: -1 };
@@ -21,23 +20,9 @@ const PROTECT: readonly Prayer[] = ['protect_from_magic', 'protect_from_missiles
 /** Divine Severance's first flares after the phase start [REC] (file 252 t2362 kill: P1 7, 27; P2 10, 30; P3 20, 40, 60). */
 const FLARE_EVERY_FIRST = { p1: 7, p2: 10, p3: 20 } as const;
 
-/** Assist option ids (Yama helper overlays); absent = off so tests start plain. */
-export const OV = {
-  marker: 'ovYamaMarker',
-  ticks: 'ovYamaTicks',
-  glyphs: 'ovYamaGlyphs',
-  waves: 'ovYamaWaves',
-  streaks: 'ovYamaStreaks',
-  crash: 'ovYamaCrash',
-  flares: 'ovYamaFlares',
-  judge: 'ovYamaJudge',
-} as const;
-
 export interface YamaOptions {
   readonly contract: Contract | null;
   readonly rules: ContractRules;
-  readonly prayerHelper: boolean;
-  readonly ov: { readonly [K in keyof typeof OV]: boolean };
 }
 
 /** The Contract option's first value: no contract. */
@@ -48,10 +33,7 @@ export const NORMAL = 'Normal';
 export function readOptions(o: EncounterOptions): YamaOptions {
   const named = CONTRACTS.find((c) => c === o.contract) ?? null;
   const contract = o.fight === 'Normal' ? null : o.fight === 'Contract' ? (named ?? 'Forfeit Breath') : named;
-  return {
-    contract, rules: rulesOf(contract), prayerHelper: o.ovPrayer !== false,
-    ov: Object.fromEntries(Object.entries(OV).map(([k, id]) => [k, o[id] === true])) as unknown as YamaOptions['ov'],
-  };
+  return { contract, rules: rulesOf(contract) };
 }
 
 export type Phase = 'p1' | 'judge1' | 'p2' | 'judge2' | 'p3' | 'dying' | 'won';
@@ -65,7 +47,7 @@ export interface Shot { readonly style: CombatStyle; readonly tick: number }
 export interface Bomb { readonly tile: Tile; readonly land: number }
 export interface Spell { readonly npc: NpcState }
 
-/** Everything the tests and the overlay read. */
+/** Everything the tests read. */
 export interface YamaState {
   phase: Phase;
   yama: NpcState | null;
@@ -752,7 +734,6 @@ export function createFight(ctx: EncounterContext): YamaInstance {
       return undefined;
     },
     status: () => (s.phase === 'won' ? 'won' : 'running'),
-    overlay: (w: World): readonly OverlayItem[] => yamaOverlay(s, w, opts),
     practice(id, c) {
       if (id === 'p2' || id === 'p3') jumpTo(c, id);
     },

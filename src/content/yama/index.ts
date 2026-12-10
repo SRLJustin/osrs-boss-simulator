@@ -1,8 +1,8 @@
 // Yama, the Master of Pacts (docs/bosses/yama.md). The content module's export: yamaEncounter.
 
-import { ATTACK_TILES_OPTION, INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { CONTRACTS, LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
-import { createFight, NORMAL, OV } from './fight';
+import { createFight, NORMAL } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, prayer: 99, hitpoints: 99, agility: 99 };
@@ -31,8 +31,6 @@ const PRESETS: readonly Loadout[] = [
   }, 3040, ['augury'], 0, [29589]),
 ];
 
-const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
-
 export const yamaEncounter: Encounter = {
   info: {
     id: 'yama',
@@ -44,16 +42,6 @@ export const yamaEncounter: Encounter = {
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'contract', section: 'preparation', label: 'Contract', help: 'Normal, or the contract you show Yama: his stats and the rules it adds.', choices: [NORMAL, ...CONTRACTS], default: NORMAL },
-      ov(OV.marker, 'Boss marker', 'His tiles.'),
-      ov(OV.ticks, 'Attack ticks', 'Ticks to his next attack, red on 2.'),
-      ov(OV.glyphs, 'Glyphs', "The glyphs for the special in flight, counted to it, and the next special's."),
-      ov(OV.waves, 'Shadow waves', 'The last tick to step off a wave (red 1) and where to skip to.'),
-      ov(OV.streaks, 'Fire streaks', 'Each fire streak and the tiles ahead of it.'),
-      ov(OV.crash, 'Hourglasses', 'Shadow crash tiles, counted.'),
-      ov(OV.flares, 'Void flares', 'The void flares.'),
-      ov(OV.judge, 'Judge', 'The Judge, its fire bombs and the falling spells.'),
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The prayer for each attack, 3 ticks from its glow on you.', default: true },
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
     ],
     presets: PRESETS,
     practice: [

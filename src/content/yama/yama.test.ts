@@ -3,7 +3,7 @@
 // OSRS-Yama-800, 252 = OSRS-Yama-799 (contracts).
 
 import { describe, expect, it } from 'vitest';
-import { INVENTORY_SIZE, type Encounter, type EncounterContext, type EncounterOptions, type HitSpec, type InputPacket, type OverlayItem } from '../../shared';
+import { INVENTORY_SIZE, type Encounter, type EncounterContext, type EncounterOptions, type HitSpec, type InputPacket } from '../../shared';
 import { createEngine, createItemTables } from '../../engine';
 import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
@@ -284,44 +284,5 @@ describe('Yama flares and contracts', () => {
     const f = start({ contract: 'Forfeit Breath' });
     f.run(7);
     expect(f.s().breath).toBe(99);
-  });
-});
-
-/** The markers.test.ts audit on Yama: no counted marker outlives its 1. */
-function audit(options: EncounterOptions, ticks: number, practice: Record<number, string> = {}, seed = 1): string[] {
-  const defaults = Object.fromEntries(yamaEncounter.info.options.map((o) => [o.id, o.default])) as EncounterOptions;
-  const f = start({ ...defaults, ...options }, seed);
-  let rnd = seed * 9301 + 49297;
-  const next = (n: number): number => ((rnd = (rnd * 9301 + 49297) % 233280), Math.floor((rnd / 233280) * n));
-  const out: string[] = [];
-  let ones = new Set<string>();
-  for (let t = 1; t <= ticks; t++) {
-    const p = f.engine.world.player.tile;
-    const packets: InputPacket[] = t % 2 === 0 ? [{ t, frameId: 0, kind: 'walk', x: p.x + next(5) - 2, y: p.y + next(5) - 2, ctrl: false }] : [];
-    if (practice[t]) f.inst().practice!(practice[t]!, f.ctx());
-    f.engine.runTick(packets);
-    const tick = f.engine.world.tick;
-    const items: readonly OverlayItem[] = f.engine.snapshot().overlay ?? [];
-    const nowOnes = new Set<string>();
-    for (const o of items) {
-      if (o.kind === 'marker') {
-        const k = `${o.tile.x},${o.tile.y},${o.size},${o.color}`;
-        if (o.count !== null && o.count !== undefined && o.count < 1) out.push(`${tick} marker ${k} reads ${o.count}`);
-        if (ones.has(k) && !(typeof o.count === 'number' && o.count >= 1)) out.push(`${tick} marker ${k} after its 1`);
-        if (o.count === 1) nowOnes.add(k);
-      } else if (o.kind === 'actorText' && /^-?\d+$/.test(o.text) && Number(o.text) < 1) out.push(`${tick} actor text ${o.text}`);
-    }
-    ones = nowOnes;
-  }
-  return out;
-}
-
-describe('Yama markers never outlive their 1', () => {
-  it('normal, phase 2 and phase 3', () => {
-    for (const seed of [1, 2]) expect(audit({}, 300, { 150: 'p2', 230: 'p3' }, seed)).toEqual([]);
-  });
-  it('contracts', () => {
-    expect(audit({ contract: 'Acquisition' }, 250, { 120: 'p3' })).toEqual([]);
-    expect(audit({ contract: 'Divine Severance' }, 200)).toEqual([]);
   });
 });

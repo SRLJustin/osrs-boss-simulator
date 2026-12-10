@@ -37,8 +37,7 @@ kill); A holds the element of the first special.
   then 3 autos, then a special (contracts: 7 ticks, a special every 3 slots, 252 kills). The first auto is the
   element opposite the first special; after a special the autos are its element (fire = magic, shadow = ranged).
   Specials alternate. Verified against the recordings.
-- 2.2 An auto glows on you (3244 / 3247) and hits 3 ticks later (478 recorded autos, all +3); the helper overlays queue
-  the prayer for 3 ticks from that glow. Max 46 (contracts 53) [W]; blocked by prayer; melee hits the tick after
+- 2.2 An auto glows on you (3244 / 3247) and hits 3 ticks later (478 recorded autos, all +3). Max 46 (contracts 53) [W]; blocked by prayer; melee hits the tick after
   its swing (80 t4293/4300/4307) and goes 6 through Protect from Melee (P3 22) [W]. P3 ranged / magic pierce 3 [W].
 - 2.3 Melee stance: after a melee hit on him he walks to you; ranged / magic stance he stays [W]. Melee when you
   are in reach on a slot.
@@ -118,11 +117,3 @@ on slot 1 (252 kills). Then:
 ## 8. Solo
 
 The game's fight is duo-focused; the sim is solo: Yama targets you only and the Judge's west pocket is yours.
-
-## 9. Helper overlays
-
-Default helper overlays: boss marker and attack ticks (red on 2, font offset 35), glyph
-markers (the special in flight's glyphs counted to its landing, the next special's), wave lines (red 1 within 5
-tiles, green behind the fronts), fire streak tiles + 5 ahead, crash hourglasses counted 3, flare and Judge markers,
-Judge bombs counted, spell paths, and the prayer for each auto from its glow (3 ticks) plus Protect from Melee in
-reach. Counted markers end on their 1 (`yama.test.ts` audit).

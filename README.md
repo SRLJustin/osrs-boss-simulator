@@ -12,7 +12,7 @@ Try it: https://roe69.github.io/osrs-boss-simulator/
 
 | | |
 |---|---|
-| ![The lobby with one boss per spot](docs/screenshots/lobby.jpg) | ![The setup screen: gear, stats and fight options](docs/screenshots/setup.jpg) |
+| ![The boss select screen: bosses on a ring, a card per boss](docs/screenshots/boss-select.jpg) | ![The setup screen: gear, stats and fight options](docs/screenshots/setup.jpg) |
 | ![A fight in a lava arena](docs/screenshots/fight-zuk.jpg) | ![A fight in a throne room](docs/screenshots/fight-verzik.jpg) |
 
 The screenshots show game art that the page loaded at runtime; that art is the property of Jagex Ltd and is not
@@ -35,8 +35,11 @@ covered by this project's licence.
 
 ## Using it
 
-- Hover a card on the boss select screen to show that boss, and click it (or press Set up fight) to open its setup: pick a preset or build a gear setup with the item search, set
-  stats, choose the fight options and start.
+- Hover a card on the boss select screen to show that boss, or step left and right with the arrow keys, the
+  wheel or the two arrow buttons; click the card (or press Set up fight) to open its setup: pick a preset or
+  build a gear setup with the item search, set stats, choose the fight options and start.
+- Bank mode on the setup screen fills an inventory fast: click an item to withdraw 1, 5, 10, X or all of it,
+  shift-click to wear it, and empty the inventory or the worn items with one button.
 - Default keys: F1 combat, F2 skills, F3 inventory, F4 equipment, F5 prayer, F6 spellbook, F11 settings; WASD
   or the arrow keys and middle-drag move the camera; Ctrl+K quick search; Ctrl+R restarts the fight. Keys can
   be rebound in the settings.

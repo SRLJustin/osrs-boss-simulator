@@ -23,6 +23,7 @@ test runs without one unless it is handed one.
 |---|---|---|
 | `setupInfo(info)` | `visibleOptions` (setup screen) | the setup the page shows; options in section `extra` list under `extraTitle` |
 | `overlay(view)` | engine, after every tick (`createEngine({ addon })`) | the full `WorldSnapshot.overlay` list, given the encounter's own items, the instance, the world, the options and the unread hits on the player |
+| `consumePacket(view, packet)` | engine, for each input packet of a tick, before the encounter's `onPacket` | true drops the packet (still recorded, counted as applied) |
 | `fightSprites(id, options)` | `fightManifest` | sprite ids its items draw, loaded with the fight |
 | `startFight(options, seed)` | `startFight` in main.ts | per-fight state; `afterTick` may return a prayer click, made through the player's own path and recorded like one |
 | `drawHud` / `drawPanels` | `createInfoboxes` / ui frame | HUD drawing; `drawHud` returns the box it drew in the movable chat corner spot (`layout.overlays.chatCorner`) |

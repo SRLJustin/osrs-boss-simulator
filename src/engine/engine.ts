@@ -1829,8 +1829,10 @@ export const createEngine: CreateEngine = (opts = {}) => {
     packets.forEach((p, i) => {
       if (p.kind === 'walk' || p.kind === 'opnpc' || p.kind === 'cast') lastMove = i;
     });
+    const dropped = (p: InputPacket): boolean =>
+      !!run && addon?.consumePacket?.({ encounterId: run.encounter.info.id, instance: run.instance, world, options: startOptions }, p) === true;
     packets.forEach((p, i) => {
-      if (!player.dead && run?.instance.onPacket?.(p, ctx)) {
+      if (!player.dead && (dropped(p) || run?.instance.onPacket?.(p, ctx))) {
         applied.push(p);
         return;
       }

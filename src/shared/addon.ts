@@ -6,6 +6,7 @@ import type { ActorKey, Tile } from './types';
 import type { EncounterInfo, EncounterInstance, EncounterOptions } from './encounter';
 import type { HitSpec, World } from './engine';
 import type { Prayer } from './game';
+import type { InputPacket } from './input';
 import type { ActorView, OverlayItem, WorldSnapshot } from './scene';
 import type { MenuContext, MenuEntry } from './ui';
 import type { HudEnv } from '../ui/hud/env';
@@ -23,6 +24,14 @@ export interface AddonTickView {
   readonly items: readonly OverlayItem[];
   /** Hits queued on the player whose prayer has not been read yet, in queue order. */
   readonly unreadHits: readonly HitSpec[];
+}
+
+/** What the add-on sees of the running fight when an input packet arrives. */
+export interface AddonPacketView {
+  readonly encounterId: string;
+  readonly instance: EncounterInstance;
+  readonly world: World;
+  readonly options: EncounterOptions;
 }
 
 /** A prayer button click: turn `prayer` on, or off. */
@@ -73,6 +82,11 @@ export interface SimAddon {
   setupInfo?(info: EncounterInfo): EncounterInfo;
   /** The full overlay list after a tick (return `view.items` plus or minus what the add-on draws). */
   overlay?(view: AddonTickView): readonly OverlayItem[];
+  /**
+   * Each input packet of a fight tick, before the encounter's own onPacket: true drops it (it stays recorded and
+   * counts as applied, like a packet the encounter takes).
+   */
+  consumePacket?(view: AddonPacketView, packet: InputPacket): boolean;
   /** Sprite ids its overlay items draw in a fight of this encounter, loaded with the fight's assets. */
   fightSprites?(encounterId: string, options: EncounterOptions): readonly number[];
   /** A fight starts with these options and the fight's seed; null = nothing per tick. */

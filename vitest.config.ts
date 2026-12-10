@@ -10,5 +10,8 @@ export default defineConfig({
   test: {
     include: testGlobs(),
     environment: 'node',
+    // The on-disk transform cache keys a module by its own source, so an import.meta.glob result goes stale when a
+    // file it matches is added or removed.
+    fsModuleCache: false,
   },
 });

@@ -76,9 +76,11 @@ async function boot(): Promise<void> {
   const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
   const overlay = document.getElementById('overlay') as HTMLCanvasElement;
   const root = document.getElementById('ui') as HTMLElement;
-  const loading = createLoadingScreen(document.body);
   // Stage embed (docs/embed.md): only the ring, for a framing host page; no DOM, no fight assets at boot.
   const embed = parseEmbed(location.search, ENCOUNTERS.map((e) => e.info.id));
+  // Embed: no loading screen (no title, bar or note), only the page backdrop until the stage draws.
+  const loading = createLoadingScreen(document.body, !!embed);
+  if (embed) root.style.display = 'none';
   const onStage = embed?.bosses ? ENCOUNTERS.filter((e) => embed.bosses!.includes(e.info.id)) : ENCOUNTERS;
 
   const settings = createSettingsStore('sim.settings', addon);
@@ -342,8 +344,7 @@ async function boot(): Promise<void> {
   let front = indexOf(selectView.selected);
   // Under the top bar and every layer the ui opens later.
   root.prepend(selectView.el);
-  // Embed: every DOM control hidden (Menu, hero, side buttons, dock); keys, wheel and clicks do nothing.
-  if (embed) root.style.display = 'none';
+  // Embed: every DOM control is hidden from boot (root display none above); keys, wheel and clicks do nothing.
   ui.onSelectKey((k) => {
     if (embed) return;
     const t = performance.now();

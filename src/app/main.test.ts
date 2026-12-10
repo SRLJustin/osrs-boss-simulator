@@ -9,4 +9,11 @@ describe('boot wiring', () => {
     expect(built).toBeGreaterThan(0);
     expect(built).toBeLessThan(src.indexOf('createUi('));
   });
+
+  it('shows no loading screen and no ui in stage embed mode', () => {
+    expect(src).toContain('createLoadingScreen(document.body, !!embed)');
+    const hidden = src.indexOf("if (embed) root.style.display = 'none'");
+    expect(hidden).toBeGreaterThan(0);
+    expect(hidden).toBeLessThan(src.indexOf('await assets.require('));
+  });
 });

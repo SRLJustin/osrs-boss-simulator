@@ -17,6 +17,8 @@ glints, the fog and backdrop, and the front boss's showcase seqs, with no contro
   read nor written.
 
 ## What changes
+- No loading screen: no title, progress bar or note, only the page's black backdrop until the stage draws. A
+  failed load is logged to the console and `sim:ready` never comes, so a host keeps the frame hidden until it does.
 - Every DOM control is hidden (Menu, hero text and its buttons, previous / next, the portrait dock) and the
   dock portraits are never drawn. Clicks, the wheel and the keys do nothing.
 - The stage is the whole viewport. The camera is the usual one: one fit for every boss, no zoom change between

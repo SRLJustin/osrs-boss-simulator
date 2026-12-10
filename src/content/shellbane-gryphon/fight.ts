@@ -3,9 +3,9 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile } from '../../shared';
 import {
-  ATTACK_SPEED, BOSS_START, CORRODE_END, CORRODE_HIT, CORRODE_TICKS, DESPAWN_AFTER_DEATH, FIRST_ATTACK, KNOCKBACK, KNOCKBACK_ONE_IN,
-  MAX_HIT, MESSAGES, PLAYER_START, RANGED, RANGED_ONE_IN, SEQ, SIZE, SOUND, SPECIAL_EVERY, SPIT, SPIT_SOUND_RANGE, SPOT, TORTUGAN_SHIELD, WHIRL,
-  WHIRL_BURST, WHIRL_IDLE_AFTER, WHIRL_RADIUS, WHIRL_SEQ, WHIRL_SHAPE, WHIRL_TICK, bossSpawn, spitSplash, whirlLoc,
+  ATTACK_SPEED, BOSS_START, CORRODE_END, CORRODE_TICKS, DESPAWN_AFTER_DEATH, FIRST_ATTACK, KNOCKBACK, KNOCKBACK_ONE_IN,
+  MAX_HIT, MESSAGES, PLAYER_START, RANGED, RANGED_ONE_IN, SEQ, SIZE, SOUND, SPECIAL_EVERY, SPIT, SPIT_SOUND_RANGE, SPOT, STUN_SPOT, TORTUGAN_SHIELD,
+  WHIRL, WHIRL_BURST, WHIRL_IDLE_AFTER, WHIRL_RADIUS, WHIRL_SEQ, WHIRL_SHAPE, WHIRL_TICK, bossSpawn, corrodeDamage, spitSplash, whirlLoc,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -114,8 +114,10 @@ export function createFight(ctx: EncounterContext): GryphonInstance {
       c.message(MESSAGES.corrodeEnd);
       return;
     }
+    // Fixed by the ranged defence worn at each hit (every recorded hit 3 at one defence).
+    const dmg = corrodeDamage(c.playerBonuses().defence.ranged);
     c.queueHit({
-      source: ref(boss), target: PLAYER, style: 'typeless', minHit: CORRODE_HIT.min, maxHit: CORRODE_HIT.max,
+      source: ref(boss), target: PLAYER, style: 'typeless', minHit: dmg, maxHit: dmg,
       prayerTick: c.now, applyTick: c.now, accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Corrosion',
     });
     if (i === CORRODE_TICKS.length - 1) {
@@ -228,16 +230,18 @@ export function createFight(ctx: EncounterContext): GryphonInstance {
     at(s.burstAt, burst);
   }
 
-  /** Throw the player up to KNOCKBACK.throwTiles away from his centre, stopping at walls; up to 30 [W]. */
+  /** Throw the player up to KNOCKBACK.throwTiles away from his centre, stopping at walls; up to 30, no stun [W]. */
   function throwPlayer(c: EncounterContext) {
     const p = c.world.player.tile;
-    const dx = Math.sign(p.x - (boss.tile.x + 1.5)), dy = Math.sign(p.y - (boss.tile.y + 1.5));
+    // Straight out from the side he stands on (diagonal only from a corner).
+    const away = (v: number, lo: number) => (v < lo ? -1 : v > lo + SIZE - 1 ? 1 : 0);
+    const dx = away(p.x, boss.tile.x), dy = away(p.y, boss.tile.y);
     let at2 = p;
     for (let i = 0; i < KNOCKBACK.throwTiles; i++) {
       if (!c.world.collision.canStep({ ...at2, size: 1 }, dx, dy)) break;
       at2 = { ...at2, x: at2.x + dx, y: at2.y + dy };
     }
-    if (!sameTile(at2, p)) c.placePlayer(at2);
+    if (!sameTile(at2, p)) c.forceMovePlayer(at2, 0, KNOCKBACK.throwCycles, { lockUntil: c.now });
     c.queueHit({
       source: ref(boss), target: PLAYER, style: 'typeless', maxHit: MAX_HIT.knockback,
       prayerTick: c.now, applyTick: c.now, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Gryphon knockback',
@@ -251,6 +255,7 @@ export function createFight(ctx: EncounterContext): GryphonInstance {
       return;
     }
     s.stun = { until: c.now + KNOCKBACK.stunTicks, attacked: false };
+    c.spotAnim(ref(boss), STUN_SPOT.id, STUN_SPOT.height);
   }
 
   function pickSpecial(): AttackKind {
@@ -366,7 +371,7 @@ export function createFight(ctx: EncounterContext): GryphonInstance {
       const p = c.world.player.tile;
       const dx = Math.sign(boss.tile.x + 1.5 - p.x), dy = Math.sign(boss.tile.y + 1.5 - p.y);
       const to = { ...boss.tile, x: boss.tile.x + dx * KNOCKBACK.pushTiles, y: boss.tile.y + dy * KNOCKBACK.pushTiles };
-      if (c.world.collision.canStep({ ...boss.tile, size: SIZE }, dx, dy)) c.forceMoveNpc(boss, to, 0, 30);
+      if (c.world.collision.canStep({ ...boss.tile, size: SIZE }, dx, dy)) c.forceMoveNpc(boss, to, 0, KNOCKBACK.pushCycles);
       c.readyPlayerAttack();
       s.nextAttack = c.now + ATTACK_SPEED;
     },

@@ -93,14 +93,25 @@ export const RANGED = { start: 34, end: 60, startHeight: 390, endHeight: 124, sl
 export const SPIT = { launch: 2, land: 5, start: 0, end: 90, startHeight: 220, endHeight: 15, slope: 6, progress: 320 } as const;
 export const CORRODE_TICKS: readonly number[] = [0, 7, 13, 19, 25, 31];
 export const CORRODE_END = 32;
-/** 3..12 a hit [W]; every recorded one was 3 (heavy ranged defence, the wiki's ~125 bonus note). The defence scaling is UNVERIFIED. */
-export const CORRODE_HIT = { min: 3, max: 12 } as const;
+/** 3..12 a hit by ranged defence [W: ~125 ranged defence = 3]; every recorded one (24 of 24) was 3 in oathplate. */
+export const CORRODE_HIT = { min: 3, max: 12, floorAtDefence: 125 } as const;
+
+/**
+ * Corrosion hit for a worn ranged defence bonus: 12 at 0 or less, 3 from 125 up [W endpoints]. The straight line
+ * between them is UNVERIFIED (no recording below ~125).
+ */
+export function corrodeDamage(rangedDefence: number): number {
+  const d = Math.min(CORRODE_HIT.floorAtDefence, Math.max(0, rangedDefence));
+  return CORRODE_HIT.max - Math.floor(((CORRODE_HIT.max - CORRODE_HIT.min) * d) / CORRODE_HIT.floorAtDefence);
+}
 
 /**
  * Whirlwind [REC t90, t159, t312, t415, t714, t788; W Strategies]: seq + message on T, a whirlwind at the player's
  * tile on T + 2 and every 3 ticks after, five in all (one already there grows a strength instead); 6 ticks after
  * the last they all turn active [REC t326 -> t332]. Active ones hurt every tick the player stands on one [W]; 25
- * ticks (15 s) later they burst [W; no burst in the recording, every kill ended first].
+ * ticks (15 s) later they burst [W; no burst in the recording, every kill ended first]. The wiki video
+ * (File:Shellbane gryphon - strength 5 whirlwind.mp4) agrees: the burst about 15 s after the tornado stands up,
+ * 51 on a player one tile off a strength 5 one, the loc flattens and is gone within about a second.
  */
 export const WHIRL = { first: 2, every: 3, count: 5, activateAfter: 6, burstAfter: 25, maxStrength: 5 } as const;
 /** Loc idles re-sent after spawn (+3) and grow / activate (+2) [REC t92 -> t95 none, t98 -> t101, t317 -> t319, t332 -> t334]. */
@@ -122,11 +133,21 @@ export const KNOCKBACK_ONE_IN = { heavy: 20, light: 3 } as const;
 export const RANGED_ONE_IN = 8;
 
 /**
- * Knockback [W]: light players are thrown back and take up to 30; heavy ones stun him for 2 ticks, and an attack in
- * that window pushes him back a tile and readies their next attack, else he strikes anyway. Seq, throw distance,
- * landing tick and stun graphic UNVERIFIED (no knockback in the recording): melee seq, 2 tiles, the attack tick.
+ * Knockback [W]: light players are thrown back and take up to 30 and are not stunned; heavy ones stun him for 2
+ * ticks, and an attack in that window pushes him back a tile and readies their next attack, else he strikes anyway.
+ * No knockback in any recording; the wiki video (File:Shellbane gryphon - reverse knockback.mp4) shows the heavy
+ * case: a rear and lunge like the melee seq, circling stun birds over his head from the start, the one-tile shove
+ * about a tick after the player's click. UNVERIFIED: the throw distance (2 tiles) and slide length (1 tick), the
+ * throw landing on the attack tick.
  */
-export const KNOCKBACK = { stunTicks: 2, throwTiles: 2, pushTiles: 1 } as const;
+export const KNOCKBACK = { stunTicks: 2, throwTiles: 2, pushTiles: 1, throwCycles: 30, pushCycles: 30 } as const;
+
+/**
+ * Stun birds over his head [W video]: spotanim 80 (cache "stunned", the circling birds model 3070, 384-cycle seq;
+ * the video's birds last about 5 s). Id among the 3070 family and the height are UNVERIFIED (the head is ~390 up,
+ * the ranged projectile's start height).
+ */
+export const STUN_SPOT = { id: 80, height: 330 } as const;
 
 export const MESSAGES = {
   whirlwind: 'The gryphon aggressively flaps its wings...',

@@ -2,7 +2,7 @@
 // shellbaneGryphonEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { NPC_ID, REGION, SEQ, SOUND, SPOT, WHIRL_LOCS, WHIRL_SEQS } from './data';
+import { NPC_ID, REGION, SEQ, SOUND, SPOT, STUN_SPOT, WHIRL_LOCS, WHIRL_SEQS } from './data';
 import { createFight, HEAVY_OPTION, SHIELD_OPTION, SPECIALS_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -45,7 +45,7 @@ export const shellbaneGryphonEncounter: Encounter = {
     name: 'Shellbane Gryphon',
     subtitle: 'Great Conch cave',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Shellbane_gryphon',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC_ID,
     showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.spit, SEQ.whirlwind] },
     options: OPTIONS,
@@ -63,7 +63,7 @@ export const shellbaneGryphonEncounter: Encounter = {
   assets: () => ({
     npcs: [NPC_ID],
     seqs: [...Object.values(SEQ), ...WHIRL_SEQS],
-    spotAnims: Object.values(SPOT),
+    spotAnims: [...Object.values(SPOT), STUN_SPOT.id],
     locs: WHIRL_LOCS,
     sounds: Object.values(SOUND),
     regions: [REGION],

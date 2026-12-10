@@ -12,6 +12,15 @@ Sources:
   player out of his reach.
 - [W] the wiki, fetched 2026-12-10: `Shellbane_gryphon` (oldid 15387213), `Shellbane_gryphon/Strategies` (oldid
   15429021).
+- [WV] the wiki's two videos on the Strategies page, frames read 2026-12-11: `File:Shellbane gryphon - reverse
+  knockback.mp4` (7 s, a heavy player countering the knockback) and `File:Shellbane gryphon - strength 5
+  whirlwind.mp4` (32 s).
+
+How the recordings were searched (2026-12-11): the replay index (every indexed file, npc ids 14860 / 15010 and their
+neighbours) lists only the two transcripts above, and their file names are the only ones naming the gryphon or the
+quest. A full-text grep of every transcript under `replays/_transcripts/poh` for the npc lines (`gryphon_boss`,
+"Shellbane", ids 14860 / 15010) stopped at its 28-minute limit before finishing, so recordings missing from the
+index are not ruled out. Neither found transcript holds a knockback (no player exact move, no stun spotanim).
 - [CACHE] dumps of the default cache (npc, seq, loc defs, region 12682 collision).
 
 Code: `src/content/shellbane-gryphon/` (`data.ts` holds every number with its source).
@@ -29,6 +38,7 @@ Code: `src/content/shellbane-gryphon/` (`data.ts` holds every number with its so
 | Whirlwind seqs: spawn 12560, grow n -> n+1 12561 + n, inactive idle 12565 + n, to active 12570 + n, active idle 12575 + n, explosion 12580 + n | 12560..12585 | CACHE names, REC |
 | Sounds: 10762 each hit he takes, 10765 ranged impact (delay 60), 10775 a whirlwind forms, 3870 whirlwinds turn active, 10770 the spit lands (area sound on its tile, range 9) | | REC |
 | Tortugan shield (worn in the cape slot) | 31398 | REC appearance `wearpos=back` |
+| Stun birds over him (knockback, heavy player) | 80 | WV look; id of the birds model 3070 family UNVERIFIED |
 
 All the boss seqs share skeleton 2533 with the stand seq (CACHE), so the boss select showcase plays melee, ranged,
 spit and whirlwind.
@@ -75,11 +85,13 @@ venom. Max hit 22 (melee and ranged), 30 knockback.
 
 REC t54, t252, t499, t563, t637, t818: seq 12553 on T; projectile 3461 on T + 2 to the player's tile (start 0, end
 90, 220 -> 15 high, angle 6, progress 320); on T + 5 the splash (the eighth of a turn nearest the direction from
-the tile to the boss's centre, 5 of 5), the area sound 10770 on the tile (range 9, 6 of 6, dodged ones too) and the check, read before the player's move that tick (t823: stepped off on
-the landing tick, still hit). On the tile: "Your armour has started to corrode!", then six hits at +0, +7, +13,
-+19, +25, +31 and "Your armour stops corroding." at +32 (t568..t600, t504..t535, t642..t673). Every recorded
-corrosion hit was 3; the wiki gives 3..12 by ranged defence (~125 bonus = 3) and says unequipping everything
-clears it. Corrosion goes on after the boss dies (t579 death, hits to t599).
+the tile to the boss's centre, 5 of 5), the area sound 10770 on the tile (range 9, 6 of 6, dodged ones too) and the
+check, read before the player's move that tick (t823: stepped off on the landing tick, still hit). On the tile:
+"Your armour has started to corrode!", then six hits at +0, +7, +13, +19, +25, +31 and "Your armour stops
+corroding." at +32 (t568..t600, t504..t535, t642..t673). Every recorded corrosion hit was 3 (24 of 24, in an
+oathplate set); the wiki gives 3..12 by ranged defence (~125 bonus = 3) and says unequipping everything clears it.
+The sim takes each hit from the worn ranged defence at that hit: 12 at 0 or less, 3 from 125 up, a straight line
+between. Corrosion goes on after the boss dies (t579 death, hits to t599).
 
 ## 6. Whirlwinds
 
@@ -102,12 +114,24 @@ REC t90, t159, t312, t415, t714, t788; W Strategies:
 | 5 | 11-15 | 50-70 | entire cave |
 
 - When he despawns the whirlwinds go (REC t356, replaced by an invisible loc).
+- WV (strength 5): the player stood still for the forming, stepped a tile off, and took 51 when it burst about 15 s
+  after the tornado stood up; the loc flattened and was gone within about a second. That fits the table and the
+  25-tick burst; per-tick hits and lower strengths are still the wiki's numbers only.
+- Replay check (`replay.test.ts`, REC kill 2, t126..t184): the whirlwind on t159 forms on t161 / t164 / t167 on the
+  player's tile (strength 3), then t170 / t173 on the next tile (strength 2), both turn active on t179 with idles on
+  t181, gone with him on t184 - every loc id, tile and loc seq on the recorded tick.
 
-## 7. Knockback (wiki only)
+## 7. Knockback (wiki and the wiki video)
 
-Under 40 kg worn: he throws the player back for up to 30, unavoidable. 40 kg or more: he is stunned 2 ticks; an
-attack in that window knocks him back a tile and readies the player's next attack, else "The gryphon regains its
-focus and strikes!" and the knockback lands anyway. Heavy players see the other two specials far more often.
+Under 40 kg worn: he throws the player back for up to 30, unavoidable, and the player is not stunned (W: "can
+immediately resume attacking"). 40 kg or more: he is stunned 2 ticks; an attack in that window knocks him back a
+tile and readies the player's next attack, else "The gryphon regains its focus and strikes!" and the knockback lands
+anyway. Heavy players see the other two specials far more often.
+
+WV (heavy): he rears and lunges much like his melee seq, circling yellow stun birds appear over his head at once and
+stay about 5 s; the player's click lands about 0.6 s later and he slides back one tile on the next tick, then the
+player swings with no delay. The sim plays the melee seq and spotanim 80 (the cache's stun birds) over his head,
+throws a light player straight out from the side he stands on (diagonal from a corner) with a one-tick slide.
 
 ## 8. Death
 
@@ -116,15 +140,20 @@ ticks after that (REC, W) - the sim runs one kill.
 
 ## 9. UNVERIFIED
 
+Each line names what would settle it.
+
 - The special schedule (every 6..9 attacks, even whirlwind / spit split) and the 1 in 8 ranged share are fits to
-  10 kills, not known rules; the knockback share (heavy 1 in 20, light 1 in 3).
-- Knockback: seq (melee seq used), throw distance (2 tiles), landing tick (the attack tick), stun graphic (none
-  drawn), the push direction (away from the player, diagonal allowed).
+  10 kills, not known rules; the knockback share (heavy 1 in 20, light 1 in 3). More recorded kills, some light.
+- Knockback on a light player: throw distance (2 tiles), slide length (1 tick), landing on the attack tick. A
+  recording of a player under 40 kg. Heavy: the seq (the melee one, by eye from WV), spotanim id 80 among the cache's
+  stun birds and its height 330. A recording of a countered knockback.
 - Melee damage without the tortugan shield (the full 0..22 roll through Protect from Melee) and when the warning
-  shows (first melee).
-- Corrosion damage scaling with ranged defence (a flat 3..12 roll); no corrosion when nothing is worn on landing.
+  shows (first melee). A recording without the shield.
+- Corrosion: the straight line between the wiki's endpoints (12 at 0, 3 from 125 ranged defence); no corrosion when
+  nothing is worn on landing. A recording in light ranged defence.
 - Whirlwind hits: tick and burst damage read in the tick's first step; bursts of several whirlwinds stack; the
-  explosion seq and loc removal 2 ticks after; no second whirlwind special while one is up; capped = false.
+  explosion seq and loc removal 2 ticks after (WV: gone within about a second); no second whirlwind special while
+  one is up; capped = false. A recording standing in active whirlwinds and through a burst.
 - Blocked out of reach: no range limit on the ranged attack (recorded up to 5 tiles), the knockback turned into a
   ranged attack there; from under him he waits (never steps off).
 - Diagonal to him he walks (never recorded either way).
@@ -134,5 +163,5 @@ ticks after that (REC, W) - the sim runs one kill.
 
 - An item row for the tortugan shield (31398, cape slot): the `Tortugan shield` option stands in for it; the
   fight also reads a worn 31398 when it exists.
-- Worn equipment weight on the player state (or `ObjDef.weight`): the `Worn gear 40 kg+` option stands in for it.
-- A forced player move (the knockback throw is a teleport with `placePlayer`).
+- Worn equipment weight for content (the engine weighs items only for run energy): the `Worn gear 40 kg+` option
+  stands in for it.

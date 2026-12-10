@@ -8,7 +8,7 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
   ATTACK_SPEED, BOSS_START, CORRODE_END, CORRODE_TICKS, DESPAWN_AFTER_DEATH, FIRST_ATTACK, MAX_HIT, MESSAGES, NPC_ID, PLANE, PLAYER_START,
-  RANGED, ROOM, SEQ, SIZE, SOUND, SPIT, SPOT, WHIRL, WHIRL_TICK, spitSplash, whirlLoc,
+  RANGED, ROOM, SEQ, SIZE, SOUND, SPIT, SPOT, STUN_SPOT, WHIRL, WHIRL_TICK, corrodeDamage, spitSplash, whirlLoc,
 } from './data';
 import { createFight, type GryphonInstance } from './fight';
 import { shellbaneGryphonEncounter } from '.';
@@ -190,9 +190,18 @@ describe('Shellbane Gryphon: corrosive spit', () => {
     expect(spit.tick).toBe(FIRST_ATTACK);
     const hits = hitsBy(rs, 'Corrosion');
     expect(hits.map((h) => tickOf(rs, h) - spit.tick - SPIT.land)).toEqual([...CORRODE_TICKS]);
-    expect(hits.every((h) => h.damage >= 3 && h.damage <= 12)).toBe(true);
+    // A whip alone: no ranged defence, the top of the wiki's 3..12.
+    expect(hits.map((h) => h.damage)).toEqual(CORRODE_TICKS.map(() => 12));
     expect(r.s().corrodeFrom).toBe(-1);
     expect(CORRODE_END).toBe(32);
+  });
+
+  it('corrosion hits fall with ranged defence to 3 from ~125 up (wiki; 24 of 24 recorded hits 3)', () => {
+    expect(corrodeDamage(-20)).toBe(12);
+    expect(corrodeDamage(0)).toBe(12);
+    expect(corrodeDamage(62)).toBe(8);
+    expect(corrodeDamage(125)).toBe(3);
+    expect(corrodeDamage(260)).toBe(3);
   });
 
   it('a step off the tile before it lands dodges it', () => {
@@ -313,11 +322,26 @@ describe('Shellbane Gryphon: knockback (wiki)', () => {
     beside(r, from);
     runN(r, FIRST_ATTACK - 1);
     r.inst().practice!('knockback', r.ctx());
+    const moves: [Tile, number, number, number | undefined][] = [];
+    const real = r.ctx().forceMovePlayer.bind(r.ctx());
+    r.ctx().forceMovePlayer = (t, d, dur, o) => (moves.push([t, d, dur, o?.lockUntil]), real(t, d, dur, o));
     const rs = runN(r, 1);
-    expect(r.engine.world.player.tile.x).toBeLessThan(from.x);
+    expect(r.engine.world.player.tile).toEqual(T(from.x - 2, from.y));
+    // A slide over one tick, no stun after it (wiki: the player can attack again at once).
+    expect(moves).toEqual([[T(from.x - 2, from.y), 0, 30, FIRST_ATTACK]]);
     const h = hitsBy(rs, 'Gryphon knockback');
     expect(h.length).toBe(1);
     expect(h[0]!.damage).toBeLessThanOrEqual(MAX_HIT.knockback);
+  });
+
+  it('heavy: the stun birds play over his head as the knockback starts (wiki video)', () => {
+    const r = start({ specials: false });
+    beside(r);
+    runN(r, FIRST_ATTACK - 1);
+    r.inst().practice!('knockback', r.ctx());
+    runN(r, 1);
+    const me = r.engine.snapshot().actors.find((a) => a.kind === 'npc' && a.npcId === NPC_ID)!;
+    expect(me.spotAnims.map((x) => [x.spotAnimId, x.height])).toContainEqual([STUN_SPOT.id, STUN_SPOT.height]);
   });
 
   it('heavy: an attack inside the 2-tick stun shoves him back and nothing hits; no attack and he strikes anyway', () => {
@@ -369,6 +393,11 @@ describe('Shellbane Gryphon: death and assets', () => {
     const rs = runN(r, 80, undefined, false);
     expect(rs.at(-1)!.status).toBe('lost');
     expect(r.engine.world.player.dead).toBe(true);
+  });
+
+  it('is listed as finished', () => {
+    expect(shellbaneGryphonEncounter.info.tags).toContain('Available');
+    expect(shellbaneGryphonEncounter.info.tags).not.toContain('Unfinished');
   });
 
   it('the manifest holds every npc, seq, spotanim, loc and encounter sound a fight emits', () => {

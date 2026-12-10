@@ -2,7 +2,7 @@
 
 import type { ActorRef, Area, CombatStyle, EncounterContext, EncounterInstance, NpcController, NpcState, Tile } from '../../shared';
 import {
-  ATTACK_RANGE, ATTACK_SPEED, DESPAWN_AFTER_DEATH, FIRST_ATTACK, HEAL_AMOUNT, HEAL_EVERY, HEAL_SPOT_HEIGHT, HEALER_BOXES,
+  ATTACK_RANGE, ATTACK_SPEED, DESPAWN_AFTER_DEATH, FIRST_ATTACK, HEAL_AMOUNT, HEAL_EVERY, HEAL_SPOT_HEIGHT, HEALER_BOXES, HEALER_HEAL_SPOT_HEIGHT,
   HEALER_COUNT, HEALER_DESPAWN_AFTER_DEATH, HEALER_FIRST_ATTACK, HEALER_GIVE_UP, HEALER_HP, HEALER_MAX_HIT, HEALER_SEQ, HEALERS_DESPAWN_AFTER_JAD,
   LAUNCH_HEIGHT, MAGIC_PROJECTILES, MAX_HIT, MELEE_SPEED, PLAYER_START, PROJ, RANGED_HIT, RANGED_IMPACT_DELAY, READ_OFFSET,
   SEQ, SMASH_HEIGHT, SOUND, SPAWNS, SPOT, healerSpawn, jadSpawn, magicHitDelay,
@@ -249,6 +249,7 @@ export function createFight(ctx: EncounterContext): JadInstance {
           hs.reached = true;
           if (c.now >= hs.nextAttack) {
             c.playSeq(refOf(n), HEALER_SEQ.attack);
+            c.sound(SOUND.healerAttack);
             c.queueHit({
               source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: HEALER_MAX_HIT,
               prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Yt-HurKot melee',
@@ -265,7 +266,8 @@ export function createFight(ctx: EncounterContext): JadInstance {
           const o = hurtHealerNear(n, c);
           if (o) {
             if (!attacked) c.playSeq(refOf(n), HEALER_SEQ.heal);
-            c.spotAnim(refOf(o), SPOT.heal, HEAL_SPOT_HEIGHT);
+            c.spotAnim(refOf(o), SPOT.heal, HEALER_HEAL_SPOT_HEIGHT);
+            c.sound(SOUND.healerHeal);
             c.heal(o, HEAL_AMOUNT, true);
             hs.nextHeal = c.now + HEAL_EVERY;
           }
@@ -283,6 +285,7 @@ export function createFight(ctx: EncounterContext): JadInstance {
       }
     },
     onHit(n, _dmg, _before, c, source) {
+      if (source.kind === 'player') c.sound(SOUND.healerHurt);
       if (!hs.fighting && source.kind === 'player') {
         hs.fighting = true;
         c.face(n, source);

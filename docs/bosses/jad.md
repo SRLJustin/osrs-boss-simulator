@@ -129,7 +129,9 @@ Scoring (lone attacks, exactly one splat on the player at the hit tick;
 - A held protection prayer blocks the whole hit: prayed-throughout 22 FC ranged, 24 FC magic, 141 + 88
   10623 attacks, all 0. No partial damage through prayer.
 - Melee: splat on `T`, so the prayer must be on in tick `T` (551 t9165/t9169: on -> 0, 0; 15 unprayed
-  melee hit 1-72). Too few prayed samples for anything finer.
+  melee hit 1-72; 3276 t18883: seq 2655 + synth 408 and a 70 on the player the same tick, Protect from Magic
+  up; `replays/_transcripts/poh/bosses_OSRS-SixJads.txt` 10623: 10 of 10 melee splats on `T`, the next attack
+  `T+4` 10 of 10). Too few prayed samples for anything finer. [WIKI TzTok-Jad: stab, "instant", "every 4 ticks"].
 - Older notes said "IMPACT or the tick before" for ranged (engine.md section 6, margin 11.2):
   that was FC-only data; this table replaces it. The recorded CAST means the anim tick, not `T+3`.
 
@@ -205,6 +207,12 @@ Scoring (lone attacks, exactly one splat on the player at the hit tick;
   off Jad from range is the standard Inferno play; the long walk itself is not measured, UNVERIFIED).
 - Anims: ready 2636, walk 2634, heal 2639, attack 2637, block 2635, death 2638; despawn 4 ticks after the
   death anim (83: 4 of 4).
+- Heals on a Yt-HurKot (itself or a neighbour, diagonal included: 3276 t18886 (2400,5083) -> (2401,5084),
+  t25157 (2391,5068) -> (2390,5067)) put 444 on it at **height 64** with a +5 heal splat and **synth 167** the
+  same tick (7 of 7 in 3276); heals on Jad have 444 at height 256 and no sound (11 of 11, every one from a
+  cardinal edge tile; whether a diagonal corner tile heals Jad is not seen, UNVERIFIED).
+- Sounds [REC 3276, both Jads]: synth 608 with every healer attack seq 2637 (31 of 31), synth 610 on every
+  splat the player puts on a healer (26 of 26).
 
 ## 7. Movement
 
@@ -355,8 +363,10 @@ ON HIT LANDING ON JAD (dmg >= 0):
 HEALER (per Yt-HurKot):
   state HEAL: walk 1 tile/tick toward Jad (naive diagonal-first) until touching his footprint;
               every 4 ticks seq 2639, Jad spot 444, Jad hp += 5 (FC) or 15..24 (Inferno), capped at max
-  on first hit taken: face attacker; state FIGHT; first seq 2637 two ticks later, then every 4 ticks
-              (FC: its heal cycle goes on, +5 splat to the most hurt touching Yt-HurKot or itself, never Jad);
+  each player splat on it: synth 610
+  on first hit taken: face attacker; state FIGHT; first seq 2637 (+ synth 608) two ticks later, then every 4 ticks
+              (FC: its heal cycle goes on, +5 splat, 444 h64 and synth 167 on the most hurt touching
+              Yt-HurKot or itself, never Jad);
               4 ticks out of melee reach of the player: state HEAL
   FC: Jad back at full hp: the next hit under 150 brings the dead ones back, up to 4 (wiki, never recorded)
   on death: seq 2638, despawn 4 ticks later

@@ -46,10 +46,16 @@ export const SPOT = {
 } as const;
 /** Spot 444 height on Jad [REC 1468 of 1516 spot 444 at h=256]. */
 export const HEAL_SPOT_HEIGHT = 256;
+/** Spot 444 height on a Yt-HurKot healed by itself or a neighbour (jad.md 6.3: 7 of 7 in 3276). */
+export const HEALER_HEAL_SPOT_HEIGHT = 64;
 
-/** Synth sounds (jad.md 2). 163 also plays on magic, delayed to the head projectile's end (2 + 8d; recorded 31/31). 410 = Jad hurt, on every splat
- * from the player (block seq 2653 ticks, and with 409 on the death tick). */
-export const SOUND = { magicCast: 159, magicLaunch: 162, rangedLand: 163, melee: 408, death: 409, hurt: 410 } as const;
+/** Synth sounds (jad.md 2, 6.3). 163 also plays on magic, delayed to the head projectile's end (2 + 8d; recorded 31/31). 410 = Jad hurt, on every splat
+ * from the player (block seq 2653 ticks, and with 409 on the death tick). Yt-HurKot: 608 with each attack (31/31), 610 on each
+ * splat from the player (26/26), 167 with each heal on a Yt-HurKot (7/7; none on a heal of Jad). */
+export const SOUND = {
+  magicCast: 159, magicLaunch: 162, rangedLand: 163, melee: 408, death: 409, hurt: 410,
+  healerAttack: 608, healerHurt: 610, healerHeal: 167,
+} as const;
 
 /** Magic projectiles: id, start cycle, end cycle = endBase + 8 * d (jad.md 2). Packet units. */
 export const MAGIC_PROJECTILES: readonly { readonly id: number; readonly start: number; readonly endBase: number }[] = [

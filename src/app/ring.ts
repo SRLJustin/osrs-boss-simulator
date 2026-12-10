@@ -63,7 +63,6 @@ export interface RingLayout {
 }
 
 const TAU = 2 * Math.PI;
-const wrapPi = (a: number): number => a - TAU * Math.round(a / TAU);
 /** Outward unit vector (x east, y north) at a ring angle: the facing of a boss standing there. */
 const outward = (a: number): [number, number] => [-Math.sin(a), -Math.cos(a)];
 
@@ -141,13 +140,29 @@ export function cameraYaw(l: RingLayout, u: number): number {
   return yawAt(ringPoint(l, u).angle);
 }
 
-/** Slots within `maxAngle` (radians) of the ring angle at u: the front arc, the only ones drawn. */
-export function visibleSlots(l: RingLayout, u: number, maxAngle: number, out: number[] = []): number[] {
+/** Neighbours drawn each side of the front boss; the next one out is fully transparent, the rest not drawn. */
+export const RING_REACH = 3;
+
+/** Ring distance (slots) from u to slot i, the short way round. */
+export function slotDistance(i: number, u: number, n: number): number {
+  const d = (((i - u) % n) + n) % n;
+  return Math.min(d, n - d);
+}
+
+/** Opacity of a slot at ring distance d: 1 at the front, linear to 0 at RING_REACH + 1. */
+export const slotOpacity = (d: number): number => Math.max(0, 1 - d / (RING_REACH + 1));
+
+/**
+ * The slots drawn at u, the only ones put in the frame (mirror images too): those with opacity above 0, i.e. within
+ * RING_REACH + 1 slots of u. `out` is filled in place (index, opacity), nearest first.
+ */
+export function drawnSlots(n: number, u: number, out: { index: number; opacity: number }[] = []): { index: number; opacity: number }[] {
   out.length = 0;
-  const a = ringPoint(l, u).angle;
-  l.slots.forEach((s, i) => {
-    if (Math.abs(wrapPi(s.angle - a)) <= maxAngle) out.push(i);
-  });
+  for (let i = 0; i < n; i++) {
+    const o = slotOpacity(slotDistance(i, u, n));
+    if (o > 0) out.push({ index: i, opacity: o });
+  }
+  out.sort((a, b) => b.opacity - a.opacity);
   return out;
 }
 
@@ -248,11 +263,11 @@ export function createRingTurn(n: number, start = 0, now = 0, fadeIn = false): R
 /** The lens on the ring: one zoom (clientscript value) for every boss; the fit moves the camera instead. */
 export const RING_ZOOM = 520;
 /** Share of the stage's limiting side the front boss's cylinder fills. */
-export const RING_FILL = 0.4;
+export const RING_FILL = 0.5;
 /** Least share of its stand-only screen size a boss keeps when its showcase seqs widen the fit. */
 export const SWING_MIN_SCALE = 0.75;
 /** Camera distance range (eye to focus), units: wide enough that every boss reaches RING_FILL (ring.test.ts). */
-export const RING_DISTANCE = { min: 1200, max: 14000 } as const;
+export const RING_DISTANCE = { min: 800, max: 14000 } as const;
 
 /**
  * Pitch per boss from its stand cylinder's shape (top / radius): `tall` and over from `low` (a view from low down),

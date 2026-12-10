@@ -6,7 +6,7 @@
 import {
   DEFAULT_CACHE_ID, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, fightOptions, startOptions, trackDevicePixels,
   type CollisionMap, type CombatEvent, type Encounter, type EncounterInfo, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
-  type AddonFight, type RenderOptions, type RunSummary, type Settings, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
+  type ActorKey, type AddonFight, type RenderOptions, type RunSummary, type Settings, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
 } from '../shared';
 // The build's add-on, or null (docs/addons.md): the one place it is imported; everything else gets it passed in.
 import addon from 'sim:addon';
@@ -25,7 +25,7 @@ import {
   type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
 } from './lobby';
 import {
-  RING_ZOOM, blendView, cameraYaw, createRingTurn, groupStep, ringFocus, ringView, slotOf, visibleSlots, type RingView,
+  RING_ZOOM, blendView, cameraYaw, createRingTurn, groupStep, drawnSlots, ringFocus, ringView, slotOf, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
 import { ORBIT_DISTANCE } from '../render/camera';
@@ -48,17 +48,17 @@ const SUMMARY_DELAY = 3;
 /** Fight camera zoom (clientscript value, fov 300) and pitch (JAU14): zoomed out, looking down across the arena (our choice). */
 const FIGHT_ZOOM = 315;
 const FIGHT_PITCH = 2200;
-/** Boss select: bosses drawn within this ring angle of the front (radians); past it they are off screen or dark. */
-const RING_ARC = 1.25;
 /** Boss select pointer: a press that moves less than this (CSS px) within CLICK_MS is a click; wheel steps at most every WHEEL_MS. */
 const CLICK_PX = 6;
 const CLICK_MS = 450;
 const WHEEL_MS = 90;
 /** Time constant (s) of the camera easing to a new fit. Own value. */
 const CAM_TAU = 0.2;
-/** Dock portraits: side in px and the share of it the boss fills, drawn once at boot. Own values. */
+/** Dock portraits: side in px and the share of it the drawn model's screen box fills, drawn once at boot. Own values. */
 const PORTRAIT = 192;
-const PORTRAIT_FILL = 0.62;
+const PORTRAIT_FILL = 0.8;
+/** A boss drawn as a lobby loc keeps the cylinder fit (no hull to measure): this share of the card, by eye. */
+const PORTRAIT_LOC_FILL = 1.2;
 
 function renderOptions(s: Settings): RenderOptions {
   const g = s.graphics;
@@ -363,8 +363,20 @@ async function boot(): Promise<void> {
       turn.step(e.dy ?? 0, e.t);
     }
   });
-  /** Models drawn this frame (the front arc of the ring), and each lobby loc's model by its tile. */
+  /**
+   * Models drawn this frame (drawnSlots: the front boss and RING_REACH neighbours each side) and their opacity, and
+   * each lobby loc's model by its tile. Nothing else on the ring is drawn, so nothing far off shows as a dark shape.
+   */
   let shown: number[] = [];
+  const drawn: { index: number; opacity: number }[] = [];
+  const opacityOf = new Float64Array(n);
+  const setDrawn = (list: readonly { index: number; opacity: number }[]): void => {
+    opacityOf.fill(0);
+    for (const d of list) opacityOf[d.index] = d.opacity;
+    shown = list.map((d) => d.index);
+  };
+  /** Whole-model transparency (0..255) of a drawn model: its fade along the ring. */
+  const fadeOf = (i: number): number => Math.round((1 - (opacityOf[i] ?? 0)) * 255);
   const locOwner = new Map<string, number>();
   const ringSnapshot = (s: WorldSnapshot): WorldSnapshot => {
     if (locOwner.size === 0) {
@@ -373,12 +385,22 @@ async function boot(): Promise<void> {
         if (i >= 0) locOwner.set(`${l.tile.x},${l.tile.y}`, i);
       }
     }
-    return {
-      ...s,
+    const actors: WorldSnapshot['actors'][number][] = [];
+    for (const a of s.actors) {
       // The engine's player is never drawn; npc index = model index.
-      actors: s.actors.filter((a) => a.kind === 'npc' && shown.includes(Number(a.key.slice(1)))),
-      locs: (s.locs ?? []).filter((l) => shown.includes(locOwner.get(`${l.tile.x},${l.tile.y}`) ?? -1)),
-    };
+      const i = a.kind === 'npc' ? Number(a.key.slice(1)) : -1;
+      if (i < 0 || !(opacityOf[i]! > 0)) continue;
+      const t = fadeOf(i);
+      actors.push(t > 0 ? { ...a, transparency: { from: t, to: t, startCycle: 0, endCycle: 0 } } : a);
+    }
+    const locs: NonNullable<WorldSnapshot['locs']>[number][] = [];
+    for (const l of s.locs ?? []) {
+      const i = locOwner.get(`${l.tile.x},${l.tile.y}`) ?? -1;
+      if (i < 0 || !(opacityOf[i]! > 0)) continue;
+      const t = fadeOf(i);
+      locs.push(t > 0 ? { ...l, transparency: t } : l);
+    }
+    return { ...s, actors, locs };
   };
   let stage: Rect = { x: 0, y: 0, w: 1, h: 1 };
   // The camera's fit as drawn, eased toward the blend (a boss's seqs loading refits it): snapped on entering.
@@ -416,7 +438,7 @@ async function boot(): Promise<void> {
     }
     renderer.stageFocus = front;
     renderer.stageFade = turn.opacity;
-    visibleSlots(ring, turn.u, RING_ARC, shown);
+    setDrawn(drawnSlots(n, turn.u, drawn));
     const dt = Math.max(0, now - lastFrame) / 1000;
     lastFrame = now;
     const k = camSnap ? 1 : 1 - Math.exp(-dt / CAM_TAU);
@@ -434,7 +456,7 @@ async function boot(): Promise<void> {
   };
   /**
    * Each boss once through the renderer at PORTRAIT px for its dock card: the stage scene (floor, mirror image,
-   * fog) with only that boss drawn, seen from its front and fitted to PORTRAIT_FILL, copied off the canvas in the
+   * fog) with only that boss drawn, seen from its front, its model fitted to PORTRAIT_FILL, copied off the canvas in the
    * same task (the drawing buffer is still valid) while the loading screen covers it. Run after startLobby.
    */
   async function drawPortraits(): Promise<void> {
@@ -447,16 +469,38 @@ async function boot(): Promise<void> {
     for (const [i, m] of lobbyModels.entries()) {
       loading.progress('Drawing boss portraits', { done: i, total: n, bytes: 0 });
       await new Promise((r) => setTimeout(r, 0));
-      shown = [i];
+      setDrawn([{ index: i, opacity: 1 }]);
       renderer.stageFocus = i;
-      const v = ringView(m.extent, m.extent, m.pitch, box, PORTRAIT, PORTRAIT, PORTRAIT_FILL, { min: 0, max: Infinity });
+      const v = ringView(m.extent, m.extent, m.pitch, box, PORTRAIT, PORTRAIT, m.info.lobbyLocId === undefined ? PORTRAIT_FILL : PORTRAIT_LOC_FILL, { min: 0, max: Infinity });
       c.distance = v.distance;
       c.zoomBy(RING_ZOOM - c.zoom);
       c.rotate(cameraYaw(ring, i) - c.yaw, v.pitch - c.pitch);
-      c.setShift(v.shiftX, v.shiftY);
-      // Far apart in time, so the backdrop's ease lands on this boss at once.
-      now += 10000;
-      renderer.render({ snapshot: ringSnapshot(snap), now, cycle: snap.cycleBase, alpha: 0, focus: ringFocus(ring, i) });
+      let sx = v.shiftX, sy = v.shiftY;
+      c.setShift(sx, sy);
+      const draw = (): void => {
+        // Far apart in time, so the backdrop's ease lands on this boss at once.
+        now += 10000;
+        renderer.render({ snapshot: ringSnapshot(snap), now, cycle: snap.cycleBase, alpha: 0, focus: ringFocus(ring, i) });
+      };
+      // The cylinder is loose round most models: refit on the drawn model's own screen box (its hull) until it
+      // fills PORTRAIT_FILL of the card, centred.
+      const key = `n${i}` as ActorKey;
+      renderer.actorHull(key);
+      draw();
+      // A boss drawn as a lobby loc (the Great Olm) has only an invisible pick box for a hull: it keeps the cylinder fit.
+      for (let pass = 0; pass < 3 && m.info.lobbyLocId === undefined; pass++) {
+        const hull = renderer.actorHull(key);
+        if (!hull || hull.length < 3) break;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const p of hull) (x0 = Math.min(x0, p.x)), (y0 = Math.min(y0, p.y)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y));
+        const size = Math.max(x1 - x0, y1 - y0);
+        if (!(size > 2)) break;
+        c.distance *= size / (PORTRAIT_FILL * PORTRAIT);
+        sx += PORTRAIT / 2 - (x0 + x1) / 2;
+        sy += PORTRAIT / 2 - (y0 + y1) / 2;
+        c.setShift(sx, sy);
+        draw();
+      }
       const img = document.createElement('canvas');
       img.width = img.height = PORTRAIT;
       img.getContext('2d')?.drawImage(gameCanvas, 0, 0, gameCanvas.width, gameCanvas.height, 0, 0, PORTRAIT, PORTRAIT);

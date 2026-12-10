@@ -39,12 +39,14 @@ code).
   it, so far neighbours sink into it. The backdrop is near black with a very slow large-scale fog gradient and a
   broad soft wash of light from above. Nothing circular, no glyphs, no particles. Everything past the front boss
   also fades into the dark with distance. Drawn by the renderer's fx stage (`src/render/fx.ts`, shader
-  `src/render/shaders/fx.ts`, mirror pass `uReflect` in `src/render/shaders/main.ts`); only the bosses within
-  about 70 degrees of the front are drawn, mirror images included.
+  `src/render/shaders/fx.ts`, mirror pass `uReflect` in `src/render/shaders/main.ts`). Only the front boss and
+  three neighbours each side are drawn (`drawnSlots` in `src/app/ring.ts`), faded by true transparency along the
+  ring to nothing at the fourth; nothing farther round is drawn, mirror images included, so nothing shows as a
+  dark shape.
 - The camera sits outside the ring looking in at the front boss, so every boss is seen from its front (never its
   back): the view stays within 35 degrees of the front boss's facing. Each boss has its own fit: a pitch from its
   shape (tall narrow bosses from lower down, wide flat ones from higher up; an encounter may set its own) and the
-  camera distance at which its cylinder fills 40% of the stage, centred by a lens shift, with dark space round it
+  camera distance at which its cylinder fills half the stage, centred by a lens shift, with dark space round it
   and its neighbours in view. The fit covers its stand pose and showcase seqs but never shrinks it below 75% of
   its stand-only size. While the ring turns the camera blends between the two bosses either side.
 - Turning: nothing drags the ring. The wheel turns one boss per notch, Left / Right and the two always-visible
@@ -60,8 +62,8 @@ code).
   then `Set up fight` (the setup modal, after the variant chooser for a boss with phases; also Enter) and
   `Quick start` (starts at once with the last setup, as the Encounters dialog's `Enter`).
 - Dock along the bottom: a square portrait card per boss (each drawn once at boot behind the loading screen, on
-  the same floor with its mirror image and a little fog), grouped under the group names in `LOBBY_GROUPS` order;
-  the name is the card's tooltip. It fits with no scrolling at 1280x720, 1600x900 and 1920x1080 and wraps onto
+  the same floor with its mirror image and a little fog, the model's own screen box fitted to 80% of the card),
+  grouped under the group names in `LOBBY_GROUPS` order; the name is the card's tooltip. It fits with no scrolling at 1280x720, 1600x900 and 1920x1080 and wraps onto
   more rows at 1000 wide. The front boss's card is outlined; the dock and the ring stay in step both ways.
   Resting the pointer on a card for 100 ms turns the ring to that boss (sweeping across turns nothing on the
   way; a far one fades through); clicking a card opens its `Set up fight`.

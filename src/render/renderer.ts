@@ -608,7 +608,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
         const [x, z] = locCentre(l.tile.x, l.tile.y, l.shape, l.rotation, def.sizeX, def.sizeY, bx, by);
         const pose = posed(m, l.seq, l.seq ? -1 : def.anim, frame.cycle, false, false, l.rotation);
-        const at: Placement = { x, y: groundAt(x, z, l.tile.plane), z, orientation: l.orientation ?? 0, pitch: 0, scaleXZ: 128, scaleY: 128, tint: null, textureColor, textureLayer };
+        const at: Placement = { x, y: groundAt(x, z, l.tile.plane), z, orientation: l.orientation ?? 0, pitch: 0, scaleXZ: 128, scaleY: 128, tint: null, textureColor, textureLayer, transparency: l.transparency ?? 0 };
         emitter.emit(m, pose, at, view, opaque, alpha, null, -1);
       }
 
@@ -827,13 +827,22 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     // Boss select: the opaque models mirrored under the ground (only what the frame streams: the bosses in view),
     // then the glass floor over them. Every eye ray meets the floor before anything under it and after anything
     // over it, so the depth test sorts mirror images, floor and the bosses themselves with no extra buffer.
-    if (lobby && dynOpaque > 0) {
+    if (lobby && dynOpaque + alpha.count > 0) {
       const [tr, tg, tb] = REFLECTION.tint;
       gl.uniform4f(uReflect, tr, tg, tb, REFLECTION.gain);
       // Mirroring reverses the winding.
       gl.frontFace(gl.CW);
       dynVao.bind();
-      gl.drawArrays(gl.TRIANGLES, 0, dynOpaque);
+      if (dynOpaque > 0) gl.drawArrays(gl.TRIANGLES, 0, dynOpaque);
+      // The ring's faded neighbours are in the alpha stream: their mirror images fade with them.
+      if (alpha.count > 0) {
+        gl.enable(gl.BLEND);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+        gl.depthMask(false);
+        gl.drawArrays(gl.TRIANGLES, dynOpaque, alpha.count);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
       gl.frontFace(gl.CCW);
       gl.uniform4f(uReflect, 0, 0, 0, 0);
     }

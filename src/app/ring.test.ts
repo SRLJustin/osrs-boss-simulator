@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { JAU14, type NpcDef } from '../shared';
 import { ENCOUNTERS } from '../content';
-import { PITCH_MAX, PITCH_MIN } from '../render/camera';
+import { OrbitCamera, PITCH_MAX, PITCH_MIN, projectPoint } from '../render/camera';
 import { dockLayout, estimateLabel, stageLayout } from '../ui/screens/bossSelectLayout';
 import { LOBBY_BASE, LOBBY_ORDER, LOBBY_SIZE, RING_CENTRE, selectGroups, showcaseModels, type LobbyExtent } from './lobby';
 import { EXTENT, SIZE } from './lobbyExtents.fixture';
 import {
   RING, RING_DISTANCE, RING_FILL, SWING_MIN_SCALE, blendView, cameraYaw, createRingTurn, cylinderBox, fitDistance, groupStep,
-  ringFocus, ringLayout, ringPitch, ringPoint, ringView, slotOf, visibleSlots, yawAt, type RingView,
+  RING_REACH, RING_ZOOM, drawnSlots, ringFocus, ringLayout, ringPitch, ringPoint, ringView, slotDistance, slotOf, slotOpacity, yawAt, type RingView,
 } from './ring';
 
 const def = (size: number): NpcDef => ({ size, standSeq: 1, walkSeq: -1, name: 'n', combatLevel: 1 }) as unknown as NpcDef;
@@ -108,16 +108,60 @@ describe('ring layout', () => {
     expect(groupStep(ring, g.at(-1)! + 2, 1)).toBe(0);
   });
 
-  it('draws only the front arc of the ring', () => {
+  it('draws the front boss and RING_REACH neighbours each side, fading to nothing at the next one, wrapping round', () => {
     const n = ring.slots.length;
-    for (const u of [0, 5.5, 17, n - 1]) {
-      const v = visibleSlots(ring, u, 1.25);
-      expect(v).toContain(slotOf(u, n));
-      expect(v.length).toBeLessThan(n / 2);
-      // The slot across the ring is never drawn.
-      const across = ring.slots.findIndex((s) => Math.abs(Math.abs(((s.angle - ringPoint(ring, u).angle) % TAU + TAU) % TAU - Math.PI)) < 0.25);
-      if (across >= 0) expect(v).not.toContain(across);
+    expect(RING_REACH).toBe(3);
+    const at = drawnSlots(n, 0);
+    expect(at.map((d) => d.index).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, n - 3, n - 2, n - 1]);
+    expect(at[0]).toEqual({ index: 0, opacity: 1 });
+    for (const k of [1, 2, 3]) {
+      const o = at.find((d) => d.index === k)!.opacity;
+      expect(at.find((d) => d.index === n - k)!.opacity).toBe(o);
+      expect(o).toBeCloseTo(1 - k / 4, 9);
     }
+    expect(slotOpacity(RING_REACH + 1)).toBe(0);
+    // Mid-turn: the slot entering at the far end is barely there, nothing at distance 4 or more.
+    for (const u of [0.5, 5.25, 17.9, n - 0.3, -2.6]) {
+      for (const d of drawnSlots(n, u)) {
+        expect(slotDistance(d.index, u, n)).toBeLessThan(RING_REACH + 1);
+        expect(d.opacity).toBeGreaterThan(0);
+      }
+      expect(drawnSlots(n, u).length).toBeLessThanOrEqual(2 * RING_REACH + 2);
+    }
+  });
+
+  it('never draws a boss from the far side of the ring, whatever lands in the view (smallest and largest boss, every size)', () => {
+    const n = ring.slots.length;
+    const byRadius = [...models.keys()].sort((a, b) => models[a]!.extent.radius - models[b]!.extent.radius);
+    let farInView = 0;
+    for (const i of [byRadius[0]!, byRadius.at(-1)!]) {
+      const m = models[i]!;
+      const drawn = new Set(drawnSlots(n, i).map((d) => d.index));
+      for (const [w, h] of SIZES) {
+        const v = ringView(m.extent, m.extent, m.pitch, stageAt(w, h), w, h);
+        const cam = new OrbitCamera();
+        Object.assign(cam, { pitch: v.pitch, zoom: RING_ZOOM, distance: v.distance, yaw: cameraYaw(ring, i) });
+        cam.setShift(v.shiftX, v.shiftY);
+        const f = ringFocus(ring, i);
+        cam.setFocus({ x: (f.x - LOBBY_BASE.x) * 128, y: -50, z: (f.y - LOBBY_BASE.y) * 128 });
+        const view = cam.view(w, h);
+        const onScreen = (j: number): boolean => {
+          const s = ring.slots[j]!, x = (s.cx - LOBBY_BASE.x) * 128, z = (s.cy - LOBBY_BASE.y) * 128;
+          return [0, -models[j]!.extent.top].some((y) => {
+            const p = projectPoint(view, x, y, z);
+            return !!p && p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h;
+          });
+        };
+        expect(onScreen(i), `${m.info.id} ${w}x${h}`).toBe(true);
+        for (let j = 0; j < n; j++) {
+          if (slotDistance(j, i, n) <= RING_REACH) continue;
+          expect(drawn.has(j), `${models[j]!.info.id} behind ${m.info.id} at ${w}x${h}`).toBe(false);
+          if (onScreen(j)) farInView++;
+        }
+      }
+    }
+    // The pulled-back camera does see the far side, which is why it must never be drawn.
+    expect(farInView).toBeGreaterThan(0);
   });
 });
 
@@ -258,8 +302,8 @@ describe('ring camera', () => {
     expect(new Set(models.map((m) => m.pitch)).size).toBeGreaterThanOrEqual(3);
   });
 
-  it('fits every registered boss to 40% of the stage, centred, at every window size, clear of the distance limits', () => {
-    expect(RING_FILL).toBe(0.4);
+  it('fits every registered boss to half the stage, centred, at every window size, clear of the distance limits', () => {
+    expect(RING_FILL).toBe(0.5);
     for (const [w, h] of SIZES) {
       const stage = stageAt(w, h);
       const distances = new Set<number>();

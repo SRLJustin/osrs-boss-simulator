@@ -96,7 +96,7 @@ export function emitFogSheets(side: number, w: FxWriter): void {
  * The dark past the front boss: linear fog by ground distance from its axis, from its radius (so the front boss
  * is never touched) over `depth` units, toward the backdrop's base colour. Own value.
  */
-export const STAGE_FOG = { depth: 2200 } as const;
+export const STAGE_FOG = { depth: 5000 } as const;
 
 /** The backdrop's mean colour for a tint (the fx shader's `haze`: base plus a little fog), into `out`. */
 export function stageFogColor(r: number, g: number, b: number, out: [number, number, number]): void {

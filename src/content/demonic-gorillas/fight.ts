@@ -4,7 +4,8 @@
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitRoll, NpcController, NpcState, Tile } from '../../shared';
 import {
   ATTACK_RANGE, ATTACK_SPEED, BOULDER, BOULDER_ONE_IN, BOULDER_SOUND_RANGE, DESPAWN_AFTER_DEATH, FIRST_SWITCH, FLIGHT, FORM, GORILLA_START,
-  MAX_HIT, MELEE_TYPE, MISSES_TO_SWITCH, OVERHEAD, PLAYER_START, PRAYER_SWITCH_DAMAGE, SCREAM, SCREAM_DELAY, SEQ, SOUND, SPELL, SPOT, STONE,
+  MAX_HIT, MELEE_TYPE, MISSES_TO_SWITCH, OVERHEAD, PLAYER_START, PRAYER_SWITCH_DAMAGE, PRAYER_SWITCH_HITS, SCREAM, SCREAM_DELAY, SCREAM_SOUND_DELAY, SEQ,
+  SOUND, SPELL, SPOT, STONE,
   STYLES, SWITCH_ATTACK_DELAY, boulderDamage, flightEnd, gorillaSpawn, hitDelay, styleOf, type GorillaStyle,
 } from './data';
 
@@ -37,8 +38,9 @@ export interface GorillaState {
   prayer: GorillaStyle;
   /** Attacks of this style that dealt 0 since the last style switch. */
   misses: number;
-  /** Unblocked damage taken since the last prayer switch. */
+  /** Unblocked damage taken since the last prayer switch, and the damaging hits that dealt it. */
   damage: number;
+  hits: number;
   nextAttack: number;
   /** Tick it says SCREAM, -1 = none due. */
   screamAt: number;
@@ -63,7 +65,7 @@ export function createFight(ctx: EncounterContext): GorillaInstance {
   ctx.setNpcOverhead(gorilla, OVERHEAD.melee);
   const firstPrayer = pickStyle(ctx, o.prayer);
   const s: GorillaState = {
-    gorilla, style: pickStyle(ctx, o.style), prayer: 'melee', misses: 0, damage: 0,
+    gorilla, style: pickStyle(ctx, o.style), prayer: 'melee', misses: 0, damage: 0, hits: 0,
     nextAttack: ctx.now + FIRST_SWITCH + SWITCH_ATTACK_DELAY, screamAt: -1, deathTick: -1, boulders: [], attacks: [], switches: [],
   };
   const switchAt = ctx.now + FIRST_SWITCH;
@@ -76,6 +78,7 @@ export function createFight(ctx: EncounterContext): GorillaInstance {
     c.setNpcOverhead(gorilla, OVERHEAD[to]);
     s.prayer = to;
     s.damage = 0;
+    s.hits = 0;
     s.nextAttack = c.now + SWITCH_ATTACK_DELAY;
     s.switches.push({ tick: c.now, kind: 'prayer', to });
     busyTick = c.now;
@@ -91,6 +94,7 @@ export function createFight(ctx: EncounterContext): GorillaInstance {
     s.style = others[c.world.rng.int(others.length - 1)]!;
     s.misses = 0;
     s.screamAt = screamAt;
+    c.sound(SOUND.scream, SCREAM_SOUND_DELAY);
     s.switches.push({ tick: at, kind: 'style', to: s.style });
   }
 
@@ -181,9 +185,10 @@ export function createFight(ctx: EncounterContext): GorillaInstance {
       const style = styleOf(hit.style);
       if (style === null) return hit.damage;
       if (style === s.prayer) return 0;
+      if (hit.damage > 0) s.hits++;
       s.damage += hit.damage;
-      // The hit that reaches the threshold still lands; the hits after it of its style are blocked.
-      if (s.damage >= PRAYER_SWITCH_DAMAGE && hit.damage < n.hp) switchPrayer(c, style, true);
+      // The hit that reaches both thresholds still lands; the hits after it of its style are blocked.
+      if (s.damage >= PRAYER_SWITCH_DAMAGE && s.hits >= PRAYER_SWITCH_HITS && hit.damage < n.hp) switchPrayer(c, style, true);
       return hit.damage;
     },
     onHit(n, _damage, _before, c) {

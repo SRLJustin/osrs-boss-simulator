@@ -35,9 +35,11 @@ export const SPOT = { stone: 1302, stoneSplat: 1303, spell: 1304, spellSplat: 13
 /**
  * Sounds [R synth_sound on the attack tick]: punch 3350 (35 of 35), stone 3191 at the flight end (29 of 30), spell 3529
  * on the cast (31 of 31) and 3528 at the flight end (27 of 31), death 3351 (7 of 7), hurt 3352 on the player's hits;
- * the boulder's landing is the area sound 1444, range 10 (30 of 30).
+ * the boulder's landing is the area sound 1444, range 10 (30 of 30); the style-switch scream 6993 on the third miss's
+ * attack tick with delay 30 (R 31 of 31; the rev 242 -2..-5 parts 33 of 33; W "bone-chilling scream").
  */
-export const SOUND = { melee: 3350, stone: 3191, spellCast: 3529, spellLand: 3528, death: 3351, hurt: 3352, boulderLand: 1444 } as const;
+export const SOUND = { melee: 3350, stone: 3191, spellCast: 3529, spellLand: 3528, death: 3351, hurt: 3352, boulderLand: 1444, scream: 6993 } as const;
+export const SCREAM_SOUND_DELAY = 30;
 export const BOULDER_SOUND_RANGE = 10;
 
 export const SIZE = 2;
@@ -85,18 +87,21 @@ export const hitDelay = (end: number): number => Math.max(1, Math.floor(end / 30
  * Style switch [W Strategies "Attack style switching"; R 27 switches, 26 read so and the 27th had its
  * third melee under a prayer switch's chest beat]: after the third attack of the current
  * style that dealt 0 (prayed or missed) it picks one of the other two styles; a hit that damages does not count and
- * does not reset the count, and the boulder is not counted. It says SCREAM on the third miss's attack tick + 2 [R 28 of 28].
+ * does not reset the count, and the boulder is not counted. It says SCREAM on the third miss's attack tick + 2 [R 31 of 31].
  */
 export const MISSES_TO_SWITCH = 3;
 export const SCREAM = 'Rhaaaaaaa!';
 export const SCREAM_DELAY = 2;
 
 /**
- * Prayer switch [R 29 of 32 switches; W says "four hits and 70 damage", the recording has switches after 2 and 3 hits]:
- * damage from hits its prayer did not block adds up from the last switch; the player's attack that brings it to 70
- * or more switches it to that attack's style, and that hit still lands. The 3 other switches came on the killing blow.
+ * Prayer switch [R 29 of 32 switches; W]: damage from hits its prayer did not block adds up from the last switch; the
+ * player's attack that brings it to 70 or more, on the fourth or later damaging hit, switches it to that attack's
+ * style, and that hit still lands. The hit count is the game update of 22 July 2026 [W "Changes": "four separate
+ * instances of damage ... in addition to the existing 70"]; R (file dated 21 July 2026) predates it and still switches
+ * after 2 and 3 hits. The 3 other R switches came on the killing blow.
  */
 export const PRAYER_SWITCH_DAMAGE = 70;
+export const PRAYER_SWITCH_HITS = 4;
 /** A prayer switch beats its chest and its next attack comes 5 ticks later, whenever the last one was [R 29 of 30]. */
 export const SWITCH_ATTACK_DELAY = 5;
 
@@ -105,7 +110,7 @@ export const SWITCH_ATTACK_DELAY = 5;
  * beat 7228 and boulder 856 dropped from a tile next to the player's tile (start 15, end 150, height 600 -> 10, slope 10,
  * progress 64); it lands 5 ticks later with map anim 305 (height 10) on the tile; a player on that tile before
  * moving that tick takes floor(hitpoints / 3) [W "33% of their current health"; R t351: 40 at 121 hitpoints].
- * Chance per attack in the ranged and magic styles: 20 of 85 recorded attack turns; 1 in 4 is UNVERIFIED as the rule.
+ * Chance per attack in the ranged and magic styles: 20 of 81 recorded attack turns (0 of 35 in melee); 1 in 4 is UNVERIFIED as the rule.
  */
 export const BOULDER = { start: 15, end: 150, startHeight: 600, endHeight: 10, slope: 10, progress: 64, landHeight: 10, ticks: 5 } as const;
 export const BOULDER_ONE_IN = 4;

@@ -27,6 +27,7 @@ Sources:
 | Boulder projectile / landing map anim (height 10) | 856 / 305 | R |
 | Sounds (synth): punch 3350, stone 3191 at flight end, spell 3529 on cast and 3528 at flight end, death 3351, hurt 3352 | | R synth_sound on the attack ticks |
 | Boulder landing area sound | 1444, range 10 | R sound_area, 30 of 30 |
+| Style-switch scream (synth) | 6993, delay 30, on the third miss's attack tick | R 31 of 31 (every `Rhaaaaaaa!` 2 ticks later); -2..-5 33 of 33 |
 
 Stats (cache = W): 380 hp, 205 att, 195 str, 200 def, 195 rng, 195 mag. Bonuses (W): +43 melee and ranged attack,
 +40 magic attack; defence +0 melee and ranged, +20 magic. W also lists the demon attribute and a 35% water
@@ -59,19 +60,30 @@ hidden under a prayer switch's chest beat, R t710):
 - After the third attack of its current style that dealt 0 (prayed or missed) it switches to one of the other two
   styles. A damaging hit neither counts nor resets the count (R t133: magic 18, then three 0s, switch at t153).
 - The boulder toss is not counted (R t579, t584 boulder, t589, t597 -> switch).
-- It says "Rhaaaaaaa!" on the third miss's attack tick + 2 (R 28 of 28).
+- It says "Rhaaaaaaa!" on the third miss's attack tick + 2 (R 31 of 31 says; three had the third attack hidden under
+  a prayer switch's chest beat, t313, t664, t710). The scream synth 6993 comes on that attack tick with delay 30
+  (R 31 of 31, -2..-5 33 of 33; W "bone-chilling scream"). Neither is random: every say and every 6993 is tied to a
+  switch.
+- Not settled: whether a damaging hit resets the miss count. In R and -2..-5 a damaging hit only ever comes first
+  in a style's run (the player is still on the old prayer), so no recording tells the two rules apart; the sim keeps
+  W's "after three missed hits" read as a count that a hit does not reset.
 - The next attack comes on the normal 5-tick cadence in the new style.
 
 ## 5. Prayer switch
 
-R, 29 of 32 switches (W says "dealt damage at least four times, and 70 or more damage"; R switched after 2 and 3
-hits several times, e.g. t202 after 43 + 30, so the sim keeps only the damage rule):
-- Damage from player hits its prayer did not block adds up from the last switch; hits it blocked do not count.
-- The player's attack that brings the total to 70 or more switches it to that attack's style, on that attack's
-  tick; that hit still lands in full (t27: 40 + 19 + 30 melee, switch to protect from melee at t27, the 30 lands t28).
+R, 29 of 32 switches, and W:
+- Damage from player hits its prayer did not block adds up from the last switch; hits it blocked do not count
+  (W: "a total of 70 damage in the style(s) it is not protecting against ... not damage from one combat style").
+- It also needs four damaging hits since the last switch: W "Changes", 22 July 2026: "will now only switch prayers
+  only after it has taken four separate instances of damage by the player (in addition to the existing 70 damage
+  threshold)". R (file dated 21 July 2026) predates that update and switches after 2 and 3 hits (t202 after
+  43 + 30); the -2..-5 parts (after it) decode no form changes, so the hit count rests on W alone.
+- The player's attack that meets both switches it to that attack's style, on that attack's tick; that hit still
+  lands in full (t27: 40 + 19 + 30 melee, switch to protect from melee at t27, the 30 lands t28).
 - The other 3 switches came on the killing blow (t116, t313, t664), below 70; not modelled.
-- The switch is a chest beat 7228 and a form change; the next attack comes 5 ticks after it whenever the last one
-  was (R 29 of 30). The player's attack on it ends (W "the player(s) attacking it will end combat"; R: the player
+- The switch is a chest beat 7228 and a form change (R 38 of 38 form changes carry the 7228 seq on the same tick);
+  the next attack comes 5 ticks after it whenever the last one was (R 29 of 29 switches with an attack after them,
+  1 to 8 ticks after the previous attack). The player's attack on it ends (W "the player(s) attacking it will end combat"; R: the player
   clicks it again after every switch).
 - A respawned gorilla stands in its melee form and beats its chest into its first prayer one tick later (R t219 ->
   t220, t323 -> t324, 6 of 6). The sim's gorilla does the same at tick 1; its first attack is 5 ticks after that.
@@ -79,7 +91,9 @@ hits several times, e.g. t202 after 43 + 30, so the sim keeps only the damage ru
 ## 6. Boulder toss
 
 W Strategies "Boulder attack", R 20 at the recording player:
-- Only in its ranged and magic styles; it takes an attack's turn on the 5-tick cadence.
+- Only in its ranged and magic styles; it takes an attack's turn on the 5-tick cadence. R: 20 boulders at the
+  recording player in 81 ranged / magic-style turns, 0 in 35 melee-style turns (W: "will not use this attack while
+  using Melee"). The form (prayer) does not gate it: boulders came in all three forms.
 - Chest beat 7228 and boulder 856 aimed at the player's tile at that moment, dropped from a neighbouring tile
   (R offsets -1..1 on each axis), start 15, end 150, height 600 -> 10, slope 10, progress 64.
 - Lands 5 ticks later: map anim 305 and area sound 1444 on the tile (R t22 -> t27, t285 -> t290).
@@ -92,7 +106,9 @@ Seq 7229 and sound 3351; removed 2 ticks later (R t118 -> t120, 7 of 7 deaths).
 
 ## UNVERIFIED
 
-- Boulder chance: 20 of 85 recorded ranged / magic-style attack turns were boulders; the sim uses 1 in 4.
+- Boulder chance: 20 of 81 recorded ranged / magic-style attack turns were boulders; the sim uses 1 in 4.
+- The four-hit prayer-switch gate (W only; no recording after the update decodes form changes).
+- Whether a damaging hit resets the three-miss count (section 4).
 - Ranged / magic reach 10 tiles (recorded attacks are 1..5 tiles out).
 - Max hit 31 (W infobox; recorded hits reach 25).
 - Start tiles and a fresh spawn's first attack 5 ticks after its first prayer.

@@ -7,18 +7,19 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, BOULDER, FORM, GORILLA_START, MISSES_TO_SWITCH, PRAYER_SWITCH_DAMAGE, SCREAM_DELAY, SEQ, SWITCH_ATTACK_DELAY,
+  ATTACK_SPEED, BOULDER, FORM, GORILLA_START, MISSES_TO_SWITCH, PRAYER_SWITCH_DAMAGE, PRAYER_SWITCH_HITS, SCREAM_DELAY, SCREAM_SOUND_DELAY, SEQ, SOUND,
+  SWITCH_ATTACK_DELAY,
   boulderDamage, flightEnd, hitDelay, type GorillaStyle,
 } from './data';
 import { LABEL, createFight, type GorillaInstance } from './fight';
 import { PRESETS, demonicGorillasEncounter } from '.';
 
-interface Emitted { npcs: Set<number>; seqs: Set<number>; spots: Set<number>; sounds: Set<number> }
+interface Emitted { npcs: Set<number>; seqs: Set<number>; spots: Set<number>; sounds: Set<number>; soundLog: { id: number; tick: number; delay: number }[] }
 
 function start(options: Record<string, boolean | string> = {}, l: Loadout = loadout(), seed = 3) {
   let inst!: GorillaInstance;
   let ctx!: EncounterContext;
-  const emitted: Emitted = { npcs: new Set(), seqs: new Set(), spots: new Set(), sounds: new Set() };
+  const emitted: Emitted = { npcs: new Set(), seqs: new Set(), spots: new Set(), sounds: new Set(), soundLog: [] };
   const spy = (c: EncounterContext): EncounterContext => new Proxy(c, {
     get(target, key, recv) {
       const v = Reflect.get(target, key, recv) as unknown;
@@ -30,7 +31,10 @@ function start(options: Record<string, boolean | string> = {}, l: Loadout = load
         if (key === 'playSeq') emitted.seqs.add(a[1] as number);
         if (key === 'spotAnim' || key === 'mapAnim') emitted.spots.add(a[1] as number);
         if (key === 'projectile' || key === 'projectileToTile') emitted.spots.add((a[0] as { spotAnimId: number }).spotAnimId);
-        if (key === 'sound') emitted.sounds.add(a[0] as number);
+        if (key === 'sound') {
+          emitted.sounds.add(a[0] as number);
+          emitted.soundLog.push({ id: a[0] as number, tick: target.now, delay: (a[1] as number | undefined) ?? 0 });
+        }
         if (key === 'soundAt') emitted.sounds.add(a[1] as number);
         return f.apply(target, a);
       };
@@ -167,6 +171,8 @@ describe('demonic gorilla: style switch', () => {
     expect(sw.to).not.toBe('melee');
     expect(r.s().screamAt).toBe(sw.tick + SCREAM_DELAY);
     expect(r.s().attacks.find((a) => a.tick > sw.tick)!.kind).toBe(sw.to);
+    // The scream synth comes on the third miss's attack tick, 30 cycles in (replays/bosses/OSRS-DemonicGorillas t73, t58 ...).
+    expect(r.emitted.soundLog.filter((x) => x.id === SOUND.scream)).toEqual([{ id: SOUND.scream, tick: sw.tick, delay: SCREAM_SOUND_DELAY }]);
   });
 
   it('a damaging hit neither counts nor resets the count (long run, no prayer)', () => {
@@ -206,7 +212,10 @@ describe('demonic gorilla: prayer switch', () => {
     const before = onGorilla(rs).filter((h) => h.at <= sw.tick);
     const total = before.reduce((a, h) => a + h.damage, 0);
     expect(total).toBeGreaterThanOrEqual(PRAYER_SWITCH_DAMAGE);
-    expect(total - before.at(-1)!.damage).toBeLessThan(PRAYER_SWITCH_DAMAGE);
+    const dealt = before.filter((h) => h.damage > 0).length;
+    expect(dealt).toBeGreaterThanOrEqual(PRAYER_SWITCH_HITS);
+    // The switching hit is the first that meets both the damage and the hit count.
+    expect(total - before.at(-1)!.damage < PRAYER_SWITCH_DAMAGE || dealt === PRAYER_SWITCH_HITS).toBe(true);
     expect(before.at(-1)!.damage).toBeGreaterThan(0);
     expect(r.s().gorilla.spawn.npcId).toBe(FORM.melee);
     expect(r.s().nextAttack).toBe(sw.tick + SWITCH_ATTACK_DELAY);
@@ -216,6 +225,26 @@ describe('demonic gorilla: prayer switch', () => {
     const later = onGorilla(after);
     expect(later.length).toBeGreaterThan(3);
     expect(later.every((h) => h.damage === 0)).toBe(true);
+  });
+});
+
+describe('demonic gorilla: prayer switch hit count', () => {
+  it('needs four damaging hits as well as 70 damage (wiki update of 22 July 2026)', () => {
+    const r = start({ startStyle: 'Melee', startPrayer: 'Ranged', boulders: false });
+    run(r, 2);
+    const n = r.s().gorilla;
+    const k = r.inst().controller(n)!;
+    const hit = (damage: number) => k.modifyIncoming!(n, { source: { kind: 'player', pid: 0 }, style: 'melee', damage }, r.ctx());
+    hit(45);
+    hit(0);
+    hit(40);
+    expect(r.s().prayer).toBe('ranged');
+    hit(1);
+    expect(r.s().prayer).toBe('ranged');
+    expect(hit(1)).toBe(1);
+    expect(r.s().prayer).toBe('melee');
+    expect(r.s().hits).toBe(0);
+    expect(r.s().damage).toBe(0);
   });
 });
 

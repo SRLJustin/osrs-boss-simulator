@@ -49,6 +49,7 @@ export default defineConfig(({ command }) => {
     // `sim:addon` is the add-on SIM_ADDON names, else none (docs/addons.md).
     resolve: { alias: addonAliases() },
     server: addon ? { fs: { allow: [ROOT, addon] } } : {},
-    plugins: [hostIcon(), inlineSingleFile({ maxBytes: 2 * 1024 * 1024 })],
+    // The page's own budget is 2 MB; an add-on's code comes on top, within half a MB.
+    plugins: [hostIcon(), inlineSingleFile({ maxBytes: (addon ? 2.5 : 2) * 1024 * 1024 })],
   };
 });

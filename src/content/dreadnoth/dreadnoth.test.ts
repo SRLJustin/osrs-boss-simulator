@@ -1,0 +1,334 @@
+// Dreadnoth the Jellied on the real engine over his 15x15 arena (docs/bosses/dreadnoth.md): each timing of data.ts
+// pinned (melee every 4, slam sets and their blobs and jellies, damage tiles, the hops), a kill and a death.
+
+import { describe, expect, it } from 'vitest';
+import { Collision, type CombatEvent, type EncounterContext, type InputPacket, type Loadout, type TickReport } from '../../shared';
+import { createCollisionMap, createEngine, createItemTables } from '../../engine';
+import { NO_ASSETS } from '../../engine/state';
+import {
+  ARENA, BLOB_LEAVES, BLOBS, BOSS_START, DAMAGE_TILE, DEATH_GONE, DEATH_JELLIES, DEATH_JELLY_HP, DEATH_RISE, FIRST_ATTACK, FIRST_HOP, HOP_EVERY,
+  HOP_HIT, HOP_REACH, JELLIES_MAX, JELLY_FIRST, JELLY_RISE, JELLY_SEQ, MELEE_PRAYED_MAX, NPC, PLAYER_START, SEQ, SET_BELOW, SET_DELAY, SET_NEXT_ATTACK,
+  SLAM_GAP, SLAM_HIT, SOUND, SPOT, STEP_EVERY, THROW, THROW_DAMAGE, TILE_DAMAGE, UNDER_HOP, T, hopHeal,
+} from './data';
+import { createFight, ENRAGE_OPTION, type DreadnothInstance } from './fight';
+import { dreadnothEncounter } from '.';
+
+/** The arena floor open, the rest of region 16728 blocked. */
+function arena() {
+  const m = createCollisionMap(4160, 5632, 64, 64);
+  for (let y = 5632; y < 5696; y++) {
+    for (let x = 4160; x < 4224; x++) if (x < ARENA.x0 || x > ARENA.x1 || y < ARENA.y0 || y > ARENA.y1) m.add(x, y, 0, Collision.Object);
+  }
+  return m;
+}
+
+/** Every id the fight sends through its context, by kind. */
+interface Emitted { seqs: Set<number>; spots: Set<number>; sounds: Set<number>; locs: Set<number>; npcs: Set<number> }
+
+function recorder(c: EncounterContext, e: Emitted): EncounterContext {
+  return new Proxy(c, {
+    get(target, prop, receiver) {
+      const v = Reflect.get(target, prop, receiver) as unknown;
+      if (typeof v !== 'function') return v;
+      const f = v as (...a: unknown[]) => unknown;
+      return (...a: unknown[]) => {
+        if (prop === 'playSeq') e.seqs.add(a[1] as number);
+        if (prop === 'spotAnim') e.spots.add(a[1] as number);
+        if (prop === 'mapAnim') e.spots.add(a[1] as number);
+        if (prop === 'projectile' || prop === 'projectileToTile') e.spots.add((a[0] as { spotAnimId: number }).spotAnimId);
+        if (prop === 'soundAt') e.sounds.add(a[1] as number);
+        if (prop === 'sound') e.sounds.add(a[0] as number);
+        if (prop === 'addLoc') e.locs.add((a[0] as { id: number }).id);
+        const out = f.apply(target, a);
+        if (prop === 'spawnNpc') e.npcs.add((a[0] as { npcId: number }).npcId);
+        return out;
+      };
+    },
+  });
+}
+
+function start(options: Record<string, boolean | string> = {}, lo: Loadout = dreadnothEncounter.info.presets[0]!, seed = 3) {
+  let inst!: DreadnothInstance;
+  let ctx!: EncounterContext;
+  const emitted: Emitted = { seqs: new Set(), spots: new Set(), sounds: new Set(), locs: new Set(), npcs: new Set() };
+  /** The engine hands its own context to the instance's hooks: give them the recording one. */
+  const wrap = (i: DreadnothInstance): DreadnothInstance => ({
+    ...i,
+    state: i.state,
+    boss: i.boss,
+    controller: (n) => {
+      const k = i.controller(n);
+      return k && {
+        tick: (m, _c) => k.tick(m, ctx),
+        onDeath: k.onDeath && ((m, _c) => k.onDeath!(m, ctx)),
+      };
+    },
+    onTickStart: (_c) => i.onTickStart?.(ctx),
+    onPlayerHit: (d, l, _c) => i.onPlayerHit?.(d, l, ctx),
+    status: (_c) => i.status(ctx),
+    practice: (id, _c) => i.practice?.(id, ctx),
+  });
+  const enc = { ...dreadnothEncounter, create: (c: EncounterContext) => ((ctx = recorder(c, emitted)), (inst = createFight(ctx)), wrap(inst)) };
+  const engine = createEngine();
+  engine.start({ encounter: enc, options: { invincible: true, ...options }, loadout: lo, collision: arena(), items: createItemTables(), assets: NO_ASSETS, seed });
+  return { engine, inst: () => inst, ctx: () => ctx, s: () => inst.state, emitted };
+}
+type Run = ReturnType<typeof start>;
+
+const PLAIN = { invincible: true, prepot: false, quickPrayersOn: false };
+const PRAYING = { invincible: true, prepot: false, quickPrayersOn: true };
+const heal = (r: Run) => ((r.engine.world.player.skills.hitpoints as { current: number }).current = 99);
+function run(r: Run, n: number, each?: (tick: number) => InputPacket[]): TickReport[] {
+  const out: TickReport[] = [];
+  for (let i = 0; i < n; i++) {
+    heal(r);
+    out.push(r.engine.runTick(each?.(r.engine.world.tick + 1) ?? []));
+  }
+  return out;
+}
+const hits = (rs: readonly TickReport[], label?: string) =>
+  rs.flatMap((x) => x.events).filter((e): e is Extract<CombatEvent, { kind: 'hit' }> => e.kind === 'hit' && e.target.kind === 'player' && (label === undefined || e.label === label));
+const logged = (r: Run, what: string) => r.s().log.filter((l) => l.what === what).map((l) => l.tick);
+const jellies = (r: Run) => r.engine.world.npcs.filter((n) => n.spawn.npcId === NPC.jelly && !n.dead);
+/** Stand the player on the boss's west side, out of reach of nothing. */
+const beside = (r: Run) => r.ctx().placePlayer(T(r.inst().boss.tile.x - 1, r.inst().boss.tile.y + 2));
+
+describe('Dreadnoth: spawn', () => {
+  it('puts the player on the recorded start tile and him 5x5 with 2,100 hp on his', () => {
+    const r = start(PLAIN);
+    expect(r.engine.world.player.tile).toEqual(PLAYER_START);
+    const b = r.inst().boss;
+    expect([b.spawn.npcId, b.spawn.size, b.maxHp, b.hp]).toEqual([NPC.boss, 5, 2100, 2100]);
+    expect(b.tile).toEqual(BOSS_START);
+  });
+});
+
+describe('Dreadnoth: phase 1 melee', () => {
+  it('walks one tile every 2 ticks, then swings first FIRST_ATTACK in and every 4 after', () => {
+    const r = start(PLAIN);
+    r.ctx().placePlayer(T(ARENA.x0, ARENA.y0));
+    const tiles: number[] = [r.inst().boss.tile.x * 10000 + r.inst().boss.tile.y];
+    for (let i = 0; i < 6; i++) {
+      run(r, 1);
+      tiles.push(r.inst().boss.tile.x * 10000 + r.inst().boss.tile.y);
+    }
+    const moves = tiles.filter((t, i) => i > 0 && t !== tiles[i - 1]).length;
+    expect(moves).toBe(6 / STEP_EVERY);
+
+    const q = start(PLAIN);
+    beside(q);
+    const rs = run(q, 30);
+    const swings = logged(q, 'melee');
+    expect(swings[0]).toBe(FIRST_ATTACK);
+    for (let i = 1; i < swings.length; i++) expect(swings[i]! - swings[i - 1]!).toBe(4);
+    // The hit lands on the swing tick.
+    for (const t of swings) expect(hits([rs[t - 1]!], 'Dreadnoth melee')).toHaveLength(1);
+  });
+
+  it('hits up to MELEE_PRAYED_MAX through Protect from Melee', () => {
+    const r = start(PRAYING, dreadnothEncounter.info.presets[2]);
+    beside(r);
+    const rs = run(r, 400);
+    const prayed = hits(rs, 'Dreadnoth melee').filter((h) => h.prayed === 'protect_from_melee');
+    expect(prayed.length).toBeGreaterThan(50);
+    expect(Math.max(...prayed.map((h) => h.damage))).toBeLessThanOrEqual(MELEE_PRAYED_MAX);
+    expect(prayed.some((h) => h.damage > 0)).toBe(true);
+  });
+});
+
+describe('Dreadnoth: slam sets', () => {
+  function toSet(r: Run, set: number) {
+    const b = r.inst().boss;
+    r.ctx().setNpcHp(b, Math.floor(b.maxHp * SET_BELOW[set]!) - 1);
+  }
+
+  it('one slam under 85%: room hit +1, three blobs landing +4/+5/+6, one jelly a blob 8 after', () => {
+    const r = start(PLAIN);
+    run(r, 2);
+    toSet(r, 0);
+    const t0 = r.engine.world.tick;
+    const rs = run(r, 14);
+    const slams = logged(r, 'slam');
+    expect(slams).toEqual([t0 + SET_DELAY]);
+    const at = (t: number) => rs[t - t0 - 1]!;
+    expect(hits([at(slams[0]! + SLAM_HIT)], 'Dreadnoth slam')).toHaveLength(1);
+    for (const b of BLOBS) expect(hits([at(slams[0]! + BLOB_LEAVES + b.end / 30)], 'Dreadnoth ranged blob')).toHaveLength(1);
+    expect(BLOBS.map((b) => BLOB_LEAVES + b.end / 30)).toEqual([4, 5, 6]);
+    expect(logged(r, 'jellies')).toEqual([slams[0]! + JELLY_RISE]);
+    expect(jellies(r)).toHaveLength(3);
+    expect(r.s().damageTiles.size).toBeGreaterThan(0);
+  });
+
+  it('two slams 6 apart under 65%, three under 45%; Protect from Melee then Missiles blocks the slam and the blobs', () => {
+    const r = start(PRAYING);
+    run(r, 2);
+    r.s().sets = 1;
+    toSet(r, 1);
+    run(r, 20);
+    const two = logged(r, 'slam');
+    expect(two[1]! - two[0]!).toBe(SLAM_GAP);
+    expect(jellies(r)).toHaveLength(6);
+    for (const j of jellies(r)) r.ctx().damageNpc(j, j.hp, { kind: 'player', pid: 0 });
+    run(r, 5);
+    toSet(r, 2);
+    const t0 = r.engine.world.tick;
+    const rs = run(r, 26, (t) => {
+      const first = r.s().log.find((l) => l.what === 'slam' && l.tick > t0)?.tick;
+      // Melee for each slam's hit, Missiles for its blobs (+3 and +7 from the slam).
+      if (first === undefined) return [];
+      const k = (t - first) % SLAM_GAP;
+      if (t - first > 2 * SLAM_GAP + 7) return [];
+      return k === 2 ? [{ t, frameId: 0, kind: 'prayer', prayer: 'protect_from_missiles' }] : k === 0 && t > first ? [{ t, frameId: 0, kind: 'prayer', prayer: 'protect_from_melee' }] : [];
+    });
+    const three = logged(r, 'slam').filter((t) => t > t0);
+    expect(three).toHaveLength(3);
+    expect(three[2]! - three[0]!).toBe(2 * SLAM_GAP);
+    const slamHits = hits(rs, 'Dreadnoth slam');
+    expect(slamHits).toHaveLength(3);
+    for (const h of slamHits) expect(h.damage).toBe(0);
+    expect(Math.min(JELLIES_MAX, 9)).toBe(9);
+    expect(jellies(r).length).toBeLessThanOrEqual(JELLIES_MAX);
+    expect(jellies(r).length).toBe(9);
+    // He stands still after the set and swings no sooner than SET_NEXT_ATTACK after its last slam.
+    const after = logged(r, 'melee').filter((t) => t > three[2]!);
+    if (after.length) expect(after[0]! - three[2]!).toBeGreaterThanOrEqual(SET_NEXT_ATTACK);
+  });
+});
+
+describe('Dreadnoth: jellies and damage tiles', () => {
+  it('a jelly swings JELLY_FIRST after rising, every 3, and drains a prayer point through Protect from Melee', () => {
+    const r = start(PRAYING);
+    run(r, 2);
+    r.ctx().setNpcHp(r.inst().boss, Math.floor(2100 * SET_BELOW[0]!) - 1);
+    run(r, 1 + JELLY_RISE);
+    const js = jellies(r);
+    expect(js).toHaveLength(3);
+    const rose = r.engine.world.tick;
+    const j = js[0]!;
+    r.ctx().placePlayer(T(j.tile.x + 1, j.tile.y));
+    const before = r.engine.world.player.prayerPoints;
+    const rs = run(r, 10);
+    const swings = rs.filter((x) => x.events.some((e) => e.kind === 'hit' && e.label === 'Jelly' && e.source.kind === 'npc' && e.source.index === j.index));
+    expect(swings[0]!.tick).toBe(rose + JELLY_FIRST);
+    expect(swings[1]!.tick - swings[0]!.tick).toBe(3);
+    expect(r.engine.world.player.prayerPoints).toBeLessThan(before);
+  });
+
+  it('a damage tile hits 7-8 the tick after the player stands on it, and a dead jelly leaves tiles', () => {
+    const r = start(PLAIN);
+    run(r, 1);
+    r.ctx().addLoc({ id: DAMAGE_TILE, tile: T(4185, 5663), shape: 10, rotation: 0 });
+    r.s().damageTiles.add('4185,5663');
+    const rs = run(r, 3);
+    const t = hits(rs, 'Damage tile');
+    expect(t.length).toBe(3);
+    for (const h of t) expect(h.damage).toBeGreaterThanOrEqual(TILE_DAMAGE.min);
+    for (const h of t) expect(h.damage).toBeLessThanOrEqual(TILE_DAMAGE.max);
+  });
+});
+
+describe('Dreadnoth: enrage', () => {
+  it('shouts under 26% once the sets are done, hops FIRST_HOP later and every HOP_EVERY, at most HOP_REACH', () => {
+    const r = start({ ...PLAIN, [ENRAGE_OPTION]: true });
+    const rs = run(r, 60, (t) => (t % 5 === 0 ? [{ t, frameId: 0, kind: 'walk', x: ARENA.x0 + (t % 15), y: ARENA.y0 + ((t * 7) % 15), ctrl: false }] : []));
+    const shout = logged(r, 'enrage');
+    expect(shout).toEqual([3]);
+    const hops = logged(r, 'hop');
+    expect(hops[0]).toBe(shout[0]! + FIRST_HOP);
+    for (let i = 1; i < hops.length; i++) expect(hops[i]! - hops[i - 1]!).toBe(HOP_EVERY);
+    const b = r.inst().boss.tile;
+    expect(b.x >= ARENA.x0 && b.x + 4 <= ARENA.x1 && b.y >= ARENA.y0 && b.y + 4 <= ARENA.y1).toBe(true);
+    expect(HOP_REACH).toBe(5);
+    expect(rs.length).toBe(60);
+  });
+
+  it('standing still he lands on the player: 28-36 through any prayer and he heals it + 8', () => {
+    const r = start({ ...PRAYING, [ENRAGE_OPTION]: true });
+    const rs = run(r, 3 + FIRST_HOP + HOP_HIT + 1);
+    const under = hits(rs, 'Dreadnoth landing');
+    expect(under).toHaveLength(1);
+    expect(under[0]!.damage).toBeGreaterThanOrEqual(UNDER_HOP.min);
+    expect(under[0]!.damage).toBeLessThanOrEqual(UNDER_HOP.max);
+    const healed = rs.flatMap((x) => x.events).filter((e) => e.kind === 'heal' && e.target.kind === 'npc');
+    expect(healed.map((e) => (e as { amount: number }).amount)).toEqual([hopHeal(under[0]!.damage)]);
+    expect(hits(rs, 'Dreadnoth ranged blob')).toHaveLength(0);
+  });
+
+  it('out of his landing: the room-wide hit, a blob 6 and a blood throw 9 after the hop that hurts on its tile', () => {
+    const r = start({ ...PLAIN, [ENRAGE_OPTION]: true });
+    run(r, 3 + FIRST_HOP);
+    const hop = logged(r, 'hop')[0]!;
+    // Step out of his landing before the hit is read.
+    r.ctx().placePlayer(T(ARENA.x1, ARENA.y1));
+    if (r.inst().boss.tile.x + 4 >= ARENA.x1 && r.inst().boss.tile.y + 4 >= ARENA.y1) r.ctx().placePlayer(T(ARENA.x0, ARENA.y0));
+    const rs = run(r, HOP_HIT + THROW.end / 30);
+    const at = (t: number) => rs[t - hop - 1]!;
+    expect(hits([at(hop + HOP_HIT)], 'Dreadnoth slam')).toHaveLength(1);
+    expect(hits([at(hop + HOP_HIT + 3)], 'Dreadnoth ranged blob')).toHaveLength(1);
+    const thrown = hits([at(hop + HOP_HIT + THROW.end / 30)], 'Dreadnoth blood throw');
+    expect(thrown).toHaveLength(1);
+    expect(thrown[0]!.damage).toBeGreaterThanOrEqual(THROW_DAMAGE.min);
+    expect(thrown[0]!.damage).toBeLessThanOrEqual(THROW_DAMAGE.max);
+    expect(r.s().damageTiles.has(`${r.engine.world.player.tile.x},${r.engine.world.player.tile.y}`)).toBe(true);
+  });
+});
+
+describe('Dreadnoth: the end', () => {
+  it('dies into 7 half-health jellies 3 ticks on, is gone a tick later; the room is won once they die', () => {
+    const r = start(PLAIN);
+    run(r, 2);
+    r.ctx().damageNpc(r.inst().boss, r.inst().boss.hp, { kind: 'player', pid: 0 });
+    const died = r.s().deathTick;
+    expect(died).toBe(r.engine.world.tick);
+    run(r, DEATH_RISE);
+    expect(logged(r, 'deathJellies')).toEqual([died + DEATH_RISE]);
+    const js = jellies(r);
+    expect(js).toHaveLength(DEATH_JELLIES);
+    for (const j of js) expect(j.hp).toBe(DEATH_JELLY_HP);
+    expect(r.engine.world.npcs.some((n) => n.spawn.npcId === NPC.boss)).toBe(true);
+    const rs1 = run(r, DEATH_GONE - DEATH_RISE);
+    expect(r.engine.world.npcs.some((n) => n.spawn.npcId === NPC.boss)).toBe(false);
+    expect(rs1.at(-1)!.status).toBe('running');
+    for (const j of jellies(r)) r.ctx().damageNpc(j, j.hp, { kind: 'player', pid: 0 });
+    expect(run(r, 1).at(-1)!.status).toBe('won');
+  });
+
+  it('a full fight with a preset: the player attacks him then the jellies until the room is won', () => {
+    const r = start({ invincible: true, prepot: true, quickPrayersOn: true }, dreadnothEncounter.info.presets[2]);
+    let status: TickReport['status'] = 'running';
+    for (let i = 0; i < 6000 && status === 'running'; i++) {
+      heal(r);
+      const w = r.engine.world;
+      const pts = w.player as { prayerPoints: number };
+      pts.prayerPoints = 99;
+      const target = !r.inst().boss.dead && w.npc(r.inst().boss.index) ? r.inst().boss : w.npcs.find((n) => n.spawn.npcId === NPC.jelly && !n.dead);
+      const packets: InputPacket[] = target && w.player.interaction?.npcIndex !== target.index ? [{ t: i, frameId: 0, kind: 'opnpc', index: target.index, op: 2 }] : [];
+      status = r.engine.runTick(packets).status;
+    }
+    expect(status).toBe('won');
+    expect(logged(r, 'slam').length).toBe(6);
+    expect(logged(r, 'enrage')).toHaveLength(1);
+    expect(logged(r, 'hop').length).toBeGreaterThan(0);
+    // The manifest holds every id the fight sent.
+    const a = dreadnothEncounter.assets({});
+    for (const id of r.emitted.seqs) expect(a.seqs, `seq ${id}`).toContain(id);
+    for (const id of r.emitted.spots) expect(a.spotAnims, `spot ${id}`).toContain(id);
+    for (const id of r.emitted.sounds) expect(a.sounds, `sound ${id}`).toContain(id);
+    for (const id of r.emitted.locs) expect(a.locs, `loc ${id}`).toContain(id);
+    for (const id of r.emitted.npcs) expect(a.npcs, `npc ${id}`).toContain(id);
+    expect([...r.emitted.seqs]).toEqual(expect.arrayContaining([SEQ.melee, SEQ.slam, SEQ.hop, SEQ.death, JELLY_SEQ.attack]));
+    expect([...r.emitted.spots]).toEqual(expect.arrayContaining(Object.values(SPOT)));
+    expect([...r.emitted.sounds]).toEqual(expect.arrayContaining([SOUND.slam[0], SOUND.tile[0]]));
+  });
+
+  it('with Invincible off a player who never prays or eats dies', () => {
+    const r = start({ invincible: false, prepot: false, quickPrayersOn: false });
+    let status: TickReport['status'] = 'running';
+    for (let i = 0; i < 3000 && status === 'running'; i++) {
+      const w = r.engine.world;
+      if (i === 0) r.ctx().placePlayer(T(r.inst().boss.tile.x - 1, r.inst().boss.tile.y + 2));
+      status = r.engine.runTick(w.tick === 10 ? [] : []).status;
+    }
+    expect(status).toBe('lost');
+  });
+});

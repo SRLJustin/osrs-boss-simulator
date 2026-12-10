@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TOP_BAR_H } from '../hud/layout';
 import { savedBoss } from './bossSelect';
 import {
-  CHEVRON, DOCK, HERO, HOVER_INTENT_MS, chevronLayout, createHoverIntent, dockLayout, estimateLabel, stageLayout, type DockLayout,
+  CHEVRON, CHEVRON_AT, DOCK, HERO, HOVER_INTENT_MS, chevronLayout, createHoverIntent, dockLayout, estimateLabel, stageLayout, type DockLayout,
 } from './bossSelectLayout';
 
 /** Today's dock: the LOBBY_GROUPS names and sizes (src/app/lobby.ts; lobby.test.ts checks they match). */
@@ -101,14 +101,16 @@ describe('boss select dock', () => {
     }
   });
 
-  it('puts the previous / next buttons inside the stage at its left and right edges, centred on it vertically', () => {
+  it('puts the previous / next buttons inside the stage at its left and right edges, below its middle', () => {
     for (const [w, h] of [[1000, 720], [1280, 720], [1600, 900], [1920, 1080]] as const) {
       const { stage } = stageLayout(w, h, dockLayout(w, h, SPECS).view);
       const { prev, next } = chevronLayout(stage);
       expect(prev.x).toBe(stage.x + CHEVRON.inset);
       expect(next.x + next.w).toBe(stage.x + stage.w - CHEVRON.inset);
       for (const b of [prev, next]) {
-        expect(Math.abs(b.y + b.h / 2 - (stage.y + stage.h / 2))).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(b.y + b.h / 2 - (stage.y + stage.h * CHEVRON_AT))).toBeLessThanOrEqual(0.5);
+        // Clear of the hero text's buttons, which end about 215 px under the stage's top.
+        expect(b.y).toBeGreaterThan(stage.y + 225);
         expect(b.y).toBeGreaterThanOrEqual(stage.y);
         expect(b.y + b.h).toBeLessThanOrEqual(stage.y + stage.h);
       }

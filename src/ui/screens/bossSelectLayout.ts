@@ -140,9 +140,12 @@ export function stageLayout(width: number, height: number, dockView: number): { 
 /** The previous / next buttons: their size and inset from the stage's sides (CSS px). */
 export const CHEVRON = { w: 40, h: 64, inset: 8 } as const;
 
-/** The previous / next buttons at the stage's left and right edges, vertically centred on it (the boss is centred there). */
+/** How far down the stage the previous / next buttons sit: below its middle, clear of the hero text's buttons. */
+export const CHEVRON_AT = 0.68;
+
+/** The previous / next buttons at the stage's left and right edges, CHEVRON_AT down it. */
 export function chevronLayout(stage: Box): { prev: Box; next: Box } {
-  const y = Math.round(stage.y + stage.h / 2 - CHEVRON.h / 2);
+  const y = Math.round(stage.y + stage.h * CHEVRON_AT - CHEVRON.h / 2);
   return {
     prev: { x: stage.x + CHEVRON.inset, y, w: CHEVRON.w, h: CHEVRON.h },
     next: { x: stage.x + stage.w - CHEVRON.inset - CHEVRON.w, y, w: CHEVRON.w, h: CHEVRON.h },

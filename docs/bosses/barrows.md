@@ -73,8 +73,10 @@ not used for max hits; timings, ids, effect rules and level changes are.
 - A stat spell lowers only a stat at or above its base level (base = the level of the stat's experience in the file's
   first stat update): over all eight recordings, 37 of 37 casts (impact or splash gfx on the recorder) on a stat below
   its base splashed, and 37 of 64 on a stat at or above base landed (e.g. `replays/community/bosses/OSRS-Barrows-4057-rev237-LeaguesVI`:
-  Attack base 80, lowered to 75 at t1998, every cast while it read 76-79 splashed until it was back to 80). The sim
-  splashes below base and lands 4 casts in 7 at or above it.
+  Attack base 80, lowered to 75 at t1998, every cast while it read 76-79 splashed until it was back to 80). An
+  official-world session with Barrows runs, `replays/community/agility/SeersVillage/OSRS-Agility-SeersVillage-20261109T0903-rev242`
+  (t~33000, unboosted), agrees: 11 of 11 below base splashed, 3 of 3 at base landed. The sim splashes below base and
+  lands 4 casts in 7 at or above it.
 - Melee attack synths: Dharok 1319, Guthan 1325, Torag 1330, Verac 1333 (on 55-75% of the attacks; the sim plays one on
   every attack).
 - The protection prayer and the roll are read on the attack tick for every brother: the set effects that need an accurate
@@ -107,8 +109,8 @@ already below base (Strength 62 -> 40 with base 84 in `OSRS-Barrows-4057-rev237-
   which max comes first, and that his effect follows the first hit's roll.
 - Ahrim's spell choice rule (the sim: a stat spell 1 cast in 4, then each of the three equally) and whether a stat spell
   on a stat at or above base lands by a magic accuracy roll rather than the sim's flat 4 in 7 (37 of 64 recorded; the
-  Leagues recorders' boosted defence keeps their rolls from testing an accuracy model; an official-world recording
-  with several unboosted Ahrim kills at known magic defence would settle it).
+  Leagues recorders' boosted defence keeps their rolls from testing an accuracy model; the one official-world session
+  above has only 3 eligible casts; more unboosted Ahrim kills at known magic defence would settle it).
 - Whether a Defiler hit through Protect from Melee can be 0: 76 of 330 prayed Verac attacks did 1-15 (23%), the
   zeroes cannot be told from blocked plain hits. The sim rolls 0-15.
 - Karil's and Ahrim's attack ranges (7 and 10 tiles): recorded shots reach 7 (Karil) and 8 (Ahrim) tiles, most within 1-3.

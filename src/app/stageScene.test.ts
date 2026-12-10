@@ -3,7 +3,7 @@ import { CYCLES_PER_TICK } from '../shared';
 import { embedCommand } from './embed';
 import { SAMPLE_SCENE } from './stageScene.sample';
 import {
-  PLAYER_SEQS, SCENE_LIMITS, createScenePlayer, parseScene, sceneAppearance, sceneManifest, sceneScale, sceneTile, spriteFrameAt, walkTiles,
+  FRONT_SCENE_SHARE, PLAYER_SEQS, PLAYER_TOP, SCENE_LIMITS, sceneProps, createScenePlayer, parseScene, sceneAppearance, sceneManifest, sceneScale, sceneTile, spriteFrameAt, walkTiles,
   type SceneAnchor, type SceneDefs, type StageScene,
 } from './stageScene';
 
@@ -113,6 +113,30 @@ describe('stage scene placement', () => {
     expect(sceneScale(928)).toBe(2);
     expect(sceneScale(1200)).toBe(3);
     expect(sceneScale(99999)).toBe(SCENE_LIMITS.scale);
+  });
+
+  it('fit=front scales a scene against the front slot alone: real size beside a normal boss, bigger beside a huge one', () => {
+    expect(sceneScale(495, FRONT_SCENE_SHARE)).toBe(1);
+    expect(sceneScale(600, FRONT_SCENE_SHARE)).toBe(1);
+    expect(sceneScale(928, FRONT_SCENE_SHARE)).toBe(2);
+  });
+
+  it('lists every prop where it stands round the slot, paths tile by tile, sprites left out', () => {
+    const s = {
+      loop: 4,
+      actors: [{ id: 'me', player: [1], at: [0, 0] as const }, { id: 'pet', npc: 5, at: [2, 1] as const, path: [[2, 1], [3, 1]] as const }],
+      items: [{ id: 'i', item: 1, at: [-1, 0] as const, height: 100 }],
+      locs: [{ id: 'l', loc: 1, at: [0, 2] as const, hidden: true }],
+      sprites: [{ id: 's', sprite: 1, at: [4, 4] as const }],
+    };
+    const p = sceneProps(s, 3, 2, (id) => (id === 5 ? 2 : 1));
+    expect(p).toEqual([
+      { x: 0, z: (1.5 + 1) * 128, radius: 128, top: PLAYER_TOP * 2 },
+      { x: 512, z: (1.5 + 1 + 2) * 128, radius: 256, top: 256 * 2 },
+      { x: 768, z: (1.5 + 1 + 2) * 128, radius: 256, top: 256 * 2 },
+      { x: -256, z: (1.5 + 1) * 128, radius: 64, top: 164 * 2 },
+      { x: 0, z: (1.5 + 1 + 4) * 128, radius: 128, top: PLAYER_TOP * 2 },
+    ]);
   });
 
   it('scales models, spotanim heights and items with the scene, never the boss', () => {

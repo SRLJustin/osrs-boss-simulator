@@ -26,10 +26,10 @@ import {
   type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
 } from './lobby';
 import {
-  RING_ENVELOPE_FILL, RING_PITCH, RING_ZOOM, blendView, ringEnvelope, cameraYaw, createRingTurn, groupStep, drawnSlots, ringFocus, ringView, slotOf, spotlights, type RingView,
+  RING_ENVELOPE_FILL, RING_ZOOM, blendView, cameraYaw, createRingTurn, groupStep, drawnSlots, ringFocus, ringView, ringViews, slotOf, spotlights, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
-import { createScenePlayer, parseScene, sceneManifest, sceneScale, spriteFrameAt, type SceneDefs, type SceneFrame, type StageScene } from './stageScene';
+import { createScenePlayer, parseScene, FRONT_SCENE_SHARE, sceneManifest, sceneProps, sceneScale, spriteFrameAt, type SceneDefs, type SceneFrame, type StageScene } from './stageScene';
 import { ORBIT_DISTANCE } from '../render/camera';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
 import { createOverlayLayer, type GroundMark } from './overlayLayer';
@@ -175,13 +175,19 @@ async function boot(): Promise<void> {
   let scenePlay: { front: number; player: ReturnType<typeof createScenePlayer> } | null = null;
   let sceneAsks = 0;
   const sceneDefs: SceneDefs = { obj: (id) => assets.obj(id), npc: (id) => assets.npc(id), kits: me.kits, kitWearPos: KIT_WEARPOS };
+  // Embed fit=front: each slot's own camera, so its scene is scaled against that slot alone; otherwise one camera
+  // framed on the tallest boss, and the scene with it.
+  const fit = embed?.fit ?? 'ring';
+  const sceneScaleOf = (m: ShowcaseModel): number => stageScene?.scale
+    ?? (fit === 'front' ? sceneScale(m.extent.top, FRONT_SCENE_SHARE) : sceneScale(Math.max(...lobbyModels.map((x) => x.extent.top))));
   const driver: ShowcaseDriver = {
     get focus() {
       return performer;
     },
     cue: (t) => (performer < 0 ? CUE_NONE : seqr.step(t, seqDuration)),
   };
-  // The camera per slot at the current window size (the same view for every boss), redone when the size changes.
+  // The camera per slot at the current window size (the same view for every boss unless embed fit=front), redone
+  // when the size, a slot's fit or the scene changes.
   let views: RingView[] = [];
   let viewsKey = '', sizeKey = '';
 
@@ -478,7 +484,8 @@ async function boot(): Promise<void> {
     if (window.parent !== window) window.parent.postMessage(msg, '*');
   };
   /**
-   * Boss select camera for a viewport (CSS px): one fit for every boss (ringView on their envelope: pitch,
+   * Boss select camera for a viewport (CSS px): one fit for every boss (ringViews: ringView on their envelope, or each
+   * slot's own with embed fit=front: pitch,
    * distance, lens shift), worked out when the size changes; the yaw looks straight in at the ring's position.
    */
   const ringCamera = (w: number, h: number, now: number): void => {
@@ -487,10 +494,12 @@ async function boot(): Promise<void> {
       viewsKey = key;
       // Embed: no dock or hero, the stage is the whole viewport.
       stage = embed ? { x: 0, y: 0, w, h } : selectView.layout(w, h);
-      // One view for every boss (the envelope of their stand cylinders): stepping never changes the zoom.
-      const all = ringEnvelope(lobbyModels.map((m) => m.extent));
-      const view = ringView(all, all, RING_PITCH, stage, w, h, embed ? RING_ENVELOPE_FILL * EMBED_FILL : RING_ENVELOPE_FILL);
-      views = lobbyModels.map(() => view);
+      // One view for every boss (the envelope of their stand cylinders): stepping never changes the zoom. Embed
+      // fit=front: each slot's own fit, its scene's props included.
+      views = ringViews(fit, lobbyModels.map((m) => ({
+        extent: m.extent, pitch: m.pitch,
+        props: fit === 'front' && stageScene ? sceneProps(stageScene, m.spawn.size, sceneScaleOf(m), (id) => assets.npc(id)?.size ?? 1) : undefined,
+      })), stage, w, h, embed ? RING_ENVELOPE_FILL * EMBED_FILL : RING_ENVELOPE_FILL);
       if (key !== sizeKey) camSnap = true;
       sizeKey = key;
     }
@@ -522,7 +531,7 @@ async function boot(): Promise<void> {
         scenePlay = {
           front,
           player: createScenePlayer(stageScene, {
-            tile: m.spawn.tile, size: m.spawn.size, orientation: m.spawn.orientation, key: `n${front}`, attackSeq: m.info.showcase?.seqs[0] ?? -1, scale: sceneScale(Math.max(...lobbyModels.map((x) => x.extent.top))),
+            tile: m.spawn.tile, size: m.spawn.size, orientation: m.spawn.orientation, key: `n${front}`, attackSeq: m.info.showcase?.seqs[0] ?? -1, scale: sceneScaleOf(m),
           }, sceneDefs, engine.world.tick),
         };
       }
@@ -534,7 +543,8 @@ async function boot(): Promise<void> {
     setDrawn(drawnSlots(n, turn.u, drawn));
     const dt = Math.max(0, now - lastFrame) / 1000;
     lastFrame = now;
-    const k = camSnap ? 1 : 1 - Math.exp(-dt / CAM_TAU);
+    // fit=front: a far jump cuts while the stage is faded out, so the camera cuts with it rather than easing in view.
+    const k = camSnap || (fit === 'front' && turn.opacity <= 0) ? 1 : 1 - Math.exp(-dt / CAM_TAU);
     camSnap = false;
     blendView(views, turn.u, want);
     cam.pitch += (want.pitch - cam.pitch) * k;
@@ -1048,6 +1058,7 @@ async function boot(): Promise<void> {
     const ask = ++sceneAsks;
     if (data === null) {
       stageScene = null;
+      viewsKey = '';
       scenePlay = null;
       return true;
     }
@@ -1070,6 +1081,8 @@ async function boot(): Promise<void> {
     }
     if (ask !== sceneAsks) return false;
     stageScene = r.scene;
+    // fit=front fits the scene's props too.
+    viewsKey = '';
     scenePlay = null;
     return true;
   }

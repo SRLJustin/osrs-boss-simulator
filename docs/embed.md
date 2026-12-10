@@ -16,8 +16,10 @@ glints, the fog and backdrop, and the front boss's showcase seqs, with no contro
 - A slot key in `bosses` may also be `npc:<id>`: any npc from the cache, by its npc id. It stands on the ring
   as its own slot: the def's model at its def scale, idling on its stand seq, facing out, spaced by its bounding
   cylinder measured at boot (`standingExtent`). No showcase seqs, group "More". An id with no npc def or no model
-  is dropped. `npcs=<id,id,...>` adds `npc:<id>` slots after the `bosses` ones. Mixed or alone, the one camera
+  is dropped. `npcs=<id,id,...>` adds `npc:<id>` slots after the `bosses` ones. Mixed or alone, the one camera (no `fit=front`)
   still covers every slot.
+- `fit=front`: each slot gets its own camera instead of the one camera (below). Any other value or none = the one
+  camera.
 - `front=<id>`: the first front boss (an encounter id or an `npc:<id>` key); default the first on the ring. localStorage `sim.bossSelect` is neither
   read nor written.
 
@@ -28,7 +30,14 @@ glints, the fog and backdrop, and the front boss's showcase seqs, with no contro
   dock portraits are never drawn. Clicks, the wheel and the keys do nothing.
 - The stage is the whole viewport. The camera is the usual one: one fit for every boss, no zoom change between
   bosses, pulled back a little (`EMBED_FILL` 0.85 of the usual fill, `src/app/main.ts`) so the neighbours beside
-  the front boss stay inside a host's frame.
+  the front boss stay inside a host's frame. This is the one-camera rule of the boss select and stays the default.
+- With `fit=front` the camera is fitted to the front slot alone: its standing cylinder at its own pitch (`ringPitch`,
+  as its dock portrait), plus the props of the scene set (if any), fill `FRONT_FILL` (0.6) of the viewport's limiting
+  side, centred, so a normal-sized boss beside a huge one is drawn as big as the huge one is (`ringViews` /
+  `frontView` in `src/app/ring.ts`). Neighbours may then be cut off or off-screen; the fog fade is the same. The
+  camera blends between the two slots' fits as the ring turns, on the turn's own settle, so the zoom never jumps;
+  a far jump cuts the camera while the stage is faded out.
+- Ring bosses are never scaled in either mode.
 - Boot's game data is only the ring's lobby npcs and locs and their stand seqs; the front boss's showcase seqs
   load first, the other ring bosses' after it in the background. No item index, preset items, player kits or fight assets (the UI's own sprites
   and fonts still load).
@@ -68,7 +77,9 @@ the `sim:scene` branch and `ringSnapshot` in `src/app/main.ts`; sample `src/app/
 
 Coordinates: `at: [x, y]` in scene tiles, `x` to the viewer's right, `y` toward the viewer; `[0, 0]` is the row
 just in front of the slot's middle. Each scene tile is `scale` world tiles (1..6; default the stage's own,
-`sceneScale`: about half the tallest ring boss's height for a player, as the one camera is framed on that boss),
+`sceneScale`: about half the tallest ring boss's height for a player, as the one camera is framed on that boss;
+with `fit=front` it is worked out against the front slot alone, `FRONT_SCENE_SHARE`: real size (1x) beside a
+normal boss, 2x beside one over about 860 units tall such as Duke Sucellus),
 and every model, spotanim, projectile, item and sprite of the scene is drawn that much bigger, heights included.
 The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 north, 1536 east).
 

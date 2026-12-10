@@ -10,23 +10,29 @@ describe('stage embed query', () => {
   });
 
   it('keeps the asked ids in order, drops unknown and repeated ones, every boss when none is left', () => {
-    expect(parseEmbed('?embed=stage&bosses=zuk,x,jad,zuk&front=jad', KNOWN)).toEqual({ bosses: ['zuk', 'jad'], front: 'jad' });
-    expect(parseEmbed('?embed=stage&bosses=', KNOWN)).toEqual({ bosses: null, front: null });
-    expect(parseEmbed('?embed=stage&bosses=x,y', KNOWN)).toEqual({ bosses: null, front: null });
-    expect(parseEmbed('?embed=stage', KNOWN)).toEqual({ bosses: null, front: null });
+    expect(parseEmbed('?embed=stage&bosses=zuk,x,jad,zuk&front=jad', KNOWN)).toMatchObject({ bosses: ['zuk', 'jad'], front: 'jad' });
+    expect(parseEmbed('?embed=stage&bosses=', KNOWN)).toMatchObject({ bosses: null, front: null });
+    expect(parseEmbed('?embed=stage&bosses=x,y', KNOWN)).toMatchObject({ bosses: null, front: null });
+    expect(parseEmbed('?embed=stage', KNOWN)).toMatchObject({ bosses: null, front: null });
+  });
+
+  it('fits one camera on every slot unless fit=front asks for the front slot\'s own fit', () => {
+    expect(parseEmbed('?embed=stage', KNOWN)?.fit).toBe('ring');
+    expect(parseEmbed('?embed=stage&fit=other', KNOWN)?.fit).toBe('ring');
+    expect(parseEmbed('?embed=stage&bosses=jad&fit=front', KNOWN)?.fit).toBe('front');
   });
 });
 
 describe('stage embed npc slots', () => {
   it('reads npc:<id> keys in bosses and npcs ids after them, in order, without repeats', () => {
-    expect(parseEmbed('?embed=stage&bosses=zuk,npc:2215,jad&npcs=12345,2215&front=npc:2215', KNOWN)).toEqual({
+    expect(parseEmbed('?embed=stage&bosses=zuk,npc:2215,jad&npcs=12345,2215&front=npc:2215', KNOWN)).toMatchObject({
       bosses: ['zuk', 'npc:2215', 'jad', 'npc:12345'], front: 'npc:2215',
     });
-    expect(parseEmbed('?embed=stage&npcs=7,8', KNOWN)).toEqual({ bosses: ['npc:7', 'npc:8'], front: null });
+    expect(parseEmbed('?embed=stage&npcs=7,8', KNOWN)).toMatchObject({ bosses: ['npc:7', 'npc:8'], front: null });
   });
 
   it('drops keys that are neither a known boss nor npc:<digits>', () => {
-    expect(parseEmbed('?embed=stage&bosses=npc:,npc:x,npc:-1,npc:1.5&npcs=a,,3', KNOWN)).toEqual({ bosses: ['npc:3'], front: null });
+    expect(parseEmbed('?embed=stage&bosses=npc:,npc:x,npc:-1,npc:1.5&npcs=a,,3', KNOWN)).toMatchObject({ bosses: ['npc:3'], front: null });
   });
 
   it('npcSlotId reads only npc keys', () => {

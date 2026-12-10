@@ -284,8 +284,41 @@ export interface SceneAnchor {
  * the tallest ring boss's height (own value, by eye); 1..SCENE_LIMITS.scale. The ring's one camera is framed on its tallest
  * boss, so at 1x a player beside a big boss is a few pixels tall.
  */
-export function sceneScale(tallest: number): number {
-  return Math.max(1, Math.min(SCENE_LIMITS.scale, Math.round((tallest * 0.5) / PLAYER_TOP)));
+export function sceneScale(tallest: number, share = 0.5): number {
+  return Math.max(1, Math.min(SCENE_LIMITS.scale, Math.round((tallest * share) / PLAYER_TOP)));
+}
+/**
+ * Embed `fit=front`: the camera is fitted to the front slot itself, so a scene there is scaled against that slot
+ * alone: a real-size player (1x) until it would stand under about this share of the slot's height. Own value, by eye.
+ */
+export const FRONT_SCENE_SHARE = 0.35;
+
+/** A scene prop's standing cylinder, units from the slot's axis: x to the viewer's right, z toward the viewer. */
+export interface ScenePropExtent {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+  readonly top: number;
+}
+
+/**
+ * Where a scene's props stand round a slot `size` tiles wide at `k` world tiles per scene tile (sceneTile's
+ * offsets, before its whole-tile rounding), as cylinders a camera fit can cover. Hidden props count too (they show
+ * later in the loop), as does every tile of a walk path. Npc heights are not known here: a player's at the npc's
+ * size. Sprites are flat overlay art and are left out.
+ */
+export function sceneProps(s: StageScene, size: number, k: number, npcSize: (id: number) => number = () => 1): ScenePropExtent[] {
+  const T = 128, out: ScenePropExtent[] = [];
+  const at = (a: SceneAt, radius: number, top: number): void => {
+    out.push({ x: a[0] * k * T, z: (size / 2 + k / 2 + a[1] * k) * T, radius, top });
+  };
+  for (const a of s.actors ?? []) {
+    const n = a.npc === undefined ? 1 : Math.max(1, npcSize(a.npc));
+    for (const p of a.path?.length ? a.path : [a.at]) at(p, n * 64 * k, Math.max(PLAYER_TOP, n * T) * k);
+  }
+  for (const it of s.items ?? []) at(it.at, 32 * k * ((it.scale ?? 128) / 128), ((it.height ?? 96) + 64) * k);
+  for (const l of s.locs ?? []) at(l.at, 64 * k, PLAYER_TOP * k);
+  return out;
 }
 /** A player's model height, units (human_ready pose, about 1.6 tiles). */
 export const PLAYER_TOP = 200;

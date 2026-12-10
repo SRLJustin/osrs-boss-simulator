@@ -316,6 +316,17 @@ export const CYLINDER_SEGMENTS = 64;
  * renderer's (50 units above the feet, on the axis). The camera orbits that axis, so this is the same at every yaw.
  */
 export function cylinderBox(e: LobbyExtent, pitch: number, distance: number, w: number, h: number, zoom = RING_ZOOM): Rect {
+  return partsBox([{ x: 0, z: 0, radius: e.radius, top: e.top }], pitch, distance, w, h, zoom);
+}
+
+/** A standing cylinder at (x, z) units from the front slot's axis, seen from its front: x to the viewer's right, z toward the viewer. */
+export interface FitPart extends LobbyExtent {
+  readonly x: number;
+  readonly z: number;
+}
+
+/** Screen box (CSS px, no lens shift) of several cylinders, the camera looking straight in at the axis (yaw 0 = from the south). */
+export function partsBox(parts: readonly FitPart[], pitch: number, distance: number, w: number, h: number, zoom = RING_ZOOM): Rect {
   const cam = new OrbitCamera();
   cam.pitch = pitch;
   cam.zoom = zoom;
@@ -323,17 +334,65 @@ export function cylinderBox(e: LobbyExtent, pitch: number, distance: number, w: 
   cam.setFocus({ x: 0, y: -50, z: 0 });
   const v = cam.view(w, h);
   const t = new Float64Array(3);
-  const r = e.radius / Math.cos(Math.PI / CYLINDER_SEGMENTS);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let i = 0; i < CYLINDER_SEGMENTS; i++) {
-    const a = (i / CYLINDER_SEGMENTS) * TAU, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    for (const y of [0, -e.top]) {
-      toView(v, x, y, z, t);
-      const px = v.cx + (t[0]! * v.scale) / t[2]!, py = v.cy + (t[1]! * v.scale) / t[2]!;
-      x0 = Math.min(x0, px), y0 = Math.min(y0, py), x1 = Math.max(x1, px), y1 = Math.max(y1, py);
+  for (const p of parts) {
+    const r = p.radius / Math.cos(Math.PI / CYLINDER_SEGMENTS);
+    for (let i = 0; i < CYLINDER_SEGMENTS; i++) {
+      // The eye is south (-z) of the focus at yaw 0, so "toward the viewer" is -z.
+      const a = (i / CYLINDER_SEGMENTS) * TAU, x = p.x + Math.cos(a) * r, z = -p.z + Math.sin(a) * r;
+      for (const y of [0, -p.top]) {
+        toView(v, x, y, z, t);
+        const px = v.cx + (t[0]! * v.scale) / t[2]!, py = v.cy + (t[1]! * v.scale) / t[2]!;
+        x0 = Math.min(x0, px), y0 = Math.min(y0, py), x1 = Math.max(x1, px), y1 = Math.max(y1, py);
+      }
     }
   }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * Stage embed `fit=front`: share of the stage's limiting side the front slot and its scene fill, leaving the floor,
+ * fog and neighbours round it so it still reads as a stage. Own value, by eye.
+ */
+export const FRONT_FILL = 0.6;
+
+/**
+ * A slot's own camera for `fit=front`: its parts (its stand cylinder, then any scene props) fitted to `fill` of the
+ * stage at its pitch, the lens shift centring their box. Within RING_DISTANCE.
+ */
+export function frontView(parts: readonly FitPart[], pitch: number, stage: Rect, w: number, h: number, fill = FRONT_FILL): RingView {
+  let lo = 60, hi = 60000;
+  for (let k = 0; k < 50; k++) {
+    const mid = (lo + hi) / 2;
+    if (fillOf(partsBox(parts, pitch, mid, w, h), stage) > fill) lo = mid;
+    else hi = mid;
+  }
+  const distance = Math.min(RING_DISTANCE.max, Math.max(RING_DISTANCE.min, hi));
+  const b = partsBox(parts, pitch, distance, w, h);
+  return { pitch, distance, shiftX: stage.x + stage.w / 2 - (b.x + b.w / 2), shiftY: stage.y + stage.h / 2 - (b.y + b.h / 2) };
+}
+
+/** How the ring's camera is fitted: one camera for every slot (the boss select, the default) or each slot's own (embed `fit=front`). */
+export type RingFit = 'ring' | 'front';
+
+/** A slot the ring camera fits: its stand cylinder and pitch, and for `front` its scene props (FitPart, slot axis at 0). */
+export interface FitSlot {
+  readonly extent: LobbyExtent;
+  readonly pitch: number;
+  readonly props?: readonly FitPart[];
+}
+
+/**
+ * The camera per slot. `ring`: one view on the envelope of every slot at RING_PITCH, the same for all, so stepping
+ * between bosses never changes the zoom (`fill` = that envelope's share). `front`: each slot's own frontView.
+ */
+export function ringViews(fit: RingFit, slots: readonly FitSlot[], stage: Rect, w: number, h: number, fill = RING_ENVELOPE_FILL): RingView[] {
+  if (fit === 'front') {
+    return slots.map((s) => frontView([{ x: 0, z: 0, radius: s.extent.radius, top: s.extent.top }, ...(s.props ?? [])], s.pitch, stage, w, h));
+  }
+  const all = ringEnvelope(slots.map((s) => s.extent));
+  const view = ringView(all, all, RING_PITCH, stage, w, h, fill);
+  return slots.map(() => view);
 }
 
 const fillOf = (b: Rect, stage: Rect): number => Math.max(b.w / stage.w, b.h / stage.h);

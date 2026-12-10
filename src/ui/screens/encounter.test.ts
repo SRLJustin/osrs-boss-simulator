@@ -9,6 +9,7 @@ import {
   changedOptions, compactChoice, defaultOptions, DOLL, emptyLoadout, optionSections, optionTip, prayerBook, presetItemIds, rowsBelow, setupViews,
   toggleQuickPrayer, variantForKey, variantInfo, withVariant,
 } from './encounter';
+import { setupFit } from './bank';
 import { SETUP_CSS } from './setupCss';
 
 describe('setup modal', () => {
@@ -43,9 +44,10 @@ describe('setup modal', () => {
     expect(toggleQuickPrayer(['rigour'], 'rigour')).toEqual([]);
   });
 
-  it('fits 1280x720: modal clamps to 1248 wide and the three panels to 400 + 372 + rest', () => {
-    expect(SETUP_CSS).toMatch(/width: clamp\(1248px, calc\(100vw - 32px\), 1360px\)/);
-    expect(SETUP_CSS).toMatch(/grid-template-columns: 400px 372px minmax\(0, 1fr\)/);
+  it('fits 1280x720: modal 1248 wide, character column 360, the options their 428 px, the item grid the rest', () => {
+    expect(SETUP_CSS).toMatch(/width: min\(calc\(100vw - 32px\), 1360px\)/);
+    expect(SETUP_CSS).toMatch(/grid-template-columns: 360px minmax\(256px, 1fr\) minmax\(300px, 428px\)/);
+    expect(setupFit(1280, 720)).toMatchObject({ modalW: 1248, rightW: 428 });
     expect(SETUP_CSS).toMatch(/\.seg \{ display: flex; flex-wrap: wrap;/);
   });
 
@@ -150,10 +152,10 @@ describe('setup modal fits its panels', () => {
     expect(rule).not.toMatch(/ellipsis|max-width/);
   });
 
-  it('keeps the dose of a search result visible: the base name truncates, the variant never shrinks', () => {
-    expect(SETUP_CSS).toMatch(/\.drop \.opt \.nm b \{[^}]*text-overflow: ellipsis/);
-    expect(SETUP_CSS).toMatch(/\.drop \.opt \.nm i \{ flex: 0 0 auto;/);
-    expect(SETUP_CSS).toMatch(/\.drop \.opt \.txt \{[^}]*flex-direction: column/);
+  it('opens on the Items tab: the item grid is the gear editor, with no bank layer or separate search picker', () => {
+    const src = Object.values(import.meta.glob('./encounter.ts', { query: '?raw', import: 'default', eager: true }))[0] as string;
+    expect(src).toMatch(/let playerTab: 'items' \| 'skills' \| 'prayers' \| 'style' \| 'magic' = 'items';/);
+    expect(src).not.toMatch(/Bank mode|bank-btn|createBank|role: 'combobox'/);
   });
 });
 

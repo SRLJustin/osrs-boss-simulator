@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { ENCOUNTERS } from '../../content';
 import { runeSupply, wornOff, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
 import {
-  BANK, bankFit, bankSections, bankTabOf, depositInventory, depositWorn, deposit, encounterLoadouts, inBankTab, INVENTORY_FULL, loadoutItemIds,
-  shownLine, STACK_ALL, takeOff, wear, withdraw, withdrawAmount, type WearRules,
+  CANNOT_WEAR, depositInventory, depositWorn, deposit, dropItem, encounterLoadouts, INVENTORY_FULL, loadoutItemIds, NO_POUCH, ONLY_RUNES, pouchClear, pouchOf, pouchPut,
+  pouchSlots, putInInventory, SETUP, setupFit, STACK_ALL, takeOff, wear, withdraw, withdrawAmount, wrongSlot, type DragSource, type DropRules, type DropTarget, type WearRules,
 } from './bank';
 import { BANK_CSS } from './bankCss';
-import { RUNE_ENTRIES, search, type CatalogueEntry } from './catalogue';
 import { emptyLoadout } from './encounter';
-import { withPouch } from './magicSetup';
+import { POUCH_MAX, POUCH_RUNES, withPouch } from './magicSetup';
 import type { SavedLoadout } from './savedLoadouts';
+import { SETUP_CSS } from './setupCss';
 
 const SHARK = { id: 385, stackable: false };
 const AIR = { id: 556, stackable: true };
@@ -153,53 +153,153 @@ describe('bank items', () => {
       }
     }
   });
+});
 
-  const entry = (id: number, name: string, category: CatalogueEntry['category'], slot: CatalogueEntry['slot'] = null): CatalogueEntry =>
-    ({ id, name, base: name, variant: '', category, slot, twoHanded: false, stackable: false, known: true, detail: '', words: [name.toLowerCase()], norm: name.toLowerCase() });
+const DIVINE = 27281;
+const DEATH = 560;
+const BLOOD = 565;
+const DUST = 4696;
+const QUIVER_AMMO = 11212;
+const DROP_SLOTS: Record<number, EquipSlot> = { ...SLOTS, [QUIVER_AMMO]: 'ammo' };
+const drop: DropRules = { slotOf: (id) => DROP_SLOTS[id] ?? null, isTwoHanded: (id) => id === TBOW, stackable: (id) => id === BOLTS || id === QUIVER_AMMO || POUCH_RUNES.includes(id) };
+const inv = (...s: (ItemStack | null)[]): Loadout => ({ ...emptyLoadout(), inventory: Array.from({ length: 28 }, (_, i) => s[i] ?? null) });
+const withRunes = (l: Loadout, pouch = POUCH): Loadout => withPouch({ ...l, inventory: [...l.inventory.slice(0, 27), { id: pouch, qty: 1 }] }, [{ id: DEATH, qty: 100 }, { id: BLOOD, qty: 200 }], 4);
+const go = (l: Loadout, from: DragSource, to: DropTarget, n: number | 'all' = 1) => dropItem(l, from, to, n, drop);
 
-  it('sorts the catalogue into Food, Potions, Runes and Gear by its own categories', () => {
-    expect(bankTabOf(entry(385, 'Shark', 'food'))).toBe('food');
-    expect(bankTabOf(entry(2444, 'Ranging potion(4)', 'potion'))).toBe('potions');
-    for (const r of RUNE_ENTRIES) expect(bankTabOf(r)).toBe('runes');
-    for (const c of ['weapon', 'armour', 'jewellery', 'gloves', 'boots', 'ammo'] as const) expect(bankTabOf(entry(1, 'x', c, 'head'))).toBe('gear');
-    expect(inBankTab(entry(385, 'Shark', 'food'), 'all')).toBe(true);
-    expect(inBankTab(entry(385, 'Shark', 'food'), 'gear')).toBe(false);
+describe('drag and drop', () => {
+  it('bank -> inventory slot: a stackable becomes one stack there, anything else fills that slot then the next free ones', () => {
+    expect(go(inv(), { kind: 'bank', id: SHARK.id }, { kind: 'inventory', index: 5 }).loadout.inventory[5]).toEqual({ id: 385, qty: 1 });
+    const five = go(inv(null, null, null, null, null, null, { id: 1, qty: 1 }), { kind: 'bank', id: SHARK.id }, { kind: 'inventory', index: 5 }, 5).loadout;
+    expect(five.inventory.slice(5, 11).map((s) => s?.id ?? 0)).toEqual([385, 1, 385, 385, 385, 385]);
+    const wrap = go(filled(26), { kind: 'bank', id: SHARK.id }, { kind: 'inventory', index: 26 }, 'all').loadout;
+    expect(used(wrap)).toBe(28);
+    expect(go(filled(27), { kind: 'bank', id: SHARK.id }, { kind: 'inventory', index: 27 }, 5).note).toBe(INVENTORY_FULL);
+    const bolts = go(inv({ id: BOLTS, qty: 10 }), { kind: 'bank', id: BOLTS }, { kind: 'inventory', index: 3 }, 'all').loadout;
+    expect(bolts.inventory[3]).toEqual({ id: BOLTS, qty: 10 + STACK_ALL });
+    expect(bolts.inventory[0]).toBeNull();
+    // What the slot held goes back to the bank; a moved stack leaves the other item in its old slot.
+    expect(go(inv({ id: WHIP, qty: 1 }), { kind: 'bank', id: SHARK.id }, { kind: 'inventory', index: 0 }).loadout.inventory[0]).toEqual({ id: 385, qty: 1 });
+    const swap = putInInventory(inv({ id: BOLTS, qty: 5 }, { id: WHIP, qty: 1 }), 1, BOLTS, true, 10).loadout;
+    expect(swap.inventory.slice(0, 2)).toEqual([{ id: WHIP, qty: 1 }, { id: BOLTS, qty: 15 }]);
   });
 
-  it('splits a search into the two sections in search order and counts what is shown', () => {
-    const cat = [entry(385, 'Shark', 'food'), entry(WHIP, 'Abyssal whip', 'weapon', 'weapon'), entry(6685, 'Saradomin brew(4)', 'potion')];
-    const res = search(cat, '', { category: 'all', slot: null }).entries;
-    const s = bankSections(res, 'all', new Set([WHIP]));
-    expect(s.inLoadouts.map((e) => e.id)).toEqual([WHIP]);
-    expect(s.rest.map((e) => e.id)).toEqual([385, 6685, ...RUNE_ENTRIES.map((e) => e.id).sort((a, b) => a - b)]);
-    const runes = bankSections(search(cat, 'rune', { category: 'all', slot: null }).entries, 'runes', new Set());
-    expect(runes.rest.length).toBe(RUNE_ENTRIES.length);
-    expect(bankSections(res, 'food', new Set([WHIP])).rest.map((e) => e.id)).toEqual([385]);
-    expect(shownLine(321, 4412)).toBe('321 of 4,412 shown. Search or pick a tab to narrow.');
-    expect(shownLine(12, 4412)).toBe('12 of 4,412 shown.');
+  it('bank -> worn slot: wears by the game rule when it fits, refuses the wrong slot', () => {
+    const r = go(eq({ weapon: { id: WHIP, qty: 1 }, shield: { id: DEFENDER, qty: 1 } }), { kind: 'bank', id: TBOW }, { kind: 'equip', slot: 'weapon' });
+    expect(r.loadout.equipment).toEqual({ weapon: { id: TBOW, qty: 1 } });
+    expect(r.loadout.inventory.slice(0, 2)).toEqual([{ id: WHIP, qty: 1 }, { id: DEFENDER, qty: 1 }]);
+    const wrong = go(emptyLoadout(), { kind: 'bank', id: TBOW }, { kind: 'equip', slot: 'head' });
+    expect(wrong.loadout).toEqual(emptyLoadout());
+    expect(wrong.note).toBe(wrongSlot('weapon'));
+    expect(go(emptyLoadout(), { kind: 'bank', id: SHARK.id }, { kind: 'equip', slot: 'head' }).note).toBe(CANNOT_WEAR);
+    expect(go(emptyLoadout(), { kind: 'bank', id: BOLTS }, { kind: 'equip', slot: 'ammo' }, 500).loadout.equipment.ammo).toEqual({ id: BOLTS, qty: 500 });
+    expect(go(emptyLoadout(), { kind: 'bank', id: QUIVER_AMMO }, { kind: 'equip', slot: 'quiver' }, 50).loadout.equipment.quiver).toEqual({ id: QUIVER_AMMO, qty: 50 });
+  });
+
+  it('bank -> pouch slot: runes only, the selected amount, a rune already in the pouch joins its stack', () => {
+    const l = withRunes(emptyLoadout());
+    expect(go(l, { kind: 'bank', id: DUST }, { kind: 'pouch', index: 2 }, 500).loadout.runePouch).toEqual([{ id: DEATH, qty: 100 }, { id: BLOOD, qty: 200 }, { id: DUST, qty: 500 }]);
+    expect(go(l, { kind: 'bank', id: DUST }, { kind: 'pouch', index: 0 }, 'all').loadout.runePouch![0]).toEqual({ id: DUST, qty: POUCH_MAX });
+    expect(go(l, { kind: 'bank', id: BLOOD }, { kind: 'pouch', index: 0 }, 10).loadout.runePouch).toEqual([{ id: DEATH, qty: 100 }, { id: BLOOD, qty: 210 }]);
+    expect(go(l, { kind: 'bank', id: SHARK.id }, { kind: 'pouch', index: 2 }).note).toBe(ONLY_RUNES);
+    expect(go(emptyLoadout(), { kind: 'bank', id: DEATH }, { kind: 'pouch', index: 0 }).note).toBe(NO_POUCH);
+  });
+
+  it('inventory -> inventory swaps, -> worn wears (the old item takes the slot), -> pouch moves runes, -> bank deposits', () => {
+    const l = eq({ weapon: { id: WHIP, qty: 1 } }, inv({ id: TBOW, qty: 1 }, { id: SHARK.id, qty: 1 }));
+    expect(go(l, { kind: 'inventory', index: 0 }, { kind: 'inventory', index: 1 }).loadout.inventory.slice(0, 2)).toEqual([{ id: 385, qty: 1 }, { id: TBOW, qty: 1 }]);
+    const worn = go(l, { kind: 'inventory', index: 0 }, { kind: 'equip', slot: 'weapon' }).loadout;
+    expect(worn.equipment.weapon).toEqual({ id: TBOW, qty: 1 });
+    expect(worn.inventory[0]).toEqual({ id: WHIP, qty: 1 });
+    expect(go(l, { kind: 'inventory', index: 1 }, { kind: 'equip', slot: 'weapon' }).note).toBe(CANNOT_WEAR);
+    expect(go(l, { kind: 'inventory', index: 0 }, { kind: 'equip', slot: 'shield' }).note).toBe(wrongSlot('weapon'));
+    expect(go(l, { kind: 'inventory', index: 1 }, { kind: 'bank' }).loadout.inventory[1]).toBeNull();
+    const runes = withRunes(inv({ id: DUST, qty: 20000 }));
+    const moved = go(runes, { kind: 'inventory', index: 0 }, { kind: 'pouch', index: 2 }).loadout;
+    expect(moved.runePouch![2]).toEqual({ id: DUST, qty: POUCH_MAX });
+    expect(moved.inventory[0]).toEqual({ id: DUST, qty: 20000 - POUCH_MAX });
+    expect(go(runes, { kind: 'inventory', index: 27 }, { kind: 'pouch', index: 2 }).note).toBe(ONLY_RUNES);
+  });
+
+  it('worn -> inventory takes off (onto that slot, a stack, or swapping a wearable), -> bank removes, -> another slot refuses', () => {
+    const l = eq({ weapon: { id: WHIP, qty: 1 }, ammo: { id: BOLTS, qty: 50 } }, inv({ id: BOLTS, qty: 5 }, { id: TBOW, qty: 1 }, { id: SHARK.id, qty: 1 }));
+    expect(go(l, { kind: 'equip', slot: 'weapon' }, { kind: 'inventory', index: 9 }).loadout.inventory[9]).toEqual({ id: WHIP, qty: 1 });
+    expect(go(l, { kind: 'equip', slot: 'ammo' }, { kind: 'inventory', index: 0 }).loadout.inventory[0]).toEqual({ id: BOLTS, qty: 55 });
+    const swapped = go(l, { kind: 'equip', slot: 'weapon' }, { kind: 'inventory', index: 1 }).loadout;
+    expect([swapped.equipment.weapon?.id, swapped.inventory[1]?.id]).toEqual([TBOW, WHIP]);
+    const off = go(l, { kind: 'equip', slot: 'weapon' }, { kind: 'inventory', index: 2 }).loadout;
+    expect([off.equipment.weapon, off.inventory[2]?.id, off.inventory[3]?.id]).toEqual([undefined, 385, WHIP]);
+    expect(go(l, { kind: 'equip', slot: 'weapon' }, { kind: 'bank' }).loadout.equipment.weapon).toBeUndefined();
+    expect(go(l, { kind: 'equip', slot: 'weapon' }, { kind: 'equip', slot: 'head' }).note).toBe(wrongSlot('weapon'));
+    expect(go(l, { kind: 'equip', slot: 'weapon' }, { kind: 'pouch', index: 0 }).note).toBe(ONLY_RUNES);
+    const q = go(eq({ ammo: { id: QUIVER_AMMO, qty: 9 } }), { kind: 'equip', slot: 'ammo' }, { kind: 'equip', slot: 'quiver' }).loadout;
+    expect(q.equipment).toEqual({ quiver: { id: QUIVER_AMMO, qty: 9 } });
+  });
+
+  it('pouch -> inventory takes the runes out, -> bank empties the slot, -> another pouch slot swaps, -> worn refuses', () => {
+    const l = withRunes(inv({ id: BLOOD, qty: 5 }));
+    const out = go(l, { kind: 'pouch', index: 1 }, { kind: 'inventory', index: 4 }).loadout;
+    expect(out.inventory[0]).toEqual({ id: BLOOD, qty: 205 });
+    expect(out.runePouch).toEqual([{ id: DEATH, qty: 100 }]);
+    expect(go(l, { kind: 'pouch', index: 0 }, { kind: 'inventory', index: 4 }).loadout.inventory[4]).toEqual({ id: DEATH, qty: 100 });
+    expect(go(l, { kind: 'pouch', index: 0 }, { kind: 'bank' }).loadout.runePouch).toEqual([{ id: BLOOD, qty: 200 }]);
+    expect(go(l, { kind: 'pouch', index: 0 }, { kind: 'pouch', index: 1 }).loadout.runePouch).toEqual([{ id: BLOOD, qty: 200 }, { id: DEATH, qty: 100 }]);
+    expect(go(l, { kind: 'pouch', index: 0 }, { kind: 'equip', slot: 'ammo' }).note).toBe(CANNOT_WEAR);
+    expect(go(l, { kind: 'bank', id: DEATH }, { kind: 'bank' }).loadout).toBe(l);
   });
 });
 
-describe('bank fit', () => {
-  it.each([[1280, 720], [1600, 900], [1920, 1080]])('fits %ix%i: both side columns whole, the grid at least 8 rows', (w, hgt) => {
-    const f = bankFit(w, hgt);
-    expect(f.modalW).toBeLessThanOrEqual(w - 32);
-    expect(BANK.leftNeed).toBeLessThanOrEqual(f.columnH);
-    expect(BANK.rightNeed).toBeLessThanOrEqual(f.columnH);
-    expect(f.gridRows).toBeGreaterThanOrEqual(8);
-    expect(f.gridCols).toBeGreaterThanOrEqual(14);
+describe('rune pouch slots', () => {
+  it('shows a row of the rune types of the carried or worn pouch: divine 4, rune pouch 3, none without a pouch', () => {
+    expect(pouchSlots(emptyLoadout())).toBe(0);
+    expect(pouchSlots(inv({ id: POUCH, qty: 1 }))).toBe(3);
+    expect(pouchSlots(inv({ id: POUCH, qty: 1 }, { id: DIVINE, qty: 1 }))).toBe(4);
+    expect(pouchOf(eq({ cape: { id: DIVINE, qty: 1 } }))).toBe(DIVINE);
   });
 
-  it('narrows the grid, never the side columns, down to 1000 px wide', () => {
-    const f = bankFit(1000, 720);
+  it('holds runes and combination runes only, capped per rune, and round-trips through the editor rules', () => {
+    const l = inv({ id: POUCH, qty: 1 });
+    expect(pouchPut(l, 0, SHARK.id, 1).note).toBe(ONLY_RUNES);
+    let p = pouchPut(l, 0, DUST, 100).loadout;
+    p = pouchPut(p, 1, DEATH, 50).loadout;
+    p = pouchPut(p, 2, BLOOD, 99999).loadout;
+    expect(p.runePouch).toEqual([{ id: DUST, qty: 100 }, { id: DEATH, qty: 50 }, { id: BLOOD, qty: POUCH_MAX }]);
+    expect(pouchPut(p, 2, 555, 1).loadout.runePouch![2]).toEqual({ id: 555, qty: 1 });
+    expect(withPouch(p, p.runePouch!, 3)).toEqual(p);
+    const back = pouchClear(p, 1);
+    expect(back.runePouch).toEqual([{ id: DUST, qty: 100 }, { id: BLOOD, qty: POUCH_MAX }]);
+    expect(pouchClear(pouchClear(back, 0), 0).runePouch).toBeUndefined();
+  });
+});
+
+describe('setup fit', () => {
+  it.each([[1280, 720], [1600, 900], [1920, 1080]])('fits %ix%i: the character column whole, the options their 428 px, the grid rows to scroll', (w, hgt) => {
+    const f = setupFit(w, hgt);
+    expect(f.modalW).toBeLessThanOrEqual(w - 32);
+    expect(f.leftNeed).toBeLessThanOrEqual(f.panelH);
+    expect(f.rightW).toBe(SETUP.right);
+    expect(f.gridCols).toBeGreaterThanOrEqual(8);
+    expect(f.gridRows).toBeGreaterThanOrEqual(hgt >= 900 ? 9 : 5);
+  });
+
+  it('at 1280x720 keeps the setup frame: 1248 x 688, 554 px panels inside the 1 px border', () => {
+    const f = setupFit(1280, 720);
+    expect([f.modalW, f.modalH, f.panelH]).toEqual([1248, 688, 554]);
+  });
+
+  it('narrows the options, then the grid, never the character column, down to 1000 px wide', () => {
+    const f = setupFit(1000, 720);
     expect(f.modalW).toBe(968);
-    expect(f.gridCols).toBeGreaterThanOrEqual(9);
-    expect(BANK.leftNeed).toBeLessThanOrEqual(f.columnH);
+    expect(f.rightW).toBeGreaterThanOrEqual(SETUP.rightMin);
+    expect(f.middleW).toBeGreaterThanOrEqual(SETUP.middleMin);
+    expect(f.gridCols).toBeGreaterThanOrEqual(4);
+    expect(f.leftNeed).toBeLessThanOrEqual(f.panelH);
   });
 
   it('lays the CSS out from the fit model, with only the grid scrolling', () => {
-    expect(BANK_CSS).toContain(`grid-template-columns: ${BANK.side}px minmax(0, 1fr) ${BANK.side}px`);
-    expect(BANK_CSS).toMatch(/\.bcol \{[^}]*overflow: hidden;/);
+    expect(SETUP_CSS).toContain(`grid-template-columns: ${SETUP.left}px minmax(${SETUP.middleMin}px, 1fr) minmax(${SETUP.rightMin}px, ${SETUP.right}px)`);
+    expect(SETUP_CSS).toContain(`width: min(calc(100vw - 32px), ${SETUP.maxW}px)`);
+    expect(BANK_CSS).toMatch(/\.gearpanel \.cbody \{[^}]*overflow: hidden;/);
+    expect(BANK_CSS).toMatch(/\.pbody\.items \{[^}]*overflow: hidden;/);
     expect(BANK_CSS).toMatch(/\.bgrid \{[^}]*overflow-y: auto;/);
     expect(BANK_CSS).not.toMatch(/gradient|box-shadow/);
   });

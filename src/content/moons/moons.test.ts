@@ -7,8 +7,8 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  ATTACK_FIRST, ATTACK_SPEED, BLUE_CURSE, CHAIN_MAX, CLONES, FREEZE, GLYPH, GLYPHS_BEFORE_FULL, GLYPHS_BEFORE_NEW, ICE_BLOCKS, JAGUAR, MOONS,
-  RAYS, STORM, at, cycleLength, type MoonId,
+  ATTACK_FIRST, ATTACK_SPEED, BLOOD_HEAL_DELAY, BLOOD_THIRD_HEAL_BASE, BLUE_CURSE, CHAIN_MAX, CLONES, FREEZE, GLYPH, GLYPHS_BEFORE_FULL, GLYPHS_BEFORE_NEW,
+  ICE_BLOCKS, JAGUAR, MOONS, RAIN, RAYS, SEQ, STORM, at, cycleLength, type MoonId,
 } from './data';
 import { schedule, type MoonsInstance } from './fight';
 import { behindShield, jaguarFront, jaguarPoolTiles } from './specials';
@@ -114,7 +114,7 @@ describe('Moons of Peril', () => {
     expect(cycleLength('blood')).toBe(156);
     expect(cycleLength('blue')).toBe(192);
     expect(cycleLength('eclipse')).toBe(187);
-    expect(schedule('blood')).toEqual({ newMoon: 44, block2: 89, fullMoon: 135, length: 156 });
+    expect(schedule('blood')).toEqual({ newMoon: 44, block2: 89, fullMoon: 134, length: 156 });
     expect(schedule('blue').newMoon).toBe(43);
     expect(schedule('eclipse').newMoon).toBe(42);
   });
@@ -216,6 +216,49 @@ describe('Moons of Peril', () => {
       healed += rep.events.filter((e) => e.kind === 'heal' && e.target.kind === 'npc').reduce((a, e) => a + (e.kind === 'heal' ? e.amount : 0), 0);
     }
     expect(healed).toBeGreaterThan(0);
+  });
+
+  it('blood: the third hit heals 30 + 0..its damage, 2 ticks on (B t24632 13 -> 43, t24427 20 -> 39)', () => {
+    for (const dmg of [1, 13, 20]) {
+      const seen = new Set<number>();
+      for (let seed = 1; seed <= 12; seed++) {
+        const r = start('blood', {}, seed);
+        tick(r);
+        r.ctx().damageNpc(r.s().boss, 300, { kind: 'player', pid: 0 });
+        tick(r);
+        const t0 = r.engine.world.tick;
+        r.inst().onPlayerHit!(dmg, 'Blood Moon (hit 3)', r.ctx());
+        for (let i = 0; i < 3; i++) {
+          const rep = tick(r, stay(r));
+          for (const e of rep.events) if (e.kind === 'heal' && e.target.kind === 'npc') {
+            expect(rep.tick - t0).toBe(BLOOD_HEAL_DELAY);
+            seen.add(e.amount);
+          }
+        }
+      }
+      for (const v of seen) {
+        expect(v).toBeGreaterThanOrEqual(BLOOD_THIRD_HEAL_BASE);
+        expect(v).toBeLessThanOrEqual(BLOOD_THIRD_HEAL_BASE + dmg);
+      }
+      expect(seen.size).toBeGreaterThan(1);
+    }
+  });
+
+  it('blood: the rain opens with her magic seq and a shove into the square, moonfire next tick, S11003 five on (A t1166-1171)', () => {
+    const r = start('blood');
+    r.inst().practice!('fullMoon', r.ctx());
+    const reps = runFor(r, 8, () => []);
+    const log = r.s().log;
+    const f = log.find((l) => l.what === 'fullMoon')!.tick;
+    expect(log.find((l) => l.what === 'rain')!.tick - f).toBe(RAIN.startBefore);
+    expect(r.out.seqs.has(SEQ.blood.magic)).toBe(true);
+    const p = r.engine.world.player.tile;
+    for (const [v, base] of [[p.x, r.m.sw.x], [p.y, r.m.sw.y]] as const) {
+      expect(v - base).toBeGreaterThanOrEqual(RAIN.area.min);
+      expect(v - base).toBeLessThanOrEqual(RAIN.area.max);
+    }
+    expect(reps.length).toBe(8);
+    expect(r.out.locs.has(51054)).toBe(true);
   });
 
   it('blue: the storm heals 10 per unlit brazier five times; lighting both stops it (A t734 20, t744 / 754 10)', () => {

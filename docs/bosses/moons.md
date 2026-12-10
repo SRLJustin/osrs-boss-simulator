@@ -43,12 +43,16 @@ second block from the quarter-waxing glyph, then the full-moon special.
 
 | | last attack -> new moon | new moon -> next glyph | last attack -> full moon | full moon -> next glyph | cycle |
 |---|---|---|---|---|---|
-| Blood | +5 (jaguars and their glyph; J = +6) | 45 | +7 (moonfire; rain R = +11) | 21 (R + 17) | 156 |
+| Blood | +5 (jaguars and their glyph; J = +6) | 45 | +6 (S11000 and shove; moonfire +7; rain R = +11) | 22 (R + 17) | 156 |
 | Blue | +4 (moonfire; storm S = +6) | 55 (S + 53) | +5 (ice blocks; F = +9) | 50 (F + 46) | 192 |
 | Eclipse | +3 (rays Y) | 49 | +3 (S11017; clones X = +7) | 54 (X + 50) | 187 |
 
 Blood 156 matches the wiki ("a cycle of 156 game ticks"); Blue A t252 -> t828 is three 192-tick cycles; Eclipse
 B t25411 -> t25598 = 187. The boss has no Attack op through every special (opflags 0) and gets it back with the glyph.
+Last attack -> next block's first attack, every recorded special in A and B: Blood rain 37 (7 of 7) / jaguars 59 (5 of 5),
+Blue freeze 64 (4) / storm 68 (2), Eclipse clones 66 (2) / rays 61 (2); the two specials always alternate. The cycle
+does not restart when the player enters: A's three Blood kills open with rain (t74), jaguars (t609) and rain after only
+two attacks (t1166). The sim always starts at block 1.
 
 Glyph places, offsets from the boss's south-west tile, clockwise from the north (A / B threat-circle adds):
 full (0,5), three-quarter waning (3,5), half waning (5,3), quarter waning (5,0), new (3,-2), quarter waxing (0,-2),
@@ -64,7 +68,9 @@ appear seq a tick after the first glyph (A t564 / t565).
   A and B has a hit after a 0.
 - Curse of the Moons: +1 / +2 / +5 stacks per landed link, cap 127, -2 every 5 ticks (wiki).
 - Blood: heals 1x the first hit and 2x the second, 2 ticks after each lands (A t1198 4 -> heal 4 on t1200, t1199 6 ->
-  heal 12 on t1201); the third heals 30-50 (wiki).
+  heal 12 on t1201); the third heals 30 + 0..its damage, 2 ticks on (B, 22 of 24 landed thirds: 20 -> 30 / 39 / 49 at
+  t24427 / t26131 / t26348, 13 -> 43 at t24632, 1 -> 30 / 31 / 31). The wiki's "3x, minimum 30, maximum 50" would give
+  50 for 17 and 20 (recorded 29, 30, 31, 39, 49). Two outliers (17 -> 29 at t24439, 3 -> 5 at t24476) are unexplained.
 - Blue: messages at 3 and 9 stacks; at 18 the player's next attack is cancelled and 18 stacks come off (wiki). The sim
   zeroes that hit in `modifyIncoming` (the attack still animates).
 - Eclipse: a hit glances for 12 less with chance stacks / 100 (wiki; "Blinded by the Eclipse Moon's light..." in B).
@@ -86,7 +92,11 @@ New moon, Blood Jaguars (J = jaguar special's first tick; B t24511-24558, A t123
 - Hitting a jaguar heals the player max(1, floor(damage / 5)) (B t24515-24550, 10 of 10 hits), 25 a special (wiki).
 - J + 40 the glyph goes, J + 42 death seq 12492, J + 46 gone.
 
-Full moon, Blood Rain (R = S11003; A t1167-1189, B t24605-24624):
+Full moon, Blood Rain (R = S11003; A t1166-1189, B t24601-24624):
+- R - 5 (the last attack + 6): magic seq 11000, area sound 8880 (delay 25) at the boss centre, and the player is shoved
+  (exactmove, spotanim 245) to a tile of the rain square, a different one each rain: (0,3), (2,4), (-5,8), (-3,-3)
+  (A t1166, B t24445, t24601, t26005). The sim picks a random tile of the square and does not play the sound.
+- R is the last attack + 10 or + 11 (2 and 5 of 7 rains); the sim always + 11. No rain pool hit the player in A or B.
 - R - 4: a moonfire ring (loc 51054) on the border of x and y -6..10 for 27 ticks.
 - R: disappear seq, hidden from R + 2; pools a tick from R - 1 to R + 18 in the counts of A t1170-1189, on random
   tiles of the 15x15 square -5..9; 5 ticks each; hurt on age 2 (as the jaguar pools; UNVERIFIED for the rain), max 9,
@@ -130,6 +140,12 @@ Full moon, Clones (X = S11021; B t25407-25461, A t963-1013):
 ## 7. UNVERIFIED
 
 - Off-glyph damage start tick (no recorded off-glyph hit to time it).
+- The fight always opens on block 1 (new moon first); in the game the moon's cycle runs on while the player is away.
+- Blood Rain's shove tile: a random tile of the rain square (four recorded, all inside it).
+- Server sounds (area sound 8880 at the rain's start and the rest) are not emitted.
+- The kill: the game hides the moon on the lethal tick, plays a fake-death spotanim (2789 blood, 2790 blue, 2788
+  eclipse) on a tracking npc 13009 at her tile and shows a 125-153 splat (hitsplat 44, no damage) on the player 4 ticks
+  later (A t112-118, t305-311, t439-445); the sim ends the fight the tick after the kill.
 - Blood Rain pool damage age (2, as the jaguar pools); rain tiles are random within the recorded square.
 - Blood mechanic heal delay (2 ticks, as the chain).
 - Ice shatter damage (max 10; wiki "light damage", nothing recorded).

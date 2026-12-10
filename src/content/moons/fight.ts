@@ -4,7 +4,7 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, NpcController, NpcSpawn, NpcState, Tile } from '../../shared';
 import {
-  ATTACKS_PER_BLOCK, ATTACK_FIRST, ATTACK_SPEED, BLOOD_HEAL_DELAY, BLOOD_MECH_HEAL, BLOOD_SIGILS, BLOOD_THIRD_HEAL, BLUE_CURSE, CHAIN_MAX, CHAIN_STACKS, CYCLE,
+  ATTACKS_PER_BLOCK, ATTACK_FIRST, ATTACK_SPEED, BLOOD_HEAL_DELAY, BLOOD_MECH_HEAL, BLOOD_SIGILS, BLOOD_THIRD_HEAL_BASE, BLUE_CURSE, CHAIN_MAX, CHAIN_STACKS, CYCLE,
   ECLIPSE_GLANCE, FLAT_ARMOUR, GLYPHS_BEFORE_FULL, GLYPHS_BEFORE_NEW, GLYPH_MOVES, MESSAGES, MOONS, MOON_BY_CHOICE, MOON_OPTION, OFF_GLYPH_MAX,
   PLAYER_START, SEQ, STACK_DECAY, STACK_MAX, at, bossSpawn, cycleLength, glyphSpawn, type MoonDef, type MoonId, type Offset,
 } from './data';
@@ -301,7 +301,7 @@ export function createFight(ctx: EncounterContext): MoonsInstance {
       const i = [0, 1, 2].find((k) => label === chainLabel(k));
       if (i === undefined) return;
       core.addStacks(c, CHAIN_STACKS[i]!);
-      if (m.id === 'blood') core.healBoss(c, i < 2 ? damage * (i + 1) : core.rand(c, BLOOD_THIRD_HEAL.min, BLOOD_THIRD_HEAL.max), BLOOD_HEAL_DELAY);
+      if (m.id === 'blood') core.healBoss(c, i < 2 ? damage * (i + 1) : core.rand(c, BLOOD_THIRD_HEAL_BASE, BLOOD_THIRD_HEAL_BASE + damage), BLOOD_HEAL_DELAY);
     },
     onPacket(packet, c) {
       return core.packet?.(packet, c) ?? false;

@@ -108,18 +108,23 @@ export function rainTiles(core: Core): Tile[] {
 }
 
 function bloodRain(core: Core, c: EncounterContext): void {
-  const { m } = core;
-  const r = c.now + RAIN.fireBefore;
+  const { s, m } = core;
+  const r = c.now + RAIN.startBefore;
+  const area = rainTiles(core);
   core.setGlyph(c, null, 0);
-  for (let d = RAIN.fireMin + 1; d < RAIN.fireMax; d++) {
-    for (const x of [RAIN.fireMin, RAIN.fireMax]) core.addLoc(c, LOC.bloodFire, at(m, [x, d]), 10, 0, RAIN.fireLife);
-    for (const y of [RAIN.fireMin, RAIN.fireMax]) core.addLoc(c, LOC.bloodFire, at(m, [d, y]), 10, 1, RAIN.fireLife);
-  }
+  c.playSeq(refOf(s.boss), SEQ.blood.magic);
+  c.placePlayer(pick(c, area));
+  c.spotAnim(PLAYER, SPOT.stunned, 124);
+  on(core, c, r - RAIN.fireBefore, (c1) => {
+    for (let d = RAIN.fireMin + 1; d < RAIN.fireMax; d++) {
+      for (const x of [RAIN.fireMin, RAIN.fireMax]) core.addLoc(c1, LOC.bloodFire, at(m, [x, d]), 10, 0, RAIN.fireLife);
+      for (const y of [RAIN.fireMin, RAIN.fireMax]) core.addLoc(c1, LOC.bloodFire, at(m, [d, y]), 10, 1, RAIN.fireLife);
+    }
+  });
   on(core, c, r, (c1) => {
     core.hideBoss(c1, SEQ.blood.disappear, RAIN.hideAfter);
     core.note(c1, 'rain');
   });
-  const area = rainTiles(core);
   RAIN.counts.forEach((n, i) => {
     if (n === 0) return;
     on(core, c, r + RAIN.firstPool + i, (c1) => {

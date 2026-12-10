@@ -100,9 +100,9 @@ export const GLYPH_MOVES = [18, 30] as const;
 export interface SpecialTiming { readonly start: number; readonly toBlock: number }
 export const CYCLE: Readonly<Record<MoonId, { readonly newMoon: SpecialTiming; readonly fullMoon: SpecialTiming }>> = {
   // Blood: jaguars and their glyph on J - 1, J = last + 6 (A t1227 -> 1233, B t24506 -> 24512), glyph J + 44 (A t1277,
-  // B t24556); rain: moonfire at last + 7 = R - 4 (A t1167), R = S11003 (A t1171, B t24606), glyph R + 17 (A t1188).
-  // Cycle 156 (wiki). The anchors are J - 1 and R - 4.
-  blood: { newMoon: { start: 5, toBlock: 45 }, fullMoon: { start: 7, toBlock: 21 } },
+  // B t24556); rain: S11000 and the shove at last + 6 = R - 5 (A t1166, B t24445, t24601, t26005), moonfire R - 4
+  // (A t1167), R = S11003 (A t1171, B t24606), glyph R + 17 (A t1188). Cycle 156 (wiki). The anchors are J - 1 and R - 5.
+  blood: { newMoon: { start: 5, toBlock: 45 }, fullMoon: { start: 6, toBlock: 22 } },
   // Blue: moonfire on S - 2, storm S = last + 6 (B t24305 -> 24311, A t725 / 727), glyph S + 53 (A t780); freeze: blocks
   // at last + 5 (B t24216), F = S11012 = blocks + 4 (B t24220, A t252, t828), glyph F + 46 (B t24266). Cycle 192
   // (A t252 -> t828 = 3 cycles). The anchors are S - 2 and the blocks' tick.
@@ -131,9 +131,14 @@ export const STACK_DECAY = { amount: 2, every: 5 } as const;
 /** Off the lit glyph: 1 damage, doubling each tick to 16, then a stack a tick (wiki Eyatlalli's glyph). */
 export const OFF_GLYPH_MAX = 16;
 
-/** Blood Moon heals 1x / 2x the first two hits, 30-50 for the third, 2 ticks after each lands (A t1198 4 -> t1200 heal 4, t1199 6 -> t1201 12). */
+/** Blood Moon heals 1x / 2x the first two hits, 2 ticks after each lands (A t1198 4 -> t1200 heal 4, t1199 6 -> t1201 12). */
 export const BLOOD_HEAL_DELAY = 2;
-export const BLOOD_THIRD_HEAL = { min: 30, max: 50 } as const;
+/**
+ * The third hit heals 30 + 0..its damage (B, 22 of 24 landed thirds: 20 -> 30 / 39 / 49 (t24427, t26348, t26131),
+ * 13 -> 43 (t24632), 1 -> 30 / 31 / 31, 6 -> 30-33); not the wiki's 3x clamped to 30-50 (17 -> 31, 20 -> 30). The two
+ * outliers (17 -> 29 at t24439, 3 -> 5 at t24476) are unexplained.
+ */
+export const BLOOD_THIRD_HEAL_BASE = 30;
 /** Blood Moon heals from her mechanics' damage on the player (wiki): pools 2x, jaguars 3x (delay as the chain, UNVERIFIED). */
 export const BLOOD_MECH_HEAL: Readonly<Record<string, number>> = { 'Blood pool': 2, 'Blood rain': 2, 'Blood jaguar': 3 };
 
@@ -190,6 +195,12 @@ export const RAIN = {
   counts: [25, 25, 0, 25, 16, 14, 6, 22, 19, 18, 1, 22, 16, 14, 8, 20, 16, 19, 4, 20],
   area: { min: -5, max: 9 },
   life: 5, hitAge: 2, max: 9, heal: 2,
+  /**
+   * R - 5: magic seq 11000 and the player shoved (spotanim 245) to a tile of the square, a different one each time:
+   * (0, 3), (2, 4), (-5, 8), (-3, -3) (A t1166, B t24445, t24601, t26005); R is 10 or 11 ticks after her last attack
+   * (2 / 5 of 7 rains in A and B), the sim always 11.
+   */
+  startBefore: 5,
   /** Moonfire ring R - 4 for 27 ticks, x and y -6..10 (A t1167). */
   fireBefore: 4, fireLife: 27, fireMin: -6, fireMax: 10,
   /** Boss gone 2 ticks after its disappear seq, back on R + 18 with the appear seq (A t1171 -> 1173 hidden, t1189). */

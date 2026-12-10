@@ -4,11 +4,12 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, NpcController, NpcState, Tile } from '../../shared';
 import {
-  BLAST_HIT, BURN, DARKNESS, DESPAWN_DELAY, ELEMENT, ELEMENT_SPOT, FINAL, FORM_DELAY, GLOW_LOCS, GLOW_SHAPE, GLOW_TILES, LIGHTNING_TICKS,
-  MELEE_DELAY, MEMORY, NPC, ORB_HIT, PLAYER_START, PRAYED_SHARE, PROJECTILE, RETURN_TILES, SEQ, SHADOW_CHARGE, SHADOW_SPAWN_DELAY, SHADOW_TILES,
-  SLAM_DELAY, SOUND, SOUND_RANGE, SPOT, STALL_TICKS, STYLES, THRESHOLDS, TRAIL,
-  blastDelay, bossSpawn, firstBlastAfterGlow, inArena, key, landTick, maxHit, orbSpawn, quadrantOf, quadrantTiles, readSettings, scaleDamage,
-  pathPercent, shadowSpawn, slamDelay, unstableHit, type Element, type Quadrant, type Settings, type Style,
+  BLAST_HIT, BURN, DARKNESS, DESPAWN_DELAY, ELEMENT, ELEMENT_SPOT, FINAL, FORM_DELAY, GLOW_LOCS, GLOW_SHAPE, GLOW_TILES, INWARD, LIGHTNING_TICKS,
+  MELEE_DELAY, MEMORY, NPC, ORB_BOX, ORB_HIT, ORB_SPAWNS, PLAYER_START, PRAYED_SHARE, PROJECTILE, RETURN_TILES, SEQ, SHADOW_CHARGE, SHADOW_SPAWN_DELAY,
+  SHADOW_TILES, SLAM_DELAY, SOUND, SOUND_RANGE, SPOT, STALL_TICKS, STYLES, THRESHOLDS, TRAIL,
+  blastDelay, bossSpawn, firstBlastAfterGlow, flightCycles, flightTicks, inArena, inOrbOctagon, key, landTick, maxHit, orbDirections, orbSpawn,
+  quadrantOf, quadrantTiles, readSettings, scaleDamage, pathPercent, shadowSpawn, slamDelay, unstableHit,
+  type Element, type Quadrant, type Settings, type Style,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -22,7 +23,8 @@ export const MESSAGES = {
   restored: 'The shadows in the room are restored!',
   immune: 'Akkha is currently immune to your attacks, but his shadows are still disrupted.',
   glow: 'Sections of the room start to glow...',
-  trailStart: 'Magical orbs begin to materialise behind you!',
+  // The current wording [REC rev 239 LEFT-JUSTIN t1582 / t1763, RIGHT-JUSTIN t1512]; rev 234-235 said "behind you!".
+  trailStart: 'Magical orbs begin to materialise around you!',
   trailEnd: 'The magical orbs stop materialising.',
   finalStand: 'Akkha makes his final stand!',
 } as const;
@@ -114,6 +116,7 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
     deathTick: -1,
     lastTile: PLAYER_START as Tile,
     savedHp: 0,
+    backTick: -1,
   };
 
   // ---- scheduler ----
@@ -212,20 +215,27 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
         prayerTick: c.now + 1, applyTick: c.now + 1, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Akkha Keep Back',
       });
     }
+    // The flight is fixed from the attack tick's distance, so the hit can be queued now (the game measures at launch,
+    // two ticks later: UNVERIFIED difference when the player moves in between).
     const send = c.now + PROJECTILE.delay;
+    const centre = centreOf(n);
+    const cycles = flightCycles(ranged ? 'ranged' : 'magic', Math.max(Math.abs(p.tile.x - centre.x), Math.abs(p.tile.y - centre.y)));
     at(send, () => {
       const cur = boss;
       if (!cur || cur.dead) return;
+      const from = centreOf(cur);
       current.projectile({
-        spotAnimId: ranged ? SPOT.rangedTravel : SPOT.magicTravel, source: refOf(cur), sourceTile: centreOf(cur), target: PLAYER,
-        startCycle: 0, endCycle: PROJECTILE.cycles, startHeight: PROJECTILE.startHeight, endHeight: PROJECTILE.endHeight,
+        spotAnimId: ranged ? SPOT.rangedTravel : SPOT.magicTravel, source: refOf(cur), sourceTile: from, target: PLAYER,
+        startCycle: 0, endCycle: cycles, startHeight: PROJECTILE.startHeight, endHeight: PROJECTILE.endHeight,
         slope: PROJECTILE.slope, progress: PROJECTILE.progress,
       });
-      if (!ranged) current.spotAnim(PLAYER, SPOT.magicImpact, PROJECTILE.impactHeight, PROJECTILE.cycles);
+      current.sound(ranged ? SOUND.rangedImpact : SOUND.magicImpact, cycles);
+      if (!ranged) current.spotAnim(PLAYER, SPOT.magicImpact, PROJECTILE.impactHeight, cycles);
     });
     c.queueHit({
       source: ref, target: PLAYER, style: s.style, maxHit: max, prayed: { minHit: 0, maxHit: prayedMax },
-      prayerTick: send, applyTick: send + 1, accuracy: 'roll', blockedByPrayer: true, capped: true, label: ranged ? 'Akkha ranged' : 'Akkha magic',
+      prayerTick: send, applyTick: send + flightTicks(cycles), accuracy: 'roll', blockedByPrayer: true, capped: true,
+      label: ranged ? 'Akkha ranged' : 'Akkha magic',
     });
   }
 
@@ -292,6 +302,7 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
       current.setNpcOverhead(n, s.style);
       boss = n;
       s.memory = null;
+      s.backTick = current.now;
       s.attackTick = current.now + MEMORY.attackAfter;
       s.lastAttack = current.now;
     });
@@ -330,14 +341,19 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
 
   /** Damage he takes: none through his prayer, none while his shadows shield him, none past the next threshold. */
   function bossIncoming(n: NpcState, hit: { readonly style: string; readonly damage: number }, c: EncounterContext): number {
-    if (s.final >= 0) return hit.style === 'ranged' || hit.style === 'magic' ? 0 : hit.damage;
+    // Nothing lands from the final stand's seq to the heal [REC 3431 t757, 844 t1082: 0 splats].
+    if (s.final >= 0) return c.now <= s.final + FINAL.heal || hit.style === 'ranged' || hit.style === 'magic' ? 0 : hit.damage;
     if (hit.style === s.style) return 0;
     if (s.phase > 0 && (s.open === null || quadrantOf(centreOf(n)) !== s.open)) {
       if (hit.damage > 0) c.message(MESSAGES.immune);
       return 0;
     }
     const floor = s.phase < THRESHOLDS.length ? thresholdHp(s.phase) : 1;
-    return Math.max(0, Math.min(hit.damage, n.hp - floor));
+    const allowed = Math.max(0, n.hp - floor);
+    // A hit cut short on a threshold says so [REC 3431 t634 / t656 / t732, 844 t947 / t971 / t1003 / t1057; the one
+    // that landed exactly on it, 3431 t712, did not].
+    if (s.phase < THRESHOLDS.length && hit.damage > allowed) c.message(MESSAGES.immune);
+    return Math.min(hit.damage, allowed);
   }
 
   function bossHit(n: NpcState, c: EncounterContext): void {
@@ -449,6 +465,7 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
     c.message(MESSAGES.finalStand);
     c.setNpcOverhead(n, null);
     c.setTarget(n, null);
+    c.face(n, null);
     c.setBossBarExtra(null);
     for (const sh of s.shadows.values())
       if (!sh.dead) {
@@ -458,12 +475,19 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
     s.shadows.clear();
     for (const o of s.orbs) c.despawnNpc(o.npc);
     s.orbs = [];
-    at(t + FINAL.heal, () => boss && current.heal(boss, Math.floor((maxHp * FINAL.healPercent) / 100), true));
+    // His hitpoints become exactly 20% [REC 3431 t758: 0 -> 308 of 1540; 844 t1083: 410 of 2050].
+    at(t + FINAL.heal, () => {
+      if (!boss) return;
+      const amount = Math.floor((maxHp * FINAL.healPercent) / 100);
+      current.heal(boss, amount, true);
+      current.setNpcHp(boss, amount);
+    });
     at(t + FINAL.disappear, () => boss && current.playSeq(refOf(boss), SEQ.disappear));
     at(t + FINAL.appear, () => {
       if (!boss || boss.dead) return;
       s.corner = QUADRANTS[roll(4)]!;
       current.moveNpc(boss, SHADOW_TILES[s.corner]!, 'teleport');
+      current.faceAngle(boss, INWARD[s.corner]!, true);
       current.playSeq(refOf(boss), SEQ.appear);
       for (const q of QUADRANTS) {
         if (q === s.corner) continue;
@@ -477,14 +501,10 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
 
   function orbBurst(c: EncounterContext): void {
     const count = FINAL.orbMin + roll(FINAL.orbMax - FINAL.orbMin + 1);
-    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
     for (let i = 0; i < count; i++) {
+      const at0 = ORB_SPAWNS[roll(ORB_SPAWNS.length)]!;
+      const dirs = orbDirections(at0.x, at0.y);
       const [dx, dy] = dirs[roll(dirs.length)]!;
-      // Start on the arena's edge, behind a random tile along the orb's line [REC: orbs enter at the walls].
-      const q = QUADRANTS[roll(4)]!;
-      const tiles = quadrantTiles(q);
-      let at0 = tiles[roll(tiles.length)]!.tile;
-      while (inArena({ x: at0.x - dx, y: at0.y - dy })) at0 = { ...at0, x: at0.x - dx, y: at0.y - dy };
       const npc = c.spawnNpc(orbSpawn(NPC.unstableOrb, at0));
       s.unstable.push({ npc, dx, dy, stopped: -1 });
     }
@@ -496,10 +516,10 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
       const n = o.npc;
       let gone = false;
       if (o.stopped >= 0) {
-        gone = c.now >= o.stopped + DESPAWN_DELAY;
+        gone = c.now >= o.stopped + ORB_BOX.goneAfterStop;
       } else if (n.spawnTick < c.now) {
         const next = { x: n.tile.x + o.dx, y: n.tile.y + o.dy, plane: n.tile.plane };
-        if (inArena(next)) c.moveNpc(n, next, 'walk');
+        if (inOrbOctagon(next.x, next.y, ORB_BOX.flightCut)) c.moveNpc(n, next, 'walk');
         else o.stopped = c.now;
       }
       if (!gone && same(n.tile, p.tile)) {
@@ -527,8 +547,11 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
       if (others.length === 0) return;
       const sh = others[roll(others.length)]!;
       const from = boss.tile;
-      current.moveNpc(boss, sh.tile, 'teleport');
+      const to = sh.tile;
+      current.moveNpc(boss, to, 'teleport');
       current.moveNpc(sh, from, 'teleport');
+      current.faceAngle(boss, INWARD[quadrantOf(to)]!, true);
+      current.faceAngle(sh, INWARD[quadrantOf(from)]!, true);
       current.playSeq(refOf(boss), SEQ.appear);
       current.playSeq(refOf(sh), SEQ.appear);
     });
@@ -604,9 +627,10 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
         unstableTick(c);
         return;
       }
-      // The shadows charge together and hold through a memory blast [REC LEFT-JUSTIN headbars].
+      // The shadows charge together and hold while he is away, gone tick to reappear tick [REC LEFT-JUSTIN headbars].
       const live = [...s.shadows.values()].some((sh) => !sh.dead);
-      if (live && !s.memory) {
+      const away = (s.memory !== null && c.now >= s.memory.cast + MEMORY.gone) || c.now === s.backTick;
+      if (live && !away) {
         s.charge++;
         if (s.charge >= SHADOW_CHARGE) {
           s.charge = 0;

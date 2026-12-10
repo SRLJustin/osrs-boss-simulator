@@ -7,8 +7,9 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  BASE_X, BASE_Y, BOSS_START, FINAL, MEMORY, NPC, PLAYER_START, PROJECTILE, SHADOW_CHARGE, SHADOW_TILES, THRESHOLDS, TRAIL, hitpoints, inArena,
-  maxHit, quadrantOf, quadrantTile, quadrantTiles, readSettings, unstableHit, type Quadrant,
+  BASE_X, BASE_Y, BOSS_START, FINAL, INWARD, MEMORY, NPC, ORB_SPAWNS, OUTWARD, PLAYER_START, PROJECTILE, SEQ, SHADOW_CHARGE, SHADOW_TILES, SOUND,
+  THRESHOLDS, TRAIL, flightCycles, flightTicks, hitpoints, inArena, inOrbOctagon, maxHit, orbDirections, quadrantOf, quadrantTile, quadrantTiles,
+  readSettings, unstableHit, type Quadrant,
 } from './data';
 import { MESSAGES, createFight, type AkkhaInstance } from './fight';
 import { akkhaEncounter } from '.';
@@ -157,7 +158,7 @@ describe('auto attacks', () => {
     expect(melee[0]!.tick).toBe(atk[0]!.tick + 1);
   });
 
-  it('casts a special after six autos, then changes style a tick later: melee, ranged, magic', () => {
+  it('casts a special after six autos and changes style on its tick: melee, ranged, magic', () => {
     const r = start({ invincible: true });
     r.inst.state.nextSpecial = 'trail';
     const styles: string[] = [];
@@ -174,9 +175,42 @@ describe('auto attacks', () => {
     expect(atk[6]!.tick - atk[5]!.tick).toBe(12);
   });
 
+  it('switches his overhead on the special tick itself', () => {
+    const r = start({ invincible: true });
+    r.inst.state.nextSpecial = 'trail';
+    r.inst.state.autos = 6;
+    r.inst.state.attackTick = r.engine.world.tick + 1;
+    until(r, () => r.emits.seqs.has(SEQ.trail), 5);
+    expect(r.inst.state.style).toBe('ranged');
+  });
+
+  it('flies ranged max(30, 6d) and magic max(30, 10d) cycles from his centre and lands by the flight', () => {
+    expect([2, 5, 6, 10, 13].map((d) => flightCycles('ranged', d))).toEqual([30, 30, 36, 60, 78]);
+    expect([2, 3, 4, 10, 15].map((d) => flightCycles('magic', d))).toEqual([30, 30, 40, 100, 150]);
+    expect([30, 36, 42, 70, 72, 100, 120, 150].map(flightTicks)).toEqual([1, 1, 2, 2, 3, 3, 4, 5]);
+    const r = start();
+    r.inst.state.style = 'magic';
+    const b = r.inst.boss!;
+    r.ctx.placePlayer({ x: b.tile.x + 1 + 10, y: b.tile.y + 1, plane: 1 });
+    r.inst.state.attackTick = r.engine.world.tick + 1;
+    const rs: TickReport[] = [];
+    let flight = -1;
+    for (let i = 0; i < 8; i++) {
+      rs.push(tick(r));
+      const p = r.engine.snapshot().projectiles.find((x) => x.spotAnimId === 2253);
+      if (p && flight < 0) flight = p.endCycle - p.startCycle;
+    }
+    const atk = attacksOf(rs).filter((a) => a.style === 'magic');
+    const h = hitsOn(rs, 'Akkha magic');
+    expect(h[0]!.tick).toBe(atk[0]!.tick + PROJECTILE.delay + 3);
+    expect(flight).toBe(100);
+    expect(r.emits.sounds.has(SOUND.magicImpact)).toBe(true);
+  });
+
   it('lands ranged 3 ticks after the attack, read on the projectile tick, and prayer leaves a tenth', () => {
     const r = start();
     r.inst.state.style = 'ranged';
+    r.ctx.placePlayer({ x: r.inst.boss!.tile.x + 4, y: r.inst.boss!.tile.y + 1, plane: 1 });
     r.inst.state.attackTick = r.engine.world.tick + 2;
     tick(r, [prayer('protect_from_missiles')]);
     const rs = run(r, 20);
@@ -225,6 +259,47 @@ describe('shadows', () => {
     expect(r.inst.state.shadows.size).toBe(4);
     expect(r.emits.messages).toContain(MESSAGES.shadows);
     expect(k.modifyIncoming!(b, { source: PLAYER, style: 'magic', damage: 30 }, r.ctx)).toBe(0);
+  });
+
+  it('says he is immune when a hit is cut on the threshold, not when it lands on it exactly', () => {
+    const r = start();
+    const b = r.inst.boss!;
+    const k = r.inst.controller(b)!;
+    const room = b.hp - Math.floor((b.maxHp * THRESHOLDS[0]!) / 100);
+    k.modifyIncoming!(b, { source: PLAYER, style: 'magic', damage: room }, r.ctx);
+    expect(r.emits.messages).not.toContain(MESSAGES.immune);
+    k.modifyIncoming!(b, { source: PLAYER, style: 'magic', damage: room + 1 }, r.ctx);
+    expect(r.emits.messages).toContain(MESSAGES.immune);
+  });
+
+  it('faces each shadow out of its corner and lets Akkha walk over them', () => {
+    const r = start();
+    toThreshold(r);
+    for (const [q, sh] of r.inst.state.shadows) {
+      expect(sh.spawn.orientation).toBe(OUTWARD[q]);
+      expect(sh.spawn.blocksNpcs).toBe(false);
+    }
+  });
+
+  it('holds the charge from the tick he leaves for a memory blast through the tick he returns', () => {
+    const r = start();
+    toThreshold(r);
+    r.inst.state.attackTick = 1e9;
+    run(r, 10);
+    const before = r.inst.state.charge;
+    practice(r, 'memory');
+    r.inst.state.attackTick = r.engine.world.tick + 1;
+    until(r, () => r.inst.state.memory !== null, 5);
+    const m = r.inst.state.memory!;
+    const charge: number[] = [];
+    while (r.engine.world.tick < m.reappear + 2) {
+      tick(r);
+      charge[r.engine.world.tick] = r.inst.state.charge;
+    }
+    // Charging up to the tick before he goes, flat from the gone tick to the reappear tick, rising after.
+    expect(charge[m.cast + MEMORY.gone - 1]! - before).toBeGreaterThan(0);
+    expect(charge[m.reappear]).toBe(charge[m.cast + MEMORY.gone - 1]);
+    expect(charge[m.reappear + 1]).toBe(charge[m.reappear]! + 1);
   });
 
   it('lets him be hurt only in the quadrant of the dispelled shadow; a quadrant gives once a kill', () => {
@@ -360,7 +435,7 @@ describe('final stand', () => {
     const t = r.engine.world.tick;
     expect(r.emits.messages).toContain(MESSAGES.finalStand);
     until(r, () => r.engine.world.tick >= t + FINAL.heal, 5);
-    expect(b.hp).toBe(1 + Math.floor((b.maxHp * FINAL.healPercent) / 100));
+    expect(b.hp).toBe(Math.floor((b.maxHp * FINAL.healPercent) / 100));
     until(r, () => r.engine.world.tick >= t + FINAL.appear, 5);
     expect(SHADOW_TILES.some((s) => s.x === b.tile.x && s.y === b.tile.y)).toBe(true);
     expect(r.inst.state.finalShadows.length).toBe(3);
@@ -370,6 +445,45 @@ describe('final stand', () => {
     const k = r.inst.controller(b)!;
     expect(k.modifyIncoming!(b, { source: PLAYER, style: 'ranged', damage: 30 }, r.ctx)).toBe(0);
     expect(k.modifyIncoming!(b, { source: PLAYER, style: 'melee', damage: 30 }, r.ctx)).toBe(30);
+    for (const sh of r.inst.state.finalShadows) expect(sh.spawn.orientation).toBe(INWARD[quadrantOf(sh.tile)]);
+  });
+
+  it('takes no damage from the final stand seq through the heal', () => {
+    const r = start();
+    const b = r.inst.boss!;
+    practice(r, 'final');
+    const k = r.inst.controller(b)!;
+    for (let i = 0; i <= FINAL.heal; i++) {
+      expect(k.modifyIncoming!(b, { source: PLAYER, style: 'melee', damage: 30 }, r.ctx)).toBe(0);
+      tick(r);
+    }
+    expect(k.modifyIncoming!(b, { source: PLAYER, style: 'melee', damage: 30 }, r.ctx)).toBe(30);
+  });
+
+  it('adds unstable orbs on the octagon rim, flies them straight inward and drops them 2 ticks after the last step', () => {
+    expect(ORB_SPAWNS.length).toBe(56);
+    for (const t of ORB_SPAWNS) expect(orbDirections(t.x, t.y).length).toBeGreaterThanOrEqual(2);
+    // West edge: east, north-east, south-east; the south-west junction 3670,5404: east and north-east only.
+    expect(orbDirections(3670, 5410).map(([dx, dy]) => `${dx},${dy}`).sort()).toEqual(['1,-1', '1,0', '1,1']);
+    expect(orbDirections(3670, 5404).map(([dx, dy]) => `${dx},${dy}`).sort()).toEqual(['1,0', '1,1']);
+    const r = start();
+    practice(r, 'final');
+    until(r, () => r.inst.state.unstable.length > 0, 12);
+    const o = r.inst.state.unstable[0]!;
+    const first = { ...o.npc.tile };
+    expect(ORB_SPAWNS.some((t) => t.x === first.x && t.y === first.y)).toBe(true);
+    // Out of every orb's path: the entrance, east of the octagon.
+    r.ctx.placePlayer({ x: 3696, y: 5407, plane: 1 });
+    const path: { x: number; y: number; tick: number }[] = [];
+    let gone = -1;
+    for (let i = 0; i < 40 && gone < 0; i++) {
+      tick(r);
+      if (!r.inst.state.unstable.includes(o)) gone = r.engine.world.tick;
+      else if (path.length === 0 || path[path.length - 1]!.x !== o.npc.tile.x || path[path.length - 1]!.y !== o.npc.tile.y) path.push({ ...o.npc.tile, tick: r.engine.world.tick });
+    }
+    const last = path[path.length - 1]!;
+    expect(gone - last.tick).toBe(2);
+    expect(inOrbOctagon(last.x + o.dx, last.y + o.dy, 6)).toBe(false);
   });
 
   it('moves him to another corner after three landed hits', () => {

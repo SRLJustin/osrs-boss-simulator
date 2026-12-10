@@ -63,6 +63,12 @@ export const BOSS_SIZE = 3;
 export const RETURN_TILES: readonly Tile[] = [tile(3679, 5406), tile(3679, 5407), tile(3680, 5406), tile(3680, 5407)];
 /** Shadow south-west tiles by quadrant [REC: every shadow spawn of every recording]. */
 export const SHADOW_TILES: readonly Tile[] = [tile(3674, 5401), tile(3685, 5401), tile(3674, 5412), tile(3685, 5412)];
+/**
+ * Facing by quadrant (SW, SE, NW, NE): shadows face out of their corner [REC 3431 and 844, every shadow add: 256 /
+ * 1792 / 768 / 1280]; in the final stand Akkha and his enrage shadows face in [REC 3431 t761: 1280 / 768 / 1792 / 256].
+ */
+export const OUTWARD: readonly number[] = [256, 1792, 768, 1280];
+export const INWARD: readonly number[] = [1280, 768, 1792, 256];
 
 export const NPC = {
   spawn: 11789,
@@ -117,8 +123,11 @@ export const GLOW_LOCS: readonly number[] = [45870, 45869, 45868, 45871];
 export const GLOW_TILES: readonly Tile[] = [tile(3679, 5406), tile(3682, 5406), tile(3679, 5409), tile(3682, 5409)];
 export const GLOW_SHAPE = 10;
 
-/** Server sounds [REC: special cast area sound 5585 range 14, symbol glow 5667, blast 5727, trail orb spawn area 5722 range 4]. */
-export const SOUND = { special: 5585, glow: 5667, blast: 5727, trailOrb: 5722 } as const;
+/**
+ * Server sounds [REC: special cast area sound 5585 range 14, symbol glow 5667, blast 5727, trail orb spawn area 5722
+ * range 4; with each ranged / magic projectile a synth 5640 / 5774 delayed by its flight, 3431 t713 ... t755].
+ */
+export const SOUND = { special: 5585, glow: 5667, blast: 5727, trailOrb: 5722, rangedImpact: 5640, magicImpact: 5774 } as const;
 export const SOUND_RANGE = { special: 14, trailOrb: 4 } as const;
 
 // ---- stats ----
@@ -221,9 +230,11 @@ export function bossSpawn(s: Settings, at: Tile = BOSS_START): NpcSpawn {
 export function shadowSpawn(s: Settings, q: Quadrant, enrage: boolean): NpcSpawn {
   return {
     npcId: enrage ? NPC.shadowEnrage : NPC.shadow, name: "Akkha's Shadow", combatLevel: SHADOW_LEVEL, tile: SHADOW_TILES[q]!, size: BOSS_SIZE,
-    standSeq: SEQ.idle, walkSeq: SEQ.walk, orientation: (q & 2) ? 0 : 1024,
+    standSeq: SEQ.idle, walkSeq: SEQ.walk, orientation: (enrage ? INWARD : OUTWARD)[q]!,
     combat: { ...bossCombat(s), hitpoints: hitpoints(SHADOW_STATS.hp, s.raid, s.path), defence: scaleStat(SHADOW_STATS.defence, s.raid), defenceFloor: 0 },
     attackable: !enrage,
+    // Akkha walks over a live shadow [REC LEFT-JUSTIN t1446: his 3x3 on 3684,5412 overlaps the NE shadow].
+    blocksNpcs: false,
   };
 }
 
@@ -239,11 +250,19 @@ export const orbSpawn = (npcId: number, at: Tile): NpcSpawn => ({
 // ---- auto attacks ----
 
 /**
- * Ranged and magic: the projectile leaves 2 ticks after the animation (cycles 0..30, heights 404 -> 138, slope 12,
- * progress 32) and the hit lands on the third [REC 844 ticks 979 / 981 / 982 and 1053 / 1055 / 1056]. The wiki: "damage
+ * Ranged and magic: the projectile leaves 2 ticks after the animation (heights 404 -> 138, slope 12, progress 32) and
+ * the hit lands on the third at close range [REC 844 ticks 979 / 981 / 982 and 1053 / 1055 / 1056]. The wiki: "damage
  * is calculated once the projectile spawns", so the prayer is read on the second tick.
  */
 export const PROJECTILE = { delay: 2, cycles: 30, startHeight: 404, endHeight: 138, slope: 12, progress: 32, impactHeight: 124 } as const;
+/**
+ * Flight cycles by Chebyshev distance d from his centre tile to the player: ranged max(30, 6d), magic max(30, 10d)
+ * [REC 158 flights in the ToA recordings, d 2..15: every one fits]. The hit lands floor((cycles + 18) / 30) ticks after
+ * the projectile tick [REC 121 hits on the recorder: 30-36 -> 1, 42-70 -> 2, 72-100 -> 3, 120 -> 4, 150 -> 5; 3 of
+ * them one tick early].
+ */
+export const flightCycles = (style: 'ranged' | 'magic', d: number): number => Math.max(PROJECTILE.cycles, (style === 'ranged' ? 6 : 10) * d);
+export const flightTicks = (cycles: number): number => Math.floor((cycles + 18) / 30);
 /** Melee lands the tick after the animation [REC 3431 636 / 637, 844 943 / 944]; prayer read on the animation tick UNVERIFIED. */
 export const MELEE_DELAY = 1;
 /** He changes style after this many ticks without an attack [W "more than a minute"]. */
@@ -251,8 +270,8 @@ export const STALL_TICKS = 100;
 
 // ---- specials ----
 
-/** Special cast to form change [REC: 11790 -> 11791 one tick after the special's animation, 3431 667 / 668, 844 973 / 974]. */
-export const FORM_DELAY = 1;
+/** Special cast to form change [REC: the transformation comes on the special's own tick, 3431 t667 / t741, LEFT-JUSTIN 9 of 9]. */
+export const FORM_DELAY = 0;
 /** Memory blast [REC 3431 667..705, 844 1009..1047, LEFT-JUSTIN 1490..1508]: message +2, disappear seq +3, gone +4, first glow +4. */
 export const MEMORY = { message: 2, disappear: 3, gone: 4, firstGlow: 4, glowGap: 2, blastAfterGlow: 2, reappear: 2, attackAfter: 6 } as const;
 /** First blast: two ticks after the last glow, on it with Feeling Special [REC 3431 glow 681 / blast 683; LEFT-JUSTIN 1500 / 1500]. */
@@ -285,8 +304,12 @@ export const THRESHOLDS: readonly number[] = [80, 60, 40, 20];
 export const SHADOW_SPAWN_DELAY = 1;
 /** A dead shadow leaves 2 ticks after its death seq [REC 3431 646 / 648]. */
 export const DESPAWN_DELAY = 2;
-/** Charging ticks to a slam, paused through a memory blast [REC LEFT-JUSTIN: restored 1594, paused 1620..1636, slam 1670 = 60]. */
-export const SHADOW_CHARGE = 60;
+/**
+ * Charging ticks to a slam, the spawn tick counted, paused while he is away in a memory blast (gone tick through the
+ * reappear tick) [REC LEFT-JUSTIN: restored 1594, the posts' bar (+2 a tick, 0..100) holds 44 from 1621 (cast 1617 + 4)
+ * through 1635 (reappear), 100 and the slam seq at 1670 = 27 + 35 = 62].
+ */
+export const SHADOW_CHARGE = 62;
 /** Slam graphics land the tick after the shadows' animation [REC LEFT-JUSTIN 1670 / 1671]. */
 export const SLAM_DELAY = 1;
 
@@ -297,6 +320,49 @@ export const SLAM_DELAY = 1;
  * shadows appear on T+5, orbs from T+7 every 3 ticks, 3 to 6 a time, one tile a tick in one of eight directions.
  */
 export const FINAL = { heal: 2, disappear: 4, appear: 5, orbsFrom: 7, orbEvery: 3, orbMin: 3, orbMax: 6, healPercent: 20, hitsToSwap: 3 } as const;
+
+/**
+ * Unstable orb paths [REC 844, 3431, 3429, LEFT-JUSTIN, RIGHT-JUSTIN]: each is added on the rim of an octagon over the
+ * box x 3670..3691, y 5397..5418 with 7-tile corner cuts (195 of 195), the tick after starts flying one tile a tick in a
+ * straight line in one of the directions that point inward from its edge(s) (196 of 196 that moved), and stops where
+ * its next tile would leave the same box with 6-tile cuts (103 of 105 full flights); it is gone 2 ticks after its last
+ * move. Map collision plays no part (they start outside the walkable arena).
+ */
+export const ORB_BOX = { minX: 3670, maxX: 3691, minY: 5397, maxY: 5418, rimCut: 7, flightCut: 6, goneAfterStop: 1 } as const;
+export function inOrbOctagon(x: number, y: number, cut: number): boolean {
+  const b = ORB_BOX;
+  if (x < b.minX || x > b.maxX || y < b.minY || y > b.maxY) return false;
+  const w = x - b.minX, e = b.maxX - x, s = y - b.minY, n = b.maxY - y;
+  return w + s >= cut && w + n >= cut && e + s >= cut && e + n >= cut;
+}
+/** The inward normals of the rim edges a tile lies on. */
+function rimEdges(x: number, y: number): readonly (readonly [number, number])[] {
+  const b = ORB_BOX;
+  const w = x - b.minX, e = b.maxX - x, s = y - b.minY, n = b.maxY - y;
+  const out: [number, number][] = [];
+  if (w === 0) out.push([1, 0]);
+  if (e === 0) out.push([-1, 0]);
+  if (s === 0) out.push([0, 1]);
+  if (n === 0) out.push([0, -1]);
+  if (w + s === b.rimCut) out.push([1, 1]);
+  if (w + n === b.rimCut) out.push([1, -1]);
+  if (e + s === b.rimCut) out.push([-1, 1]);
+  if (e + n === b.rimCut) out.push([-1, -1]);
+  return out;
+}
+const DIRS: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+/** Directions an orb added on (x, y) may fly: every one pointing inward from all its edges. */
+export function orbDirections(x: number, y: number): readonly (readonly [number, number])[] {
+  const edges = rimEdges(x, y);
+  return DIRS.filter(([dx, dy]) => edges.every(([a, b]) => a * dx + b * dy > 0));
+}
+/** The rim tiles orbs are added on. */
+export const ORB_SPAWNS: readonly Tile[] = (() => {
+  const out: Tile[] = [];
+  for (let x = ORB_BOX.minX; x <= ORB_BOX.maxX; x++)
+    for (let y = ORB_BOX.minY; y <= ORB_BOX.maxY; y++) if (inOrbOctagon(x, y, ORB_BOX.rimCut) && rimEdges(x, y).length > 0) out.push(tile(x, y));
+  return out;
+})();
 /** Unstable orb damage before scaling, capped at 25; Protect from Magic takes 25% off before the cap [W]. Base 15 UNVERIFIED (fits "PfM helps below raid 300"). */
 export const UNSTABLE = { base: 15, cap: 25, prayed: 0.75 } as const;
 export function unstableHit(raid: number, path: number, prayed: boolean): number {

@@ -2,7 +2,7 @@
 // The content module's export: leviathanEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { MODE_OPTION, NPC, ORB, REGION, RUBBLE, SEQ, SOUND, SPOT } from './data';
+import { MODE_OPTION, NPC, ORB, ORB_SOUND, REGION, RUBBLE, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -77,7 +77,7 @@ export const leviathanEncounter: Encounter = {
       ...Object.values(ORB).flatMap((o) => [o.proj, o.slow, o.fast]),
       ...Object.values(SPOT).flatMap((v) => (typeof v === 'number' ? [v] : [...v])),
     ],
-    sounds: Object.values(SOUND),
+    sounds: [...Object.values(SOUND).map((v) => v.id), ...Object.values(ORB_SOUND).flatMap((v) => [v.launch, v.impact])],
     regions: [REGION],
     locs: [RUBBLE.id],
   }),

@@ -64,10 +64,41 @@ export const SPOT = {
   blastTile: 2498,
   pathfinderWisp: 2298,
   tornado: 2507,
+  /** On the boss the tick after the stun message, delay 30 [REC N t134]. */
+  stun: 2379,
+  /** On each rubble tile as it is cleared, death + 7 [REC N t2072, A t18010]. */
+  rubbleWipe: 2474,
 } as const;
 
-/** Area sounds [REC]: roar (range 15 at the centre), rock landing pair (range 5), spark landing (range 3). */
-export const SOUND = { roar: 7031, rockA: 3308, rockB: 7035, spark: 7039 } as const;
+/**
+ * Sounds the server sends [REC N, A] (2): area sounds `{ id, range, delay }`, synths `{ id, delay }`.
+ * hurt: on every player hit on the boss, at the centre. The field synth is sent with loops=5 (played once here).
+ */
+export const SOUND = {
+  hurt: { id: 7031, range: 15, delay: 0 },
+  death: { id: 7034, range: 15, delay: 9 },
+  rockA: { id: 3308, range: 5, delay: 0 },
+  rockB: { id: 7035, range: 5, delay: 0 },
+  spark: { id: 7039, range: 3, delay: 0 },
+  tornado: { id: 7021, range: 6, delay: 0 },
+  spawn: { id: 7037, delay: 0 },
+  field: { id: 1678, delay: 0 },
+  roar: { id: 7043, delay: 5 },
+  rockHit: { id: 7049, delay: 30 },
+  lightning: { id: 7486, delay: 10 },
+  charge: { id: 7051, delay: 41 },
+  beam: { id: 7050, delay: 4 },
+  spit: { id: 7032, delay: 9 },
+  throw: { id: 7028, delay: 2 },
+  smokeCharge: { id: 7044, delay: 17 },
+  blast: { id: 7045, delay: 0 },
+} as const;
+/** Orb launch synth and damaging-impact synth per style [REC N 587 launches; 788 impacts]. */
+export const ORB_SOUND: Readonly<Record<Style, { launch: number; impact: number }>> = {
+  magic: { launch: 7030, impact: 7023 },
+  ranged: { launch: 7041, impact: 7026 },
+  melee: { launch: 7040, impact: 7025 },
+};
 
 /** Rubble the stay rocks and thrown debris leave: shape 10, solid, blocks projectiles [CACHE, REC]. */
 export const RUBBLE = { id: 47590, shape: 10 } as const;
@@ -110,8 +141,10 @@ export function bossDistance(p: Tile): number {
   const dy = Math.max(BOSS_TILE.y - p.y, 0, p.y - (BOSS_TILE.y + BOSS_SIZE - 1));
   return Math.max(dx, dy);
 }
-/** Bite reach: a tile touching the pool, diagonals too [W Strategies; REC t402 from (2084,6367)]. */
-export const inBiteReach = (p: Tile): boolean => !inPool(p.x, p.y) && [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => inPool(p.x + dx, p.y + dy)));
+/** Bite reach: within 2 of the 7x7, off the pool [REC N t402 bite from (2086,6367), a corner the pool does not touch]. */
+export const inBiteReach = (p: Tile): boolean => !inPool(p.x, p.y) && bossDistance(p) <= 2;
+/** An attack slot in bite reach bites one time in 8 [REC N: 1 of 12 slots; the rate is UNVERIFIED]. */
+export const BITE_ONE_IN = 8;
 
 // ---- volleys (2.1) ----
 
@@ -150,16 +183,22 @@ export const MAX_HIT: Readonly<Record<Mode, { melee: number; ranged: number; mag
 
 // ---- the roar and its debris (2.3) ----
 
-/** Roar chip on the next tick: 1..7 [REC 50+ roars, W "up to 7"]. */
-export const ROAR_CHIP: readonly [number, number] = [1, 7];
+/** Chip on the tick after the debris field: 4..7 [REC N 56 chips: 4 x18, 5 x11, 6 x16, 7 x10; W "up to 7"]. */
+export const ROAR_CHIP: readonly [number, number] = [4, 7];
 export const ROAR_CHIP_DELAY = 1;
-/** Roar debris lands 7 ticks after the roar, enrage falls 6 [P]; the stay rocks' rubble on the 7th [REC]. */
-export const ROCK_LAND = 7;
-export const ENRAGE_ROCK_LAND = 6;
+/**
+ * The debris field comes `every` ticks after the last orb: on the roar's tick, one tick before it on the 1-tick
+ * rows (with the orb end seq) [REC N 1-tick ends t105 / t121 vs roars t106 / t122].
+ */
+export const fieldAfter = (every: number): number => every;
+/** Break rocks fall with delay 20 / 50 / 80 and land 6 / 7 / 8 ticks on; stay rocks 50, rubble on the 7th [REC N 1494 / 90]. */
+export const BREAK_DELAYS = [20, 50, 80] as const;
+export const STAY_DELAY = 50;
+export const landAfter = (delay: number): number => 6 + (delay - 20) / 30;
 /** Break rocks per fall: 11..30 [REC]. */
 export const BREAK_ROCKS: readonly [number, number] = [11, 30];
-/** A falling rock on your tile: max 25 [W Strategies]; the low end UNVERIFIED. */
-export const ROCK_HIT: readonly [number, number] = [5, 25];
+/** A falling rock on your tile: 20..25 [REC N t223 20; W Strategies "up to 25"]. */
+export const ROCK_HIT: readonly [number, number] = [20, 25];
 /** Awakened stay rocks: a + of five on you [W Strategies; REC t17963]. */
 export const PLUS: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
 /**
@@ -284,8 +323,9 @@ export const TORNADO_HIT: readonly [number, number] = [35, 45];
 
 // ---- death (2.9) ----
 
-/** Death seq, then gone 6 ticks later with the kill count [REC]. */
+/** Death seq, then gone 6 ticks later with the kill count; the rubble cleared at 7 [REC N t2065-2072, A t18003-18010]. */
 export const DESPAWN_AFTER_DEATH = 6;
+export const RUBBLE_CLEAR_AFTER_DEATH = 7;
 
 // ---- stats [W infobox switch: post-quest / awakened; CACHE levels] (3) ----
 

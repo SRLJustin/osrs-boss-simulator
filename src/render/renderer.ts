@@ -64,6 +64,8 @@ export type SimSceneSpec = SceneSpec & {
 
 /** The renderer with the lobby scene extension. */
 export type SimRenderer = Renderer & {
+  /** The orbit camera, with its lens shift (setShift). */
+  readonly camera: OrbitCamera;
   setScene(scene: SimSceneSpec): void;
   /**
    * Screen convex hull of the actor's posed model on the last frame (RuneLite getConvexHull), CSS px; null
@@ -447,7 +449,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       let next: StaticScene;
       if (spec.lobby && spec.regions.length === 0) next = lobbyScene(spec);
       else {
-        const key = JSON.stringify(spec);
+        // Keyed without the decor: every boss select scene shares one built floor.
+        const key = JSON.stringify({ ...spec, lobby: undefined });
         next = built.get(key) ?? buildStaticScene(spec, assets, models, textureLayer);
         built.set(key, next);
       }

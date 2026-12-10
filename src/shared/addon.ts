@@ -102,7 +102,7 @@ export interface SimAddon {
   overlay?(view: AddonTickView): readonly OverlayItem[];
   /**
    * Draws the snapshot's overlay items each frame over the 3D view, after the player's ground markers and before
-   * npc overhead text. Not called in the lobby or when the list is empty.
+   * npc overhead text. Not called on the boss select screen or when the list is empty.
    */
   drawOverlay?(g: CanvasRenderingContext2D, items: readonly OverlayItem[], view: AddonOverlayView): void;
   /**

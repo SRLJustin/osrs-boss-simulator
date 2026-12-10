@@ -74,7 +74,7 @@ export interface CombatOptionPacket extends PacketBase {
   readonly autoRetaliate?: boolean;
 }
 
-/** Spellbook: cast Lumbridge Home Teleport (ends in the lobby). */
+/** Spellbook: cast Lumbridge Home Teleport (ends on the boss select screen). */
 export interface HomeTeleportPacket extends PacketBase {
   readonly kind: 'hometele';
 }

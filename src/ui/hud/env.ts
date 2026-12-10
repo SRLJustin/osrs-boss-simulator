@@ -25,10 +25,8 @@ export interface HudEnv {
   clientMessage(text: string): void;
   /** Button states changed on the press, before the server's tick (predict.ts). */
   readonly predict: HudPredictor;
-  /** Lumbridge Home Teleport: straight back to the lobby (in the lobby, back to its spawn). */
+  /** Lumbridge Home Teleport: straight back to the boss select screen. */
   homeTeleport(): void;
-  /** In the lobby (its floor is not a map square); absent = false. */
-  lobby?(): boolean;
   /** Weapon category of an item (combat tab icons and button slots); absent = unknown. */
   weaponCategory?(objId: number): string | null;
   /** Combat style buttons of an item's weapon (hover text); absent or null = unknown. */

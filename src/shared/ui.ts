@@ -90,7 +90,7 @@ export interface UiActions {
   practice(actionId: string): void;
   /** Pause while a menu/modal is open; resume when it closes. */
   setMenuPause(paused: boolean): void;
-  /** Replay button (top bar, game menu, summary): watch this fight, or the saved replays from the lobby. */
+  /** Replay button (top bar, game menu, summary): watch this fight, or the saved replays from boss select. */
   replay?(): void;
 }
 
@@ -114,14 +114,19 @@ export interface UiDeps {
 /** The ui. */
 export interface Ui {
   readonly menu: ContextMenu;
-  /** Fight HUD on (in a fight) or off (lobby). */
+  /** Fight HUD on (in a fight) or off ('lobby' = the boss select screen: no HUD, drags turn the camera). */
   setMode(mode: 'lobby' | 'countdown' | 'fight' | 'replay'): void;
   /** Called once per presented frame, after the renderer. */
   update(frame: UiFrame): void;
   /** The encounter a fight started with, however it was started (game menu, countdown and Practice name it). */
   setEncounter(encounterId: string): void;
-  /** Encounter modal; resolves null on Cancel. */
-  openEncounter(info: EncounterInfo, last: Loadout | null): Promise<StartRequest | null>;
+  /**
+   * Encounter modal; resolves null on Cancel. `direct`: no setup screen, start with the last setup (a variant
+   * chooser is still asked first).
+   */
+  openEncounter(info: EncounterInfo, last: Loadout | null, direct?: boolean): Promise<StartRequest | null>;
+  /** Arrow keys and Enter on the boss select screen while nothing is open over it. */
+  onSelectKey(fn: (key: 'left' | 'right' | 'up' | 'down' | 'enter') => void): Unsubscribe;
   showCountdown(ticksLeft: number): void;
   showSummary(summary: RunSummary): void;
   /**

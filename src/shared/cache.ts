@@ -105,7 +105,7 @@ export interface AssetManifest {
   readonly models?: readonly number[];
   readonly regions?: readonly number[];
   /**
-   * Map squares built in code (the lobby): mapSquare() serves them like decoded regions, and their floor and loc
+   * Map squares built in code (the boss select floor): mapSquare() serves them like decoded regions, and their floor and loc
    * configs, models and textures load as a region's do.
    */
   readonly squares?: readonly MapSquare[];

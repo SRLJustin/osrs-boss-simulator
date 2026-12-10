@@ -101,7 +101,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
   const spellTarget: { selected: number | null } = { selected: null };
   const env: HudEnv = {
     spellTarget,
-    assets, renderer, sprites, text, settings, input, menuDeps, layout: () => layout, snapshot: () => snapshot, tabs, clientMessage: message, predict, lobby: () => mode === 'lobby',
+    assets, renderer, sprites, text, settings, input, menuDeps, layout: () => layout, snapshot: () => snapshot, tabs, clientMessage: message, predict,
     homeTeleport: () => actions.returnToLobby(),
     mouse: () => (mouse ? { x: mouse.x / scale(), y: mouse.y / scale() } : null),
     weaponCategory: (id) => deps.items.combat(id)?.weapon?.category ?? null,
@@ -367,6 +367,22 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     if (action === 'sim.quickSearch') openEncounters();
   };
 
+  /** Arrow keys and Enter on the boss select screen (only while no layer, menu or text field has them). */
+  const selectKeyFns = new Set<(key: 'left' | 'right' | 'up' | 'down' | 'enter') => void>();
+  const SELECT_KEYS: Readonly<Record<string, 'left' | 'right' | 'up' | 'down' | 'enter'>> = {
+    ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'enter',
+  };
+  const selectKey = (e: KeyboardEvent): boolean => {
+    const k = SELECT_KEYS[e.key];
+    if (mode !== 'lobby' || !k || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || menu.open || allSettings.isOpen) return false;
+    // A focused button other than a card keeps its own Enter / Space.
+    const t = e.target as HTMLElement | null;
+    if (isTyping(t as HTMLInputElement | null) || (t?.tagName === 'BUTTON' && !t.classList.contains('rl-sel-card'))) return false;
+    if ([...layers.keys()].some((id) => id !== 'software' && id !== 'stale' && id !== 'countdown')) return false;
+    selectKeyFns.forEach((fn) => fn(k));
+    return true;
+  };
+
   const onKeyDown = (e: KeyboardEvent): void => {
     altHeld = e.altKey;
     if (e.key === 'Alt') e.preventDefault(); // no browser menu on Alt: it moves the HUD
@@ -378,6 +394,10 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
       return;
     }
     if (allSettings.key(e)) {
+      e.preventDefault();
+      return;
+    }
+    if (selectKey(e)) {
       e.preventDefault();
       return;
     }
@@ -428,6 +448,14 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     e.preventDefault();
     lastPressCss = cssPoint(e);
     pressCtrl = e.ctrlKey || e.metaKey;
+    // Boss select: nothing in the scene is clickable; a left or middle drag turns the camera round the boss.
+    if (mode === 'lobby') {
+      if (e.button !== 0 && e.button !== 1) return;
+      drag = lastPressCss;
+      camMotion.startDrag(drag.x, drag.y, settings.get().plugins.camera.dragSpeed);
+      gameCanvas.setPointerCapture?.(e.pointerId);
+      return;
+    }
     if (e.altKey && !menu.open) {
       const p = pressOf(e);
       if (mover.press(baseLayout, layout, screen(), p.x, p.y, e.button, infoboxes.drawn())) {
@@ -447,6 +475,10 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     mouse = css;
     altHeld = e.altKey;
     const s = scale();
+    if (mode === 'lobby') {
+      if (drag) drag = css;
+      return;
+    }
     if (mover.dragging) return mover.move(css.x / s, css.y / s);
     hoverRow = menu.pointerMove(css.x / s, css.y / s);
     layer.move(css.x / s, css.y / s, eventTime(e.timeStamp, performance.now()), e.ctrlKey || e.metaKey);
@@ -457,7 +489,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     if (mover.dragging) return mover.release();
     drag = null;
     pressCtrl = e.ctrlKey || e.metaKey;
-    layer.release(pressOf(e));
+    if (mode !== 'lobby') layer.release(pressOf(e));
   };
   const onCancel = (): void => {
     mover.release();
@@ -512,9 +544,12 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
 
   const moveCamera = (now: number): void => {
     const cam = settings.get().plugins.camera;
-    const yaw = held.has('camera.left') ? -1 : held.has('camera.right') ? 1 : 0;
-    const pitch = held.has('camera.up') ? 1 : held.has('camera.down') ? -1 : 0;
-    const [dYaw, dPitch] = camMotion.frame(now, { yaw, pitch }, drag, cam.keySpeed);
+    // Boss select: the arrows pick bosses and the camera turns on a level (the stage is fitted at one pitch).
+    const select = mode === 'lobby';
+    const yaw = select ? 0 : held.has('camera.left') ? -1 : held.has('camera.right') ? 1 : 0;
+    const pitch = select ? 0 : held.has('camera.up') ? 1 : held.has('camera.down') ? -1 : 0;
+    const [dYaw, d] = camMotion.frame(now, { yaw, pitch }, drag, cam.keySpeed);
+    const dPitch = select ? 0 : d;
     if (dYaw || dPitch) renderer.camera.rotate(dYaw * (cam.invertYaw ? -1 : 1), dPitch * (cam.invertPitch ? -1 : 1));
   };
 
@@ -542,6 +577,11 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, overlay.width, overlay.height);
     ctx.imageSmoothingEnabled = false;
+    // Boss select: no game HUD (the screen is DOM); the top canvas is cleared too.
+    if (mode === 'lobby') {
+      top.begin(gameCanvas, overlay.width, overlay.height);
+      return;
+    }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const hoverPress: Press | null = mouse ? { x: mouse.x / s.interface.uiScale, y: mouse.y / s.interface.uiScale, button: 0, shift: false, ctrl: false, t: f.now } : null;
@@ -554,7 +594,6 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
       hoverTile, mouse, hoverEntries, menuOpen: menu.open,
       clip: { x: v.x * u, y: v.y * u, w: v.w * u, h: v.h * u },
       hoverAt: { x: layout.mouseover.x * u, y: layout.mouseover.y * u },
-      lobby: mode === 'lobby',
     };
     world.draw(ctx, worldArgs);
 
@@ -596,6 +635,11 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     setMode(m) {
       mode = m;
       topBar.setFight(m !== 'lobby');
+      if (m === 'lobby') {
+        menu.close();
+        drag = null;
+        closeLayer('plugins');
+      }
       if (m !== 'countdown') closeLayer('countdown');
       if (m === 'lobby' || m === 'countdown') closeLayer('summary');
     },
@@ -633,6 +677,10 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     openTab(tab) {
       tabs.active = tab;
       tabs.open = true;
+    },
+    onSelectKey(fn) {
+      selectKeyFns.add(fn);
+      return () => void selectKeyFns.delete(fn);
     },
     onKey(action, fn) {
       const set = listeners.get(action) ?? new Set<() => void>();

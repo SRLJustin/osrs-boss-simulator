@@ -34,15 +34,6 @@ export function minimapToTile(px: number, py: number, yaw: number): { dx: number
   return { dx: Math.round(x * c - y * s) + 0, dy: Math.round(x * s + y * c) + 0 }; // + 0 turns -0 into 0
 }
 
-/**
- * The lobby's round floor: its centre tile (the disc centres on that tile's middle) and radius in tiles. Mirrors
- * FLOOR_TILE / FLOOR_RADIUS in src/app/lobby.ts (ui may not import app; lobby.test.ts checks they match). In the
- * lobby the minimap terrain is clipped to it, so the floor shows round on black as in the scene.
- */
-export const LOBBY_FLOOR = { x: 6464, y: 6464, radius: 62 } as const;
-/** The floor's rim on the minimap: the scene rim's warm tint, dimmed. */
-const LOBBY_RIM_COLOUR = '#6e5a40';
-
 /** Terrain circle radius: inside the rim, so no orb's box reaches it and the edge stays round. */
 const terrainRadius = (m: HudLayout['minimap']): number => m.r - 4;
 
@@ -144,16 +135,6 @@ function terrainImage(env: HudEnv, sq: MapSquare, plane: number): HTMLCanvasElem
 function drawTerrain(ctx: CanvasRenderingContext2D, env: HudEnv, me: ActorView, yaw: number, cx: number, cy: number): void {
   ctx.save();
   clipTerrain(ctx, env.layout());
-  if (env.lobby?.()) {
-    // The floor's round edge: a faint rim like the scene's, then terrain clipped inside it.
-    const p = tileToMinimap(LOBBY_FLOOR.x - me.tile.x, LOBBY_FLOOR.y - me.tile.y, yaw);
-    ctx.beginPath();
-    ctx.arc(cx + p.x, cy + p.y, LOBBY_FLOOR.radius * MINIMAP_PX_PER_TILE, 0, Math.PI * 2);
-    ctx.strokeStyle = LOBBY_RIM_COLOUR;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.clip();
-  }
   ctx.translate(cx, cy);
   ctx.rotate((yaw / JAU14) * Math.PI * 2);
   ctx.imageSmoothingEnabled = true;

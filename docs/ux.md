@@ -4,35 +4,47 @@ Defaults below are `DEFAULT_SETTINGS` in `src/shared/settings.ts`; the rows are 
 
 ## 1. Page shell
 
-- One full-window canvas game with HTML chrome over it. The top-left bar has `Menu`, `Plugins`, `Replay`; in a
-  fight it also has `Lobby`, `Practice` and `Actions`. An FPS number sits under the minimap. The boss bar is at
-  the top centre of a fight.
+- One full-window canvas game with HTML chrome over it. On the boss select screen the top-left bar has `Menu`
+  only; in a fight it has `Menu`, `Plugins`, `Boss select`, `Practice`, `Actions` and `Replay`. An FPS number sits
+  under the minimap. The boss bar is at the top centre of a fight.
 - `Menu` opens the game menu (section 4). Settings and Plugins open as side drawers: Settings on the left,
   Plugins on the right. Each has a search box that tolerates one typo, and a close button. The Settings drawer
   starts with a `Restart Simulation (Ctrl+R)` button and ends with the keybinds and the build id.
 - Overlays that pause the sim: the setup modal, the drawers, the game menu, the All Settings window, and the page
-  losing focus when "Pause simulator when unfocused" is on (not in the lobby). The fight timer stops while one is
-  open.
+  losing focus when "Pause simulator when unfocused" is on (not on boss select). The fight timer stops while one
+  is open.
 - On software rendering a toast names the detected renderer and gives two tips (turn hardware acceleration on;
   lower the 3D render scale). After it is dismissed a small pill stays: "Software rendering, reduced performance".
 
-## 2. Lobby
+## 2. Boss select
 
-- The game loads into a 3D lobby: a dark round floor in a black void. The player spawns on its centre, and the
-  bosses stand in a ring of themed wedges round them, each with its name on the ground in front of it and its
-  taller bosses in a back row that shows over the front row. Clockwise
-  from just west of north: Theatre of Blood, Chambers of Xeric (due north), Tombs of Amascut, The Fractured
-  Archive, Desert Treasure II, Endgame bosses, Slayer bosses, Other bosses, Classic bosses, Fortis Colosseum
-  (the waves, Sol behind), Inferno and Fight Caves (Jad, Zuk behind). The start camera faces north onto the three
-  raids; turn it to see the rest. Each boss stands under a soft spotlight and faces the spawn.
-- Hovering a boss shows the game's mouse-over text and a right-click opens the game's "Choose Option" menu:
-  `Attack <boss> (level-N)` / `Walk here` / `Examine <boss> (level-N)` / `Cancel`. White verb, yellow NPC name,
-  `(level-N)` in the level-difference colour.
-- Left-click Attack opens that boss's setup modal at once. There is no separate boss picker screen: clicking the
-  model is the picker.
-- `Menu` > `Encounters` and Ctrl+K open the same list as a dialog: a boss list (with a search box and
-  `Return to Lobby`) and, per boss, `Configure` (opens the setup modal) and `Enter` (starts at once with the last
-  setup).
+Code: `src/ui/screens/bossSelect.ts` (DOM), `src/ui/screens/bossSelectLayout.ts` (geometry), `src/app/lobby.ts`
+(the 3D showcase and the groups table), wired in `src/app/main.ts` (the phase is still named `lobby` in code).
+
+- The game loads into the boss select screen; Return to boss select, the top bar's `Boss select`, the home
+  teleport and the end of a fight or replay all come back to it. No player, no walking and no game HUD here.
+- Hero stage: the selected boss alone, live in 3D, idling on its stand animation on a dark round floor under a
+  soft spotlight in a black void, facing south and first seen from a fixed 3/4 angle. The camera is fitted to the
+  boss's posed size, so a size-1 dummy and Vorkath both fill the stage; the model is never scaled. A left or
+  middle drag on the stage turns the camera round the boss (yaw only); the wheel zooms a little either side of the
+  fit. Nothing in the scene is clickable.
+- Text at the top left of the stage: the boss's group name as a small letter-spaced kicker, the boss name large in
+  a serif small-caps face, then its subtitle and combat level in a muted line, then two buttons: `Set up fight`
+  (the setup modal, after the variant chooser for a boss with phases) and `Quick start` (starts at once with the
+  last setup, as the Encounters dialog's `Enter`).
+- Thumbnail dock along the bottom: one square portrait card per boss, grouped under small-caps group names (the
+  `LOBBY_GROUPS` table, in order: Theatre of Blood, Chambers of Xeric, Tombs of Amascut, The Fractured Archive,
+  Desert Treasure II, Endgame bosses, Slayer bosses, Other bosses, Classic bosses, Fortis Colosseum, Inferno and
+  Fight Caves; a boss in no group goes in a last "More bosses"). Groups flow left to right and wrap; the cards take
+  the largest size (48 to 112 px) that keeps the dock within 34% of the window height, and the dock scrolls when
+  even the smallest does not fit. Two rows of 62 px cards at 1280x720. The card's tooltip names the boss.
+- Portraits are renders of the same scene, drawn once at boot behind the loading screen ("Drawing boss
+  portraits").
+- Click a card to select it, double-click to set up the fight. Arrow keys: left / right step through the dock,
+  up / down move to the nearest card a row away; Enter = `Set up fight`. The selected boss is kept across reloads
+  (localStorage `sim.bossSelect`); the default is the first of the table.
+- `Menu` > `Encounters` and Ctrl+K open a list dialog: a boss list (with `Return to boss select`) and, per boss,
+  `Configure` (opens the setup modal) and `Enter` (starts at once with the last setup).
 - `Menu` > `Replays` lists saved fights (docs/replay.md).
 
 ## 3. Encounter modal (setup screen)
@@ -85,18 +97,18 @@ HUD (layout from the Interface settings, Resizable - Modern by default):
 Top-bar menus in a fight:
 - Practice: `Jump to phase`, with the phases the boss defines.
 - Actions: the boss's one-shot debug actions (spawns, triggers).
-- Lobby: returns to the lobby.
+- Boss select: returns to the boss select screen.
 - Replay: plays the fight back (docs/replay.md).
 
 Game menu (`src/ui/screens/gameMenu.ts`): the top bar `Menu`, or Esc with nothing else open (Esc first closes the
 right-click menu, then the top drawer or dialog). In a fight: Resume (Esc), Restart encounter (Ctrl+R), Change
-setup and Return to lobby as big buttons, then Other encounters (Ctrl+K), Settings, Keyboard shortcuts and
-Watch replay. In the lobby: Resume, Encounters, Settings, Keyboard shortcuts, Replays.
+setup and Return to boss select as big buttons, then Other encounters (Ctrl+K), Settings, Keyboard shortcuts and
+Watch replay. On boss select: Resume, Encounters, Settings, Keyboard shortcuts, Replays.
 
 End of a fight: the screen dims and a panel shows "DEFEATED / YOU DIED / SLAIN IN COMBAT", or "VICTORY / KILL
 COMPLETE" with the time and ticks. A "Damage taken" table follows (columns TICK, SOURCE, HIT, PRAYER; newest first;
 prayer is "None" when no prayer was up and "-" for typeless hits). Buttons: `Restart fight` (Ctrl+R),
-`Watch replay`, `Return to Lobby`. Ctrl+R restarts at any time.
+`Watch replay`, `Return to boss select`. Ctrl+R restarts at any time.
 
 ## 5. Settings drawer: every entry
 
@@ -165,7 +177,8 @@ window (click a key, press the new one; Backspace clears, Escape cancels). Bindi
 unbinds that action.
 - General: Ctrl+K encounter list; Ctrl+R restart; Esc close / cancel.
 - Tabs: F1 Combat, F2 Skills, F3 Inventory, F4 Equipment, F5 Prayer, F6 Spellbook, F11 Settings.
-- Camera: A/D rotate, W/S tilt. The arrow keys turn the camera too, except in a replay, where they step.
+- Camera: A/D rotate, W/S tilt. The arrow keys turn the camera too, except in a replay, where they step, and on
+  boss select, where they pick a boss.
 - Replay: Space play/pause, Left/Right step, Home/End start/end.
 - Mouse: Ctrl+Click inverts walk/run; middle-drag rotates the camera; scroll zooms; clicking the compass faces
   north; Alt+Drag moves the minimap, chatbox, side panel and plugin panels; Alt+Right-click resets one.

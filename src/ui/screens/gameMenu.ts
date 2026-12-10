@@ -1,5 +1,5 @@
 // The game menu (top bar Menu, or Esc with nothing open): one big button per action with its shortcut. In a
-// fight it leads with Resume, Restart, Change setup and Return to lobby; the sim is paused while it is open.
+// fight it leads with Resume, Restart, Change setup and Return to boss select; the sim is paused while it is open.
 
 import { h } from './dom';
 
@@ -16,7 +16,7 @@ export interface GameMenuHandlers {
 }
 
 export interface GameMenuState {
-  /** In a fight (or its countdown); false in the lobby. */
+  /** In a fight (or its countdown); false on boss select. */
   readonly inFight: boolean;
   /** Name of the current encounter, shown as the title in a fight. */
   readonly encounter: string | null;
@@ -36,7 +36,7 @@ export function gameMenuRows(s: GameMenuState): { id: keyof GameMenuHandlers | '
     ? [
         { id: 'restart' as const, label: 'Restart encounter', key: s.keys.restart, primary: true },
         { id: 'setup' as const, label: 'Change setup', key: '', primary: true },
-        { id: 'lobby' as const, label: 'Return to lobby', key: '', primary: true },
+        { id: 'lobby' as const, label: 'Return to boss select', key: '', primary: true },
       ]
     : [];
   return [
@@ -92,7 +92,7 @@ export function createGameMenu(s: GameMenuState, handlers: GameMenuHandlers): HT
     'div',
     { class: 'rl-menu', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Menu' },
     h('h2', { text: s.inFight && s.encounter ? s.encounter : 'Menu' }),
-    h('div', { class: 'sub', text: s.inFight ? 'Paused' : 'Lobby' }),
+    h('div', { class: 'sub', text: s.inFight ? 'Paused' : 'Boss select' }),
     ...rows.filter((r) => r.primary).map(button),
     h('hr'),
     ...rows.filter((r) => !r.primary).map(button),

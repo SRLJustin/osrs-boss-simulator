@@ -2,7 +2,7 @@
 // (RuneLite AnimationID / GraphicID BOOK_HOME_TELEPORT_1..5 and _1..4; spotanim seqs 4848 / 4854 / 4856 / 4858
 // pair them with stages 1, 3, 4 and 5). The cast takes 24 ticks [W Lumbridge_Home_Teleport]; the stage starts
 // split it in proportion to the stage seq lengths in the cache (349, 243, 158, 200, 260 cycles).
-// In the sim it ends in the lobby. The player's own walk or attack click cancels it, as live; hits do not
+// In the sim it ends on the boss select screen. The player's own walk or attack click cancels it, as live; hits do not
 // (live combat interrupts it, which would make it useless as the way out of a fight).
 
 /** Ticks from the cast to the teleport. */

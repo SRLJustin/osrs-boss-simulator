@@ -58,8 +58,6 @@ export interface WorldDrawArgs {
   readonly clip?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
   /** Mouse-over text baseline start (css px); default the top left of the clip. */
   readonly hoverAt?: { readonly x: number; readonly y: number };
-  /** Lobby mode (no npc highlight). */
-  readonly lobby?: boolean;
 }
 
 export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, text: TextRenderer): WorldOverlay {
@@ -191,8 +189,7 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
         for (let dx = -12; dx <= 12; dx++) for (let dy = -12; dy <= 12; dy++) outline(ctx, renderer.projectTile({ ...me.tile, x: me.tile.x + dx, y: me.tile.y + dy }), style);
         ctx.restore();
       }
-      // Lobby bosses are set dressing under their spotlights: no highlight there.
-      if (p.npcHighlight.on && p.npcHighlight.trueTile && !a.lobby) {
+      if (p.npcHighlight.on && p.npcHighlight.trueTile) {
         for (const n of snap.actors) {
           if (n.kind === 'npc' && !n.dead) outline(ctx, quadFor(n.tile, n.size), { on: true, color: '#00ffff', width: 1, cornersOnly: false });
         }
@@ -208,8 +205,8 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
       for (const actor of snap.actors) {
         const anchor = a.anchors.get(actor.key);
         if (!anchor || !anchor.visible) continue;
-        const barTop = drawHealth(ctx, actor, anchor, a.cycle, !a.lobby && a.settings.interface.alwaysShowNpcHealth);
-        const defTop = p.defenceTracker.on && p.defenceTracker.overhead && !a.lobby ? drawDefence(ctx, actor, anchor.head.x, barTop) : barTop;
+        const barTop = drawHealth(ctx, actor, anchor, a.cycle, a.settings.interface.alwaysShowNpcHealth);
+        const defTop = p.defenceTracker.on && p.defenceTracker.overhead ? drawDefence(ctx, actor, anchor.head.x, barTop) : barTop;
         const iconTop = drawOverhead(ctx, actor, anchor.head.x, defTop);
         if (p.tickCounter.on && p.tickCounter.aboveHead && actor.key === snap.localPlayer) {
           const n = (snap.tick % p.tickCounter.cycleLength) + 1;

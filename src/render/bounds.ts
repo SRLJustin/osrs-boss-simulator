@@ -1,4 +1,4 @@
-// Extent of a model as drawn on its seq (every frame), for spacing the lobby: posed models reach well past their
+// Extent of a model as drawn on its seq (every frame), for framing a boss on the boss select stage: posed models reach well past their
 // rest pose (the Duke's ice sheet) or fold inside it, and faces never drawn (hidden, alpha 254+) do not count.
 
 import type { Assets } from '../shared';

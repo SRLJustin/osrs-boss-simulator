@@ -28,20 +28,20 @@ covered by this project's licence.
   maths, prayers, consumables, weapon specials, combat spells.
 - Interface: side panel, minimap, chatbox, right-click menus, a gear setup screen with item search, keybinds
   and settings.
-- Encounters: a lobby with one boss per spot, each a self-contained module under `src/content/`. Practice
-  jumps to a phase or triggers one mechanic.
+- Encounters: a boss select screen with each boss live in 3D and a portrait card per boss; each boss is a
+  self-contained module under `src/content/`. Practice jumps to a phase or triggers one mechanic.
 - Replays: every fight is recorded as a seed plus inputs and can be played back, scrubbed, exported and
   imported ([docs/replay.md](docs/replay.md)).
 
 ## Using it
 
-- Click a boss in the lobby to open its setup: pick a preset or build a gear setup with the item search, set
+- Pick a boss on the boss select screen and press Set up fight (or double-click its card) to open its setup: pick a preset or build a gear setup with the item search, set
   stats, choose the fight options and start.
 - Default keys: F1 combat, F2 skills, F3 inventory, F4 equipment, F5 prayer, F6 spellbook, F11 settings; WASD
   or the arrow keys and middle-drag move the camera; Ctrl+K quick search; Ctrl+R restarts the fight. Keys can
   be rebound in the settings.
 - Esc closes the open menu, panel or dialog; with nothing open it opens the game menu (resume, restart, change
-  setup, return to lobby, other encounters, settings, keyboard shortcuts).
+  setup, return to boss select, other encounters, settings, keyboard shortcuts).
 - Hold Alt and drag an overlay or, in the resizable layouts, the minimap, chatbox or side panel to move it;
   Alt + right-click puts it back.
 - Replay in the top bar plays the last fight back with play / pause, a tick scrubber, 0.25x to 4x speed and a
@@ -83,7 +83,7 @@ Dev harnesses, served by `npm run dev`: `/src/render/dev/index.html` (models, an
 | `src/audio/` | Synth playback and area sounds |
 | `src/replay/` | Fight recordings and their playback |
 | `src/content/` | One folder per boss and the registry (`index.ts`) |
-| `src/app/` | Boot, lobby, asset manifests, the tick and frame loops |
+| `src/app/` | Boot, the boss select showcase, asset manifests, the tick and frame loops |
 | `docs/` | Specs and research: see [docs/README.md](docs/README.md) |
 
 ### Adding a boss

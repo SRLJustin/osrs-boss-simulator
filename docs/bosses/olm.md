@@ -36,8 +36,8 @@ Code: `src/content/olm/` (export `olmEncounter`). Numbers live in `data.ts` with
 - The head stands 2 tiles inside the wall: no melee reach without a halberd; the claws touch the floor edge.
 - Idle loc seqs loop 99 times (cache frameStep = frame count, maxLoops 99, 60 cycles each): the fight re-sends
   an idle after 90 quiet ticks.
-- The lobby spawns the head npc 7554 (the invisible pick box) and draws the alive head loc 29881 over it on its
-  def anim, turned to face the spawn (`lobbyLocId`).
+- The boss select stage spawns the head npc 7554 (the invisible pick box) and draws the alive head loc 29881 over
+  it on its def anim, facing south (`lobbyLocId`).
 
 ## 2. Phases
 

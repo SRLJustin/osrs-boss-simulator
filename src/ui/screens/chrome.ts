@@ -1,4 +1,4 @@
-// HTML chrome over the game: top bar (Menu, Plugins, Lobby, Practice, Actions, Replay), the Settings and
+// HTML chrome over the game: top bar (Menu, Plugins, Boss select, Practice, Actions, Replay), the Settings and
 // Plugins drawers, the keyboard shortcuts sheet, the software rendering toast.
 
 import { KEY_ACTIONS, type EncounterInfo, type SettingsStore, type SimAddon } from '../../shared';
@@ -79,18 +79,17 @@ export function createTopBar(handlers: TopBarHandlers, menuKey: () => string): {
   const practice = h('button', { text: 'Practice', onclick: handlers.practice });
   const actions = h('button', { text: 'Actions', onclick: handlers.actions });
   const replay = handlers.replay
-    ? h('button', { text: 'Replay', title: 'Watch a replay of this fight, or your saved fights from the lobby', onclick: handlers.replay })
+    ? h('button', { text: 'Replay', title: 'Watch a replay of this fight', onclick: handlers.replay })
     : h('button', { text: 'Replay', disabled: true, title: 'Replays are not built yet' });
-  // One click back to the lobby from a fight.
-  const lobby = h('button', { text: 'Lobby', title: 'Return to lobby', onclick: handlers.lobby });
+  // One click back to the boss select screen from a fight.
+  const lobby = h('button', { text: 'Boss select', title: 'Return to boss select', onclick: handlers.lobby });
   const left = h('div', { class: 'rl-topbar' }, menuBtn, plugins, lobby, practice, actions, replay);
   return {
     left,
     plugins,
+    // Boss select shows Menu alone (saved replays are under Menu there).
     setFight(on) {
-      practice.style.display = on ? '' : 'none';
-      actions.style.display = on ? '' : 'none';
-      lobby.style.display = on ? '' : 'none';
+      for (const b of [plugins, lobby, practice, actions, replay]) b.style.display = on ? '' : 'none';
     },
   };
 }

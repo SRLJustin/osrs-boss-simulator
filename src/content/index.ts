@@ -1,6 +1,6 @@
-// The encounter registry: every boss the lobby shows, each in a named wedge of LOBBY_GROUPS in src/app/lobby.ts (an
-// ungrouped one in a wedge of its own; docs/adding-a-boss.md). A boss is one folder under src/content/<id>/ plus one
-// line here.
+// The encounter registry: every boss the boss select screen shows, each in a named group of LOBBY_GROUPS in
+// src/app/lobby.ts (an ungrouped one in a last "More bosses" group; docs/adding-a-boss.md). A boss is one folder
+// under src/content/<id>/ plus one line here.
 
 import type { Encounter } from '../shared';
 import { araxxorEncounter } from './araxxor';

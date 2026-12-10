@@ -77,6 +77,6 @@ export function createSummary(summary: RunSummary, restartChord: string, handler
         ? h('button', { text: 'Watch replay', onclick: handlers.replay })
         : h('button', { text: 'Watch replay', disabled: true, title: 'Replays are not built yet' }),
     ),
-    h('button', { text: 'Return to Lobby', onclick: handlers.lobby }),
+    h('button', { text: 'Return to boss select', onclick: handlers.lobby }),
   );
 }

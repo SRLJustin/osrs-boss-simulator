@@ -32,7 +32,7 @@ export function createLoadingScreen(parent: HTMLElement): LoadingScreen {
     progress(label, p) {
       const pct = p.total > 0 ? Math.min(100, Math.round((100 * p.done) / p.total)) : 0;
       fill.style.width = `${pct}%`;
-      text.textContent = `${label} ${pct}%  (${(p.bytes / 1024) | 0} KB)`;
+      text.textContent = p.bytes > 0 ? `${label} ${pct}%  (${(p.bytes / 1024) | 0} KB)` : `${label} ${pct}%`;
     },
     error(message) {
       fill.style.background = '#5a1a1a';

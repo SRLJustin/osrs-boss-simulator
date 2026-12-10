@@ -1,5 +1,4 @@
-// The overlay layer: a 2D canvas between the 3D view and the ui overlay that draws ground labels (the lobby's group
-// names), the Ground Markers plugin's tiles, the add-on's overlay items (through its drawOverlay hook,
+// The overlay layer: a 2D canvas between the 3D view and the ui overlay that draws the Ground Markers plugin's tiles, the add-on's overlay items (through its drawOverlay hook,
 // docs/addons.md) and npc overhead text (say), in the style of RuneLite overlays. Read-only: it never changes state.
 
 import { trackDevicePixels, type ActorAnchor, type OverlayProjection, type SimAddon, type Tile, type WorldSnapshot } from '../shared';
@@ -66,24 +65,9 @@ export interface GroundMark {
   readonly label?: string;
 }
 
-/** Text on the ground at a tile's centre (the lobby's group names). */
-export interface GroundLabel {
-  readonly text: string;
-  readonly tile: Tile;
-}
-
-/** Ground labels: the game's orange, larger than overhead text. */
-const LABEL_COLOUR = '#ff981f';
-const LABEL_FONT = 'bold 16px sans-serif';
-
 export interface OverlayLayer {
-  /**
-   * Ground labels and markers draw first, under the overlay items; `items` false (the lobby) draws only those.
-   */
-  draw(
-    snapshot: WorldSnapshot, anchors: ReadonlyMap<string, ActorAnchor>, marks?: readonly GroundMark[], items?: boolean,
-    labels?: readonly GroundLabel[],
-  ): void;
+  /** Ground markers draw first, under the overlay items; `items` false draws only those. */
+  draw(snapshot: WorldSnapshot, anchors: ReadonlyMap<string, ActorAnchor>, marks?: readonly GroundMark[], items?: boolean): void;
   clear(): void;
 }
 
@@ -115,22 +99,16 @@ export function createOverlayLayer(
   });
 
   return {
-    draw(snap, anchors, marks = [], withItems = true, labels = []) {
+    draw(snap, anchors, marks = [], withItems = true) {
       const items = withItems && addon?.drawOverlay ? snap.overlay ?? [] : [];
       const said = withItems ? snap.actors.filter((a) => a.overheadText) : [];
-      if (!drawn && items.length === 0 && said.length === 0 && marks.length === 0 && labels.length === 0) return;
+      if (!drawn && items.length === 0 && said.length === 0 && marks.length === 0) return;
       const dpr = fit();
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, canvas.width, canvas.height);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawn = items.length > 0 || said.length > 0 || marks.length > 0 || labels.length > 0;
+      drawn = items.length > 0 || said.length > 0 || marks.length > 0;
       if (!drawn) return;
-      g.font = LABEL_FONT;
-      for (const l of labels) {
-        // Null behind the camera: nothing drawn.
-        const p = renderer.projectAbove?.(l.tile, 0);
-        if (p) drawOverlayText(g, l.text, p.x, p.y, LABEL_COLOUR);
-      }
       g.font = FONT;
       for (const m of marks) {
         // OverlayUtil.renderPolygon: the border, then the fill.

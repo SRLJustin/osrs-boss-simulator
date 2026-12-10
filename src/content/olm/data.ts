@@ -44,7 +44,7 @@ export const NPC = {
   headSpawning: 7551, head: 7554, leftSpawning: 7552, left: 7555, leftDying: 7557,
   rightSpawning: 7550, right: 7553, rightDying: 7556, fire: 7558,
 } as const;
-/** The lobby: the head npc (an invisible 5x5 pick box) with the alive head loc (sizeX 5, sizeY 8) drawn over it. */
+/** Boss select: the head npc (an invisible 5x5 pick box) with the alive head loc (sizeX 5, sizeY 8) drawn over it. */
 export const LOBBY = { npc: NPC.head, loc: LOC.head.alive } as const;
 
 /** Head loc seqs, normal and enraged (last rise + final stand, 7/7 vs 20/20). */

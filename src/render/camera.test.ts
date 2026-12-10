@@ -83,6 +83,28 @@ describe('projection', () => {
     const len = (a: number[]): number => Math.hypot(...a);
     for (let i = 0; i < 3; i++) expect(r[i]! / len(r)).toBeCloseTo(d[i]! / len(d), 6);
   });
+
+  it('a lens shift moves the picture on screen alike in the CPU projection, the GL matrix and pixelRay', () => {
+    const c = cam(7000, 2500);
+    c.setShift(180, -60);
+    const v = c.view(1024, 768);
+    expect([v.cx, v.cy]).toEqual([512 + 180, 384 - 60]);
+    const p = projectPoint(v, 6400, -200, 6400)!;
+    expect(p.x).toBeCloseTo(692, 6);
+    expect(p.y).toBeCloseTo(324, 6);
+    const m = viewProjection(v);
+    const [x, y, z] = [6100, -400, 6700];
+    const cx = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!;
+    const cy = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
+    const cw = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+    const q = projectPoint(v, x, y, z)!;
+    expect(((cx / cw + 1) / 2) * 1024).toBeCloseTo(q.x, 1);
+    expect(((1 - cy / cw) / 2) * 768).toBeCloseTo(q.y, 1);
+    const r = pixelRay(v, 692, 324);
+    const d = [6400 - v.eyeX, -200 - v.eyeY, 6400 - v.eyeZ];
+    const len = (a: number[]): number => Math.hypot(...a);
+    for (let i = 0; i < 3; i++) expect(r[i]! / len(r)).toBeCloseTo(d[i]! / len(d), 6);
+  });
 });
 
 describe('OrbitCamera limits', () => {

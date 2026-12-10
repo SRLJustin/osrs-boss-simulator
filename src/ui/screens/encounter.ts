@@ -392,7 +392,7 @@ export function createEncountersDialog(
     { class: 'rl-list', style: 'padding:12px' },
     h('div', { class: 'rl-label', text: 'Bosses' }),
     ...rows,
-    h('button', { text: 'Return to Lobby', onclick: handlers.lobby }),
+    h('button', { text: 'Return to boss select', onclick: handlers.lobby }),
   );
   return h(
     'div',

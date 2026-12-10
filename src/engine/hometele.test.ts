@@ -1,4 +1,4 @@
-// Lumbridge Home Teleport: the five-stage cast ends 24 ticks later in a report the app turns into the lobby.
+// Lumbridge Home Teleport: the five-stage cast ends 24 ticks later in a report the app turns into the boss select screen.
 
 import { describe, expect, it } from 'vitest';
 import type { HitSpec, InputPacket, TickReport } from '../shared';

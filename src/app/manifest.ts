@@ -1,4 +1,4 @@
-// What boot downloads before the lobby: the lobby bosses, the player's kits, every item, the standard book's
+// What boot downloads before the boss select screen: every boss shown there, the player's kits, every item, the standard book's
 // spell sprites and the engine's player assets (every weapon's seqs, shots and sounds; engine playerAssets()).
 // Each encounter's own arena, npcs, seqs and sounds, and the loadout's spellbook sprites, load when its fight
 // starts (fightManifest), so four arenas never download up front.

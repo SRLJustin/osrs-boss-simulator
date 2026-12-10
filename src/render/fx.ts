@@ -1,4 +1,4 @@
-// Lobby set dressing (own design): a dark backdrop gradient behind the lobby's floor, and per boss a soft
+// Boss select stage set dressing (`LobbyDecor`, own design): a dark backdrop gradient behind the floor, and per boss a soft
 // additive spotlight cone falling from above (narrow up high, widening onto the boss, leaning a little outward),
 // a floor pool where it lands and a few embers rising along it; for a round floor, a mask that cuts its tiles
 // round and a faint rim along the edge. Clearly visible, soft enough that the bosses

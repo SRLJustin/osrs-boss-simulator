@@ -19,10 +19,10 @@ Code: `src/replay/` (wired in `src/app/main.ts`).
 
 ## What the player gets
 - Watch: the top bar `Replay` and the Esc menu's `Watch replay` (in a fight: ends the fight, saves it and plays
-  it), the summary's `Watch replay`, or `Watch` in the list. In the lobby both buttons open the list (`Replays`).
+  it), the summary's `Watch replay`, or `Watch` in the list. On boss select the game menu's `Replays` opens the list.
 - Controls (bar under the top bar): `|<` `<` Play / Pause `>` `>|`, a tick scrubber, tick and time, speed
   0.25x / 0.5x / 1x / 2x / 4x, Free camera (left-drag moves the camera off the player; middle-drag and the wheel
-  still rotate and zoom), Export, Replays, Exit (to the lobby). Keys: Space play / pause, Left / Right one tick,
+  still rotate and zoom), Export, Replays, Exit (to boss select). Keys: Space play / pause, Left / Right one tick,
   Home / End (the `replay.*` keybinds). Clicks on the game are ignored while a replay plays.
 - Tick log (`Log` button, `src/replay/tracelog.ts`, `trace.ts`): a list beside the bar (left of it; under it on
   windows narrower than 1100 px) with a line per tick that had something: npcs appearing and dying, npc attacks on

@@ -146,24 +146,6 @@ describe('world overlay', () => {
       set: (t, k: string, v) => ((t[k] = v), true),
     }) as unknown as CanvasRenderingContext2D;
 
-  it('no npc true-tile highlight in the lobby', () => {
-    const quad = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
-    const renderer = { projectTile: () => quad } as unknown as Renderer;
-    const sprites = new Proxy({}, { get: () => () => null }) as unknown as SpriteCache;
-    const text = { draw: () => {}, width: () => 0 } as unknown as TextRenderer;
-    const args = (lobby: boolean) => ({
-      snapshot: fakeSnapshot(), anchors: new Map<string, ActorAnchor>(), cycle: 0, now: 0,
-      settings: { ...DEFAULT_SETTINGS, plugins: { ...DEFAULT_SETTINGS.plugins, tileIndicators: { ...DEFAULT_SETTINGS.plugins.tileIndicators, on: false } } },
-      hoverTile: null, mouse: null, hoverEntries: [], menuOpen: false, lobby,
-    });
-    const fight: string[] = [];
-    const lobby: string[] = [];
-    createWorldOverlay(renderer, sprites, text).draw(recording(fight), args(false));
-    createWorldOverlay(renderer, sprites, text).draw(recording(lobby), args(true));
-    expect(fight.length).toBeGreaterThan(0);
-    expect(lobby).toEqual([]);
-  });
-
   it('mouse-over text sits at the top left of the 3D view, not by the cursor', () => {
     const drawn: [string, number, number][] = [];
     const text = { draw: (_c: unknown, s: string, x: number, y: number) => void drawn.push([s, x, y]), width: () => 0 } as unknown as TextRenderer;

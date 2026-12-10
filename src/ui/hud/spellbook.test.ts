@@ -25,7 +25,7 @@ const fakeEnv = () => {
 };
 
 describe('spellbook tab', () => {
-  it('Lumbridge Home Teleport goes to the lobby at once, with no cast, and a green target as in game', () => {
+  it('Lumbridge Home Teleport goes to the boss select screen at once, with no cast, and a green target as in game', () => {
     const f = fakeEnv();
     const [x, y] = center(homeTeleRect(content));
     const entries = spellbookEntries(f.env, content, x, y);

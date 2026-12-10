@@ -215,7 +215,7 @@ export interface TickReport {
   readonly refused: readonly { readonly packet: InputPacket; readonly reason: string }[];
   readonly events: readonly CombatEvent[];
   readonly status: 'running' | 'won' | 'lost';
-  /** The home teleport finished this tick: the app returns to the lobby. */
+  /** The home teleport finished this tick: the app returns to the boss select screen. */
   readonly homeTeleport?: true;
 }
 

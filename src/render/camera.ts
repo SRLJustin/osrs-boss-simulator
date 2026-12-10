@@ -54,6 +54,9 @@ export interface ViewState {
   readonly scale: number;
   readonly width: number;
   readonly height: number;
+  /** Screen point the view axis goes through (CSS px): the viewport centre plus the lens shift. */
+  readonly cx: number;
+  readonly cy: number;
 }
 
 export class OrbitCamera implements Camera {
@@ -61,6 +64,8 @@ export class OrbitCamera implements Camera {
   pitch = 1536;
   zoom = ZOOM_DEFAULT;
   private focus: LocalPoint = { x: 0, y: 0, z: 0 };
+  /** Lens shift, CSS px: moves the picture on screen without turning the view (the boss select stage). */
+  private shift = { x: 0, y: 0 };
   private pitchMin = PITCH_MIN;
   private pitchMax = PITCH_MAX;
   private zoomMin = ZOOM_MIN;
@@ -81,6 +86,10 @@ export class OrbitCamera implements Camera {
 
   setFocus(p: LocalPoint): void {
     this.focus = p;
+  }
+
+  setShift(x: number, y: number): void {
+    this.shift = { x, y };
   }
 
   /** The Camera plugin options (settings.plugins.camera); false, false, 0 is vanilla. */
@@ -107,6 +116,8 @@ export class OrbitCamera implements Camera {
       scale: (zoomFov(this.zoom) * height) / SCALE_REFERENCE_HEIGHT,
       width,
       height,
+      cx: width / 2 + this.shift.x,
+      cy: height / 2 + this.shift.y,
     };
   }
 }
@@ -132,7 +143,7 @@ export function projectPoint(v: ViewState, x: number, y: number, z: number): Scr
   toView(v, x, y, z, tmp);
   const d = tmp[2]!;
   if (d < NEAR) return null;
-  return { x: v.width / 2 + (tmp[0]! * v.scale) / d, y: v.height / 2 + (tmp[1]! * v.scale) / d };
+  return { x: v.cx + (tmp[0]! * v.scale) / d, y: v.cy + (tmp[1]! * v.scale) / d };
 }
 
 /**
@@ -149,15 +160,18 @@ export function viewProjection(v: ViewState): Float32Array {
   const t = (r: number[]): number => -(r[0]! * v.eyeX + r[1]! * v.eyeY + r[2]! * v.eyeZ);
   const kx = (2 * v.scale) / v.width;
   const ky = (-2 * v.scale) / v.height;
+  // Lens shift: clip x / y gain the centre's NDC offset times the depth (clip.w).
+  const lx = (2 * v.cx) / v.width - 1;
+  const ly = 1 - (2 * v.cy) / v.height;
   const m = new Float32Array(16);
   for (let c = 0; c < 3; c++) {
-    m[c * 4] = kx * r0[c]!;
-    m[c * 4 + 1] = ky * r1[c]!;
+    m[c * 4] = kx * r0[c]! + lx * r2[c]!;
+    m[c * 4 + 1] = ky * r1[c]! + ly * r2[c]!;
     m[c * 4 + 2] = -r2[c]!;
     m[c * 4 + 3] = r2[c]!;
   }
-  m[12] = kx * t(r0);
-  m[13] = ky * t(r1);
+  m[12] = kx * t(r0) + lx * t(r2);
+  m[13] = ky * t(r1) + ly * t(r2);
   m[14] = 2 * NEAR - t(r2);
   m[15] = t(r2);
   return m;
@@ -166,7 +180,7 @@ export function viewProjection(v: ViewState): Float32Array {
 /** Ray from the eye through a CSS pixel, as a world direction (not normalised). */
 export function pixelRay(v: ViewState, px: number, py: number): [number, number, number] {
   const sy = sin14(v.yaw), cy = cos14(v.yaw), sp = sin14(v.pitch), cp = cos14(v.pitch);
-  const vx = (px - v.width / 2) / v.scale, vy = (py - v.height / 2) / v.scale, vz = 1;
+  const vx = (px - v.cx) / v.scale, vy = (py - v.cy) / v.scale, vz = 1;
   // Inverse rotation = transpose.
   return [
     cy * vx + sp * sy * vy - cp * sy * vz,

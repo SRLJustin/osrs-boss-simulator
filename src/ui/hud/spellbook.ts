@@ -1,7 +1,7 @@
 // Spellbook tab: the hud's book (cache rows, src/shared/spells.ts) in its game order, each spell's on sprite
 // when the level and runes allow it, else its off sprite. A combat spell the sim casts is selected on click
 // (the world menu then offers "Cast <spell> -> <npc>"); a Greater thrall or Death Charge casts at once (no
-// target); the book's home teleport returns to the lobby at once, with no cast; every other spell says it is
+// target); the book's home teleport returns to the boss select screen at once, with no cast; every other spell says it is
 // not in the sim.
 
 import { castProblem, COMBAT_SPELLS, runeSupply, SELF_CAST_SPELLS, SPELLBOOK_ROWS, type MenuEntry, type PlayerHud, type Spellbook, type SpellRow } from '../../shared';
@@ -63,7 +63,7 @@ export function drawSpellbook(ctx: CanvasRenderingContext2D, env: HudEnv, c: Rec
   });
 }
 
-/** Left click: home teleport goes to the lobby; a castable combat spell is selected for a target. */
+/** Left click: home teleport goes to the boss select screen; a castable combat spell is selected for a target. */
 export function spellbookEntries(env: HudEnv, c: Rect, x: number, y: number, hud?: PlayerHud): readonly MenuEntry[] {
   const book = bookOf(hud);
   const i = SPELLBOOK_ROWS[book].findIndex((_, k) => inside(spellRect(c, book, k), x, y));

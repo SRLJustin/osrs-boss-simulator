@@ -125,8 +125,8 @@ export class DynamicEmitter {
       const d = y1 * vc + dy * vs;
       sd[v] = d;
       if (d >= NEAR) {
-        sx[v] = view.width / 2 + ((dx * yc + dz * ys) * view.scale) / d;
-        sy[v] = view.height / 2 + ((dy * vc - y1 * vs) * view.scale) / d;
+        sx[v] = view.cx + ((dx * yc + dz * ys) * view.scale) / d;
+        sy[v] = view.cy + ((dy * vc - y1 * vs) * view.scale) / d;
       }
     }
     const boundsOnly = at.boundsOnly ?? false;

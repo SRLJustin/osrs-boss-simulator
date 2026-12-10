@@ -21,7 +21,7 @@ IndexedDB; nothing from the game is in the repo.
 | `src/engine` | Tick clock, input queue, world state, collision builder, pathfinding, LoS, combat formulas, prayer, consumables, item tables, snapshot builder | `Engine` (`CreateEngine`), `InputQueue` (`CreateInputQueue`), `TickClock` (`CreateTickClock`), `CollisionMap` (`BuildCollision`), `ItemTables`, `EncounterContext` | shared |
 | `src/ui` | Overlay canvas, the one input layer, context menu, side panel tabs, orbs, minimap, chat, boss bar, infoboxes, hitsplats/health bars/overheads, tile indicators, settings and plugins drawers, encounter modal, countdown, death screen | `Ui` (`CreateUi`), `SettingsStore` (`CreateSettingsStore`), `ContextMenu`, `HudPanel` | shared |
 | `src/content/jad` | TzTok-Jad / JalTok-Jad encounters and Yt-HurKot controllers | `Encounter` | shared |
-| `src/app` | Boot, the two loops, lobby, wiring factories together | - | everything |
+| `src/app` | Boot, the two loops, the boss select showcase, wiring factories together | - | everything |
 
 Rules: `engine` has no DOM and no cache access (encounters read defs through `EncounterContext.assets`, which
 is `EngineStart.assets`); `render` never changes game state; `ui` turns events into packets and never touches

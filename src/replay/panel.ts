@@ -76,7 +76,7 @@ export function createReplayBar(rec: Recording, handlers: ReplayBarHandlers): Re
       free,
       h('button', { text: 'Export', title: 'Save this replay as a file to share', onclick: handlers.exportFile }),
       h('button', { text: 'Replays', onclick: handlers.list }),
-      h('button', { text: 'Exit', title: 'Back to the lobby', onclick: handlers.exit }),
+      h('button', { text: 'Exit', title: 'Back to boss select', onclick: handlers.exit }),
     ),
     h(
       'div',

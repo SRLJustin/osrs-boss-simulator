@@ -108,17 +108,17 @@ export interface EncounterVariants {
   readonly list: readonly EncounterVariant[];
 }
 
-/** Static description for the lobby, encounters dialog and modal. */
+/** Static description for the boss select screen, encounters dialog and modal. */
 export interface EncounterInfo {
   readonly id: string;
   readonly name: string;
   readonly subtitle: string;
   readonly wikiUrl: string;
   readonly tags: readonly string[];
-  /** Npc shown in the lobby. */
+  /** Npc shown on the boss select stage and in its portrait. */
   readonly lobbyNpcId: number;
   /**
-   * A loc drawn over the lobby npc, centred on it and turned to face the spawn, on its def's anim: for a boss
+   * A loc drawn over the lobby npc, centred on it and facing south like it, on its def's anim: for a boss
    * drawn as locs (Great Olm), whose npc is an invisible pick box.
    */
   readonly lobbyLocId?: number;

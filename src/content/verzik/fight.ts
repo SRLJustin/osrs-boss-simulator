@@ -51,6 +51,8 @@ export interface VerzikState {
   verzik: NpcState | null;
   nextAttack: number;
   // P2
+  /** The tick of her last P2 attack slot: the Athanatos sends its globules on those ticks. */
+  lastSlot: number;
   slots: number;
   bombs: number;
   lightnings: number;
@@ -95,7 +97,7 @@ export type VerzikInstance = EncounterInstance & { readonly state: VerzikState }
 export function createFight(ctx: EncounterContext): VerzikInstance {
   const o = readOptions(ctx.options);
   const s: VerzikState = {
-    phase: 2, verzik: null, nextAttack: Infinity, slots: 0, bombs: 0, lightnings: 0, nextSpawnSlot: -1, below35: false,
+    phase: 2, verzik: null, nextAttack: Infinity, lastSlot: -1, slots: 0, bombs: 0, lightnings: 0, nextSpawnSlot: -1, below35: false,
     healDue: Infinity, summonTick: -Infinity, landings: [], autos: 0, special: 0, lastStyle: null, enraged: false,
     webWalk: -1, webMin: -1, webAnim: -1, webEnd: -1, invulnerableUntil: -1, pool: null, green: -1, shots: [], forceSpecial: false, nylos: [], athanatos: null,
     matomenos: [], webs: [], snare: null, tornado: null, deathTick: -1, gone: false, log: [],
@@ -213,6 +215,7 @@ export function createFight(ctx: EncounterContext): VerzikInstance {
     const a = c.now;
     const p = c.world.player.tile;
     s.slots++;
+    s.lastSlot = a;
     const log = (action: P2Action): void => void s.log.push({ tick: a, action });
     if ((s.below35 && a >= s.healDue) || (!s.below35 && v.hp <= Math.floor(v.maxHp * P2.belowHp))) {
       s.below35 = true;
@@ -296,7 +299,8 @@ export function createFight(ctx: EncounterContext): VerzikInstance {
     play(c, v, SEQ.p2Attack);
     sfx(c, centreOf(v), SOUND.p2Attack);
     const end = p2End(cheb(P2_SOURCE, p));
-    toTile(c, SPOT.bloodSpell, v, P2_SOURCE, p, PROJ.bloodSpell, end);
+    // Aimed at the player, not the tile (R 1591 target lines name the player); its 3x3 is round the attack tile.
+    toActor(c, SPOT.bloodSpell, v, P2_SOURCE, PLAYER, PROJ.bloodSpell, end);
     sfx(c, centreOf(v), SOUND.blood);
     const land = c.now + ticksOf(end);
     s.landings.push({ kind: 'blood', tile: p, land });
@@ -371,7 +375,8 @@ export function createFight(ctx: EncounterContext): VerzikInstance {
       play(cc, npc, SEQ.athanatosSpawn);
       sfx(cc, centreOf(npc), SOUND.athanatos);
       sfx(cc, centreOf(npc), SOUND.summon);
-      s.athanatos = { npc, spawn: cc.now, next: cc.now + P2.athanatosFirst, poisoned: false };
+      // Its first globule: her first attack slot after this tick (R 16 of 16, 1-4 ticks after the add).
+      s.athanatos = { npc, spawn: cc.now, next: s.nextAttack > cc.now ? s.nextAttack : s.nextAttack + P2.speed, poisoned: false };
     });
   };
 
@@ -393,33 +398,35 @@ export function createFight(ctx: EncounterContext): VerzikInstance {
       if (n.dead || !alive()) return;
       const v = s.verzik!;
       const a = s.athanatos;
-      if (a && a.npc.index === n.index && c.now >= a.next) {
-        a.next = c.now + P2.athanatosEvery;
+      // A globule on each of her attack slots (R: 160 of 206 on her attack tick, gaps 4 in 155 of 159); the heal or
+      // the poison splat lands on her that same tick (R TOB-1 heals 3/3, poison 71 / 66 / 73 3/3).
+      if (a && a.npc.index === n.index && c.now === s.lastSlot && c.now > a.spawn) {
+        a.next = s.nextAttack;
         const poisoned = a.poisoned;
         toActor(c, poisoned ? SPOT.poison : SPOT.blood, n, n.tile, refOf(v), PROJ.globule, PROJ.globule.end);
         if (poisoned) {
           sfx(c, centreOf(n), SOUND.poison);
           sfx(c, centreOf(n), SOUND.poisonHit);
-        } else sfx(c, centreOf(n), SOUND.globule);
-        at(c.now + 1, (cc) => {
-          if (!alive()) return;
-          if (poisoned) {
-            cc.damageNpc(s.verzik!, roll(cc, P2.poisonDamage), refOf(n));
-            if (live(cc, n)) {
-              play(cc, n, SEQ.athanatosDeath);
-              at(cc.now + 2, (c3) => c3.despawnNpc(n));
-            }
-            s.athanatos = null;
-          } else if (live(cc, n)) cc.heal(s.verzik!, roll(cc, P2.athanatosHeal), true);
-        });
+          c.damageNpc(v, roll(c, P2.poisonDamage), refOf(n));
+          s.athanatos = null;
+          // Its death anim a tick later, gone 2 after that (R 3/3).
+          at(c.now + 1, (cc) => {
+            if (!live(cc, n)) return;
+            play(cc, n, SEQ.athanatosDeath);
+            at(cc.now + 2, (c3) => c3.despawnNpc(n));
+          });
+        } else {
+          sfx(c, centreOf(n), SOUND.globule);
+          c.heal(v, roll(c, P2.athanatosHeal), true);
+        }
         return;
       }
       const m = s.matomenos.find((x) => x.npc.index === n.index);
       if (m && c.now === m.next) {
         play(c, n, SEQ.matomenosDeath);
         toActor(c, SPOT.blood, n, n.tile, refOf(v), PROJ.globule, PROJ.globule.end);
-        const left = n.hp;
-        at(c.now + 1, (cc) => alive() && cc.heal(s.verzik!, left, true));
+        // The heal splat on her the same tick as its globule (R TOB-1 8 of 8), gone 2 later.
+        c.heal(v, n.hp, true);
         at(c.now + 2, (cc) => cc.despawnNpc(n));
         s.matomenos = s.matomenos.filter((x) => x !== m);
       }
@@ -786,10 +793,13 @@ export function createFight(ctx: EncounterContext): VerzikInstance {
       return undefined;
     },
     status: () => (s.gone ? 'won' : 'running'),
-    onPlayerAttack(target) {
+    onPlayerAttack(target, c) {
       const a = s.athanatos;
-      const weapon = ctx.world.player.equipment.weapon?.id;
-      if (a && target.index === a.npc.index && weapon !== undefined && VENOM_WEAPONS.has(weapon)) a.poisoned = true;
+      const weapon = c.world.player.equipment.weapon?.id;
+      if (!a || target.index !== a.npc.index || weapon === undefined || !VENOM_WEAPONS.has(weapon)) return;
+      // The poison aura on the poisoning attack, its splat later (R TOB-1 3/3: 1590 two ticks before the splat).
+      if (!a.poisoned) c.spotAnim(refOf(a.npc), SPOT.poisonAura, 64);
+      a.poisoned = true;
     },
     practice(id, c) {
       const v = s.verzik;

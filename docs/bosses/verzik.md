@@ -68,10 +68,15 @@ spun from SW 3165,4309 (source tile 3168,4312). Player start (our pick): 3168,43
   the exact roll UNVERIFIED); none while an Athanatos lives [WIKI]. The slot sends the purple crab 1586 (180
   cycles up to 4 tiles, +90 a tile) to the player's tile: the Athanatos appears there (SW = tile -1,-1, 9/9), 78 on
   a player still on the tile [WIKI]; and one exploding nylo per player on a fixed tile set.
-- Athanatos: blood globule 1587 at spawn +2, then every 4 ticks, heal 9-11 [REC 9/9]. Hit with a venom or poison
-  weapon (our list: `VENOM_WEAPONS`), its next globule is 1588: 66-75 on Verzik and it dies [REC]. It never dies on
-  its own: of 40 recorded, 28 died to a poisoned globule, 5 to damage and 7 lived until P2 ended (up to 316 ticks)
-  [REC npc 8384]. The solo heal per globule is UNVERIFIED (no solo recording; the sim keeps 9-11).
+- Athanatos: lands with its SW tile one off the crab's target (16 of 16 adds in the 9 ToB transcripts). Blood
+  globule 1587 on each of her attack slots after the add tick (first globule 16 of 16 on her attack tick, 1-4 ticks
+  after the add; 160 of 206 globules on an attack tick, the rest in files with no npc seqs; gaps 4 in 155 of 159),
+  heal 9-11 splat on her that same tick [REC TOB-1 2412, 2500, 2584]. Hit with a venom or poison weapon (our list:
+  `VENOM_WEAPONS`): the poison aura spotanim 1590 (height 64) on it with the attack, then its next globule is 1588
+  and the poison splat (66-75) lands on Verzik that same tick, its death anim 8078 a tick later, gone 2 after that
+  [REC TOB-1 2416 / 2508 / 2588: 71, 66, 73]. It never dies on its own: of 40 recorded, 28 died to a poisoned
+  globule, 5 to damage and 7 lived until P2 ended (up to 316 ticks) [REC npc 8384]. The solo heal per globule is
+  UNVERIFIED (no solo recording; the sim keeps 9-11).
 - Exploding nylos [REC transcripts `replays/bosses/tob/OSRS-TOB-1.bin` and recording 1163 / 1764 / 3299, npc walk
   and face lines; index `npc_add`]: one per player alive, a lone player's always on 3167,4320 (30 of 33 one-nylo
   spawns; 3 on 3177,4319 with a teammate dead). Style random (8381 / 8382 / 8383). First step and facing at spawn
@@ -83,10 +88,16 @@ spun from SW 3165,4309 (source tile 3168,4312). Player start (our pick): 3168,43
   Strategies; the main page says up to 63]; the inner radius is UNVERIFIED (event-world splats only).
 - 35%: the first slot at or under 35% is the heal 8117; then a heal every 44 ticks, the attack before it 8 ticks
   earlier and the next 12 later (29/29) [REC]. Each summons one Matomenos solo [WIKI 2024-05-23] on the west or
-  east tile (3163,4314 / 3171,4314), absorbed at +40 for its remaining hp [REC]. Damage in the first 4 ticks
+  east tile (3163,4314 / 3171,4314), absorbed at +40 for its remaining hp: 8097 and a 1587 globule at her, the
+  heal splat on her that same tick, gone 2 later [REC: 8 of the 10 that lived to it, 2 at +42]. Damage in the first 4 ticks
   after a summon heals her (hits at +1/+2 healed in TOB-1, HM, HMT2; [WIKI] "three seconds").
-- Blood spell 1591 to the player's tile, 3x3 around it, 45, blocked by Protect from Magic read on the attack tick
-  [WIKI]; heals her 50% of the damage [WIKI] (not modelled yet: the heal on a prayed cast).
+- Blood spell 1591 aimed at the player (its target lines name the player) [REC], 3x3 around the player's tile at the
+  attack, 45, blocked by Protect from Magic read on the attack tick [WIKI]; heals her 50% of the damage [WIKI] (not
+  modelled yet: the heal on a prayed cast).
+- Flights of 1583 / 1585 / 1591 by Chebyshev distance from her centre: 30 x [1, 1, 1, 2, 2, 3, 4, 4, 5, 6] cycles,
+  180 beyond (1585 d1-2 30 in 52 of 52 bounces, d9 180 6 of 6; 1591 d3 60 88 of 88, d9 180 2 of 2); the urnbomb impact
+  1584 comes on launch + end / 30 (1005 of 1005) [REC 9 ToB transcripts]. Her own st 21 shots under 3 tiles are
+  rare and split (1583 at d0-2: 7 of 15 at 60), so `p2End` keeps 60 there (UNVERIFIED).
 
 ## 4. P2 -> P3 [REC 4/4]
 

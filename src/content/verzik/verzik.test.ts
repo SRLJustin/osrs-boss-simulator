@@ -165,11 +165,12 @@ describe('Phase 2', () => {
     const mats = engine.world.npcs.filter((n) => n.spawn.npcId === NPC.matomenos);
     expect(mats).toHaveLength(1);
     expect(MATOMENOS_TILES.some((t) => t.x === mats[0]!.tile.x && t.y === mats[0]!.tile.y)).toBe(true);
-    runTo(engine, heal + P2.matomenosLife);
+    runTo(engine, heal + P2.matomenosLife - 1);
     const before = boss()!.hp;
-    const rs = runTo(engine, heal + P2.matomenosLife + 1);
-    const healed = rs.flatMap((r) => r.events.filter((e) => e.kind === 'heal' && e.target.kind === 'npc' && e.target.index === boss()!.index));
-    expect(healed.length).toBeGreaterThan(0);
+    const rs = runTo(engine, heal + P2.matomenosLife);
+    // The heal splat on her the same tick as its 8097 and globule (R TOB-1 8 of 8).
+    const healed = rs.flatMap((r) => r.events.filter((e) => e.kind === 'heal' && e.target.kind === 'npc' && e.target.index === boss()!.index).map(() => r.tick));
+    expect(healed).toEqual([heal + P2.matomenosLife]);
     expect(boss()!.hp).toBeGreaterThan(before - 1);
   });
 
@@ -198,8 +199,33 @@ describe('Phase 2', () => {
       const ath = engine.world.npcs.find((n) => n.spawn.npcId === NPC.athanatos)!;
       expect(ath.spawnTick).toBe(sp + 6);
       expect(engine.world.npcs.some((n) => [NPC.nyloMelee, NPC.nyloRanged, NPC.nyloMagic].includes(n.spawn.npcId as 8381)) || s().nylos.length === 0).toBe(true);
-      const heals = s().athanatos ? s().athanatos!.next : -1;
-      expect((heals - (sp + 6 + P2.athanatosFirst)) % P2.athanatosEvery).toBe(0);
+      return;
+    }
+    throw new Error('no spawn in 29 seeds');
+  });
+
+  it('the Athanatos heals her on each of her attack slots after it lands, the heal on the globule tick (R 16/16)', () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const { engine, s, ctx, boss } = start({ slam: false, invincible: true }, seed);
+      ctx().placePlayer({ x: 3168, y: 4310, plane: 0 });
+      let add = -1;
+      const seen = new Set<number>();
+      const globules: number[] = [];
+      const reports = runTo(engine, 100, {}, () => {
+        if (s().athanatos && add < 0) add = s().athanatos!.spawn;
+        for (const p of engine.snapshot().projectiles) {
+          if (p.spotAnimId !== 1587 || seen.has(p.id)) continue;
+          seen.add(p.id);
+          globules.push(engine.world.tick);
+        }
+      });
+      if (add < 0) continue;
+      const heals = reports.filter((r) => r.events.some((e) => e.kind === 'heal' && e.target.kind === 'npc' && e.target.index === boss()!.index)).map((r) => r.tick);
+      const slots = s().log.map((x) => x.tick).filter((t) => t > add);
+      expect(globules.length).toBeGreaterThan(2);
+      expect(globules[0]).toBe(slots[0]);
+      for (const g of globules) expect(slots).toContain(g);
+      expect(heals).toEqual(expect.arrayContaining(globules));
       return;
     }
     throw new Error('no spawn in 29 seeds');
@@ -210,11 +236,17 @@ describe('Phase 2', () => {
     for (let t = 0; t < 120 && !s().athanatos; t++) runTo(engine, engine.world.tick + 1);
     const a = s().athanatos!;
     expect(a).toBeTruthy();
-    inst().onPlayerAttack!(engine.world.npc(a.npc.index)!, ctx());
+    const spots: number[] = [];
+    const c = ctx();
+    const spy: EncounterContext = Object.assign(Object.create(c) as EncounterContext, { spotAnim: (...x: Parameters<EncounterContext['spotAnim']>) => void spots.push(x[1]) });
+    inst().onPlayerAttack!(engine.world.npc(a.npc.index)!, spy);
+    expect(spots).toEqual([1590]);
     const before = boss()!.hp;
-    const rs = runTo(engine, a.next + 1);
-    const dmg = rs.flatMap((r) => r.events.filter((e) => e.kind === 'hit' && e.target.kind === 'npc' && e.target.index === boss()!.index)).map((e) => (e as { damage: number }).damage);
-    expect(dmg.some((d) => d >= P2.poisonDamage[0] && d <= P2.poisonDamage[1])).toBe(true);
+    const due = a.next;
+    const rs = runTo(engine, due + 1);
+    // The poison splat lands on her on the 1588 globule's own tick (R TOB-1 3/3).
+    const big = rs.flatMap((r) => r.events.filter((e) => e.kind === 'hit' && e.target.kind === 'npc' && e.target.index === boss()!.index && (e as { damage: number }).damage >= P2.poisonDamage[0]).map(() => r.tick));
+    expect(big).toEqual([due]);
     expect(boss()!.hp).toBeLessThan(before);
     runTo(engine, engine.world.tick + 3);
     expect(engine.world.npcs.some((n) => n.spawn.npcId === NPC.athanatos)).toBe(false);

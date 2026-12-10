@@ -2,8 +2,8 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitRoll, NpcCombat, NpcController, NpcState, Tile, World } from '../../shared';
 import {
-  ATTACK_SPEED, BALFRUG_COMBAT, CAST_HEIGHT, CAST_SOUND_DELAY, COMBAT_TICKS, FLIGHT, GUARD_DESPAWN, GUARD_RANGE, GUARD_SEQ, GUARD_SPAWN_DELAY,
-  KRIL_DESPAWN, KRIL_SEQ, MAGIC_ONE_IN, MAX_HIT, MIN_HIT, NPC, SIZE, SMASH_DRAIN, SMASH_ONE_IN, SMASH_YELL, SOUND, SOUND_RANGE, SPAWN,
+  ATTACK_SPEED, BALFRUG_COMBAT, CAST_HEIGHT, CAST_SOUND_DELAY, COMBAT_TICKS, DEMONBANE, FLIGHT, POISON_START, GUARD_DESPAWN, GUARD_RANGE, GUARD_SEQ, GUARD_SPAWN_DELAY,
+  GUARD_DEATH_DELAY, KRIL_DESPAWN, KRIL_MAGIC_LAND, KRIL_SEQ, MAGIC_ONE_IN, MAX_HIT, MIN_HIT, NPC, SIZE, SMASH_DRAIN, SMASH_MESSAGE, SMASH_ONE_IN, SMASH_YELL, SOUND, SOUND_RANGE, SPAWN,
   SPECTRAL, SPLASH_HEIGHT, SPOT, STARTS, TSTANON_COMBAT, ZAKLN_COMBAT, flightEnd, guardSpawn, krilSpawn, landTicks, retaliationDelay,
   type StartMode,
 } from './data';
@@ -42,6 +42,8 @@ export interface KrilState {
   combatUntil: number;
   /** Practice: his next attack is the prayer smash whatever the roll or the prayer. */
   forceSmash: boolean;
+  /** Ticks a melee swing poisoned the player. */
+  poisons: number[];
 }
 
 export interface KrilInstance extends EncounterInstance { readonly state: KrilState }
@@ -66,7 +68,7 @@ export function createFight(ctx: EncounterContext): KrilInstance {
   const startTile = STARTS[o.start];
   ctx.placePlayer(startTile);
   const t0 = ctx.now;
-  const s: KrilState = { boss: null, minions: [], deaths: new Map(), attacks: [], drains: [], nextAttack: t0, combatUntil: -1, forceSmash: false };
+  const s: KrilState = { boss: null, minions: [], deaths: new Map(), attacks: [], drains: [], nextAttack: t0, combatUntil: -1, forceSmash: false, poisons: [] };
 
   const boss = ctx.spawnNpc(krilSpawn());
   s.boss = boss;
@@ -75,19 +77,22 @@ export function createFight(ctx: EncounterContext): KrilInstance {
   const actFrom = new Map<number, number>();
   const controllers = new Map<number, NpcController>();
 
-  /** The splash on a prayed or missed cast: 85 on the player and 227 at the aimed tile when the flight ends [REC]. */
+  /**
+   * Sent on the cast tick for the flight's end: a prayed or missed cast splashes (85 on the player, 227 at the aimed
+   * tile) [REC], a landed one puts 157 and 3875 there [REC2].
+   */
   function splashOn(c: EncounterContext, aimed: Tile, end: number) {
     return (r: HitRoll) => {
-      if (!r.prayed && r.accuracy === 'hit') return;
-      c.spotAnim(PLAYER, SPOT.splash, SPLASH_HEIGHT, end);
-      c.soundAt(aimed, SOUND.splash, SOUND_RANGE, end);
+      const landed = !r.prayed && r.accuracy === 'hit';
+      c.spotAnim(PLAYER, landed ? SPOT.impact : SPOT.splash, SPLASH_HEIGHT, end);
+      c.soundAt(aimed, landed ? SOUND.impact : SOUND.splash, SOUND_RANGE, end);
     };
   }
 
   function magic(n: NpcState, c: EncounterContext) {
     const f = FLIGHT.kril;
     const end = flightEnd(f, c.world.distance(footprint(n), playerArea(c.world)));
-    const at = c.now + landTicks(end);
+    const at = c.now + KRIL_MAGIC_LAND;
     c.playSeq(refOf(n), KRIL_SEQ.magic);
     c.spotAnim(refOf(n), SPOT.magicCast, CAST_HEIGHT.kril);
     c.soundAt(n.tile, SOUND.cast, SOUND_RANGE, CAST_SOUND_DELAY);
@@ -116,12 +121,34 @@ export function createFight(ctx: EncounterContext): KrilInstance {
         const drain = smashDrain(c.world);
         s.drains.push(drain);
         if (drain > 0) c.drainPrayer(drain);
+        c.message(SMASH_MESSAGE);
       },
     });
     s.attacks.push({ tick: c.now, land: c.now, who: 'kril', kind: 'smash' });
   }
 
+  /** Demonbane bonus of the last player attack on each npc index, read by its hit as it lands. */
+  const baneOf = new Map<number, number>();
+  const demonbane: Pick<NpcController, 'modifyPlayerAttack' | 'modifyIncoming'> = {
+    modifyPlayerAttack(n, a) {
+      const b = a.spell === undefined && a.weapon !== undefined ? DEMONBANE[a.weapon] : undefined;
+      if (b === undefined) {
+        baneOf.delete(n.index);
+        return null;
+      }
+      baneOf.set(n.index, b);
+      return { accuracy: 1 + b };
+    },
+    // The max hit grows by the bonus: an accurate hit is rolled again over 0..floor(max x (1 + bonus)).
+    modifyIncoming(n, h, c) {
+      const b = baneOf.get(n.index);
+      if (b === undefined || h.source.kind !== 'player' || h.style === 'magic' || h.maxHit === undefined || h.accuracy !== 'hit') return h.damage;
+      return c.world.rng.int(Math.floor(h.maxHit * (1 + b)));
+    },
+  };
+
   const bossController: NpcController = {
+    ...demonbane,
     tick(n, c) {
       if (n.dead) {
         if (c.now >= (s.deaths.get(n.index) ?? Infinity) + KRIL_DESPAWN) c.despawnNpc(n);
@@ -129,12 +156,12 @@ export function createFight(ctx: EncounterContext): KrilInstance {
       }
       const p = c.world.player;
       if (p.dead || under(n, p.tile)) return;
-      // Melee and magic alike only from melee range [W Strategies; REC]. Walking at the player he is in combat: his
-      // first attack is the tick after he arrives, also when the player hit him on arrival [REC 61 of 64].
+      // Melee and magic alike only from melee range [W Strategies; REC]. Walking at the player he is in combat; a step
+      // that brings him into reach of the player's tile swings on the same tick [REC 64 of 64].
       if (!c.world.inMeleeRange(footprint(n), playerArea(c.world))) {
         c.stepToward(n, p.tile);
         s.combatUntil = Math.max(s.combatUntil, c.now + COMBAT_TICKS);
-        return;
+        if (!c.world.inMeleeRange(footprint(n), playerArea(c.world))) return;
       }
       if (c.now < s.nextAttack) return;
       s.nextAttack = c.now + ATTACK_SPEED.kril;
@@ -152,9 +179,16 @@ export function createFight(ctx: EncounterContext): KrilInstance {
       }
       c.playSeq(refOf(n), KRIL_SEQ.attack);
       c.sound(SOUND.krilMelee);
+      // The prayed range of 0 keeps the accuracy roll under Protect from Melee: an accurate swing poisons either way.
       c.queueHit({
         source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'slash', maxHit: MAX_HIT.melee,
-        prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: "K'ril melee",
+        prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, prayed: { minHit: 0, maxHit: 0 },
+        capped: true, label: "K'ril melee",
+        onRoll: (r) => {
+          if (r.accuracy !== 'hit') return;
+          c.poisonPlayer(POISON_START);
+          s.poisons.push(c.now);
+        },
       });
       s.attacks.push({ tick: c.now, land: c.now, who: 'kril', kind: 'melee' });
     },
@@ -178,9 +212,12 @@ export function createFight(ctx: EncounterContext): KrilInstance {
   function guardController(who: 'tstanon' | 'zakln' | 'balfrug'): NpcController {
     const melee = who === 'tstanon';
     return {
+      ...demonbane,
       tick(n, c) {
         if (n.dead) {
-          if (c.now >= (s.deaths.get(n.index) ?? Infinity) + GUARD_DESPAWN) c.despawnNpc(n);
+          const died = s.deaths.get(n.index) ?? Infinity;
+          if (c.now === died + GUARD_DEATH_DELAY) c.playSeq(refOf(n), melee ? GUARD_SEQ.tstanonDeath : GUARD_SEQ.death);
+          if (c.now >= died + GUARD_DEATH_DELAY + GUARD_DESPAWN) c.despawnNpc(n);
           return;
         }
         const p = c.world.player;
@@ -230,7 +267,6 @@ export function createFight(ctx: EncounterContext): KrilInstance {
       },
       onDeath(n, c) {
         s.deaths.set(n.index, c.now);
-        c.playSeq(refOf(n), melee ? GUARD_SEQ.tstanonDeath : GUARD_SEQ.death);
       },
     };
   }

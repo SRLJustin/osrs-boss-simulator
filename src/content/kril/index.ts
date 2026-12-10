@@ -12,10 +12,10 @@ const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, p
 
 // Ids (engine items table): anglerfish 13441, Saradomin brew 6685, super restore 3024, stamina 12625, super combat 12695,
 // bastion 22461, divine rune pouch 27281, rune pouch 12791, toxic blowpipe 12926, Saradomin godsword 11806, blood 565,
-// death 560, soul 566, water 555. The wiki K'ril_Tsutsaroth/Strategies setups (15426948), first item of each slot that
-// fits; off task the slayer helm is left out, and items that do nothing here (teleports, antidotes, keys) are one more
-// anglerfish.
-const BREW = 6685, RESTORE = 3024, ANGLER = 13441, STAMINA = 12625, SUPER_COMBAT = 12695, BASTION = 22461;
+// death 560, soul 566, water 555, antidote++(4) 5952, Emberlight 29589. The wiki K'ril_Tsutsaroth/Strategies setups
+// (15426948), first item of each slot that fits; off task the slayer helm is left out, and items that do nothing here
+// (teleports, keys) are one more anglerfish.
+const BREW = 6685, RESTORE = 3024, ANGLER = 13441, STAMINA = 12625, SUPER_COMBAT = 12695, BASTION = 22461, ANTIDOTE = 5952;
 const pouch = (ids: readonly number[]): ItemStack[] => ids.map((id) => ({ id, qty: 16000 }));
 
 function inv(ids: readonly number[]): (ItemStack | null)[] {
@@ -27,26 +27,26 @@ function setup(name: string, equipment: { [K in EquipSlot]?: ItemStack }, invent
 }
 
 const PRESETS: readonly Loadout[] = [
-  // Solo melee: Protect from Melee with magic-defence armour; the fang stands in for the Emberlight (demonbane).
-  setup("Melee (Osmumten's fang)", {
-    head: one(26382), cape: one(21295), amulet: one(24780), weapon: one(26219), body: one(27238), shield: one(22322), legs: one(27241),
+  // Solo melee: Protect from Melee with magic-defence armour and the Emberlight (demonbane).
+  setup('Melee (Emberlight)', {
+    head: one(26382), cape: one(21295), amulet: one(24780), weapon: one(29589), body: one(27238), shield: one(22322), legs: one(27241),
     hands: one(7462), feet: one(31097), ring: one(25975), ammo: one(22947),
   }, [
-    11806, 12791, SUPER_COMBAT, SUPER_COMBAT, SUPER_COMBAT, ...Array<number>(8).fill(RESTORE), ...Array<number>(15).fill(ANGLER),
+    11806, 12791, SUPER_COMBAT, SUPER_COMBAT, SUPER_COMBAT, ...Array<number>(8).fill(RESTORE), ANTIDOTE, ...Array<number>(14).fill(ANGLER),
   ], ['piety', 'protect_from_melee'], 1, { runePouch: pouch([565, 560, 566]), spellbook: 'ancient' }),
   // Magic: Tumeken's shadow with ancestral, Protect from Missiles against Zakl'n.
   setup("Magic (Tumeken's shadow)", {
     head: one(21018), cape: one(21795), amulet: one(12002), weapon: one(27275), body: one(21021), legs: one(21024), hands: one(31106),
     feet: one(31097), ring: one(28313), ammo: one(22947),
   }, [
-    27281, BREW, BREW, BREW, BREW, ...Array<number>(8).fill(RESTORE), STAMINA, ...Array<number>(14).fill(ANGLER),
+    27281, BREW, BREW, BREW, BREW, ...Array<number>(8).fill(RESTORE), STAMINA, ANTIDOTE, ...Array<number>(13).fill(ANGLER),
   ], ['augury', 'protect_from_missiles'], 0, { runePouch: pouch([566, 565, 560, 555]), spellbook: 'ancient' }),
   // Ranged: twisted bow with Masori (f), Protect from Melee.
   setup('Ranged (Twisted bow)', {
     head: one(27235), cape: one(28951), amulet: one(19547), weapon: one(20997), body: one(27238), legs: one(27241), hands: one(26235),
     feet: one(31097), ring: one(28310), ammo: one(11212),
   }, [
-    12926, 27281, BASTION, BASTION, BASTION, ...Array<number>(9).fill(RESTORE), ...Array<number>(14).fill(ANGLER),
+    12926, 27281, BASTION, BASTION, BASTION, ...Array<number>(9).fill(RESTORE), ANTIDOTE, ...Array<number>(13).fill(ANGLER),
   ], ['rigour', 'protect_from_melee'], 1, { runePouch: pouch([565, 560, 566]), spellbook: 'ancient' }),
 ];
 
@@ -62,7 +62,7 @@ export const krilEncounter: Encounter = {
     name: "K'ril Tsutsaroth",
     subtitle: "Zamorak's Fortress",
     wikiUrl: "https://oldschool.runescape.wiki/w/K'ril_Tsutsaroth",
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.kril,
     showcase: { seqs: [KRIL_SEQ.attack, KRIL_SEQ.magic] },
     options: OPTIONS,

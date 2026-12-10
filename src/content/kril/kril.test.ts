@@ -11,8 +11,8 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, FLIGHT, GUARD_DESPAWN, GUARD_SEQ, GUARD_SPAWN_DELAY, KRIL_DESPAWN, KRIL_SEQ, MAX_HIT, MIN_HIT, NPC, PLANE, ROOM, SOUND, SPAWN,
-  SPECTRAL, SPOT, STARTS, flightEnd, landTicks, retaliationDelay,
+  ATTACK_SPEED, DEMONBANE, FLIGHT, GUARD_DEATH_DELAY, GUARD_DESPAWN, KRIL_MAGIC_LAND, POISON_START, GUARD_SEQ, GUARD_SPAWN_DELAY, KRIL_DESPAWN, KRIL_SEQ, MAX_HIT, MIN_HIT, NPC, PLANE, ROOM, SOUND, SPAWN,
+  SMASH_MESSAGE, SPECTRAL, SPOT, STARTS, flightEnd, landTicks, retaliationDelay,
 } from './data';
 import { createFight, type KrilInstance } from './fight';
 import { krilEncounter } from '.';
@@ -117,32 +117,55 @@ describe("K'ril: attacks", () => {
     expect(Math.min(...mage)).toBeGreaterThanOrEqual(MIN_HIT.magic);
   });
 
-  it('first attack the tick after he reaches melee range, also when hit on arrival (no flinch while he walks in)', () => {
+  it('the step that brings him into reach swings on the same tick [REC 64 of 64]', () => {
     const r = start({ bodyguards: false });
     const boss = r.s().boss!;
     let arrived = -1;
     for (let i = 0; i < 20 && r.s().attacks.length === 0; i++) {
       runN(r, 1);
-      if (arrived < 0 && r.engine.world.inMeleeRange({ ...boss.tile, size: 5 }, { ...r.engine.world.player.tile, size: 1 })) {
-        arrived = r.engine.world.tick;
-        r.ctx().damageNpc(boss, 5, { kind: 'player', pid: 0 });
-      }
+      if (arrived < 0 && r.engine.world.inMeleeRange({ ...boss.tile, size: 5 }, { ...r.engine.world.player.tile, size: 1 })) arrived = r.engine.world.tick;
     }
     expect(arrived).toBeGreaterThan(0);
-    expect(r.s().attacks[0]!.tick).toBe(arrived + 1);
+    expect(r.s().attacks[0]!.tick).toBe(arrived);
+    expect(r.s().boss!.tile).toEqual(T(2925, 5326));
   });
 
-  it('melee lands on the attack tick with synth 3866; magic lands floor(end / 30) later [REC 45 of 45]', () => {
+  it('a player who steps into reach after his turn is swung at on the next tick, also when hit then (no flinch)', () => {
+    const r = start({ bodyguards: false });
+    const boss = r.s().boss!;
+    // Recorded kill t4568: he stops at y 5324 while the player steps from 5331 to 5329 the same tick.
+    runN(r, 2);
+    expect(boss.tile).toEqual(T(2925, 5324));
+    r.ctx().placePlayer(T(2925, 5329));
+    r.ctx().damageNpc(boss, 5, { kind: 'player', pid: 0 });
+    runN(r, 1);
+    expect(r.s().attacks[0]!.tick).toBe(r.engine.world.tick);
+  });
+
+  it('melee lands on the attack tick with synth 3866 [REC 45 of 45]; magic 2 ticks later [REC2 24 of 25]', () => {
     const r = start({ bodyguards: false });
     const snaps: Snapshot[] = [];
     const rs = runN(r, 200, undefined, true, snaps);
     for (const a of r.s().attacks) {
       const label = a.kind === 'magic' ? "K'ril magic" : "K'ril melee";
-      expect(a.land - a.tick).toBe(a.kind === 'magic' ? landTicks(flightEnd(FLIGHT.kril, 1)) : 0);
+      expect(a.land - a.tick).toBe(a.kind === 'magic' ? KRIL_MAGIC_LAND : 0);
       expect(hitsBy([rs[a.land - 1]!], label).length).toBe(1);
       if (a.kind === 'melee') expect(synths(snaps[a.tick - 1]!)).toContain(SOUND.krilMelee);
     }
-    expect([KRIL_SEQ.attack, KRIL_SEQ.magic, flightEnd(FLIGHT.kril, 1), landTicks(56)]).toEqual([6948, 6950, 56, 1]);
+    expect([KRIL_SEQ.attack, KRIL_SEQ.magic, flightEnd(FLIGHT.kril, 1), KRIL_MAGIC_LAND]).toEqual([6948, 6950, 56, 2]);
+  });
+
+  it('a landed cast puts 157 (height 124) and 3875 at the flight end, sent on the cast tick [REC2 22 of 22]', () => {
+    const r = start({ bodyguards: false }, 2);
+    const snaps: Snapshot[] = [];
+    const rs = runN(r, 400, undefined, true, snaps);
+    const landed = r.s().attacks.filter((a) => a.kind === 'magic' && hitsBy([rs[a.land - 1]!], "K'ril magic").some((h) => h.damage > 0));
+    expect(landed.length).toBeGreaterThan(2);
+    for (const a of landed) {
+      const snap = snaps[a.tick - 1]!;
+      expect(gfxOn(snaps, a.tick, isPlayer).filter(([id]) => id === SPOT.impact || id === SPOT.splash)).toEqual([[SPOT.impact, 124, 56]]);
+      expect(soundsNow(snap, SOUND.impact).map((x) => x.startCycle - snap.tick * CYCLES_PER_TICK)).toEqual([56]);
+    }
   });
 
   it('magic: 1224 at height 30 on him, area sound 3861 at delay 30, projectile 1225 launch 50 end 56 [REC 20 of 20]', () => {
@@ -233,7 +256,52 @@ describe("K'ril: prayer smash (wiki K'ril_Tsutsaroth/Strategies \"Prayer Smash\"
       for (let i = 0; i < 30 && r.s().attacks.length === 0; i++) runN(r, 1);
       expect(r.s().attacks[0]!.kind).toBe('smash');
       expect(r.s().drains).toEqual([want]);
+      expect(r.engine.snapshot().chat.map((x) => x.text)).toContain(SMASH_MESSAGE);
     }
+  });
+});
+
+describe("K'ril: melee poison (wiki infobox \"Poisonous: Yes (16)\", Strategies \"Attack Styles\")", () => {
+  it('an accurate swing poisons from 16, also through Protect from Melee', () => {
+    expect(POISON_START).toBe(16);
+    for (const [opts, lo] of [[{}, loadout()], [PRAY_MELEE, meleePrayer]] as const) {
+      const r = start({ bodyguards: false, ...opts }, 4, lo);
+      const rs = runN(r, 300);
+      expect(r.s().poisons.length).toBeGreaterThan(0);
+      const t = r.s().poisons[0]!;
+      const a = r.s().attacks.find((x) => x.tick === t)!;
+      expect(a.kind).toBe('melee');
+      if (lo === meleePrayer) expect(hitsBy(rs, "K'ril melee").every((h) => h.damage === 0)).toBe(true);
+      expect(r.engine.world.player.effects?.poison).toBeDefined();
+      // Not on every swing: misses roll too.
+      expect(r.s().poisons.length).toBeLessThan(r.s().attacks.filter((x) => x.kind === 'melee').length);
+    }
+  });
+
+  it('magic and the prayer smash do not poison', () => {
+    const r = start({ bodyguards: false, ...PRAY_MELEE }, 3, meleePrayer);
+    runN(r, 1500);
+    const kinds = new Set(r.s().poisons.map((t) => r.s().attacks.find((a) => a.tick === t)!.kind));
+    expect([...kinds]).toEqual(['melee']);
+  });
+});
+
+describe('demonbane (wiki Emberlight, Scorching_bow): all four are demons', () => {
+  it('Emberlight 70%, scorching bow 30% accuracy; an accurate hit rolls up to floor(max x 1.7)', () => {
+    expect(DEMONBANE).toEqual({ 29589: 0.7, 29591: 0.3 });
+    const r = start({ bodyguards: false });
+    const c = r.inst().controller(r.s().boss!)!;
+    const boss = r.s().boss!;
+    const atk = { style: 'melee' as const, weapon: 29589, category: 'slash_sword', special: false };
+    expect(c.modifyPlayerAttack!(boss, atk, r.ctx())).toEqual({ accuracy: 1.7 });
+    const hit = { source: { kind: 'player' as const, pid: 0 }, style: 'melee' as const, damage: 10, maxHit: 40, accuracy: 'hit' as const };
+    const rolls = Array.from({ length: 400 }, () => c.modifyIncoming!(boss, hit, r.ctx()));
+    expect(Math.max(...rolls)).toBeLessThanOrEqual(68);
+    expect(Math.max(...rolls)).toBeGreaterThan(40);
+    expect(c.modifyIncoming!(boss, { ...hit, accuracy: 'miss', damage: 0 }, r.ctx())).toBe(0);
+    // Another weapon clears it.
+    expect(c.modifyPlayerAttack!(boss, { ...atk, weapon: 4151 }, r.ctx())).toBeNull();
+    expect(c.modifyIncoming!(boss, hit, r.ctx())).toBe(10);
   });
 });
 
@@ -299,16 +367,24 @@ describe("K'ril: bodyguards [REC]", () => {
     expect(max("Zakl'n ranged")).toBeGreaterThan(MAX_HIT.balfrug);
   });
 
-  it('a dead Tstanon plays 68 and is gone 5 ticks later [REC 1 of 1]', () => {
-    const r = start();
-    runN(r, GUARD_SPAWN_DELAY + 1);
-    const m = r.s().minions[0]!;
-    const t0 = r.engine.world.tick;
-    r.ctx().damageNpc(m, 999, { kind: 'player', pid: 0 });
-    runN(r, GUARD_DESPAWN);
-    expect(r.engine.world.npcs.find((n) => n.index === m.index)).toBeUndefined();
-    expect(r.s().deaths.get(m.index)).toBe(t0);
-    expect([GUARD_SEQ.tstanonDeath, GUARD_DESPAWN]).toEqual([68, 5]);
+  it('a dead bodyguard plays its death seq the next tick (Tstanon 68, the others 67) and is gone 5 ticks after it [REC2]', () => {
+    for (const [i, seq] of [[0, 68], [1, 67], [2, 67]] as const) {
+      const r = start();
+      runN(r, GUARD_SPAWN_DELAY + 1);
+      const m = r.s().minions[i]!;
+      const t0 = r.engine.world.tick;
+      r.ctx().damageNpc(m, 999, { kind: 'player', pid: 0 });
+      const snaps: Snapshot[] = [];
+      runN(r, GUARD_DEATH_DELAY + GUARD_DESPAWN - 1, undefined, true, snaps);
+      const seqOn = (s: Snapshot) => s.actors.find((a) => a.kind === 'npc' && a.key === `n${m.index}`)?.actionSeq;
+      expect(seqOn(snaps[0]!)).toMatchObject({ seqId: seq });
+      expect(seqOn(snaps[0]!)!.startCycle).toBe((t0 + 1) * CYCLES_PER_TICK);
+      expect(r.engine.world.npcs.some((n) => n.index === m.index)).toBe(true);
+      runN(r, 1);
+      expect(r.engine.world.npcs.some((n) => n.index === m.index)).toBe(false);
+      expect(r.s().deaths.get(m.index)).toBe(t0);
+    }
+    expect([GUARD_SEQ.tstanonDeath, GUARD_SEQ.death, GUARD_DEATH_DELAY, GUARD_DESPAWN]).toEqual([68, 67, 1, 5]);
   });
 });
 

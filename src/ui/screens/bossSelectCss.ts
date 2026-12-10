@@ -20,7 +20,18 @@ export const SELECT_CSS = `
 .rl-ui button.rl-sel-chev.prev::before { transform: translate(-30%, -50%) rotate(45deg); }
 .rl-ui button.rl-sel-chev.next::before { transform: translate(-70%, -50%) rotate(-135deg); }
 .rl-sel-dock { position: absolute; left: 0; right: 0; bottom: 0; pointer-events: auto; background: #0b0907; border-top: 1px solid #2a231b; }
+.rl-sel-dock .scroller { position: absolute; top: 0; bottom: 0; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #6b5a40 #15110c; }
+.rl-sel-dock .scroller::-webkit-scrollbar { height: 8px; }
+.rl-sel-dock .scroller::-webkit-scrollbar-track { background: #15110c; }
+.rl-sel-dock .scroller::-webkit-scrollbar-thumb { background: #6b5a40; border-radius: 4px; }
 .rl-sel-dock .inner { position: relative; }
+.rl-ui button.rl-sel-arrow { position: absolute; padding: 0; background: #0b0907; border: 1px solid #4a3d2b; border-radius: 6px; }
+.rl-ui button.rl-sel-arrow:hover { border-color: var(--gold); }
+.rl-ui button.rl-sel-arrow.end { opacity: .4; }
+.rl-ui button.rl-sel-arrow::before { content: ''; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px;
+  border: solid var(--text); border-width: 0 0 2px 2px; }
+.rl-ui button.rl-sel-arrow.prev::before { transform: translate(-30%, -50%) rotate(45deg); }
+.rl-ui button.rl-sel-arrow.next::before { transform: translate(-70%, -50%) rotate(-135deg); }
 .rl-sel-group { position: absolute; font-size: 10px; letter-spacing: .2em; text-transform: uppercase; color: var(--dim);
   white-space: nowrap; line-height: 14px; }
 .rl-ui button.rl-sel-card { position: absolute; padding: 0; border: 1px solid #4a3d2b; border-radius: 6px; background: #000; overflow: hidden; }

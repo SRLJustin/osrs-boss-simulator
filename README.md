@@ -33,6 +33,30 @@ covered by this project's licence.
 - Replays: every fight is recorded as a seed plus inputs and can be played back, scrubbed, exported and
   imported ([docs/replay.md](docs/replay.md)).
 
+## Bosses
+
+Grouped as on the boss select screen (raids in room order, the rest from the lowest combat level up). A boss
+marked Unfinished on that screen plays, but parts of it are still estimates; its doc in `docs/bosses/` lists them.
+
+- Chambers of Xeric: Tekton, Vasa Nistirio, Vanguards, Muttadiles, Vespula, Skeletal Mystics, Lizardman shamans,
+  Guardians, Great Olm
+- Theatre of Blood: The Maiden of Sugadinti, Pestilent Bloat, Nylocas Vasilias, Sotetseg, Xarpus, Verzik Vitur
+- Tombs of Amascut: Akkha, Ba-Ba, Kephri, Zebak, The Wardens
+- The Fractured Archive: Archive Guardian, Bork and the Smorks, Ezekiel, Dreadnoth the Jellied, Xarth, Ocellus
+- God Wars Dungeon: Kree'arra, Commander Zilyana, General Graardor, K'ril Tsutsaroth, Nex
+- Desert Treasure II: Duke Sucellus, Vardorvis, The Whisperer, The Leviathan
+- Inferno and Fight Caves: TzTok-Jad, TzKal-Zuk
+- Fortis Colosseum: the waves, Sol Heredit
+- Slayer bosses: Shellbane Gryphon, Demonic gorilla, Cerberus, Alchemical Hydra, Araxxor
+- Kourend and Kebos: Hespori, Sarachnis, Skotizo, Yama
+- Varlamore: Amoxliatl, Doom of Mokhaiotl, The Hueycoatl
+- World bosses: Giant Mole, Deranged archaeologist, King Black Dragon, Dagannoth Kings, Kalphite Queen, Zulrah,
+  Maggot King, Phosani's Nightmare
+- Quest bosses: Mad Angel, Vorkath
+- Minigames: Barrows Brothers, Corrupted Hunllef
+- Free-to-play bosses: Brutus, Obor, Bryophyta, Scurrius
+- Practice: Sandbox
+
 ## Using it
 
 - Hover a card on the boss select screen to show that boss, or step left and right with the arrow keys, the

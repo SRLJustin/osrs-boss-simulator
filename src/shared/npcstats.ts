@@ -53,6 +53,9 @@ const INFERNO_HURKOT: NpcStatRow = {
   maxHit: { melee: 18 }, attackSpeed: 4,
 };
 
+/** Poison and venom immune (infobox 100% resistance to both). */
+const IMM = { immunePoison: true, immuneVenom: true } as const;
+
 export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
   3127: TZTOK_JAD,
   /** [W Yt-HurKot 15363464] Fight Caves form. */
@@ -150,7 +153,83 @@ export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
   16665: { ...IMMUNE('Dreadnoth the Jellied', 2100, 280, 285, 125, 250, 220, { melee: 45 }, 4), ...WEAK('fire', 85, false) },
   /** [W Xarth 15424371]. */
   16684: { ...IMMUNE('Xarth', 2450, 250, 225, 170, 220, 350, { melee: 34, ranged: 34, magic: 36 }, 4), ...WEAK('water', 85, true) },
+  // Rows below: cache levels (att, def, str, hp, rng, mag; the Chambers of Xeric npcs carry 1s, the raid scales
+  // them and each encounter's data.ts holds its numbers), no max hits; immunities and weaknesses from the wiki
+  // infoboxes as each boss doc cites them (fetched 2026-12-10).
+  // Chambers of Xeric: Tekton 7540-7545, Vasa 7566-7568, Vanguards 7525-7529, Muttadiles 7562-7563, Vespula and her
+  // portal and soldiers, Lizardman shamans 7573-7574.
+  ...cacheRows([7540, 7541, 7542, 7545], 'Tekton', [1, 1, 1, 1, 1, 1], IMM),
+  ...cacheRows([7543, 7544], 'Tekton (enraged)', [1, 1, 1, 1, 1, 1], IMM),
+  ...cacheRows([7566, 7567], 'Vasa Nistirio', [1, 1, 1, 1, 1, 1], IMM),
+  7568: cacheRow('Glowing crystal', [1, 1, 1, 1, 1, 1], IMM),
+  ...cacheRows([7525, 7526, 7527, 7528, 7529], 'Vanguard', [1, 1, 1, 1, 1, 1], IMM),
+  ...cacheRows([7562, 7563], 'Muttadile', [1, 1, 1, 1, 1, 1], IMM),
+  ...cacheRows([7530, 7531, 7532], 'Vespula', [1, 1, 1, 1, 1, 1], IMM),
+  7533: cacheRow('Abyssal portal', [1, 1, 1, 1, 1, 1], IMM),
+  ...cacheRows([7538, 7539], 'Vespine soldier', [1, 1, 1, 1, 1, 1], IMM),
+  ...cacheRows([7573, 7574], 'Lizardman shaman', [1, 1, 1, 1, 1, 1], IMM),
+  // Theatre of Blood: the Maiden (normal / hard forms, Matomenos, blood spawns), Bloat, Nylocas Vasilias, Sotetseg.
+  ...cacheRows([8360, 8361, 8362, 8363, 8364, 8365, 10822, 10823, 10824, 10825, 10826, 10827], 'The Maiden of Sugadinti', [350, 200, 350, 3500, 350, 350], IMM),
+  ...cacheRows([8366, 10828], 'Nylocas Matomenos', [100, 100, 100, 100, 100, 100], IMM),
+  ...cacheRows([8367, 10829], 'Blood spawn', [1, 0, 1, 120, 1, 0], IMM),
+  8359: cacheRow('Pestilent Bloat', [250, 100, 340, 2000, 180, 150], IMM),
+  10813: cacheRow('Pestilent Bloat', [250, 100, 340, 2400, 180, 150], IMM),
+  ...cacheRows([8354, 8355, 8356, 8357], 'Nylocas Vasilias', [400, 50, 350, 2500, 350, 50], { ...IMM, ...WEAK('fire', 15, true) }),
+  ...cacheRows([8387, 8388], 'Sotetseg', [250, 200, 250, 4000, 250, 250], IMM),
+  ...cacheRows([10867, 10868], 'Sotetseg', [350, 200, 250, 4000, 250, 250], IMM),
+  // Tombs of Amascut: Akkha, Ba-Ba, Kephri.
+  ...cacheRows([11789, 11790, 11791, 11792, 11793, 11794, 11795], 'Akkha', [100, 80, 140, 400, 100, 100], IMM),
+  ...cacheRows([11778, 11780], 'Ba-Ba', [150, 80, 160, 380, 0, 100], IMM),
+  11779: cacheRow('Ba-Ba', [200, 100, 220, 380, 0, 100], IMM),
+  ...cacheRows([11719, 11720], 'Kephri', [0, 80, 0, 150, 0, 125], { ...IMM, ...WEAK('fire', 40, true) }),
+  11721: cacheRow('Kephri', [0, 80, 0, 80, 0, 125], { ...IMM, ...WEAK('fire', 40, true) }),
+  // God Wars Dungeon: Nex and her four mages, Commander Zilyana, K'ril and his bodyguards, Kree'arra's bodyguards.
+  ...cacheRows([11278, 11279, 11280, 11281, 11282], 'Nex', [315, 260, 200, 3400, 350, 230], IMM),
+  ...cacheRows([11283, 11284, 11285, 11286], 'Nex mage', [1, 200, 1, 500, 1, 200], IMM),
+  2205: cacheRow('Commander Zilyana', [280, 300, 196, 255, 250, 300], IMM),
+  3129: cacheRow("K'ril Tsutsaroth", [340, 270, 300, 255, 1, 200], { ...IMM, ...WEAK('water', 30, true) }),
+  3130: cacheRow('Tstanon Karlak', [124, 125, 118, 142, 50, 50], WEAK('water', 40, false)),
+  3131: cacheRow("Zakl'n Gritch", [83, 127, 76, 150, 150, 50], WEAK('water', 40, false)),
+  3132: cacheRow('Balfrug Kreeyath', [115, 153, 60, 161, 1, 150], WEAK('water', 25, false)),
+  3163: cacheRow('Wingman Skree', [80, 160, 50, 121, 100, 150], WEAK('air', 30, false)),
+  3164: cacheRow('Flockleader Geerin', [80, 175, 80, 132, 150, 50], WEAK('air', 30, false)),
+  3165: cacheRow('Flight Kilisa', [124, 175, 118, 133, 169, 50], WEAK('air', 30, false)),
+  // Other bosses.
+  2265: cacheRow('Dagannoth Supreme', [255, 128, 255, 255, 254, 255], WEAK('earth', 35, false)),
+  2266: cacheRow('Dagannoth Prime', [255, 255, 255, 255, 0, 254], WEAK('earth', 35, false)),
+  2267: cacheRow('Dagannoth Rex', [255, 255, 255, 255, 255, 0], WEAK('earth', 35, false)),
+  5779: cacheRow('Giant Mole', [200, 200, 200, 200, 1, 200], WEAK('earth', 50, false)),
+  7286: cacheRow('Skotizo', [240, 200, 250, 450, 1, 280], { ...IMM, ...WEAK('water', 40, true) }),
+  7287: cacheRow('Reanimated demon spawn', [80, 71, 70, 85, 1, 1], IMM),
+  7296: cacheRow('Dark Ankou', [100, 100, 70, 60, 1, 1], IMM),
+  ...cacheRows([7288, 7290, 7292, 7294], 'Awakened Altar', [1, 1, 1, 100, 1, 1], IMM),
+  ...cacheRows([7289, 7291, 7293, 7295], 'Altar', [1, 1, 1, 1, 1, 1], IMM),
+  ...cacheRows([7144, 7145, 7146], 'Demonic gorilla', [205, 200, 195, 380, 195, 195], WEAK('water', 35, false)),
+  1672: cacheRow('Ahrim the Blighted', [1, 100, 1, 100, 1, 100], WEAK('air', 50, false)),
+  1673: cacheRow('Dharok the Wretched', [100, 100, 100, 100, 1, 1], WEAK('air', 50, false)),
+  1674: cacheRow('Guthan the Infested', [100, 100, 100, 100, 1, 1], WEAK('air', 50, false)),
+  1675: cacheRow('Karil the Tainted', [1, 100, 1, 100, 100, 1], WEAK('air', 50, false)),
+  1676: cacheRow('Torag the Corrupted', [100, 100, 100, 100, 1, 1], WEAK('air', 50, false)),
+  1677: cacheRow('Verac the Defiled', [100, 100, 100, 100, 1, 1], WEAK('air', 50, false)),
+  7416: cacheRow('Obor', [90, 60, 100, 120, 120, 1], { ...IMM, ...WEAK('earth', 20, true) }),
+  8195: cacheRow('Bryophyta', [130, 100, 100, 115, 1, 90], WEAK('fire', 50, false)),
+  8194: cacheRow('Growthling', [40, 40, 38, 10, 1, 1], IMM),
+  8583: cacheRow('Hespori', [1, 120, 1, 300, 150, 126], { ...IMM, ...WEAK('fire', 100, true) }),
+  14860: cacheRow('Shellbane gryphon', [160, 120, 210, 400, 150, 100], { ...IMM, ...WEAK('air', 50, true) }),
+  15626: cacheRow('Brutus', [12, 10, 25, 58, 1, 8], WEAK('earth', 25, false)),
+  15627: cacheRow('Brutus', [15, 10, 30, 60, 1, 1], WEAK('earth', 25, false)),
+  ...cacheRows([963, 965], 'Kalphite Queen', [300, 300, 300, 255, 1, 150], WEAK('fire', 40, false)),
 };
+
+/** A row of cache levels, in the cache's order (attack, defence, strength, hitpoints, ranged, magic). */
+function cacheRow(name: string, s: readonly [number, number, number, number, number, number], flags: Partial<NpcStatRow> = {}): NpcStatRow {
+  return { name, attack: s[0], defence: s[1], strength: s[2], hitpoints: s[3], ranged: s[4], magic: s[5], maxHit: {}, ...flags };
+}
+
+/** The same row for several npc forms. */
+function cacheRows(ids: readonly number[], name: string, s: readonly [number, number, number, number, number, number], flags: Partial<NpcStatRow> = {}): Record<number, NpcStatRow> {
+  return Object.fromEntries(ids.map((id) => [id, cacheRow(name, s, flags)]));
+}
 
 /** An elemental weakness, and venom immunity when the infobox says 100% resistance. */
 function WEAK(element: NonNullable<NpcStatRow['weakness']>['element'], percent: number, immuneVenom: boolean): Pick<NpcStatRow, 'weakness' | 'immuneVenom'> {
@@ -177,6 +256,7 @@ function XARPUS(hitpoints: number, defence: number, magic: number, ranged: numbe
 export type NpcAttribute = 'demon' | 'undead';
 
 const DEMON = ['demon'] as const;
+const UNDEAD = ['undead'] as const;
 /**
  * Npcs with an attribute (wiki infoboxes fetched 2026-12-10: Duke Sucellus 15429910, Yama, Judge of Yama, Void
  * Flare, Ocellus). The wiki lists none for the other bosses and adds: Jad, Zuk and the Inferno / Caves
@@ -189,6 +269,10 @@ const NPC_ATTRIBUTES: { readonly [npcId: number]: readonly NpcAttribute[] } = {
   16674: DEMON, 16675: DEMON, 16677: DEMON, // Ocellus P1 / P2 / P3-P4
   // Cerberus 15419104, Dreadnoth the Jellied 15419411 and its Jelly 15400501, Xarth 15424371 (fetched 2026-12-10).
   5862: DEMON, 16665: DEMON, 16666: DEMON, 16684: DEMON,
+  // K'ril and his bodyguards, Nex's blood reaver, Skotizo and his spawn, demonic gorillas (each boss doc's wiki read).
+  3129: DEMON, 3130: DEMON, 3131: DEMON, 3132: DEMON, 11294: DEMON, 7286: DEMON, 7287: DEMON, 7144: DEMON, 7145: DEMON, 7146: DEMON,
+  // Undead: Pestilent Bloat, the skeletal mystics, the dark ankou.
+  8359: UNDEAD, 10813: UNDEAD, 7604: UNDEAD, 7605: UNDEAD, 7606: UNDEAD, 7296: UNDEAD,
 };
 
 export const npcHasAttribute = (npcId: number, attribute: NpcAttribute): boolean => NPC_ATTRIBUTES[npcId]?.includes(attribute) === true;

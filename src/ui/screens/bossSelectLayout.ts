@@ -1,7 +1,8 @@
 // Boss select screen geometry (docs/ux.md 2), pure so it is tested without a DOM: the thumbnail dock along the
-// bottom (groups of square portrait cards, flowing left to right and wrapping), the hero text at the top left and
-// the stage the front boss of the ring is fitted into (what the text, the top bar and the dock leave free), the
-// previous / next buttons at its sides, and the dock's hover intent.
+// bottom (one strip of groups side by side, each a label over its square portrait cards in one or two rows; when
+// the strip is wider than the window it scrolls sideways between two edge arrows), the hero text at the top left
+// and the stage the front boss of the ring is fitted into (what the text, the top bar and the dock leave free),
+// the previous / next buttons at its sides, and the dock's hover intent.
 
 import { TOP_BAR_H } from '../hud/layout';
 
@@ -16,41 +17,54 @@ export interface Box {
 /** Dock spacing (CSS px) and card size range. */
 export const DOCK = {
   /** Inner padding of the dock. */
-  pad: 12,
+  pad: 10,
   /** Between cards of a group. */
   gap: 6,
-  /** Between groups on a row. */
+  /** Between groups. */
   groupGap: 20,
   /** Group label line above its cards. */
   label: 18,
-  /** Between rows of groups. */
-  rowGap: 10,
   minCard: 48,
-  maxCard: 112,
-  /** A group of more cards than this may fold into two card rows when that gives bigger cards. */
-  foldMin: 8,
-  /** Most of the window's height the dock may take before it scrolls. */
-  maxFrac: 0.34,
+  maxCard: 96,
+  /** Card rows per group: one, or two when one row does not fit. */
+  maxRows: 2,
+  /** Most of the window's height the dock takes. */
+  maxFrac: 0.3,
+  /** Height kept under the cards for the scrollbar when the strip scrolls. */
+  bar: 10,
+  /** Width of each edge arrow when the strip scrolls. */
+  arrow: 28,
 } as const;
 
 /** Hero text column: left padding and width range (a share of the window). */
 export const HERO = { pad: 28, minW: 280, maxW: 440, frac: 0.3 } as const;
 
-/** One group's place in the dock: its label at (x, y), cards below it in `cols` columns. */
+/** One group's place in the strip (content coordinates): its label at (x, y), cards below it in `cols` columns. */
 export interface DockGroup {
   readonly x: number;
   readonly y: number;
   readonly cols: number;
+  /** The group's width: its cards, or its label when that is wider. */
+  readonly w: number;
 }
 
 export interface DockLayout {
   /** Card side, CSS px. */
   readonly card: number;
-  /** Height of all the dock's content. */
+  /** Card rows per group. */
+  readonly rows: number;
+  /** Height of the strip's content (labels and cards). */
   readonly height: number;
-  /** Height the dock takes on screen (content, or the cap when it scrolls). */
+  /** Width of the strip's content. */
+  readonly width: number;
+  /** Height the dock takes on screen (content, plus the scrollbar when it scrolls). */
   readonly view: number;
+  /** The strip is wider than its viewport: it scrolls sideways (scrollbar and edge arrows shown). */
   readonly scroll: boolean;
+  /** The strip's viewport across the dock (dock coordinates): between the edge arrows when it scrolls. */
+  readonly viewport: { readonly x: number; readonly w: number };
+  /** The edge arrows (dock coordinates), only when it scrolls. */
+  readonly arrows: { readonly prev: Box; readonly next: Box } | null;
   readonly groups: readonly DockGroup[];
   /** Every card's top left, groups in order (content coordinates). */
   readonly cards: readonly { readonly x: number; readonly y: number }[];
@@ -62,68 +76,85 @@ export interface DockGroupSpec {
   readonly label: number;
 }
 
-/**
- * The dock at one card size: groups wrap as whole units onto rows, each row centred. `fold`: groups of more than
- * DOCK.foldMin cards take two card rows.
- */
-function place(width: number, specs: readonly DockGroupSpec[], c: number, fold = false): Omit<DockLayout, 'view' | 'scroll'> {
-  const inner = Math.max(c, width - 2 * DOCK.pad);
+/** The strip at one card size and row count: groups left to right, cards row by row inside each. */
+function strip(specs: readonly DockGroupSpec[], c: number, rows: number): Pick<DockLayout, 'card' | 'rows' | 'height' | 'width' | 'groups' | 'cards'> {
   const step = c + DOCK.gap;
-  const counts = specs.map((s) => s.count);
-  const shapes = specs.map(({ count: n, label }) => {
-    const most = fold && n > DOCK.foldMin ? Math.ceil(n / 2) : n;
-    const cols = Math.max(1, Math.min(most, Math.floor((inner + DOCK.gap) / step)));
-    const rows = Math.ceil(n / cols);
-    return { n, cols, w: Math.min(inner, Math.max(label, cols * step - DOCK.gap)), h: DOCK.label + rows * step - DOCK.gap };
-  });
-  const rows: number[][] = [];
-  let used = Infinity;
-  shapes.forEach((s, i) => {
-    if (used + DOCK.groupGap + s.w > inner) {
-      rows.push([i]);
-      used = s.w;
-    } else {
-      rows[rows.length - 1]!.push(i);
-      used += DOCK.groupGap + s.w;
-    }
-  });
-  const groups: DockGroup[] = new Array(counts.length);
+  const groups: DockGroup[] = [];
   const cards: { x: number; y: number }[] = [];
-  let y = DOCK.pad;
-  for (const row of rows) {
-    const w = row.reduce((a, i) => a + shapes[i]!.w, 0) + (row.length - 1) * DOCK.groupGap;
-    let x = DOCK.pad + Math.max(0, (inner - w) / 2);
-    for (const i of row) {
-      groups[i] = { x: Math.round(x), y, cols: shapes[i]!.cols };
-      x += shapes[i]!.w + DOCK.groupGap;
-    }
-    y += Math.max(...row.map((i) => shapes[i]!.h)) + DOCK.rowGap;
+  let x = DOCK.pad;
+  for (const { count, label } of specs) {
+    const cols = Math.max(1, Math.ceil(count / rows));
+    const w = Math.max(label, cols * step - DOCK.gap);
+    groups.push({ x, y: DOCK.pad, cols, w });
+    for (let k = 0; k < count; k++) cards.push({ x: x + (k % cols) * step, y: DOCK.pad + DOCK.label + Math.floor(k / cols) * step });
+    x += w + DOCK.groupGap;
   }
-  counts.forEach((n, i) => {
-    const g = groups[i]!;
-    for (let k = 0; k < n; k++) cards.push({ x: g.x + (k % g.cols) * step, y: g.y + DOCK.label + Math.floor(k / g.cols) * step });
-  });
-  return { card: c, height: y - DOCK.rowGap + DOCK.pad, groups, cards };
+  const used = Math.min(rows, Math.max(1, ...specs.map((s) => s.count)));
+  return { card: c, rows, height: DOCK.pad * 2 + DOCK.label + used * step - DOCK.gap, width: x - DOCK.groupGap + DOCK.pad, groups, cards };
+}
+
+/** Largest even card side for `rows` rows in `room` px of dock height (labels and padding taken off), capped. */
+const cardFor = (room: number, rows: number): number => {
+  const c = Math.floor((room - 2 * DOCK.pad - DOCK.label - (rows - 1) * DOCK.gap) / rows);
+  return Math.min(DOCK.maxCard, c - (c % 2));
+};
+
+/**
+ * The dock for a window (CSS px) and its groups, at most maxFrac of the height: the biggest cards whose strip fits
+ * the width (one card row per group, else two), centred; when none fits, a sideways-scrolling strip between two
+ * edge arrows at the biggest card that leaves room for the scrollbar, in two rows (one if two would go under
+ * minCard).
+ */
+export function dockLayout(width: number, height: number, groups: readonly DockGroupSpec[]): DockLayout {
+  const cap = Math.floor(height * DOCK.maxFrac);
+  let best: ReturnType<typeof strip> | null = null;
+  for (let rows = 1; rows <= DOCK.maxRows; rows++) {
+    const c = cardFor(cap, rows);
+    if (c < DOCK.minCard) continue;
+    const d = strip(groups, c, rows);
+    if (d.width <= width && (!best || d.card > best.card)) best = d;
+  }
+  if (best) {
+    const dx = Math.floor((width - best.width) / 2);
+    return {
+      ...best, view: best.height, scroll: false, viewport: { x: 0, w: width }, arrows: null,
+      groups: best.groups.map((g) => ({ ...g, x: g.x + dx })), cards: best.cards.map((p) => ({ x: p.x + dx, y: p.y })), width,
+    };
+  }
+  const rows = cardFor(cap - DOCK.bar, DOCK.maxRows) >= DOCK.minCard ? DOCK.maxRows : 1;
+  const d = strip(groups, Math.max(DOCK.minCard, cardFor(cap - DOCK.bar, rows)), rows);
+  const view = d.height + DOCK.bar;
+  const ay = DOCK.pad + DOCK.label, ah = d.height - ay - DOCK.pad;
+  return {
+    ...d, view, scroll: true, viewport: { x: DOCK.arrow, w: Math.max(1, width - 2 * DOCK.arrow) },
+    arrows: { prev: { x: 4, y: ay, w: DOCK.arrow - 8, h: ah }, next: { x: width - DOCK.arrow + 4, y: ay, w: DOCK.arrow - 8, h: ah } },
+  };
+}
+
+/** Scroll position (CSS px) that shows content [x, x + w) in a viewport `view` wide, `margin` clear, moving least. */
+export function scrollToShow(scroll: number, view: number, content: number, x: number, w: number, margin = DOCK.groupGap): number {
+  let s = scroll;
+  if (x + w + margin > s + view) s = x + w + margin - view;
+  if (x - margin < s) s = x - margin;
+  return Math.max(0, Math.min(Math.max(0, content - view), s));
+}
+
+/** Pixels per wheel line (WheelEvent deltaMode 1) and per page (deltaMode 2, a share of the viewport). */
+export const WHEEL = { line: 40, page: 0.8 } as const;
+
+/**
+ * The strip's scroll after a wheel event: the larger of the two deltas (a vertical wheel scrolls it sideways),
+ * in px, lines or pages, clamped to the content.
+ */
+export function wheelScroll(scroll: number, view: number, content: number, dx: number, dy: number, mode = 0): number {
+  const d = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+  const px = mode === 1 ? d * WHEEL.line : mode === 2 ? d * view * WHEEL.page : d;
+  return Math.max(0, Math.min(Math.max(0, content - view), scroll + px));
 }
 
 /** A group label's width where it cannot be measured (10 px capitals, .2em letter spacing): a generous estimate. */
 export const estimateLabel = (text: string): number => Math.ceil(text.length * 8.6);
 
-/**
- * The dock for a window (CSS px) and its groups: the largest card in DOCK's range whose dock fits in maxFrac of
- * the height, big groups unfolded before folded; when even the smallest does not, the smallest, scrolling.
- */
-export function dockLayout(width: number, height: number, groups: readonly DockGroupSpec[]): DockLayout {
-  const cap = Math.floor(height * DOCK.maxFrac);
-  for (let c = DOCK.maxCard; c >= DOCK.minCard; c -= 2) {
-    for (const fold of [false, true]) {
-      const d = place(width, groups, c, fold);
-      if (d.height <= cap) return { ...d, view: d.height, scroll: false };
-    }
-  }
-  const d = place(width, groups, DOCK.minCard);
-  return { ...d, view: cap, scroll: true };
-}
 
 /**
  * Hero text column and the stage: the stage spans the window below the top bar and above the dock, so the front

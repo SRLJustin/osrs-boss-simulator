@@ -1,7 +1,7 @@
 // Item index: offline rules on hand-built objs, and acceptance against OpenRS2 cache 2746 (SIM_NET=1).
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_CACHE_ID, DEFAULT_OPENRS2_BASE, RUNE_POUCH_IDS } from '../shared';
+import { DEFAULT_CACHE_ID, DEFAULT_OPENRS2_BASE, RUNE_POUCH_IDS, isRune } from '../shared';
 import { CacheAssetsImpl } from './assets';
 import { decodeObj, type CacheObjDef } from './config/obj';
 import { weaponExtra, attackSeqFor, shotFor } from '../engine/items/table';
@@ -124,8 +124,9 @@ describe.skipIf(!NET)('item index from OpenRS2 cache 2746', () => {
           const c = live.combat(st!.id);
           expect([e.info.id, p.name, st!.id, c?.slot === slot || (slot === 'quiver' && c?.slot === 'ammo')]).toEqual([e.info.id, p.name, st!.id, true]);
         }
-        // The blackstone fragment (28357) has no row: the Whisperer fight handles its clicks.
-        for (const st of p.inventory) if (st && !RUNE_POUCH_IDS.has(st.id) && st.id !== 28357) expect([p.name, st.id, !!(live.combat(st.id) || live.consumable(st.id))]).toEqual([p.name, st.id, true]);
+        // The blackstone fragment (28357) has no row: the Whisperer fight handles its clicks. Runes have no row
+        // either (spells read them from the inventory).
+        for (const st of p.inventory) if (st && !RUNE_POUCH_IDS.has(st.id) && !isRune(st.id) && st.id !== 28357) expect([p.name, st.id, !!(live.combat(st.id) || live.consumable(st.id))]).toEqual([p.name, st.id, true]);
       }
     }
   });

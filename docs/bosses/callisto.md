@@ -2,7 +2,7 @@
 
 Callisto's Den (level 470 bear, 5x5) and Artio in Hunter's End (level 320, 3x3, the lesser bear): one encounter, id
 `callisto`, with a variant chooser (option `bear`, Callisto / Artio). Code: `src/content/callisto/` (`data.ts` numbers,
-`fight.ts`, `index.ts`, `callisto.test.ts`). Tagged `Unfinished` (section 8).
+`fight.ts`, `index.ts`, `callisto.test.ts`). Open points: section 8.
 
 Sources: cache dumps (npc defs 6609 / 11992, seqs, spotanims, loc 47146, map squares 13473 / 7092), the OSRS wiki
 (Callisto oldid 15360463, Callisto/Strategies 15368267, Artio 15358758) and 17 recordings, read from their transcripts:
@@ -11,6 +11,11 @@ Sources: cache dumps (npc defs 6609 / 11992, seqs, spotanims, loc 47146, map squ
   (and the Callisto part of `OSRS-Callisto-3294-rev234-GridMaster`).
 - Artio: `replays/community/bosses/OSRS-Callisto-{3286,3295,3296,3297,3300,3301,3302,829,830,839}-rev234-GridMaster`,
   `replays/community/combat/OSRS-CallistoSingles-3289-rev234-GridMaster`, `replays/community/slayer/OSRS-CallistoSingles-3298-rev234-GridMaster`.
+- Search: every transcript of the recordings (3238) grepped for "callisto" / "artio", the hits checked for an npc line
+  of 6503 / 6609 / 11992. Besides the 17 above, 9 more hold a bear: `replays/community/bosses/OSRS-Hueycoatl-837`,
+  `community/misc/OSRS-Session-3290`, `community/_short/OSRS-Short-{3288,3303,3331,840}` and
+  `community/slayer/OSRS-WbrCavePoisonspider-{3336,3337,3338}` (all GridMaster, about 6 kills, most only a spawn); their
+  attacks agree with the rules below (one more swing under him, none ranged from a corner tile).
 - About 15 Callisto kills and 125 Artio kills. The game mode in all of them cuts the player's damage taken by 15%: recorded
   splats on the player read 0.85x the base numbers (35..55 shows as 30..47). `3294` sends every trap batch twice (10 a tick)
   and is left out of the trap and cadence counts.
@@ -32,7 +37,9 @@ Sources: cache dumps (npc defs 6609 / 11992, seqs, spotanims, loc 47146, map squ
 | Artio | 11992 | 3 | 320 | 450 | 250 / 270 / 150 / 120 / 90 | ranged +60 | 125 / 110 / 110 / 0 / 40 |
 
 Levels [CACHE = W], bonuses [W]. Callisto has a 30% elemental magic weakness and both are poison / venom immune [W]: not in
-this folder (the shared npc table). Both are freezable (`freezable: true`).
+this folder (the shared npc table). Both are freezable (`freezable: true`). On a bear not frozen (and not freeze-immune),
+the first spell that would freeze him always hits when the player's worn magic accuracy is above 0 [W Callisto, Artio]
+(`modifyPlayerAttack` -> `alwaysHit` for spells with a freeze effect).
 
 Seqs [CACHE, skeletal, all skeleton 2109]: stand 10011, walk 10009, melee 10012, ranged 10013, orb 10014, roar 10015, spawn
 10016, death 10017. These are the only boss seqs in the recordings: no block seq, and the frame seqs 10018..10023 of the old
@@ -50,9 +57,12 @@ Timing between attacks is by the attack just made [R, consecutive attack seqs, n
 206, Callisto 9), ranged -> 5 (271 / 100), orb -> 8 (55 of 56 / 16 of 18). The wiki says 4 and 5 ticks; the recordings win.
 First attack 7 ticks after the spawn seq [R Artio 112 of 122, Callisto 4 of 8]; the fight starts on the spawn seq.
 
-- Choice: in melee reach (side-adjacent) -> melee; out of reach -> ranged, or the orb when it is due (3.3). He walks one tile
-  a tick toward the player whenever out of reach and attacks on walk ticks too [R: 93 of 325 Artio ranged on a walk tick].
-  Ranged has no range limit inside the den [R: up to 12 tiles]. No attack with the player under him (UNVERIFIED).
+- Choice: in melee reach -> melee; out of reach -> ranged, or the orb when it is due (3.3). Melee reach is a side tile, a
+  corner tile diagonal to his footprint, or under him [W Strategies "he can also attack diagonally across"; R: all 4
+  attacks made with the recorder on a corner tile were melee, none ranged; 17 swings with the recorder under him
+  (e.g. `OSRS-Callisto-3294` t1350 and t1356, 35 and 30 on the swing tick, 6 ticks apart)]. He walks one tile a tick
+  toward the player whenever out of reach and attacks on walk ticks too [R: 93 of 325 Artio ranged on a walk tick].
+  Ranged has no range limit inside the den [R: up to 12 tiles].
 - 3.1 Melee: crush, no accuracy roll, 35..55 / 15..35 [W; R 0 zeros in 441 swings, 30..47 and 12..30 at 0.85x], on the swing
   tick [R]. Protect from Melee: Artio 5..11 [R 4..10 prayed in 236 swings: a third], Callisto 18..28 [W "~50%";
   UNVERIFIED: no prayed Callisto swing recorded].
@@ -71,13 +81,23 @@ First attack 7 ticks after the spawn seq [R Artio 112 of 122, Callisto 4 of 8]; 
     6934 + 6960; one hit 3 ticks after impact of 5 / 20 / 35 / 50 for 3 / 2 / 1 / 0 tiles [W Strategies; R 5 / 17 / 30 / 43
     at 0.85x: 46, 5, 3, 4 times]. Stopped on a trap: still 5, plus the trap's hit on the same tick [R]. The player cannot
     act until that hit [R first step off the tile on impact + 4 at the soonest, 24 of 67].
-  - Direction: away from the boss centre on the major axis, diagonal on a tie - fits 38 of 63 recorded pushes. UNVERIFIED.
+  - Drawn as an exact move [R exactmove 67 of 67: from the tile at cycle 10 to the end tile at 30, also when no tile is
+    gained] (`forceMovePlayer`, locked until the hit).
+  - Direction: away from the boss centre on the major axis, diagonal on a tie - fits 38 of 63 recorded pushes. UNVERIFIED:
+    13 geometric rules were tried (major axis, nearest octant, per-axis outside the footprint, centre sign; boss at the cast
+    or at the impact; player at the cast or at the impact; quantised angles at every 5 degree offset) and none fits more
+    than 38. The misses are pushes 45 degrees off the line away from him, both ways (e.g. straight north of Artio's centre
+    pushed north-west at 3..5 tiles, north at 6+).
 
 ## 4. Roars and bear traps
 
 - Roar at 2/3 and 1/3 hp (Callisto 667 / 333, Artio 300 / 150) on the boss's turn after the crossing hit [R 177 of 262: one
   tick after the hp bar crosses]: seq 10015 + spotanim 2352 / 2353; the next attack 6 ticks later [R Artio 113 of 253,
-  Callisto 16 of 16]. Two thresholds crossed by one hit roar once. W: the roar also breaks a freeze (not modelled, section 8).
+  Callisto 16 of 16]. Two thresholds crossed by one hit roar once.
+- The roar breaks a freeze [W Strategies "breaking free of binds"; R: of the 46 roars on a frozen bear that he walked
+  within 12 ticks of, 36 walked first at roar + 4, the rest at +0..+2 or +7; with ice spells landing every 2 ticks after
+  the roar he takes that one step at +4 and is frozen again]: the freeze and its immunity end at roar + 3 (`ROAR_UNFREEZE`).
+  A roar on a bear not frozen leaves the timers alone.
 - Traps start the tick after the first roar and keep coming until he dies (the second roar adds no batch) [R]:
   - batches of 5 random floor tiles in the trap box [R 559 of 559]; spotanim 2343 + sound 6908 on each, the loc 47146 one tick
     later [R 3245 of 3290];
@@ -108,16 +128,15 @@ W Callisto/Strategies (ranged is the recommended style, a freeze recommended). T
 
 ## 8. UNVERIFIED and needs from the engine
 
-UNVERIFIED:
-- Callisto's prayed melee 18..28 (wiki "~50%", no recording).
-- The knockback direction rule (38 of 63).
-- No attack with the player under the boss; melee reach on sides only (the wiki says Callisto also hits diagonally: 1
-  recorded diagonal swing).
-- The orb cadence model (fit, section 3.3) and the trap hold-back rule (reproduces most but not all gaps).
+UNVERIFIED (each with what would settle it):
+- Callisto's prayed melee 18..28 (wiki "~50%"): a recording of Callisto swinging at a player on Protect from Melee.
+- The knockback direction rule (38 of 63, section 3.4): more pushes with the player standing still from cast to impact,
+  or the game's rule; the recorded misses are 45 degrees off, so the direction is never toward the boss.
+- The orb cadence (a fit, section 3.3) and the trap hold-back rule (329 of 465 gaps at 6): a longer solo recording.
+- The roar's unfreeze length (36 of 46 at roar + 4) and its freeze immunity (taken to end with it).
+- He swings at a player under him without stepping out; the recordings show him also stepping a tile back and forth
+  then (`OSRS-Callisto-3294` t1350..1357), not modelled.
 
-Needs from the engine (they change how the fight plays, hence `Unfinished`):
-- A player forced move (exact move: from the start tile at cycle 10 to the end tile at cycle 30): the knockback snaps the
-  player with `placePlayer` today.
-- Unfreezing an npc: the roar breaks a freeze [W]; the sim keeps him frozen.
-- A guaranteed first freeze when he is not frozen [W]: the engine rolls it like any other.
-- Team fights (the melee splash, the 3x3 orb splash, ranged at everyone in the den) are solo here.
+The freeze timers are read and set through the engine's npc fields `frozenUntil` / `freezeImmuneUntil` (not in the
+shared `NpcState` type). Needs from the engine (do not change a solo fight): a typed freeze read / `unfreezeNpc` on
+the context; team fights (the melee splash, the 3x3 orb splash, ranged at everyone in the den) are solo here.

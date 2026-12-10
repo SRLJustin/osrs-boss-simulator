@@ -10,7 +10,7 @@ import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ARTIO_OFFSET, ATTACK_GAP, DESPAWN, FLYBACK_SEQ, FIRST_ATTACK, KNOCK, MELEE, NPC, ORB_EVERY, RANGED_MAX, REGION, ROAR_ATTACK_DELAY, SEQ, SIZE,
+  ARTIO_OFFSET, ATTACK_GAP, DESPAWN, FLYBACK_SEQ, FIRST_ATTACK, KNOCK, KNOCK_MOVE, KNOCK_STUN, MELEE, ROAR_UNFREEZE, NPC, ORB_EVERY, RANGED_MAX, REGION, ROAR_ATTACK_DELAY, SEQ, SIZE,
   SPOT, TRAP, TRAP_HIT, TRAP_LIFE, TRAP_LOC, flightEnd, orbDelay, playerStart, rangedDelay, spawnTile, trapBox, ORB_FLIGHT,
   RANGED_FLIGHT, type Bear,
 } from './data';
@@ -151,6 +151,25 @@ describe('Callisto: attacks (recordings)', () => {
     expect(landed.every((h) => h.damage === 0)).toBe(true);
   });
 
+  it('melee reach takes in the corner tiles and the tiles under him, for both bears', () => {
+    for (const bear of ['Callisto', 'Artio'] as const) {
+      const sz = SIZE[bear];
+      for (const [dx, dy] of [[-1, -1], [sz, sz], [-1, sz], [sz, -1], [1, 1], [0, 0]] as const) {
+        const r = start({ bear, map: 'open' });
+        const rs = runN(r, 40, keepAt(r, dx, dy));
+        const a = r.s().attacks;
+        expect(a.length, `${bear} ${dx},${dy}`).toBeGreaterThan(4);
+        expect(a.every((x) => x.kind === 'melee'), `${bear} ${dx},${dy}`).toBe(true);
+        expect(hits(rs, `${bear} melee`).length).toBe(a.length);
+      }
+      // Two tiles out on the diagonal is out of reach (frozen, so he cannot step in).
+      const far = start({ bear, map: 'open' });
+      (far.s().boss as unknown as { frozenUntil: number }).frozenUntil = 1000;
+      runN(far, 40, keepAt(far, -2, -2));
+      expect(far.s().attacks.some((x) => x.kind === 'melee')).toBe(false);
+    }
+  });
+
   it('no orb while the player stays in melee reach', () => {
     const r = start({ map: 'open', seed: 9 });
     runN(r, 300, keepAt(r, -1, 2));
@@ -165,7 +184,11 @@ describe('Callisto: knockback orb', () => {
     const r = start({ seed: 2 });
     // Tick 0, the boss on its spawn: the player in the open middle of the den, 6 north of its centre (3358, 10324).
     r.ctx().placePlayer(T(3358, 10330));
-    r.inst().practice!('orb', r.ctx());
+    const moves: unknown[][] = [];
+    const ctx = r.ctx();
+    const real = ctx.forceMovePlayer.bind(ctx);
+    ctx.forceMovePlayer = (...a) => (moves.push([ctx.world.player.tile, ...a]), real(...a));
+    r.inst().practice!('orb', ctx);
     const cast = r.engine.world.tick;
     const rs = runN(r, 10);
     const k = r.s().knocks[0]!;
@@ -174,6 +197,8 @@ describe('Callisto: knockback orb', () => {
     expect(k.tick).toBeGreaterThan(cast);
     expect([k.tiles, k.trapped, k.prayed]).toEqual([3, false, false]);
     expect(r.engine.world.player.tile).toEqual(T(3358, 10333));
+    // An exact move from the old tile, cycles 10..30, locked until the knockback hit.
+    expect(moves).toEqual([[T(3358, 10330), T(3358, 10333), KNOCK_MOVE.start, KNOCK_MOVE.end - KNOCK_MOVE.start, { lockUntil: k.tick + KNOCK_STUN }]]);
     const h = hits(rs, 'Callisto knockback').filter((x) => x.damage > 0);
     expect(h.map((x) => [x.tick, x.damage])).toEqual([[k.tick + KNOCK.hitDelay, 5]]);
   });
@@ -270,6 +295,58 @@ describe('Callisto: roars and bear traps', () => {
     expect(h[0]!.damage).toBeLessThanOrEqual(TRAP_HIT.max);
     expect(r.s().traps.has(`${trap.tile.x},${trap.tile.y}`)).toBe(false);
     expect(rs.flatMap((x) => x.events).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Callisto: freezes', () => {
+  const ICE_BARRAGE = 4651, BLOOD_BARRAGE = 4659;
+  const info = (spell: number) => ({ style: 'magic' as const, category: 'staff', spell, special: false });
+  const freezeOf = (r: Run) => r.s().boss as unknown as { frozenUntil: number; freezeImmuneUntil: number };
+
+  it('the roar breaks a freeze: he walks again 4 ticks after it', () => {
+    const r = start({ seed: 4 });
+    runN(r, 2);
+    const f = freezeOf(r);
+    f.frozenUntil = r.engine.world.tick + 30;
+    f.freezeImmuneUntil = f.frozenUntil + 5;
+    r.inst().practice!('roar1', r.ctx());
+    const moved: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      r.ctx().placePlayer(T(3349, 10331));
+      const before = { ...r.s().boss.tile };
+      const rep = r.engine.runTick([]);
+      if (before.x !== r.s().boss.tile.x || before.y !== r.s().boss.tile.y) moved.push(rep.tick);
+    }
+    const roar = r.s().roarTicks[0]!;
+    expect([f.frozenUntil, f.freezeImmuneUntil]).toEqual([roar + ROAR_UNFREEZE, roar + ROAR_UNFREEZE]);
+    expect(moved[0]).toBe(roar + ROAR_UNFREEZE + 1);
+  });
+
+  it('a roar on a bear not frozen leaves his freeze timers alone', () => {
+    const r = start({ seed: 4 });
+    runN(r, 2);
+    r.inst().practice!('roar1', r.ctx());
+    runN(r, 2, () => r.ctx().placePlayer(T(3349, 10331)));
+    expect(freezeOf(r).frozenUntil).toBe(-1);
+  });
+
+  it('the first freezing spell on a bear not frozen always hits, with magic accuracy worn', () => {
+    const staff = loadout({ equipment: { weapon: { id: 22323, qty: 1 } } });
+    const r = start({ lo: staff });
+    const b = r.s().boss, ctl = r.inst().controller(b)!;
+    expect(r.ctx().playerBonuses().attack.magic).toBeGreaterThan(0);
+    expect(ctl.modifyPlayerAttack!(b, info(ICE_BARRAGE), r.ctx())).toEqual({ alwaysHit: true });
+    expect(ctl.modifyPlayerAttack!(b, info(BLOOD_BARRAGE), r.ctx())).toBeNull();
+    expect(ctl.modifyPlayerAttack!(b, { style: 'ranged', category: 'bow', special: false }, r.ctx())).toBeNull();
+    freezeOf(r).frozenUntil = r.engine.world.tick + 10;
+    expect(ctl.modifyPlayerAttack!(b, info(ICE_BARRAGE), r.ctx())).toBeNull();
+    freezeOf(r).frozenUntil = -1;
+    freezeOf(r).freezeImmuneUntil = r.engine.world.tick + 2;
+    expect(ctl.modifyPlayerAttack!(b, info(ICE_BARRAGE), r.ctx())).toBeNull();
+    // No magic accuracy worn: rolled as usual.
+    const bare = start();
+    const bb = bare.s().boss;
+    expect(bare.inst().controller(bb)!.modifyPlayerAttack!(bb, info(ICE_BARRAGE), bare.ctx())).toBeNull();
   });
 });
 

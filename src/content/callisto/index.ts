@@ -47,7 +47,7 @@ export const callistoEncounter: Encounter = {
     name: 'Callisto',
     subtitle: "Callisto's Den",
     wikiUrl: 'https://oldschool.runescape.wiki/w/Callisto',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.callisto,
     showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.roar] },
     options: SETUP_OPTIONS,

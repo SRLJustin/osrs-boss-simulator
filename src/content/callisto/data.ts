@@ -122,7 +122,7 @@ export const ORB_EVERY = { min: 8, max: 12 } as const;
 export const KNOCK = { tiles: 3, hitDelay: 3, prayedDelay: 1, damage: [50, 35, 20, 5] as readonly number[] } as const;
 /** The player cannot act until the knockback hit lands [R: first step off the landing tile on knockback + 4 at the soonest, 24 of 67]. */
 export const KNOCK_STUN = 3;
-/** The player's exact move [R exactmove: from tile at cycle 10 to the end tile at 30, 67 of 67]. Needs a player forced move in the engine. */
+/** The player's exact move [R exactmove: from tile at cycle 10 to the end tile at 30, 67 of 67]. */
 export const KNOCK_MOVE = { start: 10, end: 30 } as const;
 
 /**
@@ -130,6 +130,12 @@ export const KNOCK_MOVE = { start: 10, end: 30 } as const;
  * (R 177 of 262); seq 10015 + the glow spotanim. Traps start the tick after the first roar and keep coming.
  */
 export const ROAR_FRACTIONS = [2, 1] as const;
+/**
+ * The roar breaks a freeze [W Callisto/Strategies "breaking free of binds"]: a frozen bear walks again 4 ticks after
+ * the roar [R: 36 of the 46 frozen roars he moved within 12 ticks of], and an ice spell landing from then on freezes him
+ * again (R: ices every 2 ticks after a roar leave one step, at +4). So the freeze and its immunity end at roar + 3.
+ */
+export const ROAR_UNFREEZE = 3;
 
 /**
  * Bear traps [R]: batches of 5 (559 of 559 outside one double-sent file), the 2343 spotanim and sound one tick before

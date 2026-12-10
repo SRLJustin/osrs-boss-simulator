@@ -2,10 +2,10 @@
 // roars at 2/3 and 1/3 hp and the bear traps that follow.
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile } from '../../shared';
-import { Collision } from '../../shared';
+import { COMBAT_SPELLS, Collision } from '../../shared';
 import {
-  ATTACK_GAP, DESPAWN, FIRST_ATTACK, FLYBACK_DELAY, FLYBACK_SEQ, KNOCK, KNOCK_STUN, MELEE, ORB_EVERY, ORB_FIRST,
-  ORB_FLIGHT, RANGED_FLIGHT, RANGED_MAX, ROAR_ATTACK_DELAY, ROAR_FRACTIONS, SEQ, SIZE, SOUND, SOUND_RANGE, SPOT, TRAP, TRAP_HIT,
+  ATTACK_GAP, DESPAWN, FIRST_ATTACK, FLYBACK_DELAY, FLYBACK_SEQ, KNOCK, KNOCK_MOVE, KNOCK_STUN, MELEE, ORB_EVERY, ORB_FIRST,
+  ORB_FLIGHT, RANGED_FLIGHT, RANGED_MAX, ROAR_ATTACK_DELAY, ROAR_FRACTIONS, ROAR_UNFREEZE, SEQ, SIZE, SOUND, SOUND_RANGE, SPOT, TRAP, TRAP_HIT,
   TRAP_HOLD, TRAP_LIFE, TRAP_LOC, TRAP_MESSAGE, TRAP_SHAPE, TRAP_SPRING_SEQ, bearSpawn, flightEnd, orbDelay, playerStart,
   rangedDelay, trapBox, type Bear, type Flight,
 } from './data';
@@ -13,6 +13,10 @@ import {
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 const key = (t: Tile): string => `${t.x},${t.y}`;
+
+/** The engine's freeze timers on an npc (ice spells set them; the shared NpcState type does not list them). */
+interface Freeze { frozenUntil: number; freezeImmuneUntil: number }
+const freezeOf = (n: NpcState): Freeze => n as unknown as Freeze;
 
 /** Variant option id (EncounterInfo.variants). */
 export const BEAR_OPTION = 'bear';
@@ -82,7 +86,20 @@ export function createFight(ctx: EncounterContext): BearInstance {
     return Math.max(Math.abs(p.x - (boss.tile.x + h)), Math.abs(p.y - (boss.tile.y + h)));
   };
   const under = (p: Tile) => p.x >= boss.tile.x && p.x < boss.tile.x + size && p.y >= boss.tile.y && p.y < boss.tile.y + size;
+  /**
+   * Melee reach: a side tile, a corner tile diagonal to the footprint, or under him [W Callisto/Strategies "he can also
+   * attack diagonally across"; R: all 4 attacks with the player on a corner tile were melee; 17 swings with the player
+   * under him, splat on the swing tick, at the 6-tick melee pace].
+   */
+  const inReach = (c: EncounterContext): boolean => {
+    const p = c.world.player.tile;
+    if (under(p) || c.world.inMeleeRange(foot(), playerArea(c))) return true;
+    const gx = p.x < boss.tile.x ? boss.tile.x - p.x : p.x - (boss.tile.x + size - 1);
+    const gy = p.y < boss.tile.y ? boss.tile.y - p.y : p.y - (boss.tile.y + size - 1);
+    return gx === 1 && gy === 1;
+  };
   const alive = () => !boss.dead;
+  const freeze = freezeOf(boss);
 
   function fly(c: EncounterContext, spot: number, f: Flight, d: number): number {
     const end = flightEnd(f, d);
@@ -202,11 +219,9 @@ export function createFight(ctx: EncounterContext): BearInstance {
       n++;
       if (s.traps.has(key(cur))) { trapped = true; break; }
     }
-    // Needs a player exact move in the engine (from at cycle 10, to at 30); the sim snaps the player there.
-    if (n > 0) c.placePlayer(cur);
-    // The trap's own hold first: the stun replaces it (holdPlayer keeps one hold).
+    // Exact move [R: from the tile at cycle 10 to the end at 30, also when no tile is gained]; no acting until the hit.
+    c.forceMovePlayer(cur, KNOCK_MOVE.start, KNOCK_MOVE.end - KNOCK_MOVE.start, { lockUntil: land + KNOCK_STUN });
     if (trapped) spring(c, cur, land, KNOCK.hitDelay);
-    c.holdPlayer(land + KNOCK_STUN, true);
     c.playSeq(PLAYER, FLYBACK_SEQ, FLYBACK_DELAY);
     c.sound(SOUND.knockImpact);
     c.sound(SOUND.knockFly);
@@ -239,6 +254,9 @@ export function createFight(ctx: EncounterContext): BearInstance {
     c.playSeq(refOf(boss), SEQ.roar);
     c.spotAnim(refOf(boss), bear === 'Callisto' ? SPOT.roarCallisto : SPOT.roarArtio, 0);
     s.nextAttack = Math.max(s.nextAttack, c.now + ROAR_ATTACK_DELAY);
+    // The roar breaks a freeze: he walks again from roar + 4 and can be frozen again from then.
+    if (freeze.frozenUntil > c.now + ROAR_UNFREEZE) freeze.frozenUntil = c.now + ROAR_UNFREEZE;
+    if (freeze.freezeImmuneUntil > c.now + ROAR_UNFREEZE) freeze.freezeImmuneUntil = c.now + ROAR_UNFREEZE;
     // Traps start the tick after the first roar and keep their schedule through the second.
     if (s.trapDue < 0) {
       s.trapDue = c.now + 1 + TRAP.interval;
@@ -259,22 +277,29 @@ export function createFight(ctx: EncounterContext): BearInstance {
       }
       const p = c.world.player;
       if (p.dead) return;
-      if (!c.world.inMeleeRange(foot(), playerArea(c)) && !under(p.tile)) c.stepToward(n, p.tile);
-      if (c.now < s.nextAttack || under(p.tile)) return;
-      const inReach = c.world.inMeleeRange(foot(), playerArea(c));
+      if (!inReach(c)) c.stepToward(n, p.tile);
+      if (c.now < s.nextAttack) return;
+      const reach = inReach(c);
       const d = centreDist(c);
       let kind: AttackKind;
-      if (!inReach && s.sinceOrb >= s.orbAfter) {
+      if (!reach && s.sinceOrb >= s.orbAfter) {
         kind = 'magic';
         orb(c, d);
       } else {
-        kind = inReach ? 'melee' : 'ranged';
-        if (inReach) melee(c);
+        kind = reach ? 'melee' : 'ranged';
+        if (reach) melee(c);
         else ranged(c, d);
         s.sinceOrb++;
       }
       s.attacks.push({ tick: c.now, kind, distance: d });
       s.nextAttack = c.now + ATTACK_GAP[kind];
+    },
+    // W Callisto / Artio: on a bear not frozen, the first ice spell that would freeze him always hits, given worn
+    // magic accuracy above 0 (a cast inside the freeze immunity would not freeze, so it rolls).
+    modifyPlayerAttack(_n, a, c) {
+      if (a.spell === undefined || (COMBAT_SPELLS.get(a.spell)?.effect?.freeze ?? 0) <= 0) return null;
+      if (c.now <= freeze.frozenUntil || c.now <= freeze.freezeImmuneUntil) return null;
+      return c.playerBonuses().attack.magic > 0 ? { alwaysHit: true } : null;
     },
     onHit(n, _damage, hpBefore) {
       if (n.hp <= 0) return;

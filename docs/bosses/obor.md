@@ -44,10 +44,17 @@ melee range), ranged stamp 7183, defend 4651, death 4653. All share his skeleton
 - Melee: seq 4666 (sent with delay 20), crush up to 22, the splat 1 tick later [R: 16 of 16; recorded damage 22, 16,
   15, 2]. Protect from Melee blocks it.
 - Stamp (ranged, up to 26): on the attack tick seq 7183, he faces the player's tile and spotanim 140 plays on one
-  tile of his 2x2 (map anim, delay 40; which tile varies, 13 of 14 not his SW tile, taken at random here). A tick
-  later: a rockfall line, spotanim 60 (height 96) on every tile from that tile to the player's tile, the first tile
-  left out, delay 6 cycles per tile along it (minor axis by truncating division; matches all recorded lines, e.g. t200
-  (3088, 9797) -> (3091, 9804) on 7 tiles); the player plays 7212 with the line's last delay; sounds 860 and 1464.
+  tile of his 2x2 (map anim, delay 40). That tile is the one under his leading foot for the way he faces [R 14 of 14]:
+  north or north-east -> his NE tile, east or south-east -> SE, south or south-west -> SW, west or north-west -> NW.
+  He faces his last step while wandering (the openers: t119 east -> SE, t199 south-west -> SW, t271 and t387 west ->
+  NW, t454 south-east -> SE) and the player once he is on them (8 of 8 beside him with the player north -> NE, and
+  t327, an opener with no step since his spawn). The sim's Obor never wanders, so he faces the player, rounded to an
+  eighth of a turn from his centre. A tick later: a rockfall line, spotanim 60 (height 96) on every tile from that
+  tile to the player's tile, the first tile left out, delay 6 cycles per tile along it (minor axis by truncating
+  division; matches all recorded lines, e.g. t200 (3088, 9797) -> (3091, 9804) on 7 tiles). The line ends on the
+  player's tile at the end of the attack tick, not the one he faced: t277 he faced (3091, 9803), the player stepped
+  to (3091, 9804) that tick and the line ended there. The player plays 7212 with the line's last delay; sounds 860
+  and 1464.
   The splat lands 2 ticks after the seq whatever the distance [R 14 of 14]. Protect from Missiles takes 50% off
   [W, Mod Ash]; here a prayed stamp rolls 0..13 [recorded 3 and 2].
 - Defend seq 4651 on the player's attack tick, a tick before the player's splat [R t124 -> t125].
@@ -60,8 +67,10 @@ melee range), ranged stamp 7183, defend 4651, death 4653. All share his skeleton
   6 with neither. The sim uses those rates (9/16 knockdown, 1/16 flyback). The wiki says 25% knockback and 1/3 of those
   knocked down, which the recording does not fit.
 - Stun: after a knockdown the player's next attack came on splat + 3 in 5 of 6 cases (t138 -> t141, t144 -> t147,
-  t224 -> t227, t230 -> t233, t290 -> t293; t206 -> t210), and the player clicked Obor again each time, so a knock
-  stuns through splat + 2 and ends the attack (`holdPlayer`, stun).
+  t224 -> t227, t230 -> t233, t290 -> t293; t206 -> t210; also t346 -> t349, t406 -> t409), later than the scythe's
+  own 5 ticks would allow (t134 -> t139, t141 -> t146, t285 -> t290, t342 -> t347, t401 -> t406); the player clicked
+  Obor again before the next attack at t141, t147 and t226, so a knock stuns through splat + 2 and ends the attack
+  (`holdPlayer`, stun). One knockdown (t473) was followed at t478, splat + 5.
 - A flyback moves the player up to 2 tiles away from his footprint (diagonal first, then x, then y), stopping at a
   wall; a knockdown does not move the player.
 - Option Knockback (on); practice action "Knock back on his next melee".
@@ -69,7 +78,10 @@ melee range), ranged stamp 7183, defend 4651, death 4653. All share his skeleton
 ## 5. Death
 
 Seq 4653 (1145 cycles long), but he is removed 4 ticks after it starts [R: 6 of 6, e.g. t153 -> t157]; the run is
-won then. The chest, the giant key and the respawn on a chest click are not modelled.
+won then. Sound 450 plays on the death tick [R 6 of 6: t153, t240, t294, t350, t411, t484].
+
+Sound 451 plays on every splat the player puts on him, zeros included [R: 60 in the 30 two-hit scythe attacks, e.g.
+two on t125 (10, 16) and t135 (0, 19)]. The chest, the giant key and the respawn on a chest click are not modelled.
 
 ## 6. Setups and achievements
 
@@ -87,8 +99,8 @@ Intended and Back to the Wall.
   recording always had Protect from Missiles on).
 - The prayed stamp's damage spread (a 0..13 roll for "50% less damage").
 - The prayer read on the splat tick for both attacks.
-- Which footprint tile the stamp starts from (uniform at random here).
-- The line's target: the player's tile on the tick it is sent (attack + 1).
+- The stamp's foot tile facing north-east or north-west, and the eighth-of-a-turn rounding of his facing (every
+  recorded engaged stamp had the player north of him).
 
 ## 8. Needs from the engine
 

@@ -4,7 +4,7 @@ import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, N
 import {
   APPROACH_CHANCE, ATTACK_SPEED, DESPAWN_AFTER_DEATH, FIRST_ATTACK, FLYBACK_CHANCE, FLYBACK_TILES, HIT_DELAY, KNOCKDOWN_CHANCE,
   KNOCKDOWN_DELAY, KNOCKDOWN_HEIGHT, KNOCK_STUN, LATE_STEP, MAX_HIT, MELEE_SEQ_DELAY, PLAYER_SEQ, PLAYER_START, RANGED_CHANCE,
-  RANGED_PRAYED_MAX, ROCKFALL_HEIGHT, ROCKFALL_STEP, SEQ, SOUND, SPOT, STAMP_IMPACT_DELAY, oborSpawn,
+  RANGED_PRAYED_MAX, ROCKFALL_HEIGHT, ROCKFALL_STEP, SEQ, SOUND, SPOT, STAMP_IMPACT_DELAY, oborSpawn, stampFoot,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -50,6 +50,24 @@ export function lineTiles(from: Tile, to: Tile): Tile[] {
   return out;
 }
 
+/**
+ * The stamp's impact tile: the footprint tile under his leading foot (`stampFoot`) for the eighth of a turn he faces
+ * the player in, from his centre. The sim's Obor never wanders, so he always faces the player; on top of him counts
+ * as north.
+ */
+export function stampOrigin(boss: NpcState, player: Tile): Tile {
+  const s = boss.spawn.size;
+  // Doubled offsets from his centre keep a 2x2's half tiles whole.
+  const ox = 2 * player.x + 1 - (2 * boss.tile.x + s), oy = 2 * player.y + 1 - (2 * boss.tile.y + s);
+  const ax = Math.abs(ox), ay = Math.abs(oy);
+  // tan(67.5 deg) = 1 + sqrt(2): a cardinal when one axis is that much longer, else a diagonal.
+  const k = 1 + Math.SQRT2;
+  const dx = ay > k * ax ? 0 : Math.sign(ox);
+  const dy = ax > k * ay ? 0 : Math.sign(oy);
+  const f = dx === 0 && dy === 0 ? stampFoot(0, 1) : stampFoot(dx, dy);
+  return { x: boss.tile.x + f.x * (s - 1), y: boss.tile.y + f.y * (s - 1), plane: boss.tile.plane };
+}
+
 /** The flyback tile: up to `tiles` steps away from his footprint (diagonal first, then x, then y), stopping at a wall. */
 export function flybackTile(w: World, boss: NpcState, tiles: number): Tile {
   let p = w.player.tile;
@@ -83,7 +101,7 @@ export function createFight(ctx: EncounterContext): OborInstance {
   function stamp(n: NpcState, c: EncounterContext) {
     c.playSeq(refOf(n), SEQ.stamp);
     c.faceTile(n, c.world.player.tile);
-    const origin: Tile = { x: n.tile.x + c.world.rng.int(n.spawn.size - 1), y: n.tile.y + c.world.rng.int(n.spawn.size - 1), plane: n.tile.plane };
+    const origin = stampOrigin(n, c.world.player.tile);
     c.mapAnim(origin, SPOT.stampImpact, 0, STAMP_IMPACT_DELAY);
     const t0 = c.now;
     at(t0 + 1, (cc) => {
@@ -165,9 +183,13 @@ export function createFight(ctx: EncounterContext): OborInstance {
       if (s.approaching) c.stepToward(n, p.tile);
       else if (c.now === s.lateStep) c.stepToward(n, p.tile);
     },
+    onHit(_n, _damage, _hpBefore, c, source) {
+      if (source.kind === 'player') c.sound(SOUND.hurt);
+    },
     onDeath(n, c) {
       s.deathTick = c.now;
       c.playSeq(refOf(n), SEQ.death);
+      c.sound(SOUND.death);
     },
   };
 

@@ -43,14 +43,29 @@ export const PLAYER_SEQ = { rockfall: 7212, knockdown: 7210, flyback: 12212 } as
  * player with a knockdown (height 160, delay 20).
  */
 export const SPOT = { stampImpact: 140, rockfall: 60, knockdown: 98 } as const;
+
+/**
+ * The stamp's impact tile (the rockfall line starts there) is the footprint tile under his leading foot for the way he
+ * faces [R 14 of 14]: north or north-east -> NE tile (1,1), east or south-east -> SE (1,0), south or south-west -> SW
+ * (0,0), west or north-west -> NW (0,1). He faces his last step while wandering (openers t119 east, t199 south-west,
+ * t271 and t387 west, t454 south-east) and the player once he is on them (8 of 8 beside him with the player north,
+ * and t327, an opener with no step since his spawn). North-east and north-west are not recorded.
+ */
+export function stampFoot(dx: number, dy: number): { x: number; y: number } {
+  return { x: dx > 0 || (dx === 0 && dy > 0) ? 1 : 0, y: dy > 0 || (dy === 0 && dx < 0) ? 1 : 0 };
+}
 export const STAMP_IMPACT_DELAY = 40;
 export const ROCKFALL_HEIGHT = 96;
 export const ROCKFALL_STEP = 6;
 export const KNOCKDOWN_HEIGHT = 160;
 export const KNOCKDOWN_DELAY = 20;
 
-/** Sounds sent by the server [R]: 860 and 1464 with the rockfall line (t120), 446 with a knockdown (t138). */
-export const SOUND = { rockfallA: 860, rockfallB: 1464, knockdown: 446 } as const;
+/**
+ * Sounds sent by the server [R]: 860 and 1464 with the rockfall line (t120, 14 of 14), 446 with a knockdown (t138,
+ * 9 of 9), 451 on every splat the player puts on him, zeros too (60 in 30 two-hit attacks, e.g. t125, t135), 450 on
+ * his death tick (6 of 6, t153, t240, t294, t350, t411, t484).
+ */
+export const SOUND = { rockfallA: 860, rockfallB: 1464, knockdown: 446, hurt: 451, death: 450 } as const;
 
 /**
  * Levels [CACHE stats att 90, def 60, str 100, hp 120, rng 120, mag 1] = W. Bonuses [W]: attack +100 melee, +100

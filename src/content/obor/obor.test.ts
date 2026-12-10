@@ -8,9 +8,9 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
   ATTACK_SPEED, DESPAWN_AFTER_DEATH, FIRST_ATTACK, HIT_DELAY, KNOCK_STUN, MAX_HIT, NPC_ID, OBOR_START, PIT, PIT_BLOCKED, PLANE,
-  PLAYER_SEQ, PLAYER_START, RANGED_PRAYED_MAX, ROCKFALL_STEP, SEQ, SOUND, SPOT,
+  PLAYER_SEQ, PLAYER_START, RANGED_PRAYED_MAX, ROCKFALL_STEP, SEQ, SOUND, SPOT, stampFoot,
 } from './data';
-import { createFight, flybackTile, LABEL, lineTiles, type OborInstance } from './fight';
+import { createFight, flybackTile, LABEL, lineTiles, stampOrigin, type OborInstance } from './fight';
 import { oborAchievements } from './achievements';
 import { oborEncounter } from '.';
 
@@ -113,6 +113,48 @@ describe('Obor: timings (replays/bosses/OSRS-Obor)', () => {
     const starts = rocks.map((m) => m.startCycle);
     for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBe(ROCKFALL_STEP);
     expect(r.engine.snapshot().sounds.map((x) => x.soundId)).toEqual(expect.arrayContaining([SOUND.rockfallA, SOUND.rockfallB]));
+  });
+
+  it('the impact tile is the footprint tile of his leading foot (14 of 14 recorded stamps)', () => {
+    // Facing his last wander step: t119 east (1,0), t199 south-west (0,0), t271 / t387 west (0,1), t454 south-east (1,0).
+    expect([stampFoot(1, 0), stampFoot(-1, -1), stampFoot(-1, 0), stampFoot(1, -1)]).toEqual([
+      { x: 1, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 0 },
+    ]);
+    // Facing the player north of him (t131 ... t466, t327): his NE tile; south -> SW.
+    expect([stampFoot(0, 1), stampFoot(0, -1)]).toEqual([{ x: 1, y: 1 }, { x: 0, y: 0 }]);
+    const r = start();
+    const boss = r.s().boss!;
+    // t131: Obor on (3093, 9802), the player on (3094, 9804) -> impact (3094, 9803).
+    r.ctx().moveNpc(boss, T(3093, 9802), 'teleport');
+    expect(stampOrigin(boss, T(3094, 9804))).toEqual(T(3094, 9803));
+    // t327: from his spawn (3092, 9799) with the player north on (3092, 9804) -> (3093, 9800); the fight's opener with
+    // the player on (3091, 9804) is north of his centre too.
+    const atSpawn = start().s().boss!;
+    expect(stampOrigin(atSpawn, T(3092, 9804))).toEqual(T(3093, 9800));
+    const f = start();
+    runN(f, FIRST_ATTACK);
+    expect(f.engine.snapshot().mapAnims.filter((m) => m.spotAnimId === SPOT.stampImpact).map((m) => m.tile)).toEqual([T(3093, 9800)]);
+    // Due east of him: his SE tile.
+    expect(stampOrigin(atSpawn, T(3095, 9799))).toEqual(T(3093, 9799));
+  });
+
+  it('a player splat on him plays 451, zeros too; his death plays 450', () => {
+    const r = start();
+    const boss = r.s().boss!;
+    runN(r, 2);
+    const sounds: number[] = [];
+    const inst = r.inst();
+    const orig = inst.onTickStart?.bind(inst);
+    (inst as { onTickStart?: (c: EncounterContext) => void }).onTickStart = (c) => {
+      orig?.(c);
+      if (c.now === 4) c.damageNpc(boss, 0, { kind: 'player', pid: 0 });
+      if (c.now === 5) c.damageNpc(boss, 999, { kind: 'player', pid: 0 });
+    };
+    for (let i = 0; i < 3; i++) {
+      r.engine.runTick([]);
+      sounds.push(...r.engine.snapshot().sounds.filter((x) => x.soundId === SOUND.hurt || x.soundId === SOUND.death).map((x) => x.soundId));
+    }
+    expect(sounds).toEqual([SOUND.hurt, SOUND.hurt, SOUND.death]);
   });
 
   it('the rockfall line matches the recorded tiles (t200: impact 3088,9797 to the player on 3091,9804)', () => {

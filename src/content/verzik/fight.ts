@@ -1,13 +1,12 @@
 // The running Verzik fight (docs/bosses/verzik.md): P2 from her landing in the centre, P3 from her final form,
-// solo. One state object the overlay and the tests read; scheduled events run at the start of their tick.
+// solo. One state object the tests (and add-ons) read; scheduled events run at the start of their tick.
 
-import { PRAYER_HELPER_OPTION, type ActorRef, type Area, type EncounterContext, type EncounterInstance, type EncounterOptions, type HitSpec, type NpcController, type NpcState, type OverlayItem, type Tile, type World } from '../../shared';
+import type { ActorRef, Area, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
   ARENA, ATHANATOS_COMBAT, BAS, LINES, MATOMENOS_COMBAT, MATOMENOS_TILES, NPC, NYLO, NYLO_COMBAT, P2, P2_SOURCE, P3,
   HURT, NYLO_SOLO_TILE, PLAYER_START, PROJ, SEQ, SOUND, SPECIALS, SPOT, TORNADO_COMBAT, VENOM_WEAPONS, WEB_COMBAT, WEB_LOC, WEB_SOURCE, WEB_TILE, addSpawn, crabEnd,
   inArena, landingSpawn, p2End, p2Spawn, p3End, p3Spawn, ticksOf, webEnd, type Special,
 } from './data';
-import { verzikOverlay } from './overlay';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
@@ -19,12 +18,6 @@ const under = (n: NpcState, p: Tile): boolean => p.x >= n.tile.x && p.x < n.tile
 export const PHASE_OPTION = 'phase';
 export const PHASES = ['Phase 2', 'Phase 3'] as const;
 
-/** Option ids of the Verzik helper overlays, one setup toggle each. */
-export const OV = {
-  ticks: 'ovTicks', tiles: 'ovVerzikTiles', nextSpec: 'ovNextSpec', bombs: 'ovBombs', nylos: 'ovNylos', red: 'ovRedNylos',
-  purple: 'ovPurpleNylos', yellows: 'ovYellows', green: 'ovGreen', tornado: 'ovTornado', webHint: 'ovWebHint',
-} as const;
-
 export interface VerzikOptions {
   readonly phase: (typeof PHASES)[number];
   readonly nylos: boolean;
@@ -33,9 +26,6 @@ export interface VerzikOptions {
   readonly yellows: boolean;
   readonly green: boolean;
   readonly tornado: boolean;
-  /** Helper overlays; absent = off so tests start plain (the setup defaults are on). */
-  readonly ov: { readonly [K in keyof typeof OV]: boolean };
-  readonly prayerHelper: boolean;
 }
 
 export function readOptions(o: EncounterOptions): VerzikOptions {
@@ -43,8 +33,6 @@ export function readOptions(o: EncounterOptions): VerzikOptions {
     phase: o[PHASE_OPTION] === 'Phase 3' ? 'Phase 3' : 'Phase 2',
     nylos: o.nylos !== false, slam: o.slam !== false, webs: o.webs !== false, yellows: o.yellows !== false,
     green: o.greenBall !== false, tornado: o.tornado !== false,
-    ov: Object.fromEntries(Object.entries(OV).map(([k, id]) => [k, o[id] === true])) as unknown as VerzikOptions['ov'],
-    prayerHelper: o[PRAYER_HELPER_OPTION] !== false,
   };
 }
 
@@ -102,7 +90,9 @@ export interface VerzikState {
   log: { tick: number; action: P2Action | P3Action | 'death' | 'form' | 'enrage' }[];
 }
 
-export function createFight(ctx: EncounterContext): EncounterInstance & { readonly state: VerzikState } {
+export type VerzikInstance = EncounterInstance & { readonly state: VerzikState };
+
+export function createFight(ctx: EncounterContext): VerzikInstance {
   const o = readOptions(ctx.options);
   const s: VerzikState = {
     phase: 2, verzik: null, nextAttack: Infinity, slots: 0, bombs: 0, lightnings: 0, nextSpawnSlot: -1, below35: false,
@@ -796,7 +786,6 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
       return undefined;
     },
     status: () => (s.gone ? 'won' : 'running'),
-    overlay: (w: World): readonly OverlayItem[] => verzikOverlay(s, w, o),
     onPlayerAttack(target) {
       const a = s.athanatos;
       const weapon = ctx.world.player.equipment.weapon?.id;

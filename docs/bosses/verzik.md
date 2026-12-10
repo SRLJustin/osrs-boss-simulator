@@ -140,21 +140,7 @@ no model, and the only locs the recordings add there come after her death (32737
 opened) [REC loc_add]. So the sim draws what the map holds; whether the game shows it as black is
 UNVERIFIED (no replay screenshot taken).
 
-## 6. Helper overlays, all on by default
-
-Attack ticks (red on 2) at her feet + 40 px
-(the ground point under her centre, not the model), Verzik tiles (radius marker; red in P3, the tank marker), Next
-special (an icon and "5 - attacks done" under the count, text at + 65 px),
-Urnbomb tiles, Exploding nylo tiles (+2 tiles while it targets no one - its first 3 ticks - then +1 with
-"(tiles to you - 1)" at its feet; the target name row is not drawn, the sim player has no name),
-Matomenos (count at + 40 px) / Athanatos (at the feet) tiles with 30 / 50 counts, Web hint arrow
-(a start tile mapped to 3168,4308 south of her, for 5 ticks from 8127; no
-web tiles drawn), Yellow pools with a hint arrow, Green ball (your outline, tile and the ticks at your feet + 40 px),
-Tornado tile, Attack tiles, and the prayer helper (Missiles for a bomb on your tile, Magic below 35%, P3 per
-projectile).
-Counted tiles end on the last tick that decides them (the sim's rule), not the overlays' own marker length.
-
-## 7. Not modelled
+## 6. Not modelled
 
 Teammates (lightning and green ball bounces, multiple pools, target switching), the P1 throne phase, hard mode,
 the Matomenos' walk after the summon, the knock as a forced move.

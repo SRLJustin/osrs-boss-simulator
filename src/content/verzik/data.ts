@@ -106,11 +106,6 @@ export const P2_SOURCE = t(3168, 4314);
 export const P3_TILE = t(3165, 4311);
 export const WEB_TILE = t(3165, 4309);
 export const WEB_SOURCE = t(3168, 4312);
-/**
- * The web hint arrow (instance tile 15696,1612): zone offset (0, 4) on
- * the tile south of her centre, where the web run starts (W "starting from the south"). The mapping is UNVERIFIED.
- */
-export const WEB_HINT_TILE = t(3168, 4308);
 /** Player start: south of her, out of slam range (our pick). */
 export const PLAYER_START = { p2: t(3168, 4308), p3: t(3168, 4306) } as const;
 /**

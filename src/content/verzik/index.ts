@@ -1,10 +1,9 @@
 // Verzik Vitur, Theatre of Blood: Phase 2 and Phase 3, normal mode, solo (docs/bosses/verzik.md).
 // The content module's export: verzikEncounter.
 
-import { ATTACK_TILES_OPTION, INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { BAS, HURT, NPC, REGION, SEQ, SOUND, SPOT, WEB_LOC } from './data';
-import { createFight, OV, PHASE_OPTION } from './fight';
-import { OVERLAY_SPRITES } from './overlay';
+import { createFight, PHASE_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, prayer: 99, hitpoints: 99, agility: 99 };
@@ -36,34 +35,20 @@ const PRESETS: readonly Loadout[] = [
   }, [], ['augury'], 0),
 ];
 
-const toggle = (id: string, section: 'mechanics' | 'extra', label: string, help: string, def = true): EncounterOptionDef =>
-  ({ kind: 'toggle', id, section, label, help, default: def });
+const toggle = (id: string, label: string, help: string): EncounterOptionDef => ({ kind: 'toggle', id, section: 'mechanics', label, help, default: true });
 
 const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
-  toggle('nylos', 'mechanics', 'Nylocas', 'P2: the exploding nylo and the Athanatos; P3: the nylo special.'),
-  toggle('slam', 'mechanics', 'Body slam', 'P2: beside her, she may slam you 3 tiles away and stun you.'),
-  toggle('webs', 'mechanics', 'Webs', 'P3: she walks to the centre and spins webs that hold you.'),
-  toggle('yellows', 'mechanics', 'Power blast', 'P3: stand on the yellow pool when the blast lands.'),
-  toggle('greenBall', 'mechanics', 'Green ball', 'P3: 75% of your Hitpoints level, solo.'),
-  toggle('tornado', 'mechanics', 'Tornado', 'P3 enrage: a tornado follows you for half your hitpoints.'),
-  toggle(OV.ticks, 'extra', 'Attack ticks', 'The ticks to her next attack at her feet, red on 2.'),
-  toggle(OV.tiles, 'extra', 'Verzik tiles', 'Her tiles; red in P3 while she targets you.'),
-  toggle(OV.nextSpec, 'extra', 'Next special', 'P3, an icon of her next special and the attacks to it.'),
-  toggle(OV.bombs, 'extra', 'Urnbomb tiles', 'Each P2 urnbomb tile, counted to the last tick to step off.'),
-  toggle(OV.nylos, 'extra', 'Exploding nylo tiles', 'Each exploding nylo 2 tiles past its size, 1 once it chases you, and its tiles to you.'),
-  toggle(OV.red, 'extra', 'Matomenos tiles', 'Each Matomenos and its 30-tick count.'),
-  toggle(OV.purple, 'extra', 'Athanatos tiles', 'The Athanatos and its 50-tick count.'),
-  toggle(OV.yellows, 'extra', 'Yellow pools', 'The pool counted to the last tick to reach it, with a hint arrow.'),
-  toggle(OV.webHint, 'extra', 'Web hint arrow', 'A hint arrow to the start of the web run as she spins.'),
-  toggle(OV.green, 'extra', 'Green ball ticks', 'Your tile and outline, the ticks to its impact.'),
-  toggle(OV.tornado, 'extra', 'Tornado tile', 'Your tornado\'s true tile.'),
-  toggle(ATTACK_TILES_OPTION, 'extra', 'Attack tiles', 'Left-click a tile under Verzik to attack her.'),
-  toggle(PRAYER_HELPER_OPTION, 'extra', 'Prayer helper', 'Missiles for a P2 bomb on your tile, Magic below 35%, P3 Magic / Missiles per projectile.'),
+  toggle('nylos', 'Nylocas', 'P2: the exploding nylo and the Athanatos; P3: the nylo special.'),
+  toggle('slam', 'Body slam', 'P2: beside her, she may slam you 3 tiles away and stun you.'),
+  toggle('webs', 'Webs', 'P3: she walks to the centre and spins webs that hold you.'),
+  toggle('yellows', 'Power blast', 'P3: stand on the yellow pool when the blast lands.'),
+  toggle('greenBall', 'Green ball', 'P3: 75% of your Hitpoints level, solo.'),
+  toggle('tornado', 'Tornado', 'P3 enrage: a tornado follows you for half your hitpoints.'),
 ];
 
-const P2_ONLY = ['slam', OV.bombs, OV.red, OV.purple];
-const P3_ONLY = ['webs', 'yellows', 'greenBall', 'tornado', OV.nextSpec, OV.yellows, OV.green, OV.tornado, OV.webHint];
+const P2_ONLY = ['slam'];
+const P3_ONLY = ['webs', 'yellows', 'greenBall', 'tornado'];
 
 export const verzikEncounter: Encounter = {
   info: {
@@ -102,7 +87,6 @@ export const verzikEncounter: Encounter = {
     regions: [REGION],
     locs: [WEB_LOC],
     sounds: [...new Set([...Object.values(SOUND).map((x) => x[0]), ...Object.values(HURT)])],
-    sprites: [...OVERLAY_SPRITES],
   }),
   create: (ctx) => createFight(ctx),
 };

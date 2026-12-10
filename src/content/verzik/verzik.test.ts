@@ -1,7 +1,7 @@
 // The Verzik encounter's recorded timings (docs/bosses/verzik.md), run on the real engine over the room floor.
 
 import { describe, expect, it } from 'vitest';
-import { INVENTORY_SIZE, type Assets, type SeqDef, type CombatEvent, type Encounter, type EncounterContext, type EncounterInstance, type EncounterOptions, type InputPacket, type NpcState, type OverlayItem, type TickReport } from '../../shared';
+import { INVENTORY_SIZE, type Assets, type SeqDef, type CombatEvent, type Encounter, type EncounterContext, type EncounterInstance, type EncounterOptions, type InputPacket, type NpcState, type TickReport } from '../../shared';
 import { createEngine, createItemTables } from '../../engine';
 import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
@@ -257,16 +257,6 @@ describe('Phase 2', () => {
 describe('Phase 3', () => {
   const P3_OPT = { phase: 'Phase 3', invincible: true };
 
-  it('next special icon and count sit at offset 25 + 40, below the attack count', () => {
-    const { engine } = start({ ...P3_OPT, ovNextSpec: true, ovTicks: true });
-    runTo(engine, 3);
-    const items = engine.snapshot().overlay ?? [];
-    const spec = items.find((o) => o.kind === 'actorTimer') as { dy?: number } | undefined;
-    const count = items.find((o) => o.kind === 'actorText') as { dy?: number } | undefined;
-    expect(spec?.dy).toBe(65);
-    expect(count?.dy).toBe(40);
-  });
-
   it('autos every 7 ticks; four autos then the special, in the order nylos, webs, yellows, green (R)', () => {
     const { engine, s } = start(P3_OPT);
     runTo(engine, 260);
@@ -514,42 +504,5 @@ describe('scripted fight against the recorded timings', () => {
     expect(engine.runTick([]).status).toBe('won');
     expect(s().log.some((x) => x.action === 'death' && x.tick >= end)).toBe(true);
     void SEQ;
-  });
-});
-
-/** Every assist on, the player wandering: no count reads 0, no marker outlives its 1. */
-function audit(options: EncounterOptions, ticks: number, practice: Record<number, string>, seed: number): string[] {
-  const defs = Object.fromEntries(verzikEncounter.info.options.map((o) => [o.id, o.default]));
-  const { engine, inst, ctx } = start({ ...defs, ...options }, seed);
-  let rnd = seed * 9301 + 49297;
-  const next = (n: number): number => ((rnd = (rnd * 9301 + 49297) % 233280), Math.floor((rnd / 233280) * n));
-  const out: string[] = [];
-  let ones = new Set<string>();
-  for (let t = 1; t <= ticks; t++) {
-    const p = engine.world.player.tile;
-    if (practice[t]) inst().practice!(practice[t]!, ctx());
-    engine.runTick(t % 2 === 0 ? [walk(p.x + next(5) - 2, p.y + next(5) - 2)] : []);
-    const items: readonly OverlayItem[] = engine.snapshot().overlay ?? [];
-    const now = new Set<string>();
-    for (const o of items) {
-      if (o.kind === 'marker') {
-        const key = `${o.tile.x},${o.tile.y},${o.color}`;
-        if (o.count !== null && o.count < 1) out.push(`${t} marker ${key} reads ${o.count}`);
-        if (ones.has(key) && !(typeof o.count === 'number' && o.count >= 1)) out.push(`${t} marker ${key} after its 1`);
-        if (o.count === 1) now.add(key);
-      } else if (o.kind === 'actorText' && /^-?\d+$/.test(o.text) && Number(o.text) < 1) out.push(`${t} actor text ${o.text}`);
-      else if (o.kind === 'prayer' && o.ticks < 1) out.push(`${t} prayer ${o.ticks}`);
-    }
-    ones = now;
-  }
-  return out;
-}
-
-describe('no marker outlives its 1', () => {
-  it('Phase 2', () => {
-    for (const seed of [1, 2]) expect(audit({ invincible: true }, 300, { 120: 'p2Matomenos', 260: 'p2End' }, seed)).toEqual([]);
-  });
-  it('Phase 3', () => {
-    for (const seed of [1, 2]) expect(audit({ phase: 'Phase 3', invincible: true }, 300, { 200: 'p3Enrage' }, seed)).toEqual([]);
   });
 });

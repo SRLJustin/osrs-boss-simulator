@@ -4,7 +4,8 @@
 //   REC    six solo kills: replays/community/bosses/OSRS-Nightmare-552-rev227-LeaguesV (4 kills, t20528-23734),
 //          OSRS-Nightmare-1148-rev237-LeaguesVI (t3071-4426), OSRS-Nightmare-3284-rev234-GridMaster (t1452-1768);
 //          ticks counted from their transcripts. REC-ALL adds the team kills of OSRS-Nightmare-1875-rev227-LeaguesV
-//          (16 kills), -3346-rev235-GridMaster and the rev 227 Leagues V sessions 553, 555 and 1757 (docs 0).
+//          (16 kills), -3346-rev235-GridMaster, the rev 227 Leagues V sessions 553, 555, 1757 and 1764, and the 38 kills of
+//          replays/_transcripts/poh/community_agility_Other_OSRS-Agility-Other-20241205T0259-rev227-Leagues (turn counts only).
 //   WIKI   oldschool wiki "The Nightmare" (oldid 15429050) and "The Nightmare/Strategies" (oldid 15398325), fetched 2026-12-11.
 //   CACHE  OpenRS2 cache (DEFAULT_CACHE_ID): npc defs, seq skeletons, stats.
 // A value neither REC nor WIKI confirms carries UNVERIFIED.
@@ -106,17 +107,17 @@ export type Special = 'claws' | 'husks' | 'flowers' | 'parasite' | 'curse' | 'sp
 /** Each phase's two specials, used in turn from a random start (WIKI; REC: no special outside its phase in six kills). */
 export const PHASE_SPECIALS: readonly (readonly [Special, Special])[] = [['husks', 'flowers'], ['parasite', 'curse'], ['spores', 'surge']];
 /**
- * Turns (claws and autos) before a phase's first special and between two of them, as [turns, count] (REC-ALL: 93
- * phase openings and 151 of 152 gaps; one gap of 13 spans a kill).
+ * Turns (claws and autos) before a phase's first special and between two of them, as [turns, count] (REC-ALL: 203
+ * phase openings and 176 of 177 gaps; one gap of 13 spans a kill).
  */
-export const FIRST_SPECIAL: readonly (readonly [number, number])[] = [[3, 17], [4, 48], [5, 20], [6, 8]];
-export const NEXT_SPECIAL: readonly (readonly [number, number])[] = [[6, 61], [7, 67], [8, 23]];
+export const FIRST_SPECIAL: readonly (readonly [number, number])[] = [[3, 38], [4, 100], [5, 46], [6, 19]];
+export const NEXT_SPECIAL: readonly (readonly [number, number])[] = [[6, 71], [7, 79], [8, 26]];
 /**
- * Claws on an eligible turn: 124 of 641 in a shield form, 119 of 501 in a weak form; never two turns running, never the
- * turn after a special, five turns clear after a curse (REC-ALL: 243 claws, no exception to these rules; first claws
- * after a curse on the sixth turn 28 times).
+ * Claws on an eligible turn: 174 of 1069 in a shield form, 203 of 813 in a weak form; never two turns running, never the
+ * turn after a special, five turns clear after a curse (REC-ALL: 377 claws, no exception to these rules; first claws
+ * after a curse on the sixth turn 38 times).
  */
-export const CLAWS = { shield: 124 / 641, weak: 119 / 501, spacing: 2, afterCurse: 5 } as const;
+export const CLAWS = { shield: 174 / 1069, weak: 203 / 813, spacing: 2, afterCurse: 5 } as const;
 /** Ticks from a special's animation to her next turn (REC: claws 9, flowers 10, surge 5, the rest 6). */
 export const NEXT_TURN: Record<Special, number> = { claws: 9, flowers: 10, surge: 5, husks: 6, parasite: 6, curse: 6, spores: 6 };
 
@@ -130,7 +131,7 @@ export const CLAW_MAX = 50;
 // ---- husks ----
 /**
  * Husks: trance bolt 2 ticks after her animation, husks and trance on 4; magic husk first attacks 3 after its add (REC-ALL
- * 63 of 63), ranged 5 (42 of 42), then every 4 (43 of 43); hit 2 after; gone 2 after death, the last frees you
+ * 66 of 66), ranged 5 (45 of 45), then every 4 (53 of 53); hit 2 after; gone 2 after death, the last frees you
  * (REC 552 t20571 -> 20573 bolt, 20575 trance, 20578 magic -> 20580 hit, death 20582 -> free 20584). Max hit 14 (WIKI Husk); hp 20 (CACHE).
  */
 export const HUSK = { bolt: 2, rise: 4, first: { magic: 3, ranged: 5 }, every: 4, hit: 2, maxHit: 14, hp: 20, gone: 2 } as const;
@@ -270,7 +271,7 @@ export const MESSAGES = {
   burstWeak: 'The parasite bursts out of you, weakened by your potion!',
   burstFull: 'The parasite bursts out of you, fully grown!',
 } as const;
-/** "No effect" at most once every 16 ticks (REC-ALL: 59 gaps between two lines, none under 16; the rule behind it UNVERIFIED). */
+/** "No effect" at most once every 16 ticks (REC-ALL: 73 gaps between two lines, none under 16; the rule behind it UNVERIFIED). */
 export const NO_EFFECT_GAP = 16;
 
 /** Minion combat from the cache defs (att, def, str, hp, rng, mag); bonuses UNVERIFIED (no wiki rows). */

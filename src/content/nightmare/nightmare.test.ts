@@ -493,9 +493,9 @@ describe('The Nightmare: whole fights and the manifest', () => {
 
 describe('The Nightmare: values counted over every recorded kill (nightmare.md 3, 5)', () => {
   it('special spacing, claw shares and the melee share are the recorded counts', () => {
-    expect(FIRST_SPECIAL).toEqual([[3, 17], [4, 48], [5, 20], [6, 8]]);
-    expect(NEXT_SPECIAL).toEqual([[6, 61], [7, 67], [8, 23]]);
-    expect([CLAWS.shield, CLAWS.weak, CLAWS.spacing, CLAWS.afterCurse]).toEqual([124 / 641, 119 / 501, 2, 5]);
+    expect(FIRST_SPECIAL).toEqual([[3, 38], [4, 100], [5, 46], [6, 19]]);
+    expect(NEXT_SPECIAL).toEqual([[6, 71], [7, 79], [8, 26]]);
+    expect([CLAWS.shield, CLAWS.weak, CLAWS.spacing, CLAWS.afterCurse]).toEqual([174 / 1069, 203 / 813, 2, 5]);
     expect(MELEE_CHANCE).toBeCloseTo(18 / 196, 9);
   });
 
@@ -535,7 +535,7 @@ describe('The Nightmare: values counted over every recorded kill (nightmare.md 3
     for (const st of steps) for (const tt of turns) expect(st - tt < 0 || st - tt > ROOT_TICKS, `step ${st} turn ${tt}`).toBe(true);
   });
 
-  it('husks: magic attacks 3 after its add, ranged 5, then every 4 [REC 63 of 63, 42 of 42, 43 of 43]', () => {
+  it('husks: magic attacks 3 after its add, ranged 5, then every 4 [REC 66 of 66, 45 of 45, 53 of 53]', () => {
     const r = start({ wakeCountdown: false }, 4);
     awake(r);
     r.s().force = 'husks';

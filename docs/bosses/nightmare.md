@@ -5,9 +5,10 @@ Sources: six solo kills - `replays/community/bosses/OSRS-Nightmare-552-rev227-Le
 `replays/community/bosses/OSRS-Nightmare-3284-rev234-GridMaster.bin` (t1452-1768), ticks counted from their transcripts
 [REC]; for counts over every recorded kill [REC-ALL] also the team kills of
 `replays/community/bosses/OSRS-Nightmare-1875-rev227-LeaguesV.bin` (16 kills), `OSRS-Nightmare-3346-rev235-GridMaster.bin`,
-`replays/community/levi/OSRS-Leviathan-555-rev227-LeaguesV.bin` and the rev 227 Leagues V sessions 553 and 1757 (eight
-recordings). Found by npc id (9425-9433, 9454, 9455) over the whole replay event index and by file name over
-`replays/_transcripts/poh/`; `-559-`, `-563-`, `-564-` and `-3350-` are Phosani's. The OSRS wiki "The Nightmare" (oldid
+`replays/community/levi/OSRS-Leviathan-555-rev227-LeaguesV.bin`, the rev 227 Leagues V sessions 553, 1757 and 1764 (those
+nine from the replay event index, searched by npc id 9425-9433, 9454, 9455) and, for the turn counts only, the 38 kills
+of `replays/_transcripts/poh/community_agility_Other_OSRS-Agility-Other-20241205T0259-rev227-Leagues.txt` (found by an
+npc-line grep over `replays/_transcripts/poh/`); `-559-`, `-563-`, `-564-` and `-3350-` are Phosani's. The OSRS wiki "The Nightmare" (oldid
 15429050), "The Nightmare/Strategies" (oldid 15398325) and "Parasite", fetched 2026-12-11 [W]; the cache [CACHE]. Every
 kill is on a leagues / Grid Master world: timings hold, player damage and boss damage taken are boosted, so no number
 here is a player-damage figure. Code: `src/content/nightmare/` (`data.ts` holds every number below). Phosani's Nightmare
@@ -37,16 +38,18 @@ is a separate encounter (`docs/bosses/phosani.md`); the two share the dream squa
   landing 30 + gap cycles later for magic (1764 endtime 33-36) and 20 + gap for ranged (1766 endtime 23-27); heights
   86 -> 31 packet units (344 -> 124), angle 14, progress 96. Melee hits 2 after (17 of 17), always lands [W], only the
   side she struck at and under her [W "in front ... as well as under her"]; melee on 18 of 196 turns with the player
-  under or beside her, never from further (REC auto attacks by the player's gap: 1 of 9 under, 17 of 187 beside).
+  under or beside her (REC auto attacks by the player's gap: 1 of 9 under, 17 of 187 beside; 3 of 271 at gap 2-3,
+  taken as the recorded player tile lagging).
 - Max hits 50 melee, 33 magic and ranged [W]; recorded unprayed max 52 / 35 / 34. The right protection keeps a fifth
   [W melee; REC prayed magic and ranged stay at 6 or less but 4 of 222]. Another protection prayer makes her melee 120%
   (up to 60) [W].
 - Specials: each phase has two, used in turn from a random start [W; REC no special outside its phase]: phase 1 husks
   and flowers, phase 2 parasites and curse, phase 3 spores and surge. Claws on any phase. Counted over every recorded
-  kill [REC-ALL]: turns (autos and claws) before a phase's first special 3:17 4:48 5:20 6:8, between two 6:61 7:67 8:23
-  (one gap of 13 spans a kill); claws on 124 of 641 eligible shield-form turns and 119 of 501 weak-form turns, where
-  eligible = not two turns running, not the turn right after a special, not in the five turns after a curse (243 claws,
-  no exception; the first claws after a curse came on the sixth turn 28 times). The fight draws from those counts.
+  kill [REC-ALL]: turns (autos and claws) before a phase's first special 3:38 4:100 5:46 6:19, between two 6:71 7:79
+  8:26 (one gap of 13 spans a kill); claws on 174 of 1069 eligible shield-form turns and 203 of 813 weak-form turns,
+  where eligible = not two turns running, not the turn right after a special, not in the five turns after a curse (377
+  claws, no exception; the first claws after a curse came on the sixth turn 38 times). The fight draws from those
+  counts. The shield-form share differs by recording (19% over the nine indexed recordings, 11% in the 38-kill session).
 - Next turn after a special's animation: claws 9, flowers 10, surge 5, the rest 6 (every recorded case). Flowers and
   surge begin with her leaving (8607) on her turn: flowers' animation 5 later (2 to come back at the start + 3), surge 6.
 - Between turns she steps one tile a tick toward a player not beside her, from the fourth tick after a turn and never
@@ -56,7 +59,7 @@ is a separate encounter (`docs/bosses/phosani.md`); the two share the dream squa
 - Shield 2000 solo [W 2,000 up to five; REC varbit 6100 = 2000]; only the shield form takes damage, her 2400 hp do not
   move [W, REC 6099]. Shield 0: her weak form, the totems ready and "As the Nightmare's shield fails..." on that tick.
   The weak form keeps attacking; hits on it say "Your attacks have no effect on the Nightmare.", at most once every 16
-  ticks (REC-ALL: 59 gaps between two lines, the shortest 16 four times; the rule behind it UNVERIFIED).
+  ticks (REC-ALL: 73 gaps between two lines, the shortest 16 eleven times; the rule behind it UNVERIFIED).
 - A totem needs 300 [W; REC headbar 15 damage = 5 of 100], magic counts double [W].
 - All four charged: totem bolts (1768 30 -> 92, heights 137 -> 76 packet), 800 on her 3 ticks later, she leaves on 4, blast
   form at 3870,9949 on 6, one sleepwalker and "begins to charge up" on 8 (552 t20742 -> 20746, 20748, 20750).
@@ -70,7 +73,7 @@ is a separate encounter (`docs/bosses/phosani.md`); the two share the dream squa
 | special | timings |
 |---|---|
 | Claws | one portal per 3x3 block from 3862,9941, the player's tile in its block, none under her (38-44 a cast). Standing on one at the end of the third tick after the animation is hit on the fourth, 0-50 (10 of 10; [W] up to 50). A player held by husks gets one beside him instead [W]. |
-| Husks | trance bolt +2, two husks on the player's sides and the trance +4 (13 of 13); from its add the magic husk shoots +3 (REC-ALL 63 of 63), the ranged one +5 (42 of 42), both every 4 after (43 of 43); shots land 2 later; gone 2 after death, the last frees you. Max hit 14, blocked in full by the right protection [W]. A Burst / Barrage kills both at once (Explosion!). |
+| Husks | trance bolt +2, two husks on the player's sides and the trance +4 (13 of 13); from its add the magic husk shoots +3 (REC-ALL 66 of 66), the ranged one +5 (45 of 45), both every 4 after (53 of 53); shots land 2 later; gone 2 after death, the last frees you. Max hit 14, blocked in full by the right protection [W]. A Burst / Barrage kills both at once (Explosion!). |
 | Flowers | segments: planted +1, ready +4, open +9 to +29, cleared +30 from the 8601; split message +3 (11 of 11). No claws with them. Flies up to 20 a tick from each berry line beside you, healing the shield twice that, and a hit from a berry quadrant heals it [W Strategies, Corpse Flowers; no player stood in the berries in REC]. |
 | Parasite | impregnated +5 (11 of 11); weakened by a Sanfew serum or Relicym's balm it bursts 21 later (6 of 6) for 5-6 (5 six times, 6 five times); fully grown +20 (REC-ALL 4 of 4: 1757 t4308, t4398, t4506, 3346 t870) for 43-48 (46, 43, 48, 43; the Grid Master 56 on 3284 left out). It casts 3 after it is out, every 4: heals a damaged shield 31-50 [W Parasite; 13 heals in REC], else drains the least charged totem as much, else shoots the player ranged then magic (max 12 / 10, blocked in full by the right protection [W]). Under her it wanders a random cardinal step a tick until out, then casts the next tick (1148 t3604: N N S N N E W W N E W S N W, out t3618, cast t3619). |
 | Curse | starts 2 after the animation (15 of 15), wears off 33 later (14 of 15); Protect from Magic stops ranged, Missiles melee, Melee magic [W]. |

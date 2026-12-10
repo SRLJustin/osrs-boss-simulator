@@ -4,9 +4,11 @@ import {
   ATTACK_TILES_OPTION, INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type AssetManifest, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
 import { solEncounter } from '../sol';
-import { TILE_OPTIONS } from '../sol/fight';
 import { BEES_ID, BEES_SEQ, LAST_WAVE, MINIMUS, MONSTERS, REGION, SAND_LOC, SPOT } from './data';
 import { createFight, JAVELIN_TILE_OPTION } from './fight';
+
+// LEGACY (docs/addons.md): Sol's 'extra' option ids, until this encounter's leave too.
+const TILE_OPTIONS = { spear: 'ovSpearTiles', sand: 'ovSand', beams: 'ovBeams' } as const;
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, prayer: 99, hitpoints: 99, agility: 99 };

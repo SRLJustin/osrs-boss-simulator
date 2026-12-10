@@ -8,7 +8,7 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
   ATTACK_SPEED, DESPAWN_AFTER_DEATH, ENTANGLE, FIRST_ATTACK, FLOWER_SEQ, FLOWER_TILES, IMMUNE_MESSAGE, LOC, MAGIC_LAND, MAX_HIT, NPC,
-  PATCH_TILE, PLAYER_START, RANGED_LAND, ROOM, SEQ, SOUND, SPOT, THRESHOLDS,
+  PATCH_TILE, PLAYER_START, POISON, RANGED_LAND, ROOM, SEQ, SOUND, SPOT, THRESHOLDS, WAKE_MESSAGE, poisonDamage,
 } from './data';
 import { createFight, type HesporiInstance } from './fight';
 import { hesporiEncounter } from '.';
@@ -282,7 +282,7 @@ describe('Hespori: entangle (wiki, OFF / GM recordings)', () => {
     expect(off.s().attacks.some((x) => x.kind === 'entangle')).toBe(false);
   });
 
-  it('comes at about one attack in five once it can', () => {
+  it('comes at about one attack in ten once it can', () => {
     let n = 0, v = 0;
     for (let seed = 1; seed <= 30; seed++) {
       const r = start({}, seed);
@@ -291,8 +291,30 @@ describe('Hespori: entangle (wiki, OFF / GM recordings)', () => {
       n += late.length;
       v += late.filter((x) => x.kind === 'entangle').length;
     }
-    expect(v / n).toBeGreaterThan(0.1);
-    expect(v / n).toBeLessThan(0.3);
+    expect(v / n).toBeGreaterThan(0.05);
+    expect(v / n).toBeLessThan(0.16);
+  });
+});
+
+describe('Hespori: poison (OFF / GM recordings)', () => {
+  it('a damaging attack poisons at 16 with the message once; 4 a tick after each 30-tick drop; a re-poison keeps the timer', () => {
+    const r = start({ entangle: false, quickPrayersOn: false });
+    const rs = runN(r, 200);
+    const first = rs.flatMap((x) => x.events).find((e) => e.kind === 'hit' && e.target.kind === 'player' && e.damage > 0
+      && (e as { label: string }).label !== 'Hespori poison')!;
+    const p = hitsBy(rs, 'Hespori poison');
+    expect(p.length).toBeGreaterThan(2);
+    expect(p[0]!.tick).toBe(first.tick + POISON.interval + 1);
+    for (let i = 1; i < p.length; i++) expect(p[i]!.tick - p[i - 1]!.tick).toBe(POISON.interval);
+    // 16 -> 4; a drop to 15 not topped up by a hit before the next one rolls 3.
+    expect(p[0]!.damage).toBe(poisonDamage(POISON.severity));
+    expect(p.every((h) => h.damage === 4 || h.damage === 3)).toBe(true);
+    expect(chat(r).filter((x) => x === POISON.message).length).toBe(1);
+  });
+
+  it('wakes with the harvest message', () => {
+    const r = start();
+    expect(r.engine.snapshot().chat.map((l) => l.text)).toContain(WAKE_MESSAGE);
   });
 });
 

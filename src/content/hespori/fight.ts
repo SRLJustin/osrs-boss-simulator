@@ -7,8 +7,8 @@ import type {
 import {
   ATTACK_SPEED, DESPAWN_AFTER_DEATH, ENTANGLE, EXIT_TILE, FIRST_ATTACK, FLOWER_CLOSE_SEQ_AFTER, FLOWER_CLOSED_AFTER,
   FLOWER_SEQ, FLOWER_TILES, IMMUNE_MESSAGE, LOC, MAGIC_CHANCE, MAGIC_FLIGHT, MAGIC_LAND, MAGIC_SOUND_DELAY, MAX_HIT,
-  PATCH_TILE, PLAYER_START, PROGRESS, RANGED_FLIGHTS, RANGED_HEIGHTS, RANGED_LAND, SEQ, SLOPE, SOUND, SPOT, THRESHOLDS,
-  flowerSpawn, hesporiSpawn,
+  PATCH_TILE, PLAYER_START, POISON, PROGRESS, RANGED_FLIGHTS, RANGED_HEIGHTS, RANGED_LAND, SEQ, SLOPE, SOUND, SPOT, THRESHOLDS,
+  WAKE_MESSAGE, flowerSpawn, hesporiSpawn, poisonDamage,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -50,6 +50,8 @@ export interface HesporiState {
   entangle: Entangle | null;
   /** Practice: the next attack is the entangle. */
   forceEntangle: boolean;
+  /** The player's poison: severity and the tick it next drops (null = none). */
+  poison: { severity: number; next: number } | null;
   readonly wake: number;
 }
 
@@ -64,13 +66,36 @@ export function createFight(ctx: EncounterContext): HesporiInstance {
   const boss = ctx.spawnNpc(hesporiSpawn());
   ctx.playSeq(refOf(boss), SEQ.spawn);
   ctx.sound(SOUND.wake);
+  ctx.message(WAKE_MESSAGE);
   ctx.setTarget(boss, PLAYER);
   ctx.face(boss, PLAYER);
 
   const s: HesporiState = {
     boss, flowers: [], deaths: new Map(), attacks: [], opened: [], phase: 0, nextAttack: ctx.now + FIRST_ATTACK,
-    lastAttackImmune: true, pendingVine: -1, entangle: null, forceEntangle: false, wake: ctx.now,
+    lastAttackImmune: true, pendingVine: -1, entangle: null, forceEntangle: false, poison: null, wake: ctx.now,
   };
+
+  function poisonPlayer(c: EncounterContext) {
+    const p = s.poison;
+    if (c.world.player.dead || (p && p.severity >= POISON.severity)) return;
+    if (!p) c.message(POISON.message);
+    // A re-poison keeps the running timer [OFF t63].
+    s.poison = { severity: POISON.severity, next: p?.next ?? c.now + POISON.interval };
+  }
+
+  function poisonTick(c: EncounterContext) {
+    const p = s.poison;
+    if (!p || c.now < p.next || c.world.player.dead) return;
+    // The drop and the damage it rolls come on the timer tick, the splat a tick later [OFF t55 -> t56].
+    const d = poisonDamage(p.severity);
+    c.queueHit({
+      source: refOf(boss), target: PLAYER, style: 'typeless', minHit: d, maxHit: d, prayerTick: c.now + 1, applyTick: c.now + 1,
+      accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Hespori poison', splat: 'poison',
+    });
+    p.severity--;
+    p.next = c.now + POISON.interval;
+    if (p.severity <= 0) s.poison = null;
+  }
   const openFlowers = new Set<number>();
 
   function openAll(c: EncounterContext) {
@@ -164,6 +189,7 @@ export function createFight(ctx: EncounterContext): HesporiInstance {
   const bossController: NpcController = {
     tick(n, c) {
       entangleTick(c);
+      poisonTick(c);
       if (n.dead) {
         if (c.now === (s.deaths.get(n.index) ?? Infinity) + DESPAWN_AFTER_DEATH) {
           c.despawnNpc(n);
@@ -238,6 +264,9 @@ export function createFight(ctx: EncounterContext): HesporiInstance {
       return openFlowers.has(n.index) ? flowerController : undefined;
     },
     onPacket,
+    onPlayerHit(damage, label, c) {
+      if (damage > 0 && (label === 'Hespori ranged' || label === 'Hespori magic')) poisonPlayer(c);
+    },
     onPlayerAttack(target, c) {
       if (target.index !== boss.index) return;
       s.lastAttackImmune = flowersUp() > 0;

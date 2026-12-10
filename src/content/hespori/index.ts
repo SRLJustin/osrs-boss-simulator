@@ -48,7 +48,7 @@ export const hesporiEncounter: Encounter = {
     name: 'Hespori',
     subtitle: 'Farming Guild',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Hespori',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.hespori,
     showcase: { seqs: [SEQ.ranged, SEQ.magic] },
     options: OPTIONS,

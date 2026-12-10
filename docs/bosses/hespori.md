@@ -10,6 +10,9 @@ Sources:
 - [GM] `replays/community/bosses/OSRS-Hespori-3282-rev234-GridMaster.bin`: 14 kills on a Grid Master world from
   (1246, 10085) with a blowpipe; the player is boosted (kills in 43..61 ticks), so kill length and damage dealt are not
   comparable; Hespori's attacks, timings and the flowers match [OFF] wherever both show them.
+- [TP] `replays/community/quests/OSRS-TwilightsPromise-1695-rev226.bin` (1 kill, 26 attacks, entangle at +87) and
+  [CT] `replays/community/quests/OSRS-Contact-101-rev227-LeaguesV.bin` (1 kill, 11 attacks): attack seqs and
+  projectiles only (their decodes give the spotanims other numbers: 1964 / 1965 / 1967 for 1639 / 1640 / 1642).
 - The wiki: Hespori (oldid 15403580: infobox, Mechanics, Combat Achievements, Changes), Hespori/Strategies (15359177).
 - The cache: npc defs 8583 / 8584 / 8585, their seqs, spotanims 1639..1643, region 5021.
 
@@ -23,6 +26,7 @@ Ticks below are counted from the wake (the tick the npc spawns), "+N".
   at (1242, 10081) shape 9 rotation 1 [OFF t20]; when the npc is removed 34437 (the dead plant) takes the patch tile
   [OFF t115, GM].
 - Player start: (1247, 10085), the tile south of the patch's middle [OFF t20].
+- Wake message "The Hespori doesn't take kindly to your attempt to harvest it." [OFF t20, GM 14 of 14].
 
 ## 2. Npcs
 
@@ -53,6 +57,13 @@ Ticks below are counted from the wake (the tick the npc spawns), "+N".
 - Every hit Hespori takes plays 4060, blocked ones too [GM 476].
 - Every recorded attack was at a player beside the patch (distance 1): the flight times at other distances are
   UNVERIFIED (kept fixed).
+- Poison [wiki infobox "Poisonous (4)"; OFF, GM]: every damaging ranged or magic attack set the player's poison to 16
+  whenever the running one was weaker (5 of 5: OFF t25, t63, t105, GM t234, t1045), with "You have been poisoned!"
+  only when none was running (OFF t25). The poison drops by one every 30 ticks from the first poisoning and its
+  splat, floor((severity + 4) / 5) = 4, shows a tick after the drop (OFF set t25, drops t55 / t85, splats t56 /
+  t86); a re-poison keeps that timer (OFF re-set t63, next splat t86).
+- The "immune" message comes once per blocked hit (OFF t22: three for one scythe swing); the sim sends one per
+  attack (the encounter is not told how many hits an attack makes).
 
 ## 4. Flowers and immunity
 
@@ -76,8 +87,9 @@ Ticks below are counted from the wake (the tick the npc spawns), "+N".
   vines loosen slightly as you try to move.", and the click after the 5th message frees them.
 - [OFF t107, GM t553] cast with seq 8223 and sound 4062, the vine projectile 1642 (the wave's flight), landing 4
   ticks later with spotanim 1643 on the player, sound 4065 and the message. Both kills ended before the root did.
-- When: recorded at +57 [GM] and +87 [OFF]; no entangle in 110 attacks before +57, and 2 of the 10 attacks at +57 or
-  later. The Strategies page says it comes "if the fight lasts longer than 30-40 seconds".
+- When: recorded at +57 [GM], +87 [OFF] and +87 [TP]; no entangle in the 144 attacks before +57 over 17 kills, 3 in
+  the 29 attacks at +57 or later [OFF, GM, TP, CT]. The Strategies page says it comes "if the fight lasts longer than
+  30-40 seconds".
 
 ## 6. Death
 
@@ -97,8 +109,9 @@ Ticks below are counted from the wake (the tick the npc spawns), "+N".
 
 ## 8. UNVERIFIED
 
-- Entangle timing: modelled as a 1 in 5 chance per attack from +54 on, never while one is in flight or on the player
-  (the recordings give only two sightings).
+- Entangle timing: modelled as a 1 in 10 chance per attack from +54 on (3 of 29 recorded), never while one is in
+  flight or on the player.
+- Poison from a hit cut by a protection prayer (every recorded poisoning hit was unprayed).
 - Entangle damage: 40..50, typeless, uncapped, through any prayer (the wiki says only "40+").
 - Entangle clicks: one counted click per tick; walk clicks and Attack on Hespori count, other clicks (flowers, items,
   prayers) pass through. Six clicks free the player and the sixth is carried out.
@@ -108,7 +121,5 @@ Ticks below are counted from the wake (the tick the npc spawns), "+N".
 
 ## 9. Needs from the engine
 
-- Player poison: the wiki lists Hespori as poisonous (4) and [OFF] shows "You have been poisoned!" after a ranged
-  hit (t25) and poison splats of 4 at t36 / t66; the engine has no player poison status, so it is left out.
 - The attack tick of an incoming hit (`IncomingHit` has none): immunity is decided when the player attacks, and the
   sim approximates that with the last attack's verdict.

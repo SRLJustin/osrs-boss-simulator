@@ -1,5 +1,7 @@
 // Hespori numbers (docs/bosses/hespori.md). Sources: [OFF] = replays/bosses/OSRS-Hespori.bin (1 kill, wake t20),
-// [GM] = replays/community/bosses/OSRS-Hespori-3282-rev234-GridMaster.bin (14 kills), [CACHE] = cache dumps of the
+// [GM] = replays/community/bosses/OSRS-Hespori-3282-rev234-GridMaster.bin (14 kills), [TP] =
+// replays/community/quests/OSRS-TwilightsPromise-1695-rev226.bin (1 kill, 26 attacks), [CT] =
+// replays/community/quests/OSRS-Contact-101-rev227-LeaguesV.bin (1 kill, 11 attacks), [CACHE] = cache dumps of the
 // npc, seq and spotanim defs and region 5021, [W] = the wiki as fetched 2026-12-10 (Hespori oldid 15403580,
 // Hespori/Strategies 15359177). Ticks are counted from the wake (the tick Hespori spawns). UNVERIFIED = neither
 // recording nor wiki gives the number.
@@ -74,6 +76,19 @@ export const PLAYER_START = t(1247, 10085);
 export const ATTACK_SPEED = 6;
 export const FIRST_ATTACK = 3;
 
+/** Sent on the wake [OFF t20, GM 14 of 14]. */
+export const WAKE_MESSAGE = "The Hespori doesn't take kindly to your attempt to harvest it.";
+
+/**
+ * Poison [W infobox "Poisonous (4)"; OFF, GM]: every damaging ranged or magic attack sets severity 16 when the running
+ * one is weaker - 5 of 5 such attacks did (OFF t25, t63, t105; GM t234, t1045); "You have been poisoned!" only when
+ * none was running (OFF t25). A re-poison keeps the timer: severity 16 drops by one every 30 ticks from the first
+ * poisoning, the splat of floor((severity + 4) / 5) = 4 shown a tick later (OFF set t25, splats t56 and t86, re-set
+ * t63). UNVERIFIED: whether a hit cut by a protection prayer poisons (every recorded one was unprayed).
+ */
+export const POISON = { severity: 16, interval: 30, message: 'You have been poisoned!' } as const;
+export const poisonDamage = (severity: number): number => Math.floor((severity + 4) / 5);
+
 /** Ranged or magic is a coin flip: 67 / 67 over 15 kills, a repeat 62 of 119 times [OFF, GM]. */
 export const MAGIC_CHANCE = 0.5;
 
@@ -120,12 +135,13 @@ export const IMMUNE_MESSAGE = 'The Hespori is currently immune to your attacks.'
  * ticks, then takes 40+ damage, unless they click a tile or Hespori: each of the first 5 clicks says "You feel the
  * vines loosen slightly as you try to move.", the 6th frees them [W]. Neither recording shows the end of one (both
  * kills ended first).
- * UNVERIFIED: when it comes - recorded at +57 [GM] and +87 [OFF], never before +57 over 110 attacks, and 2 of the 10
- * recorded attacks at +57 or later; modelled as a 1 in 5 chance per attack from +54 on (the wiki: after 30-40 s).
+ * When: recorded at +57 [GM], +87 [OFF] and +87 [TP]; none in the 144 attacks before +57 over 17 kills, 3 in the 29
+ * attacks at +57 or later [OFF, GM, TP, CT] (the wiki: after 30-40 s). UNVERIFIED: modelled as a 1 in 10 chance per
+ * attack from +54 on.
  * UNVERIFIED: the damage range (40..50, uncapped, ignores prayer), one counted click per tick.
  */
 export const ENTANGLE = {
-  from: 54, chance: 0.2, land: 4, rootTicks: 10, clicksToFree: 6, minHit: 40, maxHit: 50,
+  from: 54, chance: 0.1, land: 4, rootTicks: 10, clicksToFree: 6, minHit: 40, maxHit: 50,
   message: '<col=ef1020>The Hespori entangles you in some vines!</col>',
   loosen: 'You feel the vines loosen slightly as you try to move.',
 } as const;

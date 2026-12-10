@@ -11,7 +11,10 @@ import {
   TICK_MS,
   protectionFor,
   regionIdOf,
+  startOptions,
   tileIndex,
+  type EncounterInfo,
+  type SimAddon,
 } from './index';
 
 describe('shared contracts', () => {
@@ -43,5 +46,17 @@ describe('shared contracts', () => {
     expect(Object.keys(DEFAULT_SETTINGS.keybinds).sort()).toEqual([...KEY_ACTIONS].sort());
     expect(EQUIP_SLOTS).toHaveLength(12);
     expect(INVENTORY_SIZE).toBe(28);
+  });
+
+  it("starts with every option the setup page shows at its default, the add-on's included", () => {
+    const info = { options: [
+      { kind: 'toggle', id: 'a', section: 'preparation', label: 'A', help: '', default: true },
+      { kind: 'toggle', id: 'x', section: 'extra', label: 'X', help: '', default: true },
+    ] } as unknown as EncounterInfo;
+    expect(startOptions(info, null)).toEqual({ a: true });
+    const y = { kind: 'toggle', id: 'y', section: 'extra', label: 'Y', help: '', default: true } as const;
+    const addon: SimAddon = { setupInfo: (i) => ({ ...i, options: [...i.options, y] }) };
+    expect(startOptions(info, addon)).toEqual({ a: true, x: true, y: true });
+    expect(startOptions(info, addon, { y: false })).toEqual({ a: true, x: true, y: false });
   });
 });

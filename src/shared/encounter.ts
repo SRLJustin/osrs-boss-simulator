@@ -65,6 +65,11 @@ export function extraValuesOff(info: EncounterInfo): EncounterOptions {
   return off;
 }
 
+/** A start request's options as the setup page shows them (add-on options included) at their defaults, then `options`. */
+export function startOptions(info: EncounterInfo, addon: SimAddon | null, options: EncounterOptions = {}): EncounterOptions {
+  return { ...Object.fromEntries(visibleOptions(info, addon).options.map((o) => [o.id, o.default])), ...options };
+}
+
 /** The options a fight runs with: with no add-on, every 'extra' option forced off whatever was saved. */
 export function fightOptions(info: EncounterInfo, options: EncounterOptions, addon: SimAddon | null): EncounterOptions {
   return addon ? options : { ...options, ...extraValuesOff(info) };

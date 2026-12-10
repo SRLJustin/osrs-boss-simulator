@@ -3,7 +3,7 @@
 // Flow: loading -> lobby -> encounter modal -> countdown -> fight -> summary -> restart / lobby.
 
 import {
-  DEFAULT_CACHE_ID, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, fightOptions, trackDevicePixels,
+  DEFAULT_CACHE_ID, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, fightOptions, startOptions, trackDevicePixels,
   type CollisionMap, type CombatEvent, type Encounter, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
   type AddonFight, type RenderOptions, type RunSummary, type Settings, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
 } from '../shared';
@@ -608,8 +608,7 @@ async function boot(): Promise<void> {
     start: (encounterId: string, preset = 0, options: EncounterOptions = {}) => {
       const enc = ENCOUNTERS.find((e) => e.info.id === encounterId);
       if (!enc) return Promise.resolve(false);
-      const defaults = Object.fromEntries(enc.info.options.map((o) => [o.id, o.default]));
-      return startFight({ encounterId, loadout: enc.info.presets[preset]!, options: { ...defaults, ...options } }).then(() => true);
+      return startFight({ encounterId, loadout: enc.info.presets[preset]!, options: startOptions(enc.info, addon, options) }).then(() => true);
     },
     snapshot: () => engine.snapshot(),
     renderer,

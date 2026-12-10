@@ -43,7 +43,7 @@ export const tektonEncounter: Encounter = {
     name: 'Tekton',
     subtitle: 'Chambers of Xeric - Solo',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Tekton',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid'],
     lobbyNpcId: LOBBY_NPC,
     showcase: { seqs: [ATTACK_SEQ.crush.normal, ATTACK_SEQ.slash.normal, ATTACK_SEQ.stab.normal] },
     options: [

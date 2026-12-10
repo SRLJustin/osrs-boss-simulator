@@ -4,8 +4,8 @@
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, MeleeType, NpcController, NpcState, Tile } from '../../shared';
 import {
   ANVIL, ANVIL_MSG, ANVIL_TILE, ATTACK_SEQ, BOOK_OFFSET, CRYSTAL_TILE, DEATH, FIRE_TILE, HEAL_DIVISOR, HIT_DELAY, LOC, MAGIC_SHARE,
-  MAX_HIT, MELEE_TYPES, MODES, NORTH, NPC, PLAYER_START, PRAYER_BLOCKS, RESTORE_TICKS, SEQ, SIZE, SMASH, SPARK, SPARKS_PER_VOLLEY, SPARK_SOURCES,
-  SPOT, STANCE, WAKE_DISTANCE, WALK_AFTER_WAKE, WAIT_TILE, form, tektonSpawn, type Mode,
+  MAX_HIT, MELEE_TYPES, MODES, NORTH, NPC, PLAYER_START, PRAYER_BLOCKS, RESTORE_TICKS, RETURN_STEP, SEQ, SIZE, SMASH, SPARK, SPARKS_PER_VOLLEY,
+  SPARK_SOURCES, SPECIAL, SPOT, STANCE, STOMP, WAKE_DELAY, WAKE_DISTANCE, WALK_AFTER_WAKE, WAIT_TILE, form, tektonSpawn, type Mode,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -52,8 +52,15 @@ export interface TektonState {
   riseTick: number | null;
   heals: number[];
   sparks: SparkLog[];
+  /** Ticks a stomp was queued on the player. */
+  stomps: number[];
+  /** The first dragon warhammer / elder maul special has been forced to hit. */
+  firstSpecUsed: boolean;
   deathTick: number | null;
 }
+
+/** A special's Defence rule, applied after its hit lands. */
+interface PendingDrain { readonly at: number; readonly kind: 'hammer' | 'godsword'; readonly before: number; readonly hit: boolean }
 
 export interface TektonInstance extends EncounterInstance { readonly state: TektonState }
 
@@ -83,8 +90,13 @@ export function createFight(ctx: EncounterContext): TektonInstance {
   ctx.setTarget(boss, PLAYER);
   const s: TektonState = {
     boss, phase: 'waiting', enraged: false, wakeTick: null, stanceTick: null, nextAttack: null, attacksLeft: 0, stances: 0, attacks: [],
-    leftTick: null, arrivedTick: null, hammerTick: null, riseTick: null, heals: [], sparks: [], deathTick: null,
+    leftTick: null, arrivedTick: null, hammerTick: null, riseTick: null, heals: [], sparks: [], stomps: [], firstSpecUsed: false, deathTick: null,
   };
+  /** The special armed on the attack modifyPlayerAttack saw this tick, read by onPlayerAttack. */
+  let armed: { tick: number; kind: 'hammer' | 'godsword' } | null = null;
+  const drains: PendingDrain[] = [];
+  /** Tick the wake seq is due once the player came in range. */
+  let wakeDue: number | null = null;
   const healAmount = Math.max(1, Math.floor(boss.maxHp / HEAL_DIVISOR));
   const maxHit = MAX_HIT[o.mode];
   /** Blasts to show on their landing tick. */
@@ -124,7 +136,7 @@ export function createFight(ctx: EncounterContext): TektonInstance {
     s.leftTick = c.now;
     s.nextAttack = null;
     arrived = null;
-    walkFrom = c.now + 1;
+    walkFrom = c.now + RETURN_STEP.min + c.world.rng.int(RETURN_STEP.max - RETURN_STEP.min);
     setForm(c, NPC.walking);
   }
 
@@ -155,14 +167,34 @@ export function createFight(ctx: EncounterContext): TektonInstance {
     if (s.phase === 'stance') s.nextAttack = c.now + STANCE.speed;
   }
 
-  /** One step of his SW tile toward the anvil tile, the diagonal first (the npc naive step). */
-  function stepToAnvil(c: EncounterContext): void {
-    const dx = Math.sign(ANVIL_TILE.x - boss.tile.x), dy = Math.sign(ANVIL_TILE.y - boss.tile.y);
+  /** The npc naive step: his SW tile one step toward a tile, the diagonal first; null when no step is open. */
+  function naiveStep(c: EncounterContext, to: Tile): [number, number] | null {
+    const dx = Math.sign(to.x - boss.tile.x), dy = Math.sign(to.y - boss.tile.y);
     const area = footprintOf(boss);
     const tries: [number, number][] = dx && dy ? [[dx, dy], [dx, 0], [0, dy]] : [[dx, dy]];
-    const step = tries.find(([x, y]) => (x || y) && c.world.collision.canStep(area, x, y));
-    const [sx, sy] = step ?? [dx, dy];
+    return tries.find(([x, y]) => (x || y) && c.world.collision.canStep(area, x, y)) ?? null;
+  }
+
+  function stepToAnvil(c: EncounterContext): void {
+    const step = naiveStep(c, ANVIL_TILE);
+    const [sx, sy] = step ?? [Math.sign(ANVIL_TILE.x - boss.tile.x), Math.sign(ANVIL_TILE.y - boss.tile.y)];
     c.moveNpc(boss, { x: boss.tile.x + sx, y: boss.tile.y + sy, plane: boss.tile.plane }, step ? 'walk' : 'teleport');
+  }
+
+  /**
+   * The chase: his SW tile steps toward the player's tile ([843] t943-945 and [3285] t14915, both solo: the first
+   * step diagonal). A step that would put the player under him falls back to the engine's step.
+   */
+  function stepToPlayer(c: EncounterContext, p: Tile): void {
+    const step = naiveStep(c, p);
+    if (step) {
+      const nx = boss.tile.x + step[0], ny = boss.tile.y + step[1];
+      if (!(p.x >= nx && p.x < nx + SIZE && p.y >= ny && p.y < ny + SIZE)) {
+        c.moveNpc(boss, { x: nx, y: ny, plane: boss.tile.plane }, 'walk');
+        return;
+      }
+    }
+    c.stepToward(boss, p);
   }
 
   function volley(c: EncounterContext): void {
@@ -190,6 +222,19 @@ export function createFight(ctx: EncounterContext): TektonInstance {
     }
   }
 
+  /** A player under his footprint while he walks takes a stomp. */
+  function stomp(n: NpcState, c: EncounterContext): void {
+    const p = c.world.player;
+    if (p.dead) return;
+    const inside = p.tile.x >= n.tile.x && p.tile.x < n.tile.x + SIZE && p.tile.y >= n.tile.y && p.tile.y < n.tile.y + SIZE;
+    if (!inside) return;
+    c.queueHit({
+      source: refOf(n), target: PLAYER, style: 'typeless', minHit: STOMP.minHit, maxHit: STOMP.maxHit,
+      prayerTick: c.now, applyTick: c.now, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Tekton stomp',
+    });
+    s.stomps.push(c.now);
+  }
+
   const controller: NpcController = {
     tick(n, c) {
       const now = c.now;
@@ -207,7 +252,8 @@ export function createFight(ctx: EncounterContext): TektonInstance {
       const p = c.world.player;
       switch (s.phase) {
         case 'waiting':
-          if (!p.dead && c.world.distance(footprintOf(n), { ...p.tile, size: 1 }) <= WAKE_DISTANCE) {
+          if (wakeDue === null && !p.dead && c.world.distance(footprintOf(n), { ...p.tile, size: 1 }) <= WAKE_DISTANCE) wakeDue = now + WAKE_DELAY;
+          if (wakeDue !== null && now >= wakeDue) {
             s.phase = 'waking';
             s.wakeTick = now;
             c.playSeq(refOf(n), SEQ.wake);
@@ -234,6 +280,7 @@ export function createFight(ctx: EncounterContext): TektonInstance {
         case 'return':
           if (now < walkFrom) return;
           if (arrived === null) {
+            stomp(n, c);
             if (!atAnvil(n)) stepToAnvil(c);
             if (atAnvil(n)) arrived = s.arrivedTick = now;
             return;
@@ -268,11 +315,23 @@ export function createFight(ctx: EncounterContext): TektonInstance {
       if (p.dead) return;
       const touching = () => c.world.inMeleeRange(footprintOf(n), { ...p.tile, size: 1 });
       if (touching()) return enterStance(c);
-      c.stepToward(n, p.tile);
+      stomp(n, c);
+      stepToPlayer(c, p.tile);
       if (touching()) enterStance(c);
     },
     onHit(n, _damage, _before, c) {
       if (n.hp > 0 && s.phase === 'stance' && s.attacks.at(-1)?.tick !== c.now) c.playSeq(refOf(n), s.enraged ? SEQ.defendEnraged : SEQ.defend);
+    },
+    modifyPlayerAttack(_n, a, c) {
+      armed = null;
+      if (!a.special || a.weapon === undefined) return null;
+      if (SPECIAL.godswords.includes(a.weapon)) armed = { tick: c.now, kind: 'godsword' };
+      if (!SPECIAL.hammers.includes(a.weapon)) return null;
+      armed = { tick: c.now, kind: 'hammer' };
+      // Anvil hits do nothing, so the guarantee waits for a special that can land.
+      if (s.firstSpecUsed || s.phase === 'anvil' || s.phase === 'rising') return null;
+      s.firstSpecUsed = true;
+      return { alwaysHit: true };
     },
     modifyIncoming(_n, hit, c) {
       if (hit.source.kind !== 'player') return hit.damage;
@@ -295,10 +354,27 @@ export function createFight(ctx: EncounterContext): TektonInstance {
   return {
     state: s,
     controller: (n) => (n.index === boss.index ? controller : undefined),
+    onPlayerAttack(target, _c, _spell, launch) {
+      const a = armed;
+      armed = null;
+      if (!a || !launch || target.index !== boss.index || s.phase === 'anvil' || s.phase === 'rising') return;
+      drains.push({ at: launch.applyTick, kind: a.kind, before: boss.defence, hit: launch.accuracy === 'hit' && launch.damage > 0 });
+    },
+    afterPlayer(c) {
+      // After the special's own drain has landed: a missed hammer still takes 5%, the godsword at least 10 levels.
+      for (let i = drains.length - 1; i >= 0; i--) {
+        const d = drains[i]!;
+        if (d.at > c.now) continue;
+        drains.splice(i, 1);
+        if (boss.dead) continue;
+        if (d.kind === 'hammer' && !d.hit) c.setNpcDefence(boss, boss.defence - Math.floor(boss.defence * SPECIAL.missDrain));
+        if (d.kind === 'godsword') c.setNpcDefence(boss, Math.min(boss.defence, Math.max(0, d.before - SPECIAL.godswordMinDrain)));
+      }
+    },
     onTickStart(c) {
       // Stats restore one level per 15 ticks (drained Defence climbs back).
       if (!boss.dead && c.now > 0 && c.now % RESTORE_TICKS === 0 && boss.defence < boss.spawn.combat.defence) {
-        Object.assign(boss, { defence: boss.defence + 1 });
+        c.setNpcDefence(boss, boss.defence + 1);
       }
       for (let i = blasts.length - 1; i >= 0; i--) {
         const b = blasts[i]!;

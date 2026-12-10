@@ -10,8 +10,9 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
   ANVIL, ANVIL_TILE, ATTACK_SEQ, CRYSTAL_TILE, DEATH, FIRE_TILE, HIT_DELAY, LOC, MAX_HIT, NPC, PLANE, PLAYER_START, PRAYER_BLOCKS, SEQ, SPARK, SPARK_SOURCES,
-  STANCE, WAIT_TILE, WALK_AFTER_WAKE,
+  RETURN_STEP, SPARKS_PER_VOLLEY, SPECIAL, STANCE, STOMP, WAIT_TILE, WAKE_DELAY, WAKE_DISTANCE, WALK_AFTER_WAKE,
 } from './data';
+import { RECORDED_843 } from './recorded';
 import { createFight, inStruckArea, sideOf, type TektonInstance } from './fight';
 import { tektonEncounter } from '.';
 
@@ -65,8 +66,8 @@ function room() {
 
 const PLAYER = { kind: 'player', pid: 0 } as const;
 const T = (x: number, y: number): Tile => ({ x, y, plane: PLANE });
-/** South of his waiting footprint, close enough to wake him: he walks down to touch it. */
-const NEAR = T(3343, 5293);
+/** South of his waiting footprint, 4 tiles off (843's tile), close enough to wake him: he walks down to touch it. */
+const NEAR = T(3343, 5294);
 
 interface Emitted { npcs: Set<number>; seqs: Set<number>; spots: Set<number>; sounds: Set<number>; locs: Set<number> }
 
@@ -99,6 +100,7 @@ function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loa
     tick: (n, c) => k.tick(n, spy(c)),
     onHit: (n, d, b, c, src) => k.onHit?.(n, d, b, spy(c), src),
     modifyIncoming: (n, h, c) => k.modifyIncoming?.(n, h, spy(c)) ?? h.damage,
+    modifyPlayerAttack: (n, a, c) => k.modifyPlayerAttack?.(n, a, spy(c)) ?? null,
     onDeath: (n, c) => k.onDeath?.(n, spy(c)),
   });
   const enc: Encounter = {
@@ -164,9 +166,17 @@ describe('Tekton: spawn (data.ts)', () => {
     const r = start();
     runN(r, 20);
     expect(r.s().phase).toBe('waiting');
+    // 5 tiles off does not wake him.
+    r.ctx().placePlayer(T(3343, 5293));
+    runN(r, 10);
+    expect(r.s().phase).toBe('waiting');
     r.ctx().placePlayer(NEAR);
+    const placed = r.engine.world.tick;
     until(r, () => r.s().wakeTick !== null);
     const w = r.s().wakeTick!;
+    // Recorded: wake seq 2 ticks after the first tick the player stood 4 off (843, 3285); the sim reads it on placed + 1.
+    expect(WAKE_DISTANCE).toBe(4);
+    expect(w).toBe(placed + 1 + WAKE_DELAY);
     until(r, () => r.s().phase === 'chase');
     expect(r.engine.world.tick).toBe(w + WALK_AFTER_WAKE);
     expect(r.s().boss!.spawn.npcId).toBe(NPC.walking);
@@ -236,6 +246,46 @@ describe('Tekton: stance and attacks (recorded)', () => {
     expect(hitsOnPlayer(rs, 'Tekton')).toEqual([]);
   });
 
+  it('the walk back starts 1 or 2 ticks after the last swing', () => {
+    expect(RETURN_STEP).toEqual({ min: 1, max: 2 });
+    const seen = new Set<number>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const r = engaged({}, seed);
+      until(r, () => r.s().phase === 'return');
+      const at = { ...r.s().boss!.tile };
+      for (let i = 0; i < 3; i++) {
+        runN(r, 1);
+        const b = r.s().boss!.tile;
+        if (b.x !== at.x || b.y !== at.y) { seen.add(r.engine.world.tick - r.s().leftTick!); break; }
+      }
+    }
+    expect([...seen].sort()).toEqual([1, 2]);
+  });
+
+  it('a player under him while he walks takes a stomp of 1-3 each tick', () => {
+    const r = engaged();
+    until(r, () => r.s().phase === 'return');
+    // Far from the anvil, so he walks for several ticks.
+    r.ctx().moveNpc(r.s().boss!, T(3341, 5288), 'teleport');
+    runN(r, RETURN_STEP.max);
+    const out: TickReport[] = [];
+    for (let i = 0; i < 3 && r.s().phase === 'return'; i++) {
+      const b = r.s().boss!.tile;
+      r.ctx().placePlayer(T(b.x + 1, b.y + 1));
+      out.push(...runN(r, 1));
+    }
+    const hits = hitsOnPlayer(out, 'Tekton stomp');
+    expect(hits.length).toBe(out.length);
+    for (const h of hits) {
+      expect(h.damage).toBeGreaterThanOrEqual(STOMP.minHit);
+      expect(h.damage).toBeLessThanOrEqual(STOMP.maxHit);
+    }
+    // Beside him, not under: no stomp.
+    const r2 = engaged();
+    until(r2, () => r2.s().phase === 'return');
+    expect(hitsOnPlayer(runN(r2, 4), 'Tekton stomp')).toEqual([]);
+  });
+
   it('with nobody in reach when he scans, he leaves for the anvil without a swing', () => {
     const r = engaged();
     r.ctx().placePlayer(T(3337, 5288));
@@ -289,7 +339,8 @@ describe('Tekton: the anvil (recorded)', () => {
       expect((t - s.wakeTick!) % SPARK.clock).toBe(0);
       expect(t).toBeGreaterThanOrEqual(s.hammerTick!);
       expect(t).toBeLessThanOrEqual(s.riseTick! + 1);
-      expect(s.sparks.filter((x) => x.tick === t).map((x) => x.source)).toEqual(SPARK_SOURCES.slice(0, 2));
+      expect(s.sparks.filter((x) => x.tick === t).map((x) => x.source)).toEqual(SPARK_SOURCES.slice(0, SPARKS_PER_VOLLEY));
+      expect(SPARKS_PER_VOLLEY).toBe(2);
     }
     for (const x of s.sparks) expect(x.lands - x.tick).toBeGreaterThanOrEqual(3);
     for (const x of s.sparks) expect(x.lands - x.tick).toBeLessThanOrEqual(5);
@@ -298,13 +349,13 @@ describe('Tekton: the anvil (recorded)', () => {
   it('a spark hits 10-20 within one tile of its blast and misses a player who moved two tiles', () => {
     const r = engaged({}, 2);
     until(r, () => r.s().sparks.length > 0, 300);
-    const volley = r.s().sparks.slice(0, 2);
+    const volley = r.s().sparks.slice(0, SPARKS_PER_VOLLEY);
     const rs = until(r, () => r.engine.world.tick >= Math.max(...volley.map((x) => x.lands)));
     const hits = hitsOnPlayer(rs, 'Tekton spark');
-    expect(hits.length).toBe(2);
+    expect(hits.length).toBe(SPARKS_PER_VOLLEY);
     for (const h of hits) expect(h.damage).toBeGreaterThanOrEqual(SPARK.minHit);
     for (const h of hits) expect(h.damage).toBeLessThanOrEqual(SPARK.maxHit);
-    until(r, () => r.s().sparks.length > 2 && r.s().sparks.at(-1)!.tick === r.engine.world.tick, 20);
+    until(r, () => r.s().sparks.length > SPARKS_PER_VOLLEY && r.s().sparks.at(-1)!.tick === r.engine.world.tick, 20);
     const next = r.s().sparks.at(-1)!;
     r.ctx().placePlayer(T(next.target.x + 2, next.target.y));
     const rs2 = until(r, () => r.engine.world.tick >= next.lands);
@@ -335,6 +386,88 @@ describe('Tekton: damage taken', () => {
     Object.assign(b, { defence: 150 });
     runN(r, 30);
     expect(b.defence).toBe(152);
+  });
+
+  it('the first dragon warhammer / elder maul special always hits, later ones roll; a missed one still drains 5%', () => {
+    const r = engaged();
+    const b = r.s().boss!;
+    const k = r.inst().controller(b)!;
+    const spec = (weapon: number, special = true) => k.modifyPlayerAttack!(b, { style: 'melee', meleeType: 'crush', weapon, category: 'blunt', special }, r.ctx());
+    expect(SPECIAL.hammers).toEqual([13576, 26710, 21003, 27100]);
+    expect(spec(13576, false)).toBeNull();
+    expect(spec(4151)).toBeNull();
+    expect(spec(21003)).toEqual({ alwaysHit: true });
+    expect(r.s().firstSpecUsed).toBe(true);
+    expect(spec(13576)).toBeNull();
+    // That second special missed: 5% of 205 (10) off after it lands.
+    const now = r.engine.world.tick;
+    r.inst().onPlayerAttack!(b, r.ctx(), undefined, { style: 'melee', maxHit: 60, damage: 0, accuracy: 'miss', applyTick: now });
+    r.inst().afterPlayer!(r.ctx());
+    expect(b.defence).toBe(195);
+    // A hit leaves the drain to the weapon (the engine's 30%).
+    spec(13576);
+    r.inst().onPlayerAttack!(b, r.ctx(), undefined, { style: 'melee', maxHit: 60, damage: 30, accuracy: 'hit', applyTick: now });
+    r.inst().afterPlayer!(r.ctx());
+    expect(b.defence).toBe(195);
+  });
+
+  it('the Bandos godsword special drains at least 10 Defence, hit or miss', () => {
+    const r = engaged();
+    const b = r.s().boss!;
+    const k = r.inst().controller(b)!;
+    const now = r.engine.world.tick;
+    const gs = (damage: number) => {
+      expect(k.modifyPlayerAttack!(b, { style: 'melee', meleeType: 'slash', weapon: 11804, category: '2h', special: true }, r.ctx())).toBeNull();
+      r.inst().onPlayerAttack!(b, r.ctx(), undefined, { style: 'melee', maxHit: 70, damage, accuracy: damage > 0 ? 'hit' : 'miss', applyTick: now });
+      r.inst().afterPlayer!(r.ctx());
+    };
+    gs(0);
+    expect(b.defence).toBe(195);
+    gs(4);
+    expect(b.defence).toBe(185);
+    // A bigger hit's own drain (by damage, done by the engine) is kept.
+    r.ctx().setNpcDefence(b, 150);
+    k.modifyPlayerAttack!(b, { style: 'melee', meleeType: 'slash', weapon: 11804, category: '2h', special: true }, r.ctx());
+    r.inst().onPlayerAttack!(b, r.ctx(), undefined, { style: 'melee', maxHit: 70, damage: 35, accuracy: 'hit', applyTick: now });
+    r.ctx().setNpcDefence(b, 115);
+    r.inst().afterPlayer!(r.ctx());
+    expect(b.defence).toBe(115);
+  });
+});
+
+describe('Tekton: the recorded solo kill (843)', () => {
+  it('wakes, walks, stands, swings and dies on the recorded ticks with the recorded tiles and damage', () => {
+    const rec = RECORDED_843;
+    const r = start({}, 1);
+    const off = rec.firstTick - 1;
+    const inst = r.inst();
+    const own = inst.onTickStart?.bind(inst);
+    // Recorded damage on him, landed inside the tick it shows on.
+    Object.assign(inst, {
+      onTickStart: (c: EncounterContext) => {
+        own?.(c);
+        const d = rec.damage[c.now + off];
+        if (d !== undefined && !r.s().boss!.dead) c.damageNpc(r.s().boss!, d, PLAYER);
+      },
+    });
+    const got: { tick: number; tile: Tile; npc: number }[] = [];
+    for (let t = rec.firstTick; t <= rec.lastTick; t++) {
+      const p = rec.player[t - 1];
+      if (p) r.ctx().placePlayer(T(p[0], p[1]));
+      r.engine.runTick([]);
+      const b = r.engine.world.npcs.find((n) => n.index === r.s().boss!.index);
+      if (b) got.push({ tick: t, tile: { ...b.tile }, npc: b.spawn.npcId });
+    }
+    const s = r.s();
+    expect(s.wakeTick! + off).toBe(rec.wake);
+    for (const [t, x, y, npc] of rec.boss) {
+      const g = got.find((e) => e.tick === t)!;
+      expect([t, g.tile.x, g.tile.y, g.npc]).toEqual([t, x, y, npc]);
+    }
+    expect(s.stanceTick! + off).toBe(rec.stance);
+    expect(s.attacks.map((a) => a.tick + off)).toEqual(rec.attacks);
+    expect(s.deathTick! + off).toBe(rec.death);
+    expect(r.engine.world.npcs.length).toBe(0);
   });
 });
 
@@ -400,6 +533,7 @@ describe('Tekton: manifest', () => {
     for (const id of r.emitted.locs) expect(a.locs).toContain(id);
     expect(a.npcs).toContain(tektonEncounter.info.lobbyNpcId);
     expect(a.regions).toEqual([13394]);
+    expect(tektonEncounter.info.tags).not.toContain('Unfinished');
     for (const s of tektonEncounter.info.showcase!.seqs) expect([7482, 7483, 7484]).toContain(s);
   });
 });

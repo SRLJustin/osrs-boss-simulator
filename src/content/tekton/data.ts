@@ -1,7 +1,12 @@
 // Tekton (Chambers of Xeric): every id, tile and timing the fight uses, with its source (docs/bosses/tekton.md).
 // Recordings: [843] replays/community/bosses/cox/OSRS-CoX-843-rev234-GridMaster.bin (solo, normal, room rotation 0),
 // [820] replays/community/bosses/cox/OSRS-CoX-820-rev234-GridMaster.bin (team of 4, normal, rotation 2), [CM1] /
-// [CM2] replays/bosses/cox/OSRS-COX-CM.bin / OSRS-COX-CM2.bin (official trio, Challenge Mode, rotation 3). Ticks are transcript ticks; "n/N" = held on n of N recorded cases. [W] = wiki Tekton oldid 15395603,
+// [CM2] replays/bosses/cox/OSRS-COX-CM.bin / OSRS-COX-CM2.bin (official trio, Challenge Mode, rotation 3), [3285] /
+// [3389] replays/community/bosses/OSRS-Yama-3285-rev234-GridMaster.bin / -3389-rev235- (solo, killed before the anvil),
+// [LG] eight team raids replays/community/agility/Other/OSRS-Agility-Other-{20241215T1033,20241216T0730,20241218T0559,
+// 20241218T1438,20241218T1552,20241219T1557,20241222T1454}-rev227*.bin and -20260209T1842-rev236.bin (mostly Leagues;
+// 36 anvil visits with their heals in view).
+// Ticks are transcript ticks; "n/N" = held on n of N recorded cases. [W] = wiki Tekton oldid 15395603,
 // [WS] = wiki Chambers_of_Xeric/Strategies (Tekton section), [CACHE] = cache dumps (current DEFAULT_CACHE_ID).
 
 import type { MeleeType, NpcCombat, NpcSpawn, Tile } from '../../shared';
@@ -88,11 +93,15 @@ export const ANVIL_TILE = t(3341, 5297);
 export const NORTH = 1024;
 
 /**
- * He wakes when the player comes within this edge distance [843 t941: player at 4 tiles woke him, at 6 not].
- * UNVERIFIED between 4 and 5. The wake seq plays, the walk starts WALK_AFTER_WAKE later (843, CM1, CM2: 3/3; the
- * 820 team's walk came 18 ticks after).
+ * He wakes when the player comes within this edge distance of his footprint: in both solo wakes the player stood 6
+ * off (not woken: 3285 t14907-14910 for four ticks) and then 4 off, and the wake seq came 2 ticks after the first
+ * tick at 4 ([843] t939 -> t941, [3285] t14911 -> t14913). The sim's controller reads the player's tile a tick late
+ * (npcs act first), so WAKE_DELAY is 1. The walk starts WALK_AFTER_WAKE after the wake seq (843, 3285, CM1, CM2:
+ * 4/4; the 820 team's walk came 18 ticks after). [3285] = replays/community/bosses/OSRS-Yama-3285-rev234-GridMaster.bin
+ * (solo, room A at rotation 2, t14902-14943).
  */
-export const WAKE_DISTANCE = 5;
+export const WAKE_DISTANCE = 4;
+export const WAKE_DELAY = 1;
 export const WALK_AFTER_WAKE = 2;
 
 /**
@@ -103,9 +112,31 @@ export const WALK_AFTER_WAKE = 2;
  * - one attack every 3 ticks (W "3 ticks"; every recorded gap);
  * - the first stance lasts 9 attacks (3/3); a stance after the anvil is 6 enraged attacks, the form turning back on
  *   the 6th attack tick (7/7), then 10 normal ones (5/5); the last attack tick is also the tick he turns to walk.
- * - the walk back starts 1 tick after that (CM1 CM2: 2/2; 820: 2 ticks, 6/6). UNVERIFIED which.
+ * - the walk back starts 1 or 2 ticks after that: 1 on 24, 2 on 20 of 44 recorded ([820] 2 x6, [CM1] [CM2] 1, [3389]
+ *   2, [LG] 1 x22, 2 x13), with no link to the mode or the room's 4-tick clock; drawn evenly.
  */
 export const STANCE = { firstAttack: 3, firstAttackEnraged: 2, speed: 3, firstStance: 9, enraged: 6, afterEnrage: 10 } as const;
+export const RETURN_STEP = { min: 1, max: 2 } as const;
+
+/**
+ * Stomp: a player under his footprint while he walks takes a small typeless hit each tick [WS "rapid stomp damage"].
+ * [820] t2634-2635 the recorder stood under him as he walked and took 2 on t2635 and 1 on t2636: the hit comes the
+ * tick after (the sim reads that tile a tick late, so it lands at once). UNVERIFIED: the 1..3 range (two splats).
+ */
+export const STOMP = { minHit: 1, maxHit: 3 } as const;
+
+/**
+ * Defence-draining specials [W Mechanics, Strategies]: the first dragon warhammer or elder maul special always hits;
+ * one that misses still drains 5% of his current Defence; the Bandos godsword special drains at least 10 levels, hit
+ * or miss. Item ids [CACHE]: dragon warhammer 13576 (ornament 26710), elder maul 21003 (ornament 27100), Bandos
+ * godsword 11804 (ornament 20370).
+ */
+export const SPECIAL = {
+  hammers: [13576, 26710, 21003, 27100] as readonly number[],
+  godswords: [11804, 20370] as readonly number[],
+  missDrain: 0.05,
+  godswordMinDrain: 10,
+} as const;
 
 /**
  * Hit delay from the attack seq: stab and crush 1 tick, slash 2 (820 CM1 CM2: crush 21/21, stab 12/13, slash 20/21 of
@@ -121,9 +152,10 @@ export const PRAYER_BLOCKS = false;
 
 /**
  * The anvil (820: 6 visits, CM1 1, CM2 1): he steps onto ANVIL_TILE on tick R, is snapped there on R+1 and starts
- * hammering on A = R+2 (8/8). Heals every 3 ticks from A+3, 3 to 6 of them (6, 6, 5, 3, 4, 4, 4, 3); he rises
- * (SEQ.rise) 3 ticks after the last heal (8/8) and walks enraged 2 ticks after that (8/8). UNVERIFIED: the heal
- * count is drawn uniformly from 3..6; [WS] "up to five sets of sparks".
+ * hammering on A = R+2 (8/8). Heals every 3 ticks from A+3, 3 to 6 of them; he rises (SEQ.rise) 3 ticks after the
+ * last heal (44/44 visits with [LG]) and walks enraged 2 ticks after that (8/8). The count is random: 3 x11, 4 x8,
+ * 5 x12, 6 x13 of 44 visits, with no link to his hp on arrival ([820] 6 heals at 568 missing, 6 at 1651, 5 at 3029,
+ * 3 at 4343, 4 at 5731, 4 at 7456 of 7650) or to the visit number (CM first visits 4 and 3); drawn uniformly.
  */
 export const ANVIL = { snapAfter: 1, hammerAfter: 2, healEvery: 3, minHeals: 3, maxHeals: 6, walkAfterRise: 2 } as const;
 /** Each heal is 1/90 of his max hp: 10 on the CM trio's 900 (7/7), 85 in [820] (28/28). Solo: 3 (normal), 5 (CM). */
@@ -134,9 +166,10 @@ export const RESTORE_TICKS = 15;
 /**
  * Sparks (wiki: sparks fly from the lava; [WS] "two sparks for each player", 3x3, 10-20 damage). Recorded: a volley
  * every 4 ticks on the room's 4-tick clock (in phase with his wake tick, 3/3 files) on every clock tick from the
- * hammer tick A through his rise + 1 (8/8 visits). One spark per lava source per volley in teams; in the CM trio
- * sources 1 and 2 always share a target (9/9 volleys), so a lone player takes those two. UNVERIFIED: whether the
- * other two sources fire at a lone player (the sim fires only two).
+ * hammer tick A through his rise + 1 (34/34 visits). Two sparks per player in the room, at most four a volley, one per
+ * lava source in order: teams of 3+ get four ([820] 29/29, [CM1] 5/5, [CM2] 4/4, the trio's first target taking two,
+ * sources 1 and 2), and a lone player two - [LG] 20241218T1438 t1423-1511, the recorder out of the room: seven volleys
+ * of two sparks at the one raider left, both at his tile (one more with one spark in view).
  */
 export const SPARK = {
   clock: 4,
@@ -151,9 +184,12 @@ export const SPARK = {
 } as const;
 export const SPOT = { spark: 660, blast: 659 } as const;
 /**
- * Lava sources, server order. UNVERIFIED tiles: room A's four ([820] (3271,5291) (3284,5285) (3290,5300)
- * (3276,5306), the same every volley) moved by the anvil offset (+62, 0), the second 2 tiles east off the corridor
- * floor into the lava.
+ * Lava sources in launch order. Room A's four ([820] (3271,5291) (3284,5285) (3290,5300) (3276,5306), the same in
+ * every volley, all lava tiles: overlay 152 in the cache) placed in room C by the anvil offset (+62, 0) - room C's
+ * floor round the anvil is room A's moved by 62 [CACHE overlays of regions 13138 / 13394 plane 1]. The second sits by
+ * the south corridor, which is 2 tiles further east in room C (x 3343 vs 3279 + 62), so it moves with the corridor
+ * (+64): the other three land on lava at +62, it would land on the corridor floor. UNVERIFIED in room C itself (no
+ * recording there reaches the anvil); the tiles only set where the sparks fly from.
  */
 export const SPARK_SOURCES: readonly Tile[] = [t(3333, 5291), t(3348, 5285), t(3352, 5300), t(3338, 5306)];
 export const SPARKS_PER_VOLLEY = 2;

@@ -36,26 +36,39 @@ tile (2269,4062) [REC npc add, every kill]; the cache floor blocks those 49 tile
 - Every 5 ticks one attack. After six standard attacks (melee, ranged, magic, the three breaths, the bomb all count)
   the seventh turn is a special; the two alternate (t5093-5118 then the icy breath t5123; t5139-5164 then acid
   t5169). The first special is random [WIKI]: the sim flips a coin.
-- Standard mix [REC, 1,092 non-melee standard attacks in the 45 kills]: ranged 276, magic 294, dragonfire 162,
-  venomous 126, corrupting 90, bomb 144. Melee only when the player is beside her (diagonals too) [WIKI]; its share
-  of her turns there is UNVERIFIED (16%; 94 melee of 1,186 standard turns overall).
-- Shots leave her head: two tiles from her middle toward the player, rounded (1,043 of 1,181 shots, breaths and bombs
-  [REC]). Flight 30 -> `70 + 5 * tiles` cycles, 142 -> 124 high, slope 14; the splat comes `floor(end / 30)` ticks
-  after the attack (2 ticks at 80 and 85, 3 at 90 [REC t5098, 5108, 5113]). Melee splats on the swing tick (t5103).
+- Standard mix [REC, 2,957 non-melee standard attacks over the seven recordings: this one, `replays/bosses/OSRS-Vorkath.bin`,
+  `replays/community/bosses/OSRS-Vorkath-{543,1851,1857,1858}-rev227-LeaguesV.bin` and
+  `OSRS-Vorkath-787-rev234-GridMaster.bin`]: ranged 822, magic 723, dragonfire 437, venomous 343, corrupting 254,
+  bomb 378 - not an even pick, and no rule by the player's prayer or distance shows in them. Melee when the player
+  is beside her: 145 of 926 turns with the player on a side tile [REC]. The wiki says diagonals too; the recordings
+  hold 3 turns from a diagonal tile, none melee, too few to settle it (the sim follows the wiki).
+- Shots leave her head: a tile two from her middle toward the player. Flight 30 -> `60 + 5 * d` cycles, d = the
+  Chebyshev distance of the player from her middle tile (2,020 of 2,020 shots and breaths [REC]; counting from the
+  head misses the diagonals, where the head is a corner of the ring), 142 -> 124 high, slope 14; the splat comes
+  `floor(end / 30)` ticks after the attack (2 ticks at 80 and 85, 3 at 90 [REC t5098, 5108, 5113]). The impact spot
+  and the land sound go out with the cast, delayed to the end cycle (height 124; the freeze spot 369 height 0).
+  Melee splats on the swing tick (t5103).
+- Protect prayers are read on her attack tick after that tick's clicks, not as the shot lands [REC: 2 of 2 shots
+  with the prayer raised in flight hit (12, 25), 7 of 7 breaths with Protect from Magic dropped in flight were still
+  resisted, 7 of 7 with it raised in flight were not].
 
 ## 4. Damage
 
 1. Max hits [WIKI]: magic 30, ranged 32, melee 32. Recorded ranged splats reach 28, none above. Protect from
    Missiles / Magic / Melee blocks the matching style fully.
-2. The bomb [WIKI]: 80-120 on the tile it was aimed at, half beside it. Recorded direct splats are 27, 46, 51, 51,
-   57, 69, 75, none near 80, so the sim rolls 0-120 (lower bound UNVERIFIED). It is aimed at the tile the player
-   stands on one tick after she rears up and lands 4 ticks later (seq t, projectile t+1, splat t+5 [REC, 14 bombs]).
+2. The bomb [WIKI]: 80-120 on the tile it was aimed at, half beside it (diagonals too). Recorded direct splats run
+   1-95 (14), beside 41-57 (8), so the sim rolls 0-120 (lower bound UNVERIFIED). It is aimed at the tile the player
+   stands on one tick after she rears up and lands 4 ticks later (seq t, projectile t+1 in 376 of 376, splat, map
+   anim 1466 and area sound 163 at t+5 [REC]); her next attack is 5 ticks after the seq (270 of 270).
 3. Breaths are magic hits: cap 80 open, 30 with Protect from Magic, 20 with a dragonfire shield (anti-dragon shield,
    dragonfire shield, dragonfire ward, ancient wyvern shield; id 33186 UNVERIFIED), less 20 for a super antifire and
    10 for a plain one [WIKI: with a shield and antifire, or super antifire and the prayer, the cap is 10; a super
-   antifire and a shield, 0]. The venomous and corrupting breaths hit 5 softer (UNVERIFIED, the wiki gives no
-   figure). No accuracy roll (UNVERIFIED; a roll that cut the cap to 50 on a miss is not in the wiki). The corrupting
-   breath switches every prayer off as it lands, protected or not [WIKI].
+   antifire and a shield, 0]. The venomous and corrupting breaths hit 5 softer [REC: with Protect from Magic and a
+   super antifire the fiery breath reaches 9 in 333 hits, the venomous 5 in 276, the corrupting 5 in 201]. With
+   neither prayer nor shield the game rolls accuracy: "You manage to resist some of the dragon's ... breath!" (3
+   recorded, splats 0 and 17 under a super antifire) or "You're horribly burnt by ..." (23, up to 44); the resisted
+   cap is not modelled - the sim always uses the burnt one. The corrupting breath switches every prayer off as it
+   lands, protected or not [WIKI], with "Your prayers have been disabled!" when one was on [REC t5100].
 4. Not modelled: venom (the venomous breath only hits), antifire running out, drinking antifire / antivenom. The
    Antifire setup option stands in for the potion (`None` / `Antifire` / `Super antifire`, default super).
 
@@ -76,12 +89,18 @@ tile (2269,4062) [REC npc add, every kill]; the cache floor blocks those 49 tile
 - Icy breath (seq 7952, projectile 395) at T; the player is frozen when it lands (T+2, "You have been frozen!"),
   she throws the spawn then (seq 7960, projectile 1484, 32 -> 120 cycles) and it appears 4 ticks later at
   exactly 8 tiles from the player (94 of 94 spawns). She takes no damage from the breath until the spawn is gone [WIKI].
-- It walks one tile a tick (first step the tick after it appears), and may walk through her (UNVERIFIED, no recorded spawn crossed her footprint); beside the player (Chebyshev 1) it
-  explodes a tick later for `floor(hp * 60 / 38)` [WIKI: up to 60 by hitpoints left]. A spawn that never arrives
-  explodes after 60 ticks (UNVERIFIED).
+- It walks one tile a tick (first step the tick after it appears, 196 of 196), and may walk through her (UNVERIFIED,
+  no recorded spawn crossed her footprint). It explodes on the tick it steps beside the player (Chebyshev 1), with
+  that step: seq 7890, map anim 1460 (height 30, delay 22), synths 232 and 208 (delay 22), "The spawn violently
+  explodes, unfreezing you as it does so." and the unfreeze on that tick; the hit, `floor(hp * 60 / 38)` [WIKI: up
+  to 60 by hitpoints left], lands a tick later, when it is removed and she attacks again [REC 8 of 8; her attack 7
+  of 8]. A spawn that never arrives explodes after 60 ticks (UNVERIFIED). Its landing sound is area sound 232 on
+  its tile (196 of 196).
 - Killing it: death seq and "You become unfrozen as you kill the spawn." 3 ticks after the killing hit, the npc is
-  removed 5 ticks after it (87 of 87 death seqs, removal 2 ticks after the seq); she attacks the tick after the
-  unfreeze (62 of 87; the rest 2, 3 or 5 ticks) and is hurtable again then. The wiki's "until the spawn is gone"
+  removed 5 ticks after it (all seven recordings: the death seq 3 ticks after the last damage splat on the spawn in
+  107 of 185, 2 in 78 - which hit kills is not in the transcript; removal 2 ticks after the seq in 188 of 188, the
+  message and area sound 230 on the seq tick); she attacks the tick after the unfreeze (150 of 187; the rest 2-7
+  ticks) and is hurtable again then. The wiki's "until the spawn is gone"
   differs by those 1-2 ticks (UNVERIFIED which the game uses).
 - Crumble Undead always hits the spawn and kills it [WIKI]. The freeze lasts until then, capped at 100 ticks
   (UNVERIFIED).
@@ -90,7 +109,7 @@ tile (2269,4062) [REC npc add, every kill]; the cache floor blocks those 49 tile
 
 Death seq 7949; she is removed 6 ticks later and the fight is won then. Sounds are the recording's (`synth_sound`
 ids with their delays, `sound_area` for pools, rapid-fire impacts, the bomb and the spawn); each id is in the
-asset list. The explosion's spotanim (1460) and sounds (232 / 208) are UNVERIFIED: three explosions in the recording.
+asset list.
 
 ## 8. Setups and engine gaps
 

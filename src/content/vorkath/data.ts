@@ -27,7 +27,7 @@ export const SPOT = {
   rangedShot: 1477, rangedImpact: 1478, magicShot: 1479, magicImpact: 1480,
   dragonfire: 393, dragonfireImpact: 1466, venomBreath: 1470, venomImpact: 1472, prayerBreath: 1471, prayerImpact: 1473,
   ice: 395, frozen: 369, fireball: 1481, acid: 1483, rapid: 1482, rapidImpact: 131, spawnThrown: 1484,
-  /** The spawn's explosion (UNVERIFIED: not found on a recorded kill; a water surge impact on its tile). */
+  /** The spawn's explosion: map anim on its tile, height 30, delay 22 (R 8 of 8 explosions). */
   spawnExplosion: 1460,
 } as const;
 
@@ -51,7 +51,9 @@ export const AREA_SOUND = {
 export const MESSAGES = {
   frozen: '<col=ff3045>You have been frozen!</col>',
   unfrozen: '<col=229628>You become unfrozen as you kill the spawn.</col>',
-  exploded: 'The spawn violently explodes, unfreezing you as it does so.',
+  exploded: '<col=ff3045>The spawn violently explodes, unfreezing you as it does so.</col>',
+  /** R: on the corrupting breath's landing tick when a prayer was on. */
+  disabled: '<col=ff3045>Your prayers have been disabled!</col>',
 } as const;
 
 // ---- stats (W infobox "Post-quest"; C npc def levels 560 / 214 / 308 / 750 / 308 / 150) ----
@@ -97,7 +99,10 @@ export const BREATH_MAX = { open: 80, prayer: 30, shield: 20 } as const;
 export const ANTIFIRE_OPTION = 'antifire';
 export const ANTIFIRE_CHOICES = ['Super antifire', 'Antifire', 'None'] as const;
 export const ANTIFIRE_CUT: Readonly<Record<string, number>> = { 'Super antifire': 20, Antifire: 10, None: 0 };
-/** The venomous and prayer-disabling breaths hit 5 softer than the plain one (UNVERIFIED: the wiki gives no figure). */
+/**
+ * The venomous and prayer-disabling breaths hit 5 softer than the plain one (R: under Protect from Magic and a super
+ * antifire the fiery breath reaches 9 in 333 hits, the venomous 5 in 276 and the corrupting 5 in 201).
+ */
 export const BREATH_PENALTY = 5;
 
 // ---- timings (R = the 45-kill recording unless noted) ----
@@ -113,8 +118,14 @@ export const PHASE_RECHECK = 2;
 
 /** Shot flight (R map_projanim_v2 ranged/magic/breath: start 30, 142 -> 124 high, slope 14, progress 128). */
 export const SHOT = { start: 30, startHeight: 142, endHeight: 124, slope: 14, progress: 128 } as const;
-/** End cycle of a shot: 70 + 5 a tile from her head (R ends 80 / 85 / 90 / 95 / 100 / 105 at 2 .. 7 tiles). */
-export const shotEnd = (tiles: number): number => 70 + 5 * tiles;
+/**
+ * End cycle of a shot: 60 + 5 a tile (Chebyshev) from her middle tile (R: 2,020 of 2,020 player shots and breaths in
+ * the seven Vorkath recordings; counting from her head misses the diagonals, where the head sits on a corner).
+ */
+export const shotEnd = (centreTiles: number): number => 60 + 5 * centreTiles;
+/** Chebyshev distance of a tile from her middle tile. */
+export const centreDistance = (boss: Tile, tile: Tile): number =>
+  Math.max(Math.abs(tile.x - (boss.x + (BOSS_SIZE >> 1))), Math.abs(tile.y - (boss.y + (BOSS_SIZE >> 1))));
 /** The hit lands on the last tick that starts before the flight ends: 2 ticks at 80 and 85, 3 at 90 (R: breaths at t5098 / 5108 / 5113 splat 2 ticks on). */
 export const shotTicks = (end: number): number => Math.max(1, Math.floor(end / 30));
 
@@ -146,7 +157,11 @@ export const SPAWN_DISTANCE = 8;
 /** The unfreeze comes 3 ticks after the killing hit, the spawn is removed 5 ticks after it (R 87 of 87: death seq +3, del +2 later). */
 export const SPAWN_UNFREEZE = 3;
 export const SPAWN_REMOVE = 5;
-/** She attacks again the tick after the unfreeze (R 62 of 87; the rest 2, 3 or 5 ticks). */
+/**
+ * She attacks again the tick after the unfreeze (R 150 of 187 spawn deaths; the rest 2-7 ticks) or after the
+ * explosion seq (R 7 of 8). The spawn explodes on the tick it steps beside the player, with that step; its hit lands
+ * and it is removed a tick later (R 8 of 8).
+ */
 export const AFTER_UNFREEZE = 1;
 /** A spawn that never reaches the player explodes where it stands (UNVERIFIED). */
 export const SPAWN_FUSE = 60;
@@ -154,11 +169,12 @@ export const SPAWN_FUSE = 60;
 export const DEATH_TICKS = 6;
 
 /**
- * Her standard attack mix (R, 1,092 non-melee standard attacks: ranged 276, magic 294, dragonfire 162, venom 126,
- * prayer 90, fireball 144). Melee only beside her: 16% of her turns is UNVERIFIED (R 94 melee of 1,186 turns overall).
+ * Her standard attack mix (R, 2,957 non-melee standard attacks in the seven recordings: ranged 822, magic 723,
+ * dragonfire 437, venom 343, prayer 254, fireball 378; not even, and no prayer or distance rule found in it).
+ * Melee beside her: 145 of 926 turns with the player on a side tile (R).
  */
 export const ATTACK_MIX: readonly (readonly [string, number])[] = [
-  ['ranged', 276], ['magic', 294], ['dragonfire', 162], ['venom', 126], ['prayer', 90], ['fireball', 144],
+  ['ranged', 822], ['magic', 723], ['dragonfire', 437], ['venom', 343], ['prayer', 254], ['fireball', 378],
 ];
 export const MELEE_SHARE = 0.16;
 

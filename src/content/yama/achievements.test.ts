@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { AchievementRun } from '../../shared/achievements';
 import { yamaAchievements } from './achievements';
 
-const run = (options: Record<string, string | number | boolean>): AchievementRun => ({
+const run = (options: Record<string, string | boolean>): AchievementRun => ({
   encounterId: 'yama', options, durationTicks: 1,
   ticks: [{ tick: 0, events: [], hitpoints: 99, prayerPoints: 99, npcs: [] }],
 });

@@ -2,7 +2,8 @@
 // resolves to the directory named by SIM_ADDON at build time, else to src/noaddon.ts (null). Only src/app/main.ts
 // imports it; every module below gets the add-on (or null) passed in, so tests run without one unless they pass it.
 
-import type { ActorKey, Tile } from './types';
+import type { ActorKey, ScreenPoint, Tile } from './types';
+import type { ActorAnchor, TileQuad } from './render';
 import type { EncounterInfo, EncounterInstance, EncounterOptions } from './encounter';
 import type { HitSpec, World } from './engine';
 import type { Prayer } from './game';
@@ -36,6 +37,25 @@ export interface AddonPacketView {
 export interface AddonClick {
   readonly prayer: Prayer;
   readonly on: boolean;
+}
+
+/** Screen projection for overlay drawing; actorHull / projectAbove are absent before the renderer has them. */
+export interface OverlayProjection {
+  projectTile(tile: Tile): TileQuad | null;
+  /** The posed model's screen hull this frame (RuneLite getConvexHull), null when not projected. */
+  actorHull?(key: ActorKey): readonly ScreenPoint[] | null;
+  /** A point `height` local units over a tile's centre. */
+  projectAbove?(tile: Tile, height: number): ScreenPoint | null;
+}
+
+/** What drawOverlay gets each frame, in CSS px (the context is already scaled to the device pixels). */
+export interface AddonOverlayView {
+  readonly snapshot: WorldSnapshot;
+  /** Screen anchors of each actor this frame. */
+  readonly anchors: ReadonlyMap<string, ActorAnchor>;
+  readonly projection: OverlayProjection;
+  /** A loaded game sprite frame (the fight's or ui sprites), null until loaded. */
+  sprite(id: number, frame?: number): HTMLCanvasElement | null;
 }
 
 /** Per-fight state the add-on keeps (made when a fight starts, dropped when it ends). */
@@ -80,6 +100,11 @@ export interface SimAddon {
   setupInfo?(info: EncounterInfo): EncounterInfo;
   /** The overlay list after a tick (WorldSnapshot.overlay). */
   overlay?(view: AddonTickView): readonly OverlayItem[];
+  /**
+   * Draws the snapshot's overlay items each frame over the 3D view, after the player's ground markers and before
+   * npc overhead text. Not called in the lobby or when the list is empty.
+   */
+  drawOverlay?(g: CanvasRenderingContext2D, items: readonly OverlayItem[], view: AddonOverlayView): void;
   /**
    * Each input packet of a fight tick, before the encounter's own onPacket: true drops it (it stays recorded and
    * counts as applied, like a packet the encounter takes).

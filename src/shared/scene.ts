@@ -175,71 +175,14 @@ export interface LocView {
   readonly seq: SeqPlay | null;
 }
 
-/** A ground marker (filled tile with an optional tick count). */
-export interface TileMarker {
-  readonly tile: Tile;
-  /** Footprint size (1 = one tile). */
-  readonly size: number;
-  /** CSS colour (rgba). */
-  readonly color: string;
-  /** Ticks shown on the tile, null = no count. */
-  readonly count: number | null;
-  /** Outline width in px; absent = 1. */
-  readonly border?: number;
-}
-
 /**
- * Item kinds an add-on adds by declaration merging (`interface AddonOverlayItems { name: { kind: 'name'; ... } }`),
- * carried in WorldSnapshot.overlay for its own hooks and not drawn here. None in this repository.
+ * Overlay item kinds, added by an add-on through declaration merging
+ * (`interface AddonOverlayItems { name: { kind: 'name'; ... } }`). None in this repository.
  */
 export interface AddonOverlayItems {}
 
-/** What the overlay layer draws over the 3D view (RuneLite overlay style), from the add-on. */
-export type OverlayItem =
-  | AddonOverlayItems[keyof AddonOverlayItems]
-  /**
-   * Tile outlines (OverlayUtil.renderPolygon of each tile, stroke 2); `count` is drawn on the middle tile of the list
-   * (e.g. the Wardens' next collapse row).
-   */
-  | { readonly kind: 'tiles'; readonly tiles: readonly Tile[]; readonly color: string; readonly id: string; readonly count?: number }
-  /**
-   * Text on an actor: centred on the model, or with `dy` set its baseline `dy` CSS px below the actor's ground point
-   * (drawn at height 0 + `dy`),
-   * pushed down below the actor's hitsplats when they would cover it. Attack timers use `dy` (0 = the feet).
-   */
-  | { readonly kind: 'actorText'; readonly actor: ActorKey; readonly text: string; readonly color: string; readonly dy?: number }
-  /** Outline of an actor. */
-  | { readonly kind: 'actorOutline'; readonly actor: ActorKey; readonly color: string }
-  /** A game sprite with its top-left at the actor's ground point plus (dx, dy) CSS px, at native size. */
-  | { readonly kind: 'actorIcon'; readonly actor: ActorKey; readonly sprite: number; readonly dx: number; readonly dy: number }
-  /**
-   * Attack timer at the actor's feet: the ticks (null = none), and under them a row of
-   * game sprites trimmed to 22 px tall with `rowText` centred over them; `dy` moves the whole stack down (CSS px).
-   * Pushed down below the actor's hitsplats when they would cover it.
-   */
-  | { readonly kind: 'actorTimer'; readonly actor: ActorKey; readonly ticks: number | null; readonly color: string; readonly icons: readonly number[]; readonly rowText: string | null; readonly rowColor: string; readonly dy?: number }
-  /**
-   * Inferno safespot area: each tile filled faintly (alpha 10 of 255), the area's outer edges 2 px in
-   * `edge` with `edge2` dashed over them when set.
-   */
-  | { readonly kind: 'safeArea'; readonly tiles: readonly Tile[]; readonly edge: string; readonly edge2: string | null; readonly fill: string }
-  /** A size x size square filled in `fill` with a 1 px `border`. */
-  | { readonly kind: 'footprint'; readonly tile: Tile; readonly size: number; readonly fill: string; readonly border: string }
-  /**
-   * Add clickbox: a pie in `pie` swept
-   * clockwise from 12 o'clock over `progress` (0..1, clipped to the box), then the box with a 2 px `border` over
-   * `fill`. The box is the posed model's hull.
-   */
-  | { readonly kind: 'actorClickbox'; readonly actor: ActorKey; readonly border: string; readonly fill: string; readonly pie: string; readonly progress: number }
-  /** The game's hint arrow (sprite headicons_hint) pointing down at a tile. */
-  | { readonly kind: 'hintArrow'; readonly tile: Tile }
-  /** A tag on an actor for the add-on's own hooks to read (not drawn). */
-  | { readonly kind: 'actorTag'; readonly actor: ActorKey; readonly tag: string }
-  /** Filled ground marker. */
-  | ({ readonly kind: 'marker' } & TileMarker);
-
-/** Sprite group headicons_hint (SpriteID.HEADICONS_HINT): frame 0 is the solid yellow hint arrow. */
-export const HINT_ARROW_SPRITE = 441;
+/** One item of WorldSnapshot.overlay: the add-on's (docs/addons.md), drawn by its drawOverlay hook. */
+export type OverlayItem = AddonOverlayItems[keyof AddonOverlayItems];
 
 /** A chatbox line. */
 export interface ChatLine {

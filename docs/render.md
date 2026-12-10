@@ -412,7 +412,7 @@ pixel oracle for colour/banding/fog.
      near plane excluded; depth = the face's mean depth. Entries: one per tag at its least depth
      (the client's pick list).
    - So a thin size-1 npc (a Void Rift) is picked over at least an 80 x 80 unit box. RuneLite's
-     `Perspective.getClickbox` hull is an overlay only (the sim's actorClickbox), not what the client picks.
+     `Perspective.getClickbox` hull is an overlay only, not what the client picks.
    - Not modelled: locs and ground items (the sim has no menu entries for them) and actor spotanims.
 
 ### 12.4 Frame limiter and clock

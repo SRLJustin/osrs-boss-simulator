@@ -242,7 +242,7 @@ Keyboard and ARIA:
     toggling only flips classes, so nothing moves.
   - Toggle row: the whole row is the switch button (role switch): label, then the 34x18 track at the right.
   - Choice row: label, then a segmented control (24 px buttons) right-aligned; the default choice carries a dim
-    corner dot. A control too wide for the row wraps under the label (Zuk's shield safespot modes) - never clips.
+    corner dot. A control too wide for the row wraps under the label (Jad's six spawn choices) - never clips.
 - Summary card pinned to the bottom of panel C (170 px, `--m-well`, radius 4, padding 10):
   - "Your setup" label; a 3-column table, rows 20 px, 12 px monospace values: Offence (Stab, Slash, Crush, Magic,
     Ranged), Defence (same five), Other (Strength, Ranged str, Magic dmg %, Prayer, Speed in ticks). Values from

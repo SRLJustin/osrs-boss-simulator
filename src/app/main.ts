@@ -125,7 +125,7 @@ async function boot(): Promise<void> {
   }
   setGraphicsInfo(`${renderer.context}, ${renderer.software.renderer}${renderer.software.detected ? ' (software)' : ''}`);
   const overlaySprites = createSpriteCache(assets);
-  const overlayLayer = createOverlayLayer(gameCanvas, renderer, (id, frame) => overlaySprites.frame(id, frame));
+  const overlayLayer = createOverlayLayer(gameCanvas, renderer, (id, frame) => overlaySprites.frame(id, frame), addon);
   const audio = createAudio({ pcm: (id) => synthesizeSound(assets.soundBytes(id)) }, settings.get());
   let sceneKey = '';
   let sceneRegions: ReadonlySet<number> = new Set();

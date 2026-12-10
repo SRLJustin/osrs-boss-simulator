@@ -169,6 +169,15 @@ describe('settings store', () => {
     expect(makeSettingsStore('k', mem).get().plugins.camera.expandPitch).toBe(false);
   });
 
+  it('does not pause on focus loss by default, and turns a pre-7 saved on off once', () => {
+    expect(DEFAULT_SETTINGS.countdown.pauseWhenUnfocused).toBe(false);
+    const mem = memory({ k: JSON.stringify({ version: 6, countdown: { enabled: true, lengthTicks: 4, pauseWhenUnfocused: true } }) });
+    const cd = makeSettingsStore('k', mem).get().countdown;
+    expect([cd.pauseWhenUnfocused, cd.lengthTicks]).toEqual([false, 4]);
+    makeSettingsStore('k', mem).set('countdown', { ...cd, pauseWhenUnfocused: true });
+    expect(makeSettingsStore('k', mem).get().countdown.pauseWhenUnfocused).toBe(true);
+  });
+
   it('leaves current-version data alone', () => {
     const cur = { version: SETTINGS_VERSION, audio: { master: 0.2, soundEffects: 0.3 } };
     expect(migrateStored(cur)).toBe(cur);

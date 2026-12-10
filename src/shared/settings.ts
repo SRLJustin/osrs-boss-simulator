@@ -110,7 +110,7 @@ export function clockSpeed(sim: Pick<Settings['simulation'], 'playbackSpeed' | '
 export const DEFAULT_SETTINGS: Settings = {
   // Input lag 30 ms: the default (a typical connection's click delay).
   simulation: { playbackSpeed: 1, tickLengthMs: 600, inputLagMs: 30 },
-  countdown: { enabled: true, lengthTicks: 3, pauseWhenUnfocused: true },
+  countdown: { enabled: true, lengthTicks: 3, pauseWhenUnfocused: false },
   graphics: {
     brightness: 0.6,
     contrast: 1,
@@ -185,9 +185,10 @@ export const DEFAULT_SETTINGS: Settings = {
  * Schema version stored beside the settings. Bump it with a step in migrateStored (src/ui/settings/store.ts)
  * when a new default must replace what an older build saved. 2: volumes raised from 0.1. 3: attack timer on.
  * 4: a moved overlay's saved offset dropped. 5: input lag 0 -> 30 ms. 6: Camera plugin pitch limit expanded.
+ * 7: pause when unfocused off.
  * A setting removed from DEFAULT_SETTINGS needs no step: mergeOverDefaults keeps only the keys it has.
  */
-export const SETTINGS_VERSION = 6;
+export const SETTINGS_VERSION = 7;
 
 /** Settings section names. */
 export type SettingsSection = keyof Settings;

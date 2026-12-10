@@ -81,6 +81,11 @@ export function migrateStored(stored: Json): Json {
     const cam = plugins && isObject(plugins.camera) ? plugins.camera : null;
     if (plugins && cam && cam.expandPitch === false) out = { ...out, plugins: { ...plugins, camera: { ...cam, expandPitch: true } } };
   }
+  if (version < 7) {
+    // Pause when unfocused on -> off: a saved on (the old default) is turned off once; it can be turned back on.
+    const cd = isObject(out.countdown) ? out.countdown : null;
+    if (cd && cd.pauseWhenUnfocused === true) out = { ...out, countdown: { ...cd, pauseWhenUnfocused: false } };
+  }
   return out;
 }
 

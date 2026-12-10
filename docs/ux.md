@@ -11,7 +11,7 @@ Defaults below are `DEFAULT_SETTINGS` in `src/shared/settings.ts`; the rows are 
   Plugins on the right. Each has a search box that tolerates one typo, and a close button. The Settings drawer
   starts with a `Restart Simulation (Ctrl+R)` button and ends with the keybinds and the build id.
 - Overlays that pause the sim: the setup modal, the drawers, the game menu, the All Settings window, and the page
-  losing focus when "Pause simulator when unfocused" is on (not on boss select). The fight timer stops while one
+  losing focus when "Pause simulator when unfocused" is on (off by default; never on boss select). The fight timer stops while one
   is open.
 - On software rendering a toast names the detected renderer and gives two tips (turn hardware acceleration on;
   lower the 3D render scale). After it is dismissed a small pill stays: "Software rendering, reduced performance".
@@ -140,7 +140,7 @@ prayer is "None" when no prayer was up and "-" for typeless hits). Buttons: `Res
 | | Input Lag | slider 0-1000 ms, step 10 | 30 ms |
 | Start of fight countdown | Countdown | checkbox | on |
 | | Length (ticks) | 1-5 | 3 |
-| | Pause simulator when unfocused | checkbox | on |
+| | Pause simulator when unfocused | checkbox | off |
 | Graphics & Performance | Brightness | 0.40-1.20 step 0.05 | 0.60 |
 | | Contrast | 0.50-2.00 step 0.05 | 1.00 |
 | | Saturation | 0.00-2.00 step 0.05 | 1.00 |

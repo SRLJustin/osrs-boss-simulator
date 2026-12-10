@@ -21,8 +21,8 @@ glints, the fog and backdrop, and the front boss's showcase seqs, with no contro
   dock portraits are never drawn. Clicks, the wheel and the keys do nothing.
 - The stage is the whole viewport. The camera is the usual one: one fit for every boss, no zoom change between
   bosses.
-- Boot's game data is only the ring's lobby npcs and locs and their stand seqs; a boss's showcase seqs load when
-  it first comes to the front. No item index, preset items, player kits or fight assets (the UI's own sprites
+- Boot's game data is only the ring's lobby npcs and locs and their stand seqs; the front boss's showcase seqs
+  load first, the other ring bosses' after it in the background. No item index, preset items, player kits or fight assets (the UI's own sprites
   and fonts still load).
 - Frames are capped as usual and not drawn while `document.hidden`.
 - The `window.__sim` hooks work as usual; a fight started through `__sim.start` loads its assets then.

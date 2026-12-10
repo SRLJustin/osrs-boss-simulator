@@ -86,14 +86,17 @@ export function createFight(ctx: EncounterContext): KingsInstance {
     controllers.set(n.index, spinController);
   }
 
-  /** Prime's or Supreme's impact on the player's tile, sent with the roll (spot / sound per hit or miss). */
+  /**
+   * Prime's or Supreme's impact on the player's tile, sent with the roll at the cast with delay = flight end: Prime's
+   * whirlpool or the splash, Supreme nothing or the splash, and the hit or miss sound. The roll happens under prayer too
+   * [OFF: 41 whirlpools, 12 Supreme hit sounds with the matching protect prayer on].
+   */
   function impact(c: EncounterContext, k: 'prime' | 'supreme', end: number, r: HitRoll) {
-    // A prayer-blocked hit rolls nothing here; the game still shows its 0 as a hit (UNVERIFIED).
-    const hit = r.accuracy !== 'miss';
-    const delay = restOf(end);
+    const hit = r.accuracy === 'hit';
     const tile = c.world.player.tile;
-    if (k === 'prime') c.spotAnim(PLAYER, hit ? SPOT.primeHit : SPOT.splash, hit ? 0 : 124, delay);
-    c.soundAt(tile, hit ? (k === 'prime' ? SOUND.primeHit : SOUND.supremeHit) : SOUND.miss, SOUND_RANGE, delay);
+    if (k === 'prime' && hit) c.spotAnim(PLAYER, SPOT.primeHit, 0, end);
+    if (!hit) c.spotAnim(PLAYER, SPOT.splash, 124, end);
+    c.soundAt(tile, hit ? (k === 'prime' ? SOUND.primeHit : SOUND.supremeHit) : SOUND.miss, SOUND_RANGE, end);
   }
 
   function attack(k: King, n: NpcState, c: EncounterContext) {
@@ -116,9 +119,12 @@ export function createFight(ctx: EncounterContext): KingsInstance {
       startCycle: f.start, endCycle: end, startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: f.progress,
     });
     const style = k === 'prime' ? 'magic' : 'ranged';
+    // The prayer is read at the cast, not on the landing tick [OFF: 9 of 9 hits with the prayer on at the cast and off
+    // on the landing tick splat 0]; a prayed attack still rolls (the impact above) for 0.
     c.queueHit({
-      source: refOf(n), target: PLAYER, style, maxHit: MAX_HIT[k], prayerTick: at, applyTick: at, accuracy: 'roll',
-      blockedByPrayer: true, capped: true, label: k === 'prime' ? 'Dagannoth Prime magic' : 'Dagannoth Supreme ranged',
+      source: refOf(n), target: PLAYER, style, maxHit: MAX_HIT[k], prayerTick: c.now, applyTick: at, accuracy: 'roll',
+      blockedByPrayer: true, prayed: { minHit: 0, maxHit: 0 }, capped: true,
+      label: k === 'prime' ? 'Dagannoth Prime magic' : 'Dagannoth Supreme ranged',
       onRoll: (r) => impact(c, k, end, r),
     });
     s.attacks.push({ tick: c.now, land: at, who: k, npc: n.index, kind: style });
@@ -145,10 +151,9 @@ export function createFight(ctx: EncounterContext): KingsInstance {
         const inReach = k === 'rex'
           ? c.world.inMeleeRange(footprint(n), playerArea(c.world))
           : fromSw(n, p.tile) <= RANGED_REACH && c.world.collision.hasLineOfSight(footprint(n), playerArea(c.world));
-        if (!inReach) {
-          c.stepToward(n, p.tile);
-          return;
-        }
+        // Rex swings on the tick he steps into reach, from the new tile [OFF 6 of 6, GM 41 of 41 swings not from a side
+        // tile]; Prime and Supreme stop first [OFF, GM: 0 of 449 casts on a step tick].
+        if (!inReach && !(c.stepToward(n, p.tile) && k === 'rex' && c.world.inMeleeRange(footprint(n), playerArea(c.world)))) return;
         if (c.now < (s.nextAttack.get(n.index) ?? 0)) return;
         s.nextAttack.set(n.index, c.now + ATTACK_SPEED);
         attack(k, n, c);
@@ -201,8 +206,9 @@ export function createFight(ctx: EncounterContext): KingsInstance {
       });
       c.queueHit({
         source: refOf(n), target: PLAYER, style: magic ? 'magic' : 'ranged', maxHit: SPIN_MAX_HIT,
-        // Ranged-based magic [W Spinolyp]: Protect from Magic blocks it, the roll is on ranged.
-        ...(magic ? { accuracyStyles: ['ranged'] as const } : {}),
+        // Ranged-based magic [W Spinolyp]: the roll is on ranged; Protect from Magic blocks it and it still rolls (the
+        // impact) [GM: 3 of 3 water strike hits under Protect from Magic splat 0].
+        ...(magic ? { accuracyStyles: ['ranged'] as const, prayed: { minHit: 0, maxHit: 0 } } : {}),
         prayerTick: at, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true,
         label: magic ? 'Spinolyp magic' : 'Spinolyp ranged',
         onRoll: (r) => {
@@ -211,7 +217,8 @@ export function createFight(ctx: EncounterContext): KingsInstance {
           const delay = restOf(end);
           c.spotAnim(PLAYER, hit ? SPOT.spinMagicHit : SPOT.splash, 124, delay);
           c.soundAt(c.world.player.tile, hit ? SOUND.spinMagicHit : SOUND.miss, SOUND_RANGE, delay);
-          if (hit) c.drainPrayer(1);
+          // UNVERIFIED: a prayed hit drains nothing.
+          if (hit && !r.prayed) c.drainPrayer(1);
         },
       });
       s.attacks.push({ tick: c.now, land: at, who: 'spinolyp', npc: n.index, kind: magic ? 'magic' : 'ranged' });

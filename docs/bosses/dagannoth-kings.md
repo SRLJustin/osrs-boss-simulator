@@ -57,17 +57,28 @@ Rex 2853, Prime 2854, Supreme 2855. Spinolyp stand 2867, walk 2863, attack 2868,
 - Every king attacks every 4 ticks [OFF 231 of 233 gaps, GM 286 of 286].
 - Rex walks to melee range and hits on his attack tick (slash) [hit-count peak at +0: OFF 126 hits on 83 attack
   ticks, GM 137 on 119]. Synth 1075 goes with every Rex attack [OFF].
-- Prime and Supreme attack from where they stand: no steps while attacking [OFF, GM]; recorded up to 9 / 10 tiles
-  from their SW tile.
+- Rex swings on the tick he steps into melee range, from the new tile: every Rex attack not made from a side tile
+  came with a step that tick [OFF 6 of 6, GM 41 of 41].
+- Prime and Supreme attack from where they stand: no steps while attacking, and no cast on a tick they step
+  [OFF, GM: 0 of 449 casts]; recorded up to 9 / 10 tiles from their SW tile, at most 7 from their footprint (one GM
+  cast at 8).
 - Flights [Prime / Supreme: OFF 97 / 67, GM 161 / 148]: launch cycle 10, end = 46 + 5 x the Chebyshev distance from the
   king's SW tile to the player's tile (51 at 1 ... 96 at 10). Prime's water wave 162: heights 220 -> 100, slope 20,
   progress 50. Supreme's spine 475: 210 -> 100, slope 40, progress 50. The source coord in the packet is the SW tile
   + (1, 1).
-- The hit lands (and the prayer is read) on attack + floor(end / 30): end 51 / 56 -> +1, 61..86 -> +2 [player hit
-  counts per tick after each attack, by end cycle, OFF and GM].
+- The hit lands on attack + floor(end / 30): end 51 / 56 -> +1, 61..86 -> +2 [player hit counts per tick after each
+  attack, by end cycle, OFF and GM].
+- The prayer is read at the cast, not on the landing tick [OFF: 9 of 9 hits (by their impact) with the protect
+  prayer on at the cast and off on the landing tick splat 0 - the player flicked the prayer on the cast ticks:
+  Prime t26, t34 ... t62, Supreme t68]. Every flicked flight there is 2 ticks, so the cast
+  and the tick after it are not told apart (UNVERIFIED for 3-tick flights).
+- A prayed attack still rolls accuracy: the impact below shows under prayer too [OFF: Prime 41 hits / 53 misses and
+  Supreme 12 / 45 with the matching prayer on at the cast], the splat is 0.
 - Prime's impact on the player, sent at the cast with delay = flight end [OFF 97 attacks]: 477 (whirlpool) with area
-  sound 1072 when the roll hits, 85 (splash) with 227 when it misses. Supreme's has no gfx: area sound 214 or 227 at
-  the player's tile, delay = flight end. Cast sounds (range 10, the king's SW tile): Prime 213, Supreme 1624.
+  sound 1072 when the roll hits, 85 (splash, height 124) with 227 when it misses. Supreme's: no gfx and area sound
+  214 on a hit, the splash 85 and 227 on a miss [OFF 52 of 54 misses, GM 69 of 121 show the splash; the rest lost
+  the gfx slot to the player's own], all at the player's tile with delay = flight end. Cast sounds (range 10, the
+  king's SW tile): Prime 213, Supreme 1624.
 - When the player hits a king the server sends synth 1074; a king's death sends 1073 [OFF].
 
 ## 5. Spinolyps
@@ -78,6 +89,8 @@ Rex 2853, Prime 2854, Supreme 2855. Spinolyp stand 2867, walk 2863, attack 2868,
   370, GM 302 / 316]. Magic impact on the player: 95 with area sound 212 on a hit, 85 with 227 on a miss; the ranged
   one sends area sound 1623 from its tile at the throw.
 - The magic attack rolls on the player's ranged defence and drains 1 prayer point when it hits [W Spinolyp].
+  Protect from Magic blocks it and it still rolls: the 95 / 212 impact under the prayer with a 0 splat [GM 3 of 3
+  water strike hits, t730, t1430, t1454].
 - Respawn 10 ticks after death [W].
 - The sim stands five of them still on the water tiles they attacked from most in [OFF] ((2923, 4460) 90 attacks,
   (2927, 4453) 72, (2928, 4443) 39, (2918, 4435) 24, (2900, 4455) beside a cluster of 20 / 20 / 13). Option Spinolyps
@@ -101,11 +114,15 @@ Masori with the Bow of Faerdhinen, a whip and defender for Supreme and a trident
   a player farther out.
 - Once awake a king stays awake; no de-aggression and no roaming while idle (the kings wander in the game [OFF: 114
   Rex, 90 Supreme idle steps]).
-- A prayer-blocked Prime attack shows the whirlpool and the hit sound (the game rolls accuracy anyway; the sim's roll
-  is skipped under prayer).
-- Rex does not attack while the player stands under him.
+- Prime's and Supreme's prayer read for a 3-tick flight (the cast or the tick after it; see 4).
+- Rex does not attack while the player stands under him; Prime and Supreme do not either (the player never stood
+  under a king in [OFF] or [GM]).
+- Whether a king that is not yet attacking walks toward a player 8 to 11 tiles away: [OFF] Supreme t843-t847 from 11
+  and Prime t1056-t1058 from 10 walked straight at the player and cast at 7, but the kings also wander while idle
+  (Supreme t841-t842 stepped away first), so the sim keeps the wiki's 5 / 7.
 - Spinolyps: five fixed ones (the game has 25 that swim and dive as suspicious water [W]), the coin-flip style, their
-  first attacks staggered one tick apart, removal 2 ticks after death, Protect from Magic blocking their magic.
+  first attacks staggered one tick apart, removal 2 ticks after death, their prayer read on the landing tick, no drain
+  on a prayed hit.
 - The facing at spawn (random in the game; the sim faces south).
 
 ## 9. Needs from the engine

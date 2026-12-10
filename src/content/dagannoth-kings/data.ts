@@ -41,8 +41,9 @@ export const SPIN_SEQ = { stand: 2867, walk: 2863, attack: 2868, defend: 2869, d
 
 /**
  * Spotanims [OFF, GM]: Prime's water wave 162; on the player at its cast, delay = flight end: 477 (whirlpool) when the
- * roll hits, 85 (splash) when it misses. Supreme's spine 475 (no impact gfx). Spinolyp magic 94 (water strike), its
- * impact 95 or the splash 85; its ranged spine 294.
+ * roll hits, 85 (splash, height 124) when it misses. Supreme's spine 475: no gfx on a hit, the splash 85 on a miss
+ * [OFF 52 of 54 misses, GM 69 of 121; the rest lost the slot to the player's own gfx]. Spinolyp magic 94 (water
+ * strike), its impact 95 or the splash 85; its ranged spine 294.
  */
 export const SPOT = { primeShot: 162, primeHit: 477, splash: 85, supremeShot: 475, spinMagic: 94, spinMagicHit: 95, spinRanged: 294 } as const;
 
@@ -108,8 +109,9 @@ export const RANGED_REACH = 10;
 /**
  * Flights [Prime / Supreme: OFF 97 / 67, GM 161 / 148]: launch cycle 10, end = 46 + 5 per tile of Chebyshev distance from the king's SW
  * tile to the player's tile. Prime 162: heights 220 -> 100, slope 20, progress 50. Supreme 475: 210 -> 100, slope 40,
- * progress 50. The hit (and its prayer read) is on attack + floor(end / 30) [hit-count peaks per end cycle: 51 / 56 ->
- * +1, 61..86 -> +2]. Rex's melee lands on the attack tick [the hit-count peak: OFF 126 hits on 83 attack ticks, GM 137 on 119].
+ * progress 50. The hit is on attack + floor(end / 30) [hit-count peaks per end cycle: 51 / 56 -> +1, 61..86 -> +2]; the
+ * prayer is read at the cast [OFF: 9 of 9 hits prayed at the cast, unprayed on the landing tick, splat 0]. Rex's
+ * melee lands on the attack tick [the hit-count peak: OFF 126 hits on 83 attack ticks, GM 137 on 119].
  */
 export const FLIGHT = {
   prime: { start: 10, base: 46, perTile: 5, startHeight: 220, endHeight: 100, slope: 20, progress: 50 },

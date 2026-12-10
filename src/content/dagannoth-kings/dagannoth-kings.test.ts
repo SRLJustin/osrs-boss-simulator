@@ -2,7 +2,7 @@
 // data.ts pinned, a full kill with each preset and a death with Invincible off.
 
 import { describe, expect, it } from 'vitest';
-import { Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type NpcState, type Tile, type TickReport } from '../../shared';
+import { Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type NpcState, type Prayer, type Tile, type TickReport } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
@@ -188,6 +188,68 @@ describe('Dagannoth Kings: attacks (OFF / GM recordings, wiki)', () => {
       expect(hitsBy(rs, LABEL[k]).every((h) => h.damage === 0), k).toBe(true);
       for (const o of KINGS) if (o !== k) expect(hitsBy(rs, LABEL[o]).some((h) => h.damage > 0), `${k} ${o}`).toBe(true);
     }
+  });
+
+  it('Prime and Supreme read the prayer at the cast: on at the cast and off on landing blocks, the reverse does not', () => {
+    for (const [k, prayer] of [['prime', 'protect_from_magic'], ['supreme', 'protect_from_missiles']] as const) {
+      for (const onAtCast of [true, false]) {
+        const r = startMid({ spinolyps: false, aggression: 'All three', quickPrayersOn: false });
+        const prayers = r.engine.world.player.prayers as Set<Prayer>;
+        const rs: TickReport[] = [];
+        let first = -1;
+        for (let i = 0; i < 400; i++) {
+          r.heal();
+          Object.assign(r.engine.world.player, { prayerPoints: 99 });
+          const next = r.engine.world.tick + 1;
+          // Until the first cast: the prayer as it is at a cast; then flicked so the landing tick has the opposite.
+          const on = first < 0 ? onAtCast : ((next - first) % ATTACK_SPEED === 0) === onAtCast;
+          if (on) prayers.add(prayer); else prayers.delete(prayer);
+          rs.push(r.engine.runTick([]));
+          if (first < 0 && kingAttacks(r, k).length) first = kingAttacks(r, k)[0]!.tick;
+        }
+        const casts = kingAttacks(r, k);
+        expect(casts.length).toBeGreaterThan(50);
+        expect(casts.every((a) => (a.tick - first) % ATTACK_SPEED === 0 && a.land > a.tick)).toBe(true);
+        const dmg = hitsBy(rs, LABEL[k]).map((h) => h.damage);
+        if (onAtCast) expect(dmg.every((d) => d === 0), k).toBe(true);
+        else expect(dmg.some((d) => d > 0), k).toBe(true);
+      }
+    }
+  });
+
+  it('a prayed cast still rolls: the whirlpool and 1072 or Supreme 214 on a hit, the splash 85 and 227 on a miss', () => {
+    for (const [k, prayer, hitSound] of [['prime', 'protect_from_magic', SOUND.primeHit], ['supreme', 'protect_from_missiles', SOUND.supremeHit]] as const) {
+      const r = startMid({ spinolyps: false, aggression: 'All three', quickPrayersOn: true }, 2, { ...BOWFA, quickPrayers: [prayer] });
+      const spots = new Set<number>(), sounds = new Set<number>();
+      const rs: TickReport[] = [];
+      for (let i = 0; i < 300; i++) {
+        r.heal();
+        const before = r.engine.snapshot().actors.find((a) => a.kind === 'player')!.spotAnims.map((s) => s.startCycle);
+        rs.push(r.engine.runTick([]));
+        const snap = r.engine.snapshot();
+        if (kingAttacks(r, k).at(-1)?.tick !== r.engine.world.tick) continue;
+        for (const s of snap.actors.find((a) => a.kind === 'player')!.spotAnims) if (!before.includes(s.startCycle)) spots.add(s.spotAnimId);
+        for (const s of snap.sounds) sounds.add(s.soundId);
+      }
+      expect(hitsBy(rs, LABEL[k]).every((h) => h.damage === 0)).toBe(true);
+      expect(sounds, k).toContain(hitSound);
+      expect(sounds, k).toContain(SOUND.miss);
+      expect(spots, k).toContain(SPOT.splash);
+      if (k === 'prime') expect(spots).toContain(SPOT.primeHit);
+    }
+  });
+
+  it('Rex swings on the tick he steps into melee range', () => {
+    const r = startMid({ spinolyps: false, aggression: 'All three' });
+    let prev = r.s().kings.rex!.tile;
+    for (let i = 0; i < 40 && !kingAttacks(r, 'rex').length; i++) {
+      prev = r.s().kings.rex!.tile;
+      runN(r, 1);
+    }
+    const rex = r.s().kings.rex!;
+    expect(kingAttacks(r, 'rex')[0]!.tick).toBe(r.engine.world.tick);
+    expect(rex.tile).not.toEqual(prev);
+    expect(r.engine.world.inMeleeRange({ ...prev, size: 3 }, { ...r.engine.world.player.tile, size: 1 })).toBe(false);
   });
 
   it("Prime's impact is the whirlpool or the splash with the hit or miss sound, on the flight end", () => {

@@ -2,8 +2,7 @@
 // actions (ranged / magic shots, venom cloud volleys, snakeling eggs, tail swings), then a dive to the next phase.
 // He is replaced by a new npc at every surfacing (the game moves one npc; the sim carries hitpoints and defence over).
 
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, OverlayItem, Tile, World } from '../../shared';
-import { attackColor, protectionFor } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile, World } from '../../shared';
 import {
   ACT_GAP, AFTER_SPIT_TAIL, AFTER_TAIL_ACT, CAP_REROLL, CLOUD_DAMAGE, CLOUD_LOC, CLOUD_SHAPE, CLOUD_TICKS, DAMAGE_CAP, DEATH_TICKS, EGG_TICKS, GONE_BEFORE,
   HATCH_AFTER_RISE, MAX_HIT, OPENER_FIRST, PLAYER_START, PROJ, RISE_AFTER, RISE_FIRST, ROTATIONS, SEQ, SHOT_HIT_DELAY, SINK_BEFORE, SNAKELING_FIRST_ATTACK,
@@ -14,7 +13,7 @@ import {
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 
-/** Assist option id and the mechanic toggles. */
+/** The mechanic toggles. */
 export const SNAKELINGS_OPTION = 'snakelings';
 export const CLOUDS_OPTION = 'clouds';
 
@@ -23,11 +22,10 @@ export interface ZulrahOptions {
   readonly rotation: number;
   readonly snakelings: boolean;
   readonly clouds: boolean;
-  readonly prayerHelper: boolean;
 }
 
 export function readOptions(o: EncounterOptions): ZulrahOptions {
-  return { rotation: rotationOf(o), snakelings: o[SNAKELINGS_OPTION] !== false, clouds: o[CLOUDS_OPTION] !== false, prayerHelper: o.ovPrayer !== false };
+  return { rotation: rotationOf(o), snakelings: o[SNAKELINGS_OPTION] !== false, clouds: o[CLOUDS_OPTION] !== false };
 }
 
 /** One action of the current phase with the tick it runs on (a shot's `style` is rolled when the plan is made). */
@@ -37,7 +35,7 @@ export interface Cloud { readonly tile: Tile; readonly expire: number }
 
 export type Stage = 'fight' | 'dying' | 'dead';
 
-/** Everything the tests and the overlay read. */
+/** The fight's state (tests and add-ons read it). */
 export interface ZulrahState {
   stage: Stage;
   rotation: number;
@@ -344,15 +342,6 @@ export function createFight(ctx: EncounterContext): ZulrahInstance {
     },
     onPlayerHit(damage, label, c) {
       if (label === 'Zulrah tail' && damage > 0) c.holdPlayer(c.now + TAIL.stun, true);
-    },
-    overlay: (w: World): readonly OverlayItem[] => {
-      if (!opts.prayerHelper || s.stage !== 'fight' || !s.zulrah || s.zulrah.dead) return [];
-      const next = s.plan.filter((pa) => pa.act.k === 'shot' && pa.tick > w.tick).sort((a, b) => a.tick - b.tick)[0];
-      if (!next || !next.style) return [];
-      const prayer = protectionFor(next.style);
-      if (!prayer) return [];
-      const ticks = next.tick - w.tick;
-      return [{ kind: 'prayer', prayer, ticks, color: attackColor(next.style, ticks) }];
     },
   };
 }

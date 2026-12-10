@@ -189,20 +189,6 @@ describe('Zulrah', () => {
     expect(magic).toBeLessThan(0.85);
   });
 
-  it('the overlay names the next shot\'s prayer and counts to the tick it is read', () => {
-    const r = start();
-    const t0 = jumpTo(r, 1);
-    const w = () => (r.engine.snapshot().overlay ?? []).filter((i) => i.kind === 'prayer');
-    run(r, 1);
-    expect(w()).toEqual([{ kind: 'prayer', prayer: 'protect_from_missiles', ticks: t0 + 3 - r.engine.world.tick, color: expect.any(String) }]);
-    run(r, 1);
-    expect(w()[0]).toMatchObject({ ticks: 1 });
-    const off = start({ ovPrayer: false });
-    jumpTo(off, 1);
-    run(off, 1);
-    expect((off.engine.snapshot().overlay ?? []).filter((i) => i.kind === 'prayer')).toEqual([]);
-  });
-
   it('tail swing: 20-30 typeless 5 ticks after it starts on the 3x3 around where you stood, and a stun', () => {
     const r = start({ rotation: '1: Crimson A' });
     const t0 = jumpTo(r, 1);

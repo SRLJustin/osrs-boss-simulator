@@ -1,6 +1,6 @@
 // Zulrah, Zulrah's Shrine (docs/bosses/zulrah.md). The content module's export: zulrahEncounter.
 
-import { INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { BAS, CLOUD_LOC, NPC, PROJ, REGIONS, ROTATION_CHOICES, ROTATION_OPTION, SEQ, SOUND } from './data';
 import { CLOUDS_OPTION, SNAKELINGS_OPTION, createFight } from './fight';
 
@@ -49,9 +49,7 @@ export const zulrahEncounter: Encounter = {
       ...SETUP_OPTIONS,
       { kind: 'choice', id: ROTATION_OPTION, section: 'mechanics', label: 'Rotation', help: 'Which of the four rotations the fight starts in (it picks another at random each time one ends).', choices: [...ROTATION_CHOICES], default: 'Random' },
       { kind: 'toggle', id: SNAKELINGS_OPTION, section: 'mechanics', label: 'Snakelings', help: 'His eggs hatch snakelings that attack you.', default: true },
-      { kind: 'toggle', id: CLOUDS_OPTION, section: 'mechanics', label: 'Venom clouds', help: 'His volleys leave clouds that hurt every tick you stand in them.', default: true },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The protection prayer for his next shot, counting down to the tick it is read.', default: true },
-    ],
+      { kind: 'toggle', id: CLOUDS_OPTION, section: 'mechanics', label: 'Venom clouds', help: 'His volleys leave clouds that hurt every tick you stand in them.', default: true },    ],
     presets: PRESETS,
     practice: [
       { id: 'start', label: 'Start of the rotation', kind: 'phase' },

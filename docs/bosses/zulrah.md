@@ -96,8 +96,7 @@ Four presets from the wiki's gear tiers: twisted bow in Masori, Shadow with the 
 Faerdhinen, a blowpipe budget. Quick prayers carry the matching offensive prayer plus a protection prayer.
 
 ## 8. Practice and options
-Rotation (Random, 1-4), Snakelings, Venom clouds, Prayer helper (the protection prayer for his next shot, counting to
-the tick it is read). Practice: start of the rotation, Jad phase, next phase.
+Rotation (Random, 1-4), Snakelings, Venom clouds. Practice: start of the rotation, Jad phase, next phase.
 
 ## 9. UNVERIFIED
 - South spot tile; tiles of the unrecorded phases (5); the Jad-phase venom volleys that follow (W: "4 venom cloud

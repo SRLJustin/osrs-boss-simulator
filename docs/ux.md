@@ -27,7 +27,7 @@ code).
   teleport and the end of a fight or replay all come back to it. No player, no walking and no game HUD here.
 - The ring: every registered boss stands on one big ring, in `LOBBY_GROUPS` order (Theatre of Blood, Chambers of
   Xeric, Tombs of Amascut, The Fractured Archive, Desert Treasure II, Inferno and Fight Caves, Fortis Colosseum,
-  Slayer bosses, Bosses; a boss in no group goes in a last "More bosses"), each at its def size and scale (the
+  Slayer bosses, God Wars Dungeon, Bosses; a boss in no group goes in a last "More bosses"), each at its def size and scale (the
   model is never scaled) and facing straight out from the ring's centre. Neighbours are spaced by their posed
   bounding cylinders (radius to the farthest drawn vertex over the stand seq) plus a gap (`RING.gap`, 252 units),
   wider between groups (plus `RING.groupGap`, 364), so no two overlap.
@@ -74,7 +74,8 @@ code).
 - Dock along the bottom: a square portrait card per boss (each drawn once at boot behind the loading screen, on
   the same floor with its mirror image and a little fog, the model's own screen box fitted to 80% of the card),
   grouped under the group names in `LOBBY_GROUPS` order; the name is the card's tooltip. It fits with no scrolling at 1280x720, 1600x900 and 1920x1080 and wraps onto
-  more rows at 1000 wide. The front boss's card is outlined; the dock and the ring stay in step both ways.
+  more rows at 1000 wide; a group of more than 8 cards folds into two card rows when that gives bigger cards (at 1280x720
+  the 14 of Bosses sit 7 by 2 on 56 px cards). The front boss's card is outlined; the dock and the ring stay in step both ways.
   Resting the pointer on a card for 100 ms turns the ring to that boss (sweeping across turns nothing on the
   way; a far one fades through); clicking a card opens its `Set up fight`.
 - The front boss is kept across reloads (localStorage `sim.bossSelect`); the default is the first of the table.

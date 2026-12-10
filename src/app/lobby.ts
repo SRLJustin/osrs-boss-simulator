@@ -35,14 +35,20 @@ export const LOBBY_GROUPS: readonly LobbyGroup[] = [
   { name: 'Theatre of Blood', ids: ['xarpus', 'verzik'], tint: [0.66, 0.24, 0.22] },
   { name: 'Chambers of Xeric', ids: ['olm'], tint: [0.36, 0.56, 0.36] },
   { name: 'Tombs of Amascut', ids: ['wardens', 'zebak'], tint: [0.72, 0.58, 0.32] },
-  { name: 'The Fractured Archive', ids: ['ezekiel', 'ocellus', 'archive-guardian'], tint: [0.42, 0.44, 0.72] },
+  {
+    name: 'The Fractured Archive', ids: ['ezekiel', 'ocellus', 'archive-guardian', 'bork', 'dreadnoth', 'xarth'], tint: [0.42, 0.44, 0.72],
+  },
   { name: 'Desert Treasure II', ids: ['whisperer', 'vardorvis', 'duke', 'leviathan'], tint: [0.56, 0.36, 0.66] },
   { name: 'Inferno and Fight Caves', ids: ['jad', 'zuk'], tint: [0.8, 0.42, 0.2] },
   { name: 'Fortis Colosseum', ids: ['colosseum', 'sol'], tint: [0.74, 0.52, 0.3] },
-  { name: 'Slayer bosses', ids: ['araxxor', 'hydra'], tint: [0.3, 0.58, 0.56] },
+  { name: 'Slayer bosses', ids: ['araxxor', 'hydra', 'cerberus'], tint: [0.3, 0.58, 0.56] },
+  { name: 'God Wars Dungeon', ids: ['graardor', 'kree-arra'], tint: [0.5, 0.52, 0.6] },
   {
     name: 'Bosses',
-    ids: ['zulrah', 'vorkath', 'graardor', 'phosani', 'hunllef', 'yama', 'doom', 'scurrius', 'maggot-king', 'mad-angel', 'sandbox'],
+    ids: [
+      'zulrah', 'vorkath', 'phosani', 'hunllef', 'yama', 'doom', 'scurrius', 'maggot-king', 'mad-angel',
+      'kalphite-queen', 'sarachnis', 'amoxliatl', 'hueycoatl', 'sandbox',
+    ],
     tint: [0.68, 0.58, 0.44],
   },
 ];

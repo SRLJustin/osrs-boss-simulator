@@ -23,13 +23,14 @@ describe('boss select groups', () => {
     }
     expect(LOBBY_GROUPS.map((g) => g.name)).toEqual([
       'Theatre of Blood', 'Chambers of Xeric', 'Tombs of Amascut', 'The Fractured Archive', 'Desert Treasure II', 'Inferno and Fight Caves',
-      'Fortis Colosseum', 'Slayer bosses', 'Bosses',
+      'Fortis Colosseum', 'Slayer bosses', 'God Wars Dungeon', 'Bosses',
     ]);
     expect(LOBBY_GROUPS.at(-1)!.ids).toEqual([
-      'zulrah', 'vorkath', 'graardor', 'phosani', 'hunllef', 'yama', 'doom', 'scurrius', 'maggot-king', 'mad-angel', 'sandbox',
+      'zulrah', 'vorkath', 'phosani', 'hunllef', 'yama', 'doom', 'scurrius', 'maggot-king', 'mad-angel',
+      'kalphite-queen', 'sarachnis', 'amoxliatl', 'hueycoatl', 'sandbox',
     ]);
     // The rail test (bossSelectLayout.test.ts) lays out these sizes.
-    expect(LOBBY_GROUPS.map((g) => g.ids.length)).toEqual([2, 1, 2, 3, 4, 2, 2, 2, 11]);
+    expect(LOBBY_GROUPS.map((g) => g.ids.length)).toEqual([2, 1, 2, 6, 4, 2, 2, 3, 2, 14]);
     expect(new Set(LOBBY_ORDER).size).toBe(LOBBY_ORDER.length);
     // Every grouped id is a registered encounter: no stale ids.
     for (const id of LOBBY_ORDER) expect(ENCOUNTERS.some((e) => e.info.id === id), id).toBe(true);

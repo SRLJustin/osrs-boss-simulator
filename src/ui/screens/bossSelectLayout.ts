@@ -27,6 +27,8 @@ export const DOCK = {
   rowGap: 10,
   minCard: 48,
   maxCard: 112,
+  /** A group of more cards than this may fold into two card rows when that gives bigger cards. */
+  foldMin: 8,
   /** Most of the window's height the dock may take before it scrolls. */
   maxFrac: 0.34,
 } as const;
@@ -60,13 +62,17 @@ export interface DockGroupSpec {
   readonly label: number;
 }
 
-/** The dock at one card size: groups wrap as whole units onto rows, each row centred. */
-function place(width: number, specs: readonly DockGroupSpec[], c: number): Omit<DockLayout, 'view' | 'scroll'> {
+/**
+ * The dock at one card size: groups wrap as whole units onto rows, each row centred. `fold`: groups of more than
+ * DOCK.foldMin cards take two card rows.
+ */
+function place(width: number, specs: readonly DockGroupSpec[], c: number, fold = false): Omit<DockLayout, 'view' | 'scroll'> {
   const inner = Math.max(c, width - 2 * DOCK.pad);
   const step = c + DOCK.gap;
   const counts = specs.map((s) => s.count);
   const shapes = specs.map(({ count: n, label }) => {
-    const cols = Math.max(1, Math.min(n, Math.floor((inner + DOCK.gap) / step)));
+    const most = fold && n > DOCK.foldMin ? Math.ceil(n / 2) : n;
+    const cols = Math.max(1, Math.min(most, Math.floor((inner + DOCK.gap) / step)));
     const rows = Math.ceil(n / cols);
     return { n, cols, w: Math.min(inner, Math.max(label, cols * step - DOCK.gap)), h: DOCK.label + rows * step - DOCK.gap };
   });
@@ -105,13 +111,15 @@ export const estimateLabel = (text: string): number => Math.ceil(text.length * 8
 
 /**
  * The dock for a window (CSS px) and its groups: the largest card in DOCK's range whose dock fits in maxFrac of
- * the height; when even the smallest does not, the smallest, scrolling.
+ * the height, big groups unfolded before folded; when even the smallest does not, the smallest, scrolling.
  */
 export function dockLayout(width: number, height: number, groups: readonly DockGroupSpec[]): DockLayout {
   const cap = Math.floor(height * DOCK.maxFrac);
   for (let c = DOCK.maxCard; c >= DOCK.minCard; c -= 2) {
-    const d = place(width, groups, c);
-    if (d.height <= cap) return { ...d, view: d.height, scroll: false };
+    for (const fold of [false, true]) {
+      const d = place(width, groups, c, fold);
+      if (d.height <= cap) return { ...d, view: d.height, scroll: false };
+    }
   }
   const d = place(width, groups, DOCK.minCard);
   return { ...d, view: cap, scroll: true };

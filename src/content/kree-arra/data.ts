@@ -37,11 +37,16 @@ export const SPOT = {
 export const PLAYER_GFX_HEIGHT = 124;
 
 /**
- * Area sounds [OFF, GM]: 3870 on every Kree attack (delay 20, from her tile), 3873 when it lands (delay = flight end),
- * 3851 Skree's cast, 2699 Geerin's throw; on the player's tile: 227 a miss (Kree and Skree, delay = flight end),
- * 3863 a Skree hit (same delay), 2727 a knockback (delay 0, the tile after the push). All range 10.
+ * Area sounds [OFF, GM]: 3870 on every Kree attack (delay 20, from her tile), 3873 from her tile when a tornado's roll
+ * hits (delay = flight end; OFF 138 / 224, none with a tornado miss), 3851 Skree's cast, 2699 Geerin's throw; on the
+ * player's tile: 227 a miss (Kree and Skree, delay = flight end), 3863 a Skree hit (same delay), 2727 a knockback
+ * (delay 0, the tile after the push: GM 137 of 137 moves). All range 10. Kree's hit / miss sound also comes on a
+ * knockback tick (OFF 57 / 54 of 97, GM 51 / 108 of 140). Synths to the player on the death tick: 3839 Kree'arra
+ * (9 of 9 [OFF], 80 of 80 [GM]), 3849 a bodyguard (26 of 26 [OFF]).
  */
-export const SOUND = { attack: 3870, land: 3873, skree: 3851, geerin: 2699, splash: 227, skreeHit: 3863, knock: 2727 } as const;
+export const SOUND = {
+  attack: 3870, land: 3873, skree: 3851, geerin: 2699, splash: 227, skreeHit: 3863, knock: 2727, kreeDeath: 3839, guardDeath: 3849,
+} as const;
 export const SOUND_RANGE = 10;
 export const ATTACK_SOUND_DELAY = 20;
 
@@ -109,8 +114,8 @@ export const KREE_FLIGHT = { start: 51, base: 68, perTile: 8, startHeight: 172, 
 export const kreeFlightEnd = (d: number): number => KREE_FLIGHT.base + KREE_FLIGHT.perTile * d;
 
 /**
- * Skree's bolt [OFF 249, GM 309]: launch 31, heights 400 -> 124, slope 16, progress 64, end = 46 + 10 per tile from his
- * SW tile. Geerin's spear [OFF 218, GM 730]: launch 41, heights 250 -> 146, slope 15, progress 11, end = 46 + 5 per tile.
+ * Skree's bolt [OFF 249, GM 309]: launch 31, heights 400 -> 124, slope 16, progress 64, end = 46 + 10 per tile of edge
+ * distance from his 2x2 (OFF 249 of 249; from his SW tile only 246). Geerin's spear [OFF 218, GM 730]: launch 41, heights 250 -> 146, slope 15, progress 11, end = 46 + 5 per tile from his SW tile (OFF 218 of 218, GM 527 of 527; edge distance 152 / 71).
  * Geerin's hitsplat is on attack + floor(end / 30) like hers (end 56 -> +1 52 of 52 [OFF], 66 -> +2, 101 -> +3 [GM]).
  * Skree's hit lands on his cast tick: a bolt shown as a hit (1195) splats then 20 of 20 [OFF] and 53 of 54 [GM], and
  * the hitpoints stat drops that tick [OFF t642]; the game draws the splat after the flight, the sim at once.

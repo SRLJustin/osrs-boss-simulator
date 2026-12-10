@@ -138,7 +138,7 @@ describe("Kree'arra: tornadoes (OFF / GM recordings)", () => {
     expect(Math.max(...hitsBy(rs, "Kree'arra magic").map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT.magic);
   });
 
-  it('the attack tick shows seq 6980, a tornado projectile and the attack and landing sounds', () => {
+  it('the attack tick shows seq 6980, a tornado projectile and the attack sound', () => {
     const r = start({ bodyguards: false, knockback: false });
     runN(r, FIRST_ATTACK.kree, attackKree(r));
     expect(r.s().attacks[0]!.tick).toBe(r.engine.world.tick);
@@ -148,7 +148,26 @@ describe("Kree'arra: tornadoes (OFF / GM recordings)", () => {
     const p = snap.projectiles.find((x) => x.spotAnimId === SPOT.ranged || x.spotAnimId === SPOT.magic)!;
     expect(p.spotAnimId).toBe(r.s().attacks[0]!.kind === 'magic' ? SPOT.magic : SPOT.ranged);
     expect([p.startHeight, p.endHeight, p.slope, p.progress]).toEqual([172, 124, 15, 64]);
-    expect(snap.sounds.map((x) => x.soundId)).toEqual(expect.arrayContaining([SOUND.attack, SOUND.land]));
+    expect(snap.sounds.map((x) => x.soundId)).toEqual(expect.arrayContaining([SOUND.attack]));
+  });
+
+  it('the outcome sound: 3873 from her tile on a hit, 227 on the aimed tile on a miss, never both (OFF 138 / 86 of 224)', () => {
+    const r = start({ bodyguards: false });
+    const snaps: Snapshot[] = [];
+    runN(r, 600, attackKree(r), true, snaps);
+    const seen = new Set<string>();
+    for (const a of r.s().attacks.filter((x) => x.who === 'kree')) {
+      const snap = snaps[a.tick - 1]!;
+      const land = soundsAt(snap, SOUND.land), miss = soundsAt(snap, SOUND.splash);
+      expect(land.length + miss.length).toBe(1);
+      const end = snap.tick * CYCLES_PER_TICK + kreeFlightEnd(6);
+      for (const x of land) expect([x.tile, x.startCycle]).toEqual([r.s().boss!.tile, end]);
+      for (const x of miss) expect(x.startCycle).toBe(end);
+      const knocked = r.s().knockbacks.some((k) => k.tick === a.tick);
+      seen.add(`${knocked}:${land.length ? 'hit' : 'miss'}`);
+    }
+    // Also on knockback ticks (OFF 57 hits / 54 misses of 97 there).
+    expect([...seen].sort()).toEqual(['false:hit', 'false:miss', 'true:hit', 'true:miss']);
   });
 
   it('the hit / miss gfx goes on the player on the attack tick (160 hit, 85 + sound 227 miss, delay = flight end)', () => {
@@ -308,6 +327,24 @@ describe("Kree'arra: bodyguards (OFF / GM recordings, wiki pages)", () => {
     for (const a of r.s().attacks.filter((x) => x.who === 'geerin')) expect(a.land - a.tick).toBeGreaterThanOrEqual(1);
   });
 
+  it("Skree's flight counts from his 2x2 edge, Geerin's from his SW tile (OFF 249 of 249 / 218 of 218)", () => {
+    const r = start({ knockback: false });
+    // North-east of Skree (2840..2841, 5303..5304): edge distance 4, from his SW tile 5.
+    r.ctx().placePlayer(T(2841, 5308));
+    const snaps: Snapshot[] = [];
+    runN(r, FIRST_ATTACK.guard, attackKree(r), true, snaps);
+    expect(newProj(snaps.at(-1)!, SPOT.skreeBolt)).toEqual([flightEnd(SKREE_FLIGHT, 4)]);
+    // Geerin (2828, 5299): 13 from his SW tile; out of his range, he steps first.
+    const geerin = r.s().minions.find((m) => m.spawn.npcId === NPC.geerin)!;
+    const g = r.s().attacks.find((a) => a.who === 'geerin');
+    if (g) {
+      const at = snaps[g.tick - 1]!;
+      const tile = npcView(at, NPC.geerin)!.tile;
+      expect(newProj(at, SPOT.geerinSpear)).toEqual([flightEnd(GEERIN_FLIGHT, Math.max(2841 - tile.x, 5308 - tile.y))]);
+    }
+    expect(geerin).toBeDefined();
+  });
+
   it('Protect from Magic: every Skree bolt shows the miss gfx and lands 0', () => {
     const r = start({ knockback: false, quickPrayersOn: true }, 2, { ...BOWFA, quickPrayers: ['protect_from_magic'] });
     const snaps: Snapshot[] = [];
@@ -426,6 +463,22 @@ describe("Kree'arra: recorded kills tick by tick", () => {
 });
 
 describe("Kree'arra: death", () => {
+  it('death synths: 3839 for her, 3849 for a bodyguard, on the death tick (OFF 9 of 9 / 26 of 26)', () => {
+    const r = start({ knockback: false });
+    runN(r, GUARD_SPAWN_DELAY + 1);
+    const inst = r.inst();
+    const base = inst.onTickStart!.bind(inst);
+    let kill: (() => void) | null = null;
+    inst.onTickStart = (c) => { base(c); kill?.(); kill = null; };
+    const synths = (snap: Snapshot) => snap.sounds.filter((x) => !x.tile).map((x) => x.soundId);
+    kill = () => r.ctx().damageNpc(r.s().minions[0]!, 999, { kind: 'player', pid: 0 });
+    runN(r, 1);
+    expect(synths(r.engine.snapshot())).toContain(SOUND.guardDeath);
+    kill = () => r.ctx().damageNpc(r.s().boss!, 999, { kind: 'player', pid: 0 });
+    runN(r, 1);
+    expect(synths(r.engine.snapshot())).toContain(SOUND.kreeDeath);
+  });
+
   it('plays 6979, is removed 4 ticks later and the run is won with bodyguards alive', () => {
     const r = start();
     runN(r, GUARD_SPAWN_DELAY + 1);

@@ -48,9 +48,11 @@ Bodyguards stand 6952, walk 6953, defend 6958, death 6959; attacks Skree 6955 (c
 Spotanims: 1199 grey tornado (ranged), 1200 blue tornado (magic), 1194 Skree's cast (on him, delay 0), 1201 his bolt,
 1192 Geerin's spear. On the player (attack tick): 160 a tornado that hit, 85 a miss (Kree and Skree), 1195 a Skree bolt
 that hit (height 0; the others 124; delay = the flight's end cycle), 80 "stunned" on a knockback (delay 0).
-Area sounds (range 10): 3870 on her attack (delay 20, her tile), 3873 at its landing (delay = flight end, her tile), 3851
-Skree's cast, 2699 Geerin's throw; on the player's tile 227 a miss, 3863 a Skree hit (delay = flight end), 2727 a
-knockback (delay 0, the tile after the push). A tornado that hits has no sound of its own.
+Area sounds (range 10): 3870 on her attack (delay 20, her tile), 3873 when a tornado's roll hits (delay = flight end, her
+tile), 3851 Skree's cast, 2699 Geerin's throw; on the player's tile 227 a miss, 3863 a Skree hit (delay = flight end),
+2727 a knockback (delay 0, the tile after the push: 137 of 137 moves [GM]). A tornado sends 3873 or 227, never both
+(3873 138 / 227 86 of 224 [OFF]; the GM ticks with both carry a Skree miss on the same tile and cycle).
+Synths on the death tick: 3839 Kree'arra (9 of 9 [OFF], 80 of 80 [GM]), 3849 a bodyguard (26 of 26 [OFF]).
 
 ## 3. Kree'arra's attacks
 
@@ -77,7 +79,9 @@ knockback (delay 0, the tile after the push). A tornado that hits has no sound o
 ## 4. Knockback
 
 - On a tornado's attack tick the player may get the "stunned" gfx 80 (in place of 160 / 85) and sound 2727, and is
-  moved one tile away from her (a 1-tile teleport) [GM 137 moves on such ticks]. The tornado still flies and lands.
+  moved one tile away from her (a 1-tile teleport) [GM 137 moves on such ticks]. The tornado still flies and lands, and
+  its hit / miss sound (3873 / 227) still comes: 57 / 54 of the 97 knockback ticks [OFF], 51 / 108 of 140 [GM]; only
+  its gfx gives way to 80.
 - The move takes effect after the other npcs act on that tick: Geerin throws at the tile before the push (45 of 45
   throws on a push tick [GM], e.g. t1034 end 101 from (2828, 5299) to (2839, 5296)). The sim pushes in the player phase.
 - Direction: the sign of player - her centre per axis; the diagonal first, then x, then y. Recorded only on the south
@@ -95,12 +99,14 @@ knockback (delay 0, the tile after the push). A tornado that hits has no sound o
 - A guard that steps into range attacks on that tick [OFF t1086 Kilisa, t1087 Skree; GM t1009 Geerin].
 - Kilisa: melee (slash), lands on the attack tick.
 - Skree: magic, cast 1194 on himself, bolt 1201 launch 31, heights 400 -> 124, slope 16, progress 64, end = 46 + 10 x
-  Chebyshev distance from his SW tile to the player (4 -> 86 ... 10 -> 146) [OFF 249, GM 309]. His hit lands on the cast
+  edge distance from his 2x2 to the player (4 -> 86 ... 10 -> 146) [OFF 249 of 249, GM 309 of 309; counted from his SW
+  tile only 246 of 249 fit]. His hit lands on the cast
   tick: a bolt shown as 1195 splats then 20 of 20 [OFF], 53 of 54 [GM], and the hitpoints stat drops that tick [OFF
   t642]; the game draws the splat after the flight, the sim on the cast tick. Under Protect from Magic every bolt shows
   85 (93 of 93 [OFF]): the prayer is read on the cast tick.
 - Geerin: ranged, spear 1192 launch 41, heights 250 -> 146, slope 15, progress 11, end = 46 + 5 x that distance
-  (1 -> 51 ... 11 -> 101) [OFF 218, GM 730]; the hitsplat on attack + floor(end / 30) (56 -> +1 52 of 52 [OFF],
+  from his SW tile (1 -> 51 ... 11 -> 101) [OFF 218 of 218, GM 527 of 527 aimed at the recorder; edge distance fits 152 /
+  71]; the hitsplat on attack + floor(end / 30) (56 -> +1 52 of 52 [OFF],
   66 -> +2 [OFF], 101 -> +3 [GM]).
 - Skree and Geerin attack within 10 tiles (edge distance) and step toward the player otherwise: Skree's 37 steps [OFF]
   all started 11..15 away, none from 10 or less; Geerin stepped from 11 to 10 and threw [GM t1009, t1035].
@@ -144,6 +150,7 @@ preset's kill test uses another staff.
 - Magic accuracy: the npc side of the roll uses her ranged level and bonus.
 - The knockback is a flat chance (measured; no tie to the roll found). A push straight north or south is unrecorded.
 - Not attacking with the player under her: 3 recorded ticks under her [OFF], none on an attack tick.
+- Shouts: she says "Kraaaw!" twice [OFF] and "Skreeeee!" twice [GM], too few to time; the sim has none.
 - Which player actions end the player's attack on her (and so start her walk) is the engine's; [OFF] item clicks
   were followed by her walk on some ticks and not on others.
 

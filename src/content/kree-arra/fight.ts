@@ -125,19 +125,20 @@ export function createFight(ctx: EncounterContext): KreeInstance {
       spotAnimId: magic ? SPOT.magic : SPOT.ranged, source: refOf(n), sourceTile: n.tile, target: PLAYER, startCycle: KREE_FLIGHT.start,
       endCycle: end, startHeight: KREE_FLIGHT.startHeight, endHeight: KREE_FLIGHT.endHeight, slope: KREE_FLIGHT.slope, progress: KREE_FLIGHT.progress,
     });
-    c.soundAt(n.tile, SOUND.land, SOUND_RANGE, end);
     const knocked = knockback(c);
     // Magic is "ranged magic" [W Strategies]: Protect from Magic blocks it, its accuracy rolls on ranged. Rolled on the
     // attack tick even when prayed (the game sends the hit / miss gfx then), so a prayer zeroes it instead of skipping the roll.
+    // The outcome sound (3873 at her tile on a hit, 227 at the aimed tile on a miss) comes on knockback ticks too; only
+    // the gfx gives way to the stunned one.
     c.queueHit({
       source: refOf(n), target: PLAYER, style: magic ? 'magic' : 'ranged', maxHit: magic ? MAX_HIT.magic : MAX_HIT.ranged,
       ...(magic ? { accuracyStyles: ['ranged'] as const } : {}), prayed: { minHit: 0, maxHit: 0 },
       prayerTick: c.now, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: magic ? "Kree'arra magic" : "Kree'arra ranged",
       onRoll: (r) => {
-        if (knocked) return;
         const hit = r.accuracy === 'hit';
-        c.spotAnim(PLAYER, hit ? SPOT.hit : SPOT.splash, PLAYER_GFX_HEIGHT, end);
-        if (!hit) c.soundAt(aimed, SOUND.splash, SOUND_RANGE, end);
+        if (hit) c.soundAt(n.tile, SOUND.land, SOUND_RANGE, end);
+        else c.soundAt(aimed, SOUND.splash, SOUND_RANGE, end);
+        if (!knocked) c.spotAnim(PLAYER, hit ? SPOT.hit : SPOT.splash, PLAYER_GFX_HEIGHT, end);
       },
     });
     s.attacks.push({ tick: c.now, land: at, who: 'kree', kind: magic ? 'magic' : 'ranged' });
@@ -182,6 +183,7 @@ export function createFight(ctx: EncounterContext): KreeInstance {
     onDeath(n, c) {
       s.deaths.set(n.index, c.now);
       c.playSeq(refOf(n), KREE_SEQ.death);
+      c.sound(SOUND.kreeDeath);
     },
   };
   controllers.set(boss.index, bossController);
@@ -217,8 +219,8 @@ export function createFight(ctx: EncounterContext): KreeInstance {
         }
         const magic = who === 'skree';
         const f = magic ? SKREE_FLIGHT : GEERIN_FLIGHT;
-        // Their flight counts from the SW tile to the player's tile [OFF, GM].
-        const d = Math.max(Math.abs(p.tile.x - n.tile.x), Math.abs(p.tile.y - n.tile.y));
+        // Skree's flight counts from his 2x2 edge (OFF 249 of 249; from the SW tile 246), Geerin's from the SW tile [OFF, GM].
+        const d = magic ? c.world.distance(footprint(n), playerArea(c.world)) : Math.max(Math.abs(p.tile.x - n.tile.x), Math.abs(p.tile.y - n.tile.y));
         const end = flightEnd(f, d);
         const aimed = p.tile;
         if (magic) c.spotAnim(refOf(n), SPOT.skreeCast, 0);
@@ -248,6 +250,7 @@ export function createFight(ctx: EncounterContext): KreeInstance {
       onDeath(n, c) {
         s.deaths.set(n.index, c.now);
         c.playSeq(refOf(n), GUARD_SEQ.death);
+        c.sound(SOUND.guardDeath);
       },
     };
   }

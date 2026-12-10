@@ -37,9 +37,10 @@ covered by this project's licence.
 
 - Hover a card on the boss select screen to show that boss, or step left and right with the arrow keys, the
   wheel or the two arrow buttons; click the card (or press Set up fight) to open its setup: pick a preset or
-  build a gear setup with the item search, set stats, choose the fight options and start.
-- Bank mode on the setup screen fills an inventory fast: click an item to withdraw 1, 5, 10, X or all of it,
-  shift-click to wear it, and empty the inventory or the worn items with one button.
+  build a gear setup from the item list, set stats, choose the fight options and start.
+- The setup's item list works like the game's bank, sorted into weapons, ammo, armour by slot, runes, potions
+  and food with the best items first: click an item to withdraw 1, 5, 10, X or all of it, shift-click to wear
+  it, drag it onto an inventory, equipment or rune pouch slot, or click a slot first and then the item for it.
 - Default keys: F1 combat, F2 skills, F3 inventory, F4 equipment, F5 prayer, F6 spellbook, F11 settings; WASD
   or the arrow keys and middle-drag move the camera; Ctrl+K quick search; Ctrl+R restarts the fight. Keys can
   be rebound in the settings.

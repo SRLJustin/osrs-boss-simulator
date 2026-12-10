@@ -126,8 +126,7 @@ async function boot(): Promise<void> {
   const lobbyMap = createCollisionMap(LOBBY_BASE.x, LOBBY_BASE.y, LOBBY_SIZE, LOBBY_SIZE);
   const lobbySpec = showcaseScene(lobbyModels);
   const indexOf = (id: string): number => Math.max(0, lobbyModels.findIndex((m) => m.info.id === id));
-  // Showcase seqs load when a boss first comes to the front (not at boot): until then it idles. Each loaded boss
-  // gets its camera fit over the stand pose and those seqs.
+  // Showcase seqs load in the background after boot, a selected boss's first: until they are in, it idles.
   const readySeqs = new Set<number>();
   const swingExtent = new Map<string, LobbyExtent>();
   const warming = new Map<string, Promise<void>>();
@@ -312,11 +311,12 @@ async function boot(): Promise<void> {
 
   // ---- boss select ----
   const detailOf = (m: ShowcaseModel): string =>
-    [m.info.subtitle, m.spawn.combatLevel > 0 ? `Combat level ${m.spawn.combatLevel}` : ''].filter(Boolean).join(' - ');
+    [m.info.subtitle, m.spawn.combatLevel > 0 ? `Combat level ${m.spawn.combatLevel}` : '', m.info.tags.includes('Unfinished') ? 'Unfinished' : '']
+      .filter(Boolean).join(' - ');
   // The models come in ring order, group by group.
   const selectGroups: { name: string; entries: SelectEntry[] }[] = [];
   for (const m of lobbyModels) {
-    const entry: SelectEntry = { id: m.info.id, name: m.info.name, detail: detailOf(m) };
+    const entry: SelectEntry = { id: m.info.id, name: m.info.name, detail: detailOf(m), unfinished: m.info.tags.includes('Unfinished') };
     const last = selectGroups.at(-1);
     if (last?.name === m.group) last.entries.push(entry);
     else selectGroups.push({ name: m.group, entries: [entry] });
@@ -448,8 +448,8 @@ async function boot(): Promise<void> {
       front = f;
       selectView.setFront(lobbyModels[f]!.info.id);
     }
-    // The front boss performs once the ring rests on it.
-    const rest = turn.settled && !holdShow ? front : -1;
+    // The selected boss performs at once, while the ring is still turning to it.
+    const rest = holdShow ? -1 : turn.target;
     if (rest !== performer) {
       performer = rest;
       if (rest >= 0) {
@@ -929,6 +929,13 @@ async function boot(): Promise<void> {
   startLobby();
   // Embed: no dock, so no portraits.
   if (!embed) await drawPortraits();
+  // Every other boss's showcase seqs in the background, one at a time, so a boss performs the moment it is selected.
+  void (async () => {
+    for (const m of lobbyModels) {
+      await warm(m);
+      await new Promise((r) => setTimeout(r, 60));
+    }
+  })();
   /** Turn the ring to a boss the short way (far ones fade through); false for an id not on the ring. */
   const selectBoss = (id: string): boolean => {
     const i = lobbyModels.findIndex((m) => m.info.id === id);

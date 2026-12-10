@@ -121,7 +121,36 @@ export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
   8340: XARPUS(5000, 250, 220, 100, 160),
   10768: XARPUS(3400, 100, 80, 50, 100),
   10772: XARPUS(6000, 200, 220, 100, 160),
+  // Rows below carry levels, max hits and poison immunity only (bonuses stay the encounter's data.ts); infobox
+  // Immunities "Poison 100% resistance", fetched 2026-12-10. Venom and elemental weakness have no column here.
+  /** [W Cerberus 15419104]. */
+  5862: IMMUNE('Cerberus', 600, 220, 220, 100, 220, 220, { melee: 23, ranged: 23, magic: 23 }, 6),
+  /** [W Kree'arra 15410457]. */
+  3162: IMMUNE("Kree'arra", 255, 300, 200, 260, 380, 200, { melee: 25, ranged: 69, magic: 21 }, 3),
+  /** [W Sarachnis 15398565]. */
+  8713: IMMUNE('Sarachnis', 400, 200, 240, 150, 300, 150, { melee: 31, ranged: 31 }, 4),
+  /** [W Amoxliatl 15401516] (the unstable ice 13688 has no immunity listed). */
+  13685: IMMUNE('Amoxliatl', 520, 0, 0, 80, 0, 170, { magic: 22, typeless: 34 }, 8),
+  /** [W The_Hueycoatl 15383996]: head, shielded head, tail and body share levels; max hit 14 (infobox). */
+  14009: IMMUNE('The Hueycoatl', 2500, 150, 50, 125, 50, 50, { typeless: 14 }),
+  14011: IMMUNE('The Hueycoatl', 2500, 150, 50, 125, 50, 50, { typeless: 14 }),
+  14014: IMMUNE('Hueycoatl tail', 300, 150, 50, 125, 50, 50, { typeless: 14 }),
+  14017: IMMUNE('Hueycoatl body', 250, 150, 50, 125, 50, 50, { typeless: 14 }),
+  /** [W Bork 15419408]. */
+  16640: IMMUNE('Bork', 1650, 200, 200, 300, 200, 90, { melee: 52 }),
+  /** [W Dreadnoth_the_Jellied 15419411] (the Jelly's page lists no immunity). */
+  16665: IMMUNE('Dreadnoth the Jellied', 2100, 280, 285, 125, 250, 220, { melee: 45 }, 4),
+  /** [W Xarth 15424371]. */
+  16684: IMMUNE('Xarth', 2450, 250, 225, 170, 220, 350, { melee: 34, ranged: 34, magic: 36 }, 4),
 };
+
+/** A poison-immune npc's levels and max hits (bonuses left to the encounter). */
+function IMMUNE(
+  name: string, hitpoints: number, attack: number, strength: number, defence: number, ranged: number, magic: number,
+  maxHit: NpcStatRow['maxHit'], attackSpeed?: number,
+): NpcStatRow {
+  return { name, hitpoints, attack, strength, defence, ranged, magic, maxHit, ...(attackSpeed ? { attackSpeed } : {}), immunePoison: true };
+}
 
 /** Xarpus: attack and strength 1, typeless spits, poison immune; ranged defence by mode. */
 function XARPUS(hitpoints: number, defence: number, magic: number, ranged: number, rangedDefence: number): NpcStatRow {
@@ -145,6 +174,8 @@ const NPC_ATTRIBUTES: { readonly [npcId: number]: readonly NpcAttribute[] } = {
   12167: DEMON, 12191: DEMON, 12192: DEMON, // Duke Sucellus: asleep, awake, dead
   14176: DEMON, 14179: DEMON, 14180: DEMON, // Yama, Void Flare, Judge of Yama
   16674: DEMON, 16675: DEMON, 16677: DEMON, // Ocellus P1 / P2 / P3-P4
+  // Cerberus 15419104, Dreadnoth the Jellied 15419411 and its Jelly 15400501, Xarth 15424371 (fetched 2026-12-10).
+  5862: DEMON, 16665: DEMON, 16666: DEMON, 16684: DEMON,
 };
 
 export const npcHasAttribute = (npcId: number, attribute: NpcAttribute): boolean => NPC_ATTRIBUTES[npcId]?.includes(attribute) === true;

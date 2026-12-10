@@ -1,39 +1,46 @@
-// Stylesheet of the setup screen's bank mode (docs/setup-ui.md 3.10), on top of the setup's tokens and slots.
+// Stylesheet of the setup screen's character column and Items tab (docs/setup-ui.md 3.10), on the setup's tokens
+// and slots. Sizes come from the fit model (SETUP in bank.ts).
 
-import { BANK } from './bank';
+import { SETUP } from './bank';
 
-const B = BANK;
+const S = SETUP;
 
 export const BANK_CSS = `
-.rl-setup-backdrop.bank-layer { z-index: 25; background: rgba(8,6,4,.55); }
-.rl-setup.bank { width: min(calc(100vw - 32px), ${B.maxW}px); height: min(calc(100vh - 32px), ${B.maxH}px); }
-.rl-setup.bank > header { flex: 0 0 ${B.header}px; }
-.rl-setup.bank .bbody { flex: 1; min-height: 0; display: grid; grid-template-columns: ${B.side}px minmax(0, 1fr) ${B.side}px; gap: ${B.gap}px; padding: ${B.pad}px; }
-.rl-setup.bank .bcol { min-height: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; padding: 12px; background: var(--m-panel); border: 1px solid var(--m-line); border-radius: 6px; }
-.rl-setup.bank .bcol.side { align-items: center; }
-.rl-setup.bank .bcol.side > .lbl { align-self: stretch; height: 20px; text-align: center; }
-.rl-setup.bank .bcol.side > .btn { margin-top: 12px; }
-.rl-setup.bank .bhint { margin-top: 8px; font-size: 11px; line-height: 15px; color: var(--m-dim); text-align: center; }
-.rl-setup.bank .bbook { align-self: stretch; margin-top: 12px; }
-.rl-setup.bank .bbook .seg { justify-content: center; }
-.rl-setup.bank .bcol.side .grow { flex: 1; }
-.rl-setup.bank .bcol.side .done { min-width: 120px; height: 36px; }
+.rl-setup .gearpanel .cbody { flex: 1; min-height: 0; overflow: hidden; padding: 12px; display: flex; flex-direction: column; }
+.rl-setup .cgrids { display: flex; gap: 20px; justify-content: center; }
+.rl-setup .cbody .lbl { height: 16px; margin-bottom: 4px; }
+.rl-setup .pouch { margin-top: 10px; display: flex; flex-direction: column; align-items: center; }
+.rl-setup .pslots { display: flex; gap: ${S.cellGap}px; }
+.rl-setup .pslots .slot { height: ${S.cellH}px; }
+.rl-setup .deps { margin-top: 10px; display: flex; gap: 8px; justify-content: center; }
+.rl-setup .deps .btn { height: 30px; }
+.rl-setup .book { margin-top: 10px; }
+.rl-setup .book .lbl { text-align: center; }
+.rl-setup .book .seg { margin-top: 0; justify-content: center; }
+.rl-setup .slot { touch-action: none; user-select: none; }
+.rl-setup .slot.drop-ok { outline: 2px solid var(--m-gold); outline-offset: -1px; }
+.rl-setup .slot.drop-no { outline: 2px solid var(--m-bad); outline-offset: -1px; }
+.rl-setup .drag-ghost { position: absolute; z-index: 60; width: 36px; height: 32px; pointer-events: none; opacity: .85; }
+.rl-setup .drag-ghost canvas { image-rendering: pixelated; }
+.rl-setup.dragging, .rl-setup.dragging * { cursor: grabbing !important; }
 
-.rl-setup.bank .btabs { display: flex; gap: 6px; margin-top: 8px; }
-.rl-setup.bank .btabs button { flex: 1 1 0; min-width: 0; height: 30px; background: var(--m-input); border: 1px solid var(--m-line-hi); border-radius: 4px; cursor: pointer; }
-.rl-setup.bank .btabs button:hover { border-color: var(--m-gold); }
-.rl-setup.bank .btabs button.on { background: #c8a25a40; border-color: var(--m-gold); color: var(--m-gold-hi); }
-.rl-setup.bank .bgrid { position: relative; flex: 1 1 0; min-height: 0; margin-top: 8px; overflow-y: auto; overflow-x: hidden; background: var(--m-well); border: 1px solid var(--m-line); border-radius: 4px; }
-.rl-setup.bank .bgrid .slot.bcell { position: absolute; width: ${B.cellW}px; height: ${B.cellH}px; }
-.rl-setup.bank .bgrid .bhead { position: absolute; left: 8px; right: 8px; height: ${B.cellH + B.cellGap}px; display: flex; align-items: flex-end; padding-bottom: 4px;
-  font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--m-dim); }
-.rl-setup.bank .bgrid .none { padding: 12px; color: var(--m-dim); }
-.rl-setup.bank .bstatus { flex: 0 0 18px; margin-top: 6px; font-size: 12px; line-height: 18px; color: var(--m-warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rl-setup.bank .bqty { flex: 0 0 30px; display: flex; align-items: center; gap: 8px; }
-.rl-setup.bank .bqty .seg { margin-top: 0; flex-wrap: nowrap; }
-.rl-setup.bank .bqty input { width: 80px; height: 28px; font-family: var(--m-mono); background: var(--m-input); border: 1px solid var(--m-line-hi); border-radius: 4px; color: var(--m-input-text); padding: 0 6px; }
-.rl-setup.bank .bcount { flex: 0 0 16px; margin-top: 6px; font-size: 11px; line-height: 16px; color: var(--m-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rl-setup .lblrow { display: flex; align-items: center; gap: 8px; height: 16px; margin-bottom: 4px; }
-.rl-setup .lblrow .lbl { height: auto; margin: 0; }
-.rl-setup .lblrow .btn.bank-btn { height: 18px; padding: 0 6px; font-size: 11px; line-height: 16px; }
+.rl-setup .pbody.items { display: flex; flex-direction: column; overflow: hidden; }
+.rl-setup .itemsTab { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rl-setup .itemsTab .search { flex: 0 0 32px; }
+.rl-setup .btabs { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 6px; }
+.rl-setup .btabs button { flex: 1 1 auto; height: 26px; padding: 0 3px; font-size: 11px; white-space: nowrap; background: var(--m-input); border: 1px solid var(--m-line-hi); border-radius: 4px; cursor: pointer; }
+.rl-setup .btabs button:hover { border-color: var(--m-gold); }
+.rl-setup .btabs button.on { background: #c8a25a40; border-color: var(--m-gold); color: var(--m-gold-hi); }
+.rl-setup .bgrid { position: relative; flex: 1 1 0; min-height: 0; margin-top: 6px; overflow-y: auto; overflow-x: hidden; background: var(--m-well); border: 1px solid var(--m-line); border-radius: 4px; }
+.rl-setup .bgrid.drop-ok { outline: 2px solid var(--m-gold); outline-offset: -1px; }
+.rl-setup .bgrid .slot.bcell { position: absolute; width: ${S.cellW}px; height: ${S.cellH}px; }
+.rl-setup .bgrid .bcell.feat::after { content: ''; position: absolute; left: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--m-gold); pointer-events: none; }
+.rl-setup .bgrid .bhead { position: absolute; left: 8px; right: 8px; height: ${S.heading}px; display: flex; align-items: flex-end; padding-bottom: 3px;
+  font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--m-dim); white-space: nowrap; overflow: hidden; }
+.rl-setup .bgrid .none { position: absolute; top: 0; padding: 12px; color: var(--m-dim); }
+.rl-setup .bqty { min-height: 28px; margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.rl-setup .bqty .seg { margin-top: 0; flex-wrap: nowrap; }
+.rl-setup .bqty .seg button { height: 26px; min-width: 0; padding: 0 7px; font-size: 12px; }
+.rl-setup .bqty input { width: 64px; height: 26px; font-family: var(--m-mono); background: var(--m-input); border: 1px solid var(--m-line-hi); border-radius: 4px; color: var(--m-input-text); padding: 0 6px; }
+.rl-setup .bcount { flex: 0 0 16px; margin-top: 4px; font-size: 11px; line-height: 16px; color: var(--m-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 `;

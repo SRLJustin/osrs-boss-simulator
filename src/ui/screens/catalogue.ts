@@ -7,7 +7,8 @@ import { slotForWearPos } from './setups';
 
 export const CATEGORIES = ['all', 'weapon', 'armour', 'jewellery', 'gloves', 'boots', 'ammo', 'potion', 'food', 'rune'] as const;
 export type Category = (typeof CATEGORIES)[number];
-export type ItemCategory = Exclude<Category, 'all'>;
+/** 'other': an item a preset carries that the item tables do not list (an encounter's own item). */
+export type ItemCategory = Exclude<Category, 'all'> | 'other';
 
 export const CATEGORY_LABEL: Readonly<Record<Category, string>> = {
   all: 'All items', weapon: 'Weapons', armour: 'Armour', jewellery: 'Jewellery', gloves: 'Gloves',
@@ -183,10 +184,12 @@ export interface ExternalEntry {
 export interface ExternalCatalogue {
   readonly size: number;
   search(query: string, opts?: { readonly group?: string; readonly slot?: EquipSlot; readonly limit?: number }): readonly ExternalEntry[];
+  /** The listed entry of an id or any id collapsed into it. */
+  entry?(id: number): { readonly id: number } | undefined;
 }
 
 const GROUP_OF: Readonly<Record<ItemCategory, string>> = {
-  weapon: 'weapons', armour: 'armour', jewellery: 'jewellery', gloves: 'gloves', boots: 'boots', ammo: 'ammo', potion: 'potions', food: 'food', rune: 'runes',
+  weapon: 'weapons', armour: 'armour', jewellery: 'jewellery', gloves: 'gloves', boots: 'boots', ammo: 'ammo', potion: 'potions', food: 'food', rune: 'runes', other: 'other',
 };
 const CATEGORY_OF: Readonly<Record<string, ItemCategory>> = Object.fromEntries(Object.entries(GROUP_OF).map(([k, v]) => [v, k as ItemCategory]));
 

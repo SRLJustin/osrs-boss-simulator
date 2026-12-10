@@ -22,7 +22,8 @@ Specs and research behind the sim. Numbers in the code cite these files by secti
 
 ## Bosses
 [jad.md](bosses/jad.md), [zuk.md](bosses/zuk.md), [ocellus.md](bosses/ocellus.md), [sol.md](bosses/sol.md),
-[xarpus.md](bosses/xarpus.md), [verzik.md](bosses/verzik.md), [olm.md](bosses/olm.md), [wardens.md](bosses/wardens.md):
+[xarpus.md](bosses/xarpus.md), [verzik.md](bosses/verzik.md), [olm.md](bosses/olm.md), [wardens.md](bosses/wardens.md)
+and one file per other boss in [bosses/](bosses/), named by its encounter id (`cerberus.md`, `kree-arra.md`, ...):
 ids, timings and mechanics, each tagged with its source.
 
 ## Sources and tags

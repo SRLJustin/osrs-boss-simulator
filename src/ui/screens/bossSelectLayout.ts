@@ -27,6 +27,8 @@ export const DOCK = {
   rowGap: 10,
   minCard: 48,
   maxCard: 112,
+  /** A group of more cards than this may fold into two card rows when that gives bigger cards. */
+  foldMin: 8,
   /** Most of the window's height the dock may take before it scrolls. */
   maxFrac: 0.34,
 } as const;
@@ -60,13 +62,17 @@ export interface DockGroupSpec {
   readonly label: number;
 }
 
-/** The dock at one card size: groups wrap as whole units onto rows, each row centred. */
-function place(width: number, specs: readonly DockGroupSpec[], c: number): Omit<DockLayout, 'view' | 'scroll'> {
+/**
+ * The dock at one card size: groups wrap as whole units onto rows, each row centred. `fold`: groups of more than
+ * DOCK.foldMin cards take two card rows.
+ */
+function place(width: number, specs: readonly DockGroupSpec[], c: number, fold = false): Omit<DockLayout, 'view' | 'scroll'> {
   const inner = Math.max(c, width - 2 * DOCK.pad);
   const step = c + DOCK.gap;
   const counts = specs.map((s) => s.count);
   const shapes = specs.map(({ count: n, label }) => {
-    const cols = Math.max(1, Math.min(n, Math.floor((inner + DOCK.gap) / step)));
+    const most = fold && n > DOCK.foldMin ? Math.ceil(n / 2) : n;
+    const cols = Math.max(1, Math.min(most, Math.floor((inner + DOCK.gap) / step)));
     const rows = Math.ceil(n / cols);
     return { n, cols, w: Math.min(inner, Math.max(label, cols * step - DOCK.gap)), h: DOCK.label + rows * step - DOCK.gap };
   });
@@ -105,34 +111,41 @@ export const estimateLabel = (text: string): number => Math.ceil(text.length * 8
 
 /**
  * The dock for a window (CSS px) and its groups: the largest card in DOCK's range whose dock fits in maxFrac of
- * the height; when even the smallest does not, the smallest, scrolling.
+ * the height, big groups unfolded before folded; when even the smallest does not, the smallest, scrolling.
  */
 export function dockLayout(width: number, height: number, groups: readonly DockGroupSpec[]): DockLayout {
   const cap = Math.floor(height * DOCK.maxFrac);
   for (let c = DOCK.maxCard; c >= DOCK.minCard; c -= 2) {
-    const d = place(width, groups, c);
-    if (d.height <= cap) return { ...d, view: d.height, scroll: false };
+    for (const fold of [false, true]) {
+      const d = place(width, groups, c, fold);
+      if (d.height <= cap) return { ...d, view: d.height, scroll: false };
+    }
   }
   const d = place(width, groups, DOCK.minCard);
   return { ...d, view: cap, scroll: true };
 }
 
-/** Hero text column and the stage: below the top bar, right of the text, above the dock. */
+/**
+ * Hero text column and the stage: the stage spans the window below the top bar and above the dock, so the front
+ * boss stands on the window's centre line; the text lies over its top left corner.
+ */
 export function stageLayout(width: number, height: number, dockView: number): { text: Box; stage: Box } {
   const top = TOP_BAR_H + 12;
   const textW = Math.round(Math.min(HERO.maxW, Math.max(HERO.minW, width * HERO.frac)));
   const bottom = height - dockView - 8;
   const text: Box = { x: HERO.pad, y: top + 16, w: textW, h: Math.max(1, bottom - top - 16) };
-  const x = HERO.pad + textW;
-  return { text, stage: { x, y: top, w: Math.max(1, width - HERO.pad - x), h: Math.max(1, bottom - top) } };
+  return { text, stage: { x: HERO.pad, y: top, w: Math.max(1, width - 2 * HERO.pad), h: Math.max(1, bottom - top) } };
 }
 
 /** The previous / next buttons: their size and inset from the stage's sides (CSS px). */
 export const CHEVRON = { w: 40, h: 64, inset: 8 } as const;
 
-/** The previous / next buttons at the stage's left and right edges, vertically centred on it (the boss is centred there). */
+/** How far down the stage the previous / next buttons sit: below its middle, clear of the hero text's buttons. */
+export const CHEVRON_AT = 0.68;
+
+/** The previous / next buttons at the stage's left and right edges, CHEVRON_AT down it. */
 export function chevronLayout(stage: Box): { prev: Box; next: Box } {
-  const y = Math.round(stage.y + stage.h / 2 - CHEVRON.h / 2);
+  const y = Math.round(stage.y + stage.h * CHEVRON_AT - CHEVRON.h / 2);
   return {
     prev: { x: stage.x + CHEVRON.inset, y, w: CHEVRON.w, h: CHEVRON.h },
     next: { x: stage.x + stage.w - CHEVRON.inset - CHEVRON.w, y, w: CHEVRON.w, h: CHEVRON.h },

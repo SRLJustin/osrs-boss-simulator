@@ -99,99 +99,57 @@ icons (combat 774, skills 775, equipment 778, prayer 779), item icons via `rende
   results, "Loaded preset Twisted bow"); right "Cancel" (secondary, 36 px tall, min-width 96) and "Start
   encounter" (primary, 36 px tall, min-width 168, bg `--m-gold`, text `#1c1712` bold, 7.43:1; hover `#d8b46a`).
   Enter anywhere outside an input starts; Esc closes the open popover first, then the modal.
-- Body: 688 - 52 - 56 = 580 px; padding 12; three panels side by side with 12 px gaps:
-  A Gear 400 px, B Player 372 px, C Encounter = remaining (428 px at 1248; grows to 560 at 1360).
-  Each panel is 556 px tall at 720, `overflow-y: auto` only as a fallback for long boss option lists (C).
-- Below 1280 wide (out of scope, keep usable): under 1180 px panel C becomes a fourth tab of panel B.
+- Modal width `min(100vw - 32px, 1360px)` (1248 at 1280). Body: 686 - 52 - 56 = 578 px inside the 1 px border;
+  padding 12; three panels with 12 px gaps: A Character 360 px, B Items and player = the rest (at least 256 px;
+  410 at 1280, 524 at 1360), C Encounter options 300..428 px (428 from 1280 wide up, the options fit model's
+  width). Each panel is 554 px tall at 720. The fit model is `SETUP` / `setupFit` in `bank.ts` (tests in
+  `bank.test.ts`: 1280x720, 1600x900, 1920x1080 and 1000 wide); only the item grid scrolls.
+- Below 1240 px wide the tab strip of panel B shows icons only (titles and aria labels keep the names); at
+  1000 wide the item grid keeps 4 columns, the section tabs and quantity row wrap.
 
-### 3.3 Panel A: Gear (400 px)
+### 3.3 Panel A: Character (360 px)
+- Header (min 44 px, grows to 56 with a two-line name): loadout name (click to rename, "Combat 126" under it),
+  Presets menu (3.6), Import (paste box: a wiki DPS calculator loadout or an Inventory Setups export; a
+  clipboard read only prefills it) and Export.
+- Body, padding 12: "Equipment" over the doll (3 x 5 slots of 40x40, gap 6, the game's layout, empty slots show
+  the `WORN_ICON` silhouette) beside "Inventory" over 4 x 7 slots of 40x36, gap 4; then, only while a rune pouch
+  is carried or worn, "Rune pouch" over one slot per rune type of that pouch (divine 4, rune pouch 3: `pouchSlots`
+  in `bank.ts`, the divine one when both are there), each with its rune icon and amount; then "Deposit
+  inventory" and "Deposit worn items"; then the Spellbook buttons (same state as the Magic tab, `withSpellbook`).
+  The pouch row is the only thing that comes and goes.
+- Slot warnings: a `--m-warn` triangle on a worn slot (two-handed weapon with a shield, crossbow without bolts,
+  bow without arrows, no combat data in the sim) with its text in the tooltip.
+- Click a slot (empty or filled): it becomes the target (gold ring), the Items tab opens filtered to what fits it
+  (the slot's items; any item for an inventory slot; runes for a pouch slot) and its search takes focus; the
+  next item clicked (or Enter in the search) goes into that slot. Esc in the search clears the query, then the
+  target. Shift-click an inventory item: wear it. Right-click a worn or inventory item: Replace, Remove, Take off
+  or Wear, Fill empty inventory slots, a quantity field for stacks, and "Edit runes..." on a rune pouch.
+  Right-click a pouch slot: empty it.
 
-Vertical budget at 720: header 44 + 12 + search 32 + 6 + chips 28 + 12 + grids 296 + 8 + hint 18 + 12 = 468 of 556.
+### 3.4 Drag and drop
+Pointer events (they work in the framed page; no HTML drag data): a drag starts after 5 px, a ghost of the icon
+follows the pointer, and the slot under it is outlined gold when the drop is allowed and red when refused
+(`dropItem` in `bank.ts` decides both). Esc or a release outside the frame cancels.
+- Grid item -> inventory slot: a stackable becomes one stack there with the selected quantity (its stack elsewhere
+  moves there, joined); anything else fills that slot and, for a quantity above 1, the next free slots (All =
+  every free one). What the slot held goes back to the bank.
+- Grid item -> worn slot: worn by the game's wear rule when it fits that slot (ammo also fits the quiver); a wrong
+  slot is refused with "That goes in the <slot> slot."
+- Grid item -> pouch slot: runes and combination runes only, the selected quantity (All = 16,000), a rune already
+  in the pouch joins its stack (16,000 at most).
+- Inventory -> inventory swaps; -> worn slot wears (the old item takes that inventory slot); -> pouch slot moves the
+  runes (up to 16,000, the rest stays); -> grid deposits.
+- Worn -> inventory slot takes it off onto that slot (or its stack); onto an item that fits the worn slot it swaps;
+  otherwise into the first free slot. Worn -> grid removes it; worn -> another worn slot only between ammo and quiver.
+- Pouch slot -> inventory takes the runes out (onto their stack if there is one); -> another pouch slot swaps; ->
+  grid empties it.
 
-- Header 44 px (`--m-panel-head`, radius 6 6 0 0, padding 0 12):
-  - Loadout name: 15 px serif `--m-gold-hi`, click to rename inline (input 180 px). Below it 11 px `--m-dim`
-    "Combat 126" (computed from levels).
-  - Right: Presets select 148x30 (see 3.6), then two 30x30 icon buttons Import and Export (tooltips "Import from
-    Inventory Setups (clipboard)", "Export to clipboard"). Import opens a paste box (textarea, imports on paste,
-    Import button or Ctrl+Enter) taking a wiki DPS calculator loadout or an Inventory Setups export; a clipboard
-    read only prefills it (a framed page may not read the clipboard). Ids with no item row are
-    named in the footer status.
-- Item search: one combobox for the whole loadout, 376x32, `--m-input`, 1 px `--m-line-hi`, radius 4, left 16 px
-  magnifier glyph, placeholder "Search 12,345 items" with the real count (or "Search weapons" when a chip is
-  active), a clear "x" when not empty. Details in 3.4.
-- Category chips, one row of 9 under the search, 28 px tall, 32 px wide, gap 4 (9 x 32 + 8 x 4 = 320 px):
-  All, Weapons, Armour, Jewellery, Gloves, Boots, Ammo, Potions, Food. Each is an icon (slot silhouettes from
-  `WORN_ICON`: weapon 159, body 161, amulet 158, hands 164, feet 165, ammo 166; potions and food use item icons of
-  a 4-dose potion and a shark) with a tooltip and `aria-label`; active chip bg `--m-gold` at 25% and a 1 px gold
-  border. Arrow keys move between chips; the active category is also announced in the placeholder.
-- Grids (top margin 12), centred as a 336 px block (132 + 32 + 172):
-  - "Equipment" label (16 px tall) then the doll: 3 columns x 5 rows of 40x40 slots, gap 6 (132x224), the game's
-    layout: head and quiver on row 1 (cape row 2 left), amulet, ammo; weapon, body, shield; hands, legs, ring;
-    feet. Slot: bg `--m-well`, 1 px `--m-line`, radius 4; empty shows the `WORN_ICON` silhouette at 45% opacity
-    (no text); filled shows the item icon (36x32 native, never scaled, `image-rendering: pixelated`) with the stack
-    count in the game's yellow at top-left for stackables. Hover: border `--m-line-hi` and a tooltip (item name,
-    then "Click: replace  Right-click: more").
-  - "Inventory" label then 4 x 7 slots of 40x36, gap 4 (172x276), same slot style, drag to swap (kept from today).
-  - Slot warnings: a 12 px `--m-warn` triangle at the top-right corner of a slot with a tooltip: crossbow with no
-    bolts, bow with no arrows, blowpipe darts missing (UNVERIFIED how the engine models them), two-handed weapon with
-    a shield, item has no combat data in the sim ("Stats unknown: counts as 0").
-- Slot actions: left-click selects the slot as the search target (gold 2 px ring) and focuses the search with the
-  slot's filter; right-click (or long-press) opens a small menu at the slot: Remove, Set quantity (stackables:
-  numeric input 72 px, 1..2147483647), Move to inventory / Equip, Fill empty inventory slots (consumables).
-- Hint row, 11 px `--m-dim`: "Click a slot, then search. Drag inventory items to swap. Right-click for more. Bank mode
-  adds several of an item at once." A small "Bank mode" button sits beside the Inventory label (3.10).
+### 3.5 Panel B: Items and player
 
-### 3.4 Item search (combobox)
-
-Data: every item in docs/items.md (the full item database; that doc does not exist at the time of writing - this
-spec assumes it gives per item: id, name, variant label, category, equip slot, two-handed, stackable). Fallback until
-then: build the list from the cache objs the sim already decodes, by these rules:
-- Slot from `wearPos1` (`slotForWearPos`, numbering = RuneLite EquipmentInventorySlot, same as `EQ_INDEX`):
-  0 head, 1 cape, 2 amulet, 3 weapon, 4 body, 5 shield, 7 legs, 9 hands, 10 feet, 12 ring, 13 ammo.
-- Category: Weapons = weapon; Armour = head, cape, body, shield, legs; Jewellery = amulet, ring; Gloves = hands;
-  Boots = feet; Ammo = ammo (also offered for the quiver slot); Potions = an inventory op "Drink"; Food = an
-  inventory op "Eat". UNVERIFIED: that every potion and food obj uses exactly these op strings (check against
-  docs/items.md or a cache scan before relying on it).
-- Drop noted items (`notedTemplate >= 0`), placeholders and duplicate entries with the same name and stats (keep
-  the lowest id) - UNVERIFIED which placeholder field the decoder exposes.
-- Items with no engine data still list (every item stays searchable); their row carries a dim tag "no
-  sim stats" (equipment) or "no effect" (consumables), so it is clear why they change nothing.
-
-Matching and order:
-- Case-insensitive; apostrophes, brackets and hyphens ignored; every typed word must prefix-match a word of the
-  name ("bl d hide" finds "Black d'hide body"; "zcb" is not expected to match).
-- Rank: exact name, then name starts with the query, then all words prefix-match, then substring; ties
-  alphabetical. Empty query: items used in this encounter's presets first ("In presets" group header), then A-Z.
-- Filter by the active chip and, when a slot is the target, by that slot.
-
-Dropdown:
-- Opens under the input on focus or typing, same width (376 px), max height 8 rows (8 x 36 + 2 = 290 px) and
-  scrolls; it covers the grids (z-index above), never the search itself. Bg `--m-panel-head`, 1 px `--m-line-hi`,
-  radius 4, shadow `0 12px 24px rgba(0,0,0,.5)`.
-- Virtualised: only visible rows (plus 4 above/below) exist in the DOM; any result count works.
-- Row 36 px, padding 0 10: 36x32 icon box, 8 px gap, name 13 px `--m-text` with the variant as a 12 px `--m-dim`
-  suffix ("Dragon arrow  (p++)"), right-aligned 11 px `--m-dim` detail: slot ("Weapon, 2h", "Ring"), or the effect
-  for consumables ("Heals 22", "+5+15% Ranged"). Highlight: bg `#3a3026` and a 2 px gold left bar.
-- Header line 24 px inside the list: "214 matches" (11 px dim) and the category.
-- Icons load lazily: a row shows its slot silhouette at 45% until `renderer.itemIcon(id)` returns the icon; visible
-  ids are requested in one `assets.require({ objs })` batch per 100 ms of scrolling.
-
-Keyboard and ARIA:
-- Input `role=combobox`, `aria-expanded`, `aria-controls`, `aria-activedescendant`; list `role=listbox`, rows
-  `role=option` + `aria-selected`.
-- ArrowDown/ArrowUp move the highlight (first row highlighted by default), PageDown/PageUp by 8, Enter picks,
-  Shift+Enter picks into the inventory instead of equipping, Esc closes the list (a second Esc clears the query),
-  Tab moves to the chips. "/" focuses the search while the modal is open.
-- Pick: equippable items go to their slot (two-handed removes the shield and says so in the status line);
-  potions and food go to the target inventory slot, else the first empty one; stackables get qty 1 unless the
-  slot already held that item (then keep its qty). After a pick the query stays selected so the next type
-  replaces it.
-
-### 3.5 Panel B: Player (372 px)
-
-- Tab strip 44 px (`--m-panel-head`): three buttons 104x32, radius 4, icon 20 px (side tab sprites 775 skills,
-  779 prayer, 774 combat) + 13 px label: Skills, Prayers, Style. Active: bg `--m-input`, 1 px gold border, text
-  `--m-gold-hi`.
+- Tab strip 44 px (`--m-panel-head`): five buttons, icon 18 px (side tab sprites 777 inventory, 775 skills, 779
+  prayer, 774 combat, 780 spellbook) + 12 px label: Items, Skills, Prayers, Style, Magic. Items is selected when
+  the setup opens. Active: bg `--m-input`, 1 px gold border, text `--m-gold-hi`.
+- Items tab (3.10): search, section tabs, the item grid, the quantity row, the count line.
 - Skills tab (padding 12):
   - Row 28 px: "Levels" label, right: quick-set buttons "All 70" "All 90" "All 99" (28 px tall, 12 px).
   - Grid 2 columns x 4 rows, cell 168x34, gap 6 x 12 (4 x 34 + 3 x 6 = 154 px): skill icon 20x20, 6 px gap, the
@@ -244,58 +202,62 @@ Keyboard and ARIA:
   - Toggle row: the whole row is the switch button (role switch): label, then the 34x18 track at the right.
   - Choice row: label, then a segmented control (24 px buttons) right-aligned; the default choice carries a dim
     corner dot. A control too wide for the row wraps under the label (Jad's six spawn choices) - never clips.
-- Summary card pinned to the bottom of panel C (170 px, `--m-well`, radius 4, padding 10):
-  - "Your setup" label; a 3-column table, rows 20 px, 12 px monospace values: Offence (Stab, Slash, Crush, Magic,
-    Ranged), Defence (same five), Other (Strength, Ranged str, Magic dmg %, Prayer, Speed in ticks). Values from
-    `ItemTables.combat` summed over the doll; unknown items count 0 and raise the slot warning.
-  - Under it the warnings list (12 px, `--m-warn`, up to 3 lines, one per problem: "No food in inventory",
-    "Crossbow has no bolts", "Shield removed: two-handed weapon").
-  - Max hit / accuracy against the boss would go here when the engine exposes them (not specified here).
-- The option groups scroll inside 556 - 44 - 170 - 12 = 330 px when a boss has many options; Jad's (1 choice,
-  2 toggles, 1 choice: about 232 px) fit with no scroll.
+- The setup summary sits at the bottom of panel B under every tab (100 px card + 12 margin, `--m-well`): a "Your
+  setup" line with the first warning right of it ("No food in inventory (+1 more)", all of them in its tooltip),
+  a 5-column table (Stab, Slash, Crush, Magic, Ranged) with an Offence and a Defence row, and one line with
+  Strength, Ranged str, Magic dmg %, Prayer and Speed in ticks. Values from `ItemTables.combat` summed over the
+  doll; unknown items count 0 and raise the slot warning.
 
 ### 3.8 Acceptance checks (for whoever builds it)
 - At 1280x720, 1366x768, 1600x900 and 1920x1080 with the Jad encounter: no element's right or bottom edge is past its
   panel's inner edge (same measuring script as section 2), no panel scrolls, the Start button is fully visible.
-- Search "shark", "saradomin brew", "dragon arrow", "ferocious", "salve", "void", "bl d hide" each return the
-  expected items with icons; ArrowDown x2 + Enter equips the third result; Shift+Enter puts a potion in the
-  inventory.
+- Search "shark", "saradomin brew", "dragon arrow", "ferocious", "salve", "void", "bl d hide" each list the
+  expected items with icons; Enter takes the first shown item (into the target slot if one is chosen), Shift+Enter
+  wears it.
 - Every control is reachable with Tab and shows the gold focus ring; contrast of all text >= 4.5:1.
 
 ### 3.9 Magic setup
 - Runes (15 base, 8 combination) and both rune pouches are listed by `RUNE_ENTRIES` in `catalogue.ts` (they have no
-  item-table row): found under All items and the Runes chip, inventory targets only, runes stack.
-- A rune pouch slot's right-click menu has "Edit runes...": up to 3 rune types (Rune pouch) or 4 (Divine rune pouch, by the id in the slot), 1 to 16,000 each, saved on
+  item-table row): listed in the Runes section, runes stack.
+- The character column's pouch slots (3.3, 3.4) and a rune pouch item's right-click "Edit runes..." edit the same
+  list. "Edit runes...": up to 3 rune types (Rune pouch) or 4 (Divine rune pouch, by the id in the slot), 1 to 16,000 each, saved on
   `loadout.runePouch` (`magicSetup.ts`), base and combination runes alike (wiki Divine rune pouch loadouts hold
   dust, steam and aether runes). The presets that hold 4 runes (Leviathan, Ocellus) carry the divine pouch.
   In a fight the pouch's "Open" lists its runes in the chatbox (`pouchLines`, `entries.ts`).
 - The player panel's Magic tab picks the spellbook and, for a staff that can autocast from it, the autocast spell
   (`autocastSpells`); a book change drops an autocast of another book. Saved loadouts keep both.
 
-### 3.10 Bank mode
-A layer over the setup modal (`src/ui/screens/bankScreen.ts`, pure rules in `bank.ts`, styles `bankCss.ts`) that
-edits the setup's own loadout: every change goes through the setup's `setLoadout`, so closing it (Done, X, Esc)
-leaves the setup as edited. It has no Start button. The one-slot picker is unchanged.
-- Left column: the equipment doll (click a worn item: off into the inventory, a stackable joins its stack, to the
-  bank when the inventory is full), "Deposit worn items", a hint, and the Spellbook buttons (same state as the
-  Magic tab, `withSpellbook`).
-- Centre: a search box over the setup's catalogue (runes and rune pouches included), tabs All / Food / Potions /
-  Runes / Gear taken from the catalogue's own category (food, potion, rune; anything with a worn slot is Gear), and
-  a grid in two sections: "In loadouts" (every item worn, carried or in the rune pouch of any registered
-  encounter's presets, variants included, and of the saved loadouts) then "Everything else", each in search order.
-  The grid is virtualised (only rows in view are in the DOM) and is the only part that scrolls. Under it: a status
-  line ("The inventory is full."), the Quantity row 1 / 5 / 10 / X / All with the X box (the choice lasts the
-  session), and "N of M shown." (plus "Search or pick a tab to narrow." above 200).
-- Withdraw (click, or right-click Withdraw-1 / 5 / 10 / X / All): an item that does not stack takes one free
-  inventory slot each, All filling every free slot; a stackable (runes, ammo) takes one slot or joins its stack,
-  with the amount as its quantity (All = 10,000, the bank here holds no counts).
-- Shift-click a bank item or an inventory item, or right-click Wear: worn by the game's wear rule (`wornOff` in
-  `src/shared/equip.ts`, the same function the engine's Wield / Wear uses): a two-handed weapon takes the shield off,
-  a shield a two-handed weapon, the same ammo stacks. What comes off goes to the inventory, the worn item's own
-  slot first, and to the bank when there is no room.
-- Right column: the inventory (click: back to the bank; drag onto another slot: swap, same helper as the setup;
-  right-click a rune pouch: the setup's pouch editor, its runes in the slot's tooltip), "Deposit inventory", Done.
-  A deposited pouch keeps its runes on the loadout, as a banked pouch does.
-- Fit: `bankFit` in `bank.ts` is the layout model (modal `min(100vw - 32px, 1360px)` x the setup's height, side
-  columns 236 px, cells 40x36 + 4); `bank.test.ts` checks both side columns fit whole and the grid keeps at least 8
-  rows at 1280x720, 1600x900 and 1920x1080, and that only the grid narrows down to 1000 px wide.
+### 3.10 Items tab (the bank)
+The setup's gear editor, drawn like the game's bank (`bankScreen.ts`; rules `bank.ts`, list `bankItems.ts`, styles
+`bankCss.ts`). It only edits the setup's Loadout: imports, presets, saved loadouts, replays and `startOptions` are
+unchanged.
+- Search (every typed word prefix-matches a word of the name: "bl d hide"), section tabs All / Weapons / Ammo / Armour / Runes /
+  Potions / Food / Other, the grid (virtualised: only rows in view are in the DOM; the only part that scrolls),
+  the Quantity row 1 / 5 / 10 / X / All with the X box (the choice lasts the session), and "N of M shown, H
+  variants hidden."
+- Click an item: withdraw the quantity (a stackable takes one slot or joins its stack, All = 10,000; anything else
+  one free slot each, All = every free slot), or fill the target slot (3.3). Shift-click: wear (`wornOff` in
+  `src/shared/equip.ts`, the engine's wear rule; what comes off goes to the inventory, the bank when it is full).
+  Right-click: Withdraw-1 / 5 / 10 / X / All, Wear. Drag: 3.4. A small gold dot marks items used in any
+  encounter's presets (variants included) or a saved loadout.
+- Sections, in order, each with a heading in the grid (`bankGroupOf`): Weapons - melee, ranged (bows, crossbows,
+  non-stacking thrown weapons, salamanders), magic (staves, powered and bladed staves), by the weapon's combat
+  interface (mjolnirs, sceptres, banners and unknown ones by their biggest attack bonus); Ammo - arrows, bolts,
+  darts / knives / thrownaxes, javelins, chinchompas, other (worn ammo, and stackable thrown weapons, by name);
+  Armour - head, cape, neck, body, legs, shield and off-hand, hands, feet, ring; Runes and pouches; Potions; Food;
+  Other (items a preset carries that the item tables do not list).
+- Order inside a section (`rankScore`): items used in loadouts first, then weapons by their style's attack bonus
+  plus strength, ammo by ranged strength plus ranged attack, armour by 2 x its best style's offence + defence / 5 +
+  2 x prayer, potions with a sim effect by the size of it, food by heal, runes pouches first then the cache's rune
+  order; ties by name. A search ranks by match first.
+- Hidden variants (`hiddenVariants`, first rule wins; an item used in a loadout is never hidden; typing an item's
+  full name lists it): "(l)" locked copies; "uncharged" / "(empty)" / "(inactive)" / "(inert)"; Barrows " 100 /
+  75 / 50 / 25 / 0" when the fresh item exists, crystal " n/10", "broken"; lower "(n)" doses and charges when a
+  higher n exists, and the bare name when numbered ones exist (uncharged glory); "(p)" / "(p+)" / "(kp)" when the
+  "(p++)" item exists; "<name> (<tag>)" with the same slot and stats as a listed <name> (ornament kits, trimmed,
+  heraldic, recolours, Deadman / Bounty Hunter / NMZ copies), unless the tag changes what it does (i, e, ei, ri,
+  c, a, au, u, r, lit, full and the poison tags). Noted, placeholder and same-name-and-stats copies never reach
+  the list (the item index, `src/cache/items.ts`).
+- Cache 2746 (`bankItems.net.test.ts`, SIM_NET): 5,396 entries, 4,078 listed, 1,318 hidden (locked 98, uncharged
+  59, degraded 167, dose 495, poison 160, cosmetic 339).
+

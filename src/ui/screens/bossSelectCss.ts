@@ -29,4 +29,5 @@ export const SELECT_CSS = `
 .rl-ui button.rl-sel-card:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .rl-ui button.rl-sel-card.on:focus-visible { outline: 2px solid #f0d9a8; }
 .rl-sel-card .portrait { display: block; width: 100%; height: 100%; }
+.rl-ui button.rl-sel-card.unfinished { border-style: dashed; }
 `;

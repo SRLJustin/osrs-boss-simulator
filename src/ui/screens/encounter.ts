@@ -1,25 +1,26 @@
-// Encounters dialog (list + Configure / Enter) and the encounter setup modal (docs/setup-ui.md 3): gear panel
-// with one item search over the whole cache catalogue, player panel (skills, quick prayers, style), the boss's
-// options with a setup summary, presets and Inventory Setups import/export.
+// Encounters dialog (list + Configure / Enter) and the encounter setup modal (docs/setup-ui.md 3): the character
+// column (equipment, inventory, rune pouch, spellbook, presets and import / export), the middle tabs (Items - the
+// bank-style item grid - then skills, quick prayers, style, magic) with the setup summary, and the boss's options.
 
 import {
-  INVENTORY_SIZE, PRAYERS, RUNE_POUCH_IDS, SKILLS, SPELLBOOKS, spellRow,
+  INVENTORY_SIZE, PRAYERS, RUNE_POUCH_IDS, SPELLBOOKS, spellRow,
   type Assets, type EncounterInfo, type EncounterOptionDef, type EncounterVariant, type EncounterOptions, type EquipSlot, type ItemStack,
   type ItemTables, type Loadout, type Prayer, type Renderer, type Skill, type StartRequest,
 } from '../../shared';
 import { PRAYER_GLOW, PRAYER_ICON, SKILL_ICON, TAB_ICON, WORN_ICON } from '../draw/ids';
 import { createSpriteCache, type SpriteCache } from '../draw/sprites';
-import { asExternal, boostDetail, buildCatalogue, CATEGORIES, CATEGORY_LABEL, enumerateObjs, search, searchExternal, type Category, type CatalogueEntry } from './catalogue';
+import { asExternal, boostDetail, buildCatalogue, enumerateObjs, nameWords, normalise, search, searchExternal, type CatalogueEntry } from './catalogue';
 import { achievementStore } from '../../achievements/store';
 import { ACHIEVEMENTS } from '../../content/achievements';
 import { createTaskList } from './achievements';
 import { h } from './dom';
 import { autocastChoices, clampPouchQty, POUCH_MAX, POUCH_RUNES, pouchTypes, runeLabel, withAutocast, withPouch, withSpellbook } from './magicSetup';
-import { applyPick, boostedLevels, boostGroups, clampLevel, combatLevel, moveItem, setQuantity, setupWarnings, wornTotals, type PickTarget } from './loadoutCalc';
+import { boostedLevels, boostGroups, clampLevel, combatLevel, setQuantity, setupWarnings, wornTotals } from './loadoutCalc';
 import { readSaved, removeSaved, saveLoadout, toLoadout, type KeyStore } from './savedLoadouts';
-import { DOLL, encounterLoadouts, loadoutItemIds } from './bank';
-import { createBank, invDrag, type BankLayer } from './bankScreen';
-import { exportSetup, importSetup, slotForWearPos, swapSlots, unknownIds, withAllStats } from './setups';
+import { DOLL, encounterLoadouts, loadoutItemIds, takeOff, wear } from './bank';
+import { bankFacts } from './bankItems';
+import { createGear, type SlotRef } from './bankScreen';
+import { exportSetup, importSetup, slotForWearPos, unknownIds, withAllStats } from './setups';
 
 /** window.localStorage, or null where the page may not use it. */
 function localStore(): KeyStore | null {
@@ -210,12 +211,6 @@ const SKILL_NAME: Record<Skill, string> = {
 };
 /** Two columns, row by row: Attack Strength / Defence Ranged / Magic Prayer / Hitpoints Agility. */
 const SKILL_ORDER: readonly Skill[] = ['attack', 'strength', 'defence', 'ranged', 'magic', 'prayer', 'hitpoints', 'agility'];
-
-/** Category chip icons: worn-slot outlines, and a potion and a shark for consumables. */
-const CHIP_ICON: Readonly<Record<Category, { sprite?: number; obj?: number }>> = {
-  all: {}, weapon: { sprite: WORN_ICON.weapon }, armour: { sprite: WORN_ICON.body }, jewellery: { sprite: WORN_ICON.amulet },
-  gloves: { sprite: WORN_ICON.hands }, boots: { sprite: WORN_ICON.feet }, ammo: { sprite: WORN_ICON.ammo }, potion: { obj: 2444 }, food: { obj: 385 }, rune: { obj: 556 },
-};
 
 interface IconDeps {
   readonly renderer: Renderer;
@@ -430,22 +425,18 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
   let edited = false;
   const options: Record<string, boolean | string> = { ...defaultOptions(info) };
   let boosts = new Set<number>();
-  let target: PickTarget = null;
-  let category: Category = 'all';
   let catalogue: CatalogueEntry[] | null = null;
   const ext = asExternal(deps.items);
   const memo = new Map<number, CatalogueEntry>();
-  let playerTab: 'skills' | 'prayers' | 'style' | 'magic' = 'skills';
+  let playerTab: 'items' | 'skills' | 'prayers' | 'style' | 'magic' = 'items';
   let popover: HTMLElement | null = null;
 
-  let bank: BankLayer | null = null;
   const setLoadout = (l: Loadout, isEdit = true): void => {
     loadout = l;
     if (isEdit) edited = true;
     renderGear();
     renderPlayer();
     renderSummary();
-    bank?.update();
   };
   const status = h('div', { class: 'status', role: 'status' });
   const say = (text: string): void => void (status.textContent = text);
@@ -456,12 +447,12 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     popover = null;
     return true;
   };
-  /** Place a popover menu under (or beside) an anchor, inside the modal (or the bank). */
-  const openPopover = (el: HTMLElement, anchor: HTMLElement, below = true, host: HTMLElement = modal): void => {
+  /** Place a popover menu under (or beside) an anchor, inside the modal. */
+  const openPopover = (el: HTMLElement, anchor: HTMLElement, below = true): void => {
     closePopover();
     popover = el;
-    host.append(el);
-    const m = host.getBoundingClientRect();
+    modal.append(el);
+    const m = modal.getBoundingClientRect();
     const r = anchor.getBoundingClientRect();
     const w = el.offsetWidth;
     const hgt = el.offsetHeight;
@@ -537,6 +528,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
           class: 'rm', text: 'x', title: `Remove ${s.name}`, 'aria-label': `Remove ${s.name}`,
           onclick: () => {
             saved = removeSaved(localStore(), s.name);
+            refreshFeatured();
             say(`Removed ${s.name} from your loadouts.`);
             openPresets();
           },
@@ -563,6 +555,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     }
     closePopover();
     saved = saveLoadout(localStore(), l);
+    refreshFeatured();
     presetName = l.name;
     edited = false;
     setLoadout(l, false);
@@ -611,217 +604,8 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     }
   };
 
-  // Item search combobox.
-  const listId = `${id}-list`;
-  const input = h('input', {
-    type: 'text', role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': listId,
-    autocomplete: 'off', spellcheck: 'false', placeholder: 'Loading items...', 'aria-label': 'Search items',
-  });
-  const clearBtn = h('button', { class: 'clear', text: 'x', title: 'Clear search', 'aria-label': 'Clear search', tabindex: -1 });
-  const targetTag = h('span', { class: 'target' });
-  const drop = h('div', { class: 'drop', hidden: true });
-  const dropHead = h('div', { class: 'dhead' });
-  const rowsBox = h('div', { class: 'rows', role: 'listbox', id: listId });
-  const spacer = h('div', { style: 'position:relative' });
-  rowsBox.append(spacer);
-  drop.append(dropHead, rowsBox);
-  const searchBox = h('div', { class: 'search' }, h('span', { class: 'mag' }), input, targetTag, clearBtn, drop);
-
-  type Row = { kind: 'grp'; text: string } | { kind: 'opt'; e: CatalogueEntry };
-  const ROW = 36;
-  const VISIBLE = 8;
-  let rows: Row[] = [];
-  let hl = -1;
-  let clearedOnce = false;
-
-  const targetSlot = (): EquipSlot | 'inventory' | null => (target ? (target.kind === 'equip' ? target.slot : 'inventory') : null);
-  const updatePlaceholder = (): void => {
-    const slot = targetSlot();
-    targetTag.textContent = slot === null ? '' : slot === 'inventory' ? 'Inventory' : slot.charAt(0).toUpperCase() + slot.slice(1);
-    targetTag.hidden = !slot;
-    clearBtn.hidden = !input.value;
-    const total = ext ? ext.size : catalogue?.length;
-    if (total === undefined) return void (input.placeholder = 'Loading items...');
-    input.placeholder = category === 'all' ? `Search ${total.toLocaleString('en-US')} items` : `Search ${CATEGORY_LABEL[category].toLowerCase()}`;
-  };
-
-  const optIndexes = (): number[] => rows.flatMap((r, i) => (r.kind === 'opt' ? [i] : []));
-  const paintRows = (): void => {
-    spacer.style.height = `${rows.length * ROW}px`;
-    const top = rowsBox.scrollTop;
-    const first = Math.max(0, Math.floor(top / ROW) - 4);
-    const end = Math.min(rows.length, Math.ceil((top + VISIBLE * ROW) / ROW) + 4);
-    const out: HTMLElement[] = [];
-    for (let i = first; i < end; i++) {
-      const r = rows[i]!;
-      if (r.kind === 'grp') {
-        out.push(h('div', { class: 'grp', style: `top:${i * ROW}px`, role: 'presentation', text: r.text }));
-        continue;
-      }
-      const e = r.e;
-      const el = h(
-        'div',
-        { class: `opt${i === hl ? ' hl' : ''}`, id: `${id}-o${i}`, role: 'option', 'aria-selected': i === hl ? 'true' : 'false', 'aria-label': e.name, title: `${e.name}\n${e.detail}`, style: `top:${i * ROW}px` },
-        icons.item(e.id, 1, e.slot ? WORN_ICON[e.slot] : undefined),
-        h(
-          'span',
-          { class: 'txt' },
-          h('span', { class: 'nm' }, h('b', { text: e.base }), e.variant ? h('i', { text: e.variant }) : null),
-          h('span', { class: `det${e.known ? '' : ' unk'}`, text: e.detail }),
-        ),
-      );
-      el.onmousedown = (ev) => ev.preventDefault();
-      el.onmousemove = () => {
-        if (hl !== i) {
-          hl = i;
-          paintRows();
-        }
-      };
-      el.onclick = (ev) => pick(e, ev.shiftKey);
-      out.push(el);
-    }
-    spacer.replaceChildren(...out);
-    input.setAttribute('aria-activedescendant', hl >= 0 ? `${id}-o${hl}` : '');
-  };
-  const scrollToHl = (): void => {
-    if (hl < 0) return;
-    const y = hl * ROW;
-    if (y < rowsBox.scrollTop) rowsBox.scrollTop = y;
-    else if (y + ROW > rowsBox.scrollTop + VISIBLE * ROW) rowsBox.scrollTop = y + ROW - VISIBLE * ROW;
-  };
-  rowsBox.onscroll = paintRows;
-
-  const openList = (): void => {
-    const filter = { category, slot: targetSlot(), featured: presetItemIds(info, loadout) };
-    const res = ext ? searchExternal(ext, deps.items, input.value, filter, memo) : catalogue ? search(catalogue, input.value, filter) : null;
-    if (!res) return;
-    const opts = res.entries.map((e): Row => ({ kind: 'opt', e }));
-    rows = res.featuredCount > 0 && !input.value.trim()
-      ? [{ kind: 'grp', text: 'In presets' }, ...opts.slice(0, res.featuredCount), { kind: 'grp', text: 'All items' }, ...opts.slice(res.featuredCount)]
-      : opts;
-    hl = optIndexes()[0] ?? -1;
-    const n = res.entries.length;
-    dropHead.replaceChildren(h('span', { text: `${n.toLocaleString('en-US')} ${n === 1 ? 'match' : 'matches'}` }), h('span', { text: target ? `${targetTag.textContent} slot` : CATEGORY_LABEL[category] }));
-    drop.hidden = false;
-    input.setAttribute('aria-expanded', 'true');
-    rowsBox.scrollTop = 0;
-    rowsBox.replaceChildren(spacer);
-    if (!n) rowsBox.append(h('div', { class: 'none', text: input.value ? `No items match "${input.value}".` : 'No items in this category.' }));
-    paintRows();
-  };
-  const closeList = (): boolean => {
-    if (drop.hidden) return false;
-    drop.hidden = true;
-    input.setAttribute('aria-expanded', 'false');
-    input.removeAttribute('aria-activedescendant');
-    return true;
-  };
-  const moveHl = (delta: number): void => {
-    const opts = optIndexes();
-    if (!opts.length) return;
-    const at = Math.max(0, opts.indexOf(hl));
-    hl = opts[Math.max(0, Math.min(opts.length - 1, at + delta))]!;
-    scrollToHl();
-    paintRows();
-  };
-
-  const pick = (e: CatalogueEntry, toInventory: boolean): void => {
-    const res = applyPick(loadout, e, target, toInventory || !e.slot);
-    if (res.loadout === loadout) return say(res.note ?? 'Nothing changed.');
-    target = null;
-    setLoadout(res.loadout);
-    say(res.note ?? `${e.name} ${e.slot && !toInventory ? 'equipped' : 'added to the inventory'}.`);
-    closeList();
-    updatePlaceholder();
-    input.focus();
-    input.select();
-  };
-
-  input.oninput = () => {
-    clearedOnce = false;
-    updatePlaceholder();
-    openList();
-  };
-  input.onfocus = () => openList();
-  input.onblur = () => setTimeout(() => document.activeElement !== input && closeList(), 0);
-  input.onkeydown = (e) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'PageDown' || e.key === 'PageUp') {
-      e.preventDefault();
-      if (drop.hidden) openList();
-      moveHl(e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : e.key === 'PageDown' ? VISIBLE : -VISIBLE);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      e.stopPropagation();
-      const r = rows[hl];
-      if (!drop.hidden && r?.kind === 'opt') pick(r.e, e.shiftKey);
-    } else if (e.key === 'Escape') {
-      e.stopPropagation();
-      if (closeList()) return;
-      if (input.value && !clearedOnce) {
-        input.value = '';
-        clearedOnce = true;
-        updatePlaceholder();
-      } else if (target) {
-        target = null;
-        renderGear();
-        updatePlaceholder();
-      } else input.blur();
-    }
-  };
-  clearBtn.onclick = () => {
-    input.value = '';
-    updatePlaceholder();
-    input.focus();
-    openList();
-  };
-
-  const chipButtons = CATEGORIES.map((c) => {
-    const ic = CHIP_ICON[c];
-    const b = h(
-      'button',
-      { title: CATEGORY_LABEL[c], 'aria-label': CATEGORY_LABEL[c], 'aria-pressed': c === category ? 'true' : 'false', class: c === category ? 'on' : '' },
-      ic.sprite !== undefined ? icons.silhouette(ic.sprite, 1) : ic.obj !== undefined ? icons.item(ic.obj, 1) : h('span', { class: 'all', text: 'All' }),
-    );
-    b.onclick = () => setCategory(c);
-    return b;
-  });
-  const setCategory = (c: Category): void => {
-    category = c;
-    chipButtons.forEach((b, i) => {
-      b.classList.toggle('on', CATEGORIES[i] === c);
-      b.setAttribute('aria-pressed', CATEGORIES[i] === c ? 'true' : 'false');
-    });
-    updatePlaceholder();
-    if (document.activeElement === input) openList();
-  };
-  const chips = h('div', { class: 'chips', role: 'toolbar', 'aria-label': 'Item categories' }, ...chipButtons);
-  chips.onkeydown = (e) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    const at = chipButtons.indexOf(document.activeElement as HTMLButtonElement);
-    if (at < 0) return;
-    e.preventDefault();
-    const next = (at + (e.key === 'ArrowRight' ? 1 : chipButtons.length - 1)) % chipButtons.length;
-    chipButtons[next]!.focus();
-    setCategory(CATEGORIES[next]!);
-  };
-
-  const grids = h('div', { class: 'grids' });
-  const sameTarget = (a: PickTarget, b: PickTarget): boolean =>
-    !!a && !!b && a.kind === b.kind && (a.kind === 'equip' ? a.slot === (b as typeof a).slot : a.index === (b as { index: number }).index);
-
-  const selectTarget = (t: Exclude<PickTarget, null>): void => {
-    target = sameTarget(target, t) ? null : t;
-    if (target && category !== 'all') setCategory('all');
-    renderGear();
-    updatePlaceholder();
-    if (target) {
-      input.focus();
-      openList();
-    }
-  };
-
   /** Rune pouch contents: up to 3 (rune pouch) or 4 (divine) runes with a quantity each, saved on `loadout.runePouch`. */
-  const pouchEditor = (anchor: HTMLElement, pouchId: number, host: HTMLElement = modal): void => {
+  const pouchEditor = (anchor: HTMLElement, pouchId: number): void => {
     const types = pouchTypes(pouchId);
     const cur = loadout.runePouch ?? [];
     const rows = Array.from({ length: types }, (_, i) => {
@@ -842,12 +626,16 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
       body.append(h('div', { class: 'qty' }, r.sel, r.qty));
     }
     body.append(h('div', { class: 'qty' }, h('button', { class: 'btn sm', text: 'Save', style: 'width:auto', onclick: save }), h('button', { class: 'btn sm', text: 'Cancel', style: 'width:auto', onclick: () => closePopover() })));
-    openPopover(body, anchor, false, host);
+    openPopover(body, anchor, false);
   };
 
-  const slotMenu = (t: Exclude<PickTarget, null>, anchor: HTMLElement): void => {
+  const wearRules = {
+    slotOf,
+    isTwoHanded: (i: number) => deps.items.combat(i)?.twoHanded ?? deps.assets.obj(i)?.wearPos2 === 5,
+  };
+  const slotMenu = (t: Exclude<SlotRef, { kind: 'pouch' }>, anchor: HTMLElement): void => {
     const stack = t.kind === 'equip' ? loadout.equipment[t.slot] : loadout.inventory[t.index];
-    if (!stack) return selectTarget(t);
+    if (!stack) return gear.select(t);
     const stackable = deps.assets.obj(stack.id)?.stackable ?? false;
     const items: HTMLElement[] = [
       h('div', { class: 'dim', style: 'padding:4px 10px;font-size:12px', text: nameOf(stack.id) }),
@@ -857,11 +645,16 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
             h('button', { text: 'Edit runes...', onclick: () => pouchEditor(anchor, stack.id) }),
           ]
         : []),
-      h('button', { text: 'Replace...', onclick: () => (closePopover(), selectTarget(t)) }),
+      h('button', { text: 'Replace...', onclick: () => (closePopover(), gear.select(t)) }),
       h('button', { text: 'Remove', onclick: () => (closePopover(), setLoadout(setQuantity(loadout, t, 0)), say(`${nameOf(stack.id)} removed.`)) }),
     ];
-    if (t.kind === 'equip') items.push(h('button', { text: 'Move to inventory', onclick: () => (closePopover(), setLoadout(moveItem(loadout, t, slotOf))) }));
-    else if (slotOf(stack.id)) items.push(h('button', { text: 'Equip', onclick: () => (closePopover(), setLoadout(moveItem(loadout, t, slotOf))) }));
+    const edit = (r: { loadout: Loadout; note: string | null }): void => {
+      closePopover();
+      setLoadout(r.loadout);
+      say(r.note ?? '');
+    };
+    if (t.kind === 'equip') items.push(h('button', { text: 'Take off', onclick: () => edit(takeOff(loadout, t.slot, (i) => deps.assets.obj(i)?.stackable ?? false)) }));
+    else if (slotOf(stack.id)) items.push(h('button', { text: 'Wear', onclick: () => edit(wear(loadout, { kind: 'inventory', index: t.index }, wearRules)) }));
     else {
       items.push(
         h('button', {
@@ -886,105 +679,87 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     openPopover(h('div', { class: 'menu', role: 'menu' }, ...items), anchor, false);
   };
 
-  let warnings = setupWarnings(loadout, deps.items, nameOf);
-  const slotEl = (stack: ItemStack | null | undefined, t: Exclude<PickTarget, null>, silhouette: number | undefined, label: string): HTMLElement => {
-    const warn = t.kind === 'equip' ? warnings.filter((w) => w.slot === t.slot) : [];
-    const name = stack ? nameOf(stack.id) : label;
-    const tip = [stack ? `${name}${stack.qty > 1 ? ` x ${stack.qty.toLocaleString('en-US')}` : ''}` : `${label} (empty)`, ...warn.map((w) => w.text), 'Click: search for this slot. Right-click: more.'].join('\n');
-    const el = h(
-      'button',
-      { class: `slot${sameTarget(target, t) ? ' sel' : ''}`, title: tip, 'aria-label': stack ? `${label}: ${name}` : `${label}: empty` },
-      stack ? icons.item(stack.id, stack.qty, silhouette) : silhouette !== undefined ? icons.silhouette(silhouette) : null,
-      warn.length ? h('span', { class: 'warn' }) : null,
-    );
-    el.onclick = () => selectTarget(t);
-    el.oncontextmenu = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      slotMenu(t, el);
-    };
-    return el;
+  // The item grid lists every catalogue entry plus the encounters' own items (Other); ids collapsed into a listed
+  // entry (LMS copies of the whip) count as that entry.
+  const canon = (i: number): number => ext?.entry?.(i)?.id ?? i;
+  const featuredIds = (): Set<number> => new Set([...loadoutItemIds([...encounterLoadouts(deps.encounters ?? [info]), ...info.presets, ...saved])].map(canon));
+  let featured = featuredIds();
+  let listed: { featured: ReadonlySet<number>; entries: CatalogueEntry[] } | null = null;
+  const otherEntry = (i: number): CatalogueEntry => {
+    const name = nameOf(i);
+    return { id: i, base: name, variant: '', name, category: 'other', slot: null, twoHanded: false, stackable: deps.assets.obj(i)?.stackable ?? false, known: false, detail: 'An encounter item', words: nameWords(name), norm: normalise(name) };
   };
-
+  const entries = (): CatalogueEntry[] | null => {
+    if (listed?.featured === featured) return listed.entries;
+    const all = { category: 'all' as const, slot: null };
+    const found = ext ? searchExternal(ext, deps.items, '', all, memo).entries : catalogue ? search(catalogue, '', all).entries : null;
+    if (!found) return null;
+    const have = new Set(found.map((e) => e.id));
+    listed = { featured, entries: [...found, ...[...featured].filter((i) => !have.has(i) && deps.assets.obj(i)).map(otherEntry)] };
+    return listed.entries;
+  };
+  let warnings = setupWarnings(loadout, deps.items, nameOf);
+  const gear = createGear({
+    loadout: () => loadout,
+    set: (l, note) => {
+      setLoadout(l);
+      say(note ?? '');
+    },
+    say,
+    icons,
+    entries,
+    facts: (e) => bankFacts(deps.items, e.id),
+    featured: () => featured,
+    nameOf,
+    ...wearRules,
+    stackable: (i) => deps.assets.obj(i)?.stackable ?? false,
+    slotWarnings: (slot) => warnings.filter((w) => w.slot === slot).map((w) => w.text),
+    slotMenu,
+    openMenu: (el, anchor) => openPopover(el, anchor, false),
+    closeMenu: closePopover,
+    layer: () => modal,
+    showItems: () => {
+      if (playerTab !== 'items') showTab('items');
+    },
+  });
+  const refreshFeatured = (): void => {
+    featured = featuredIds();
+    gear.refresh();
+  };
   const renderGear = (): void => {
     warnings = setupWarnings(loadout, deps.items, nameOf);
     renderName();
-    const doll = h(
-      'div',
-      { class: 'doll' },
-      ...DOLL.map((slot) => (slot ? slotEl(loadout.equipment[slot], { kind: 'equip', slot }, WORN_ICON[slot], slot.charAt(0).toUpperCase() + slot.slice(1)) : h('div'))),
-    );
-    const drag = { at: -1 };
-    const inv = h(
-      'div',
-      { class: 'inv' },
-      ...loadout.inventory.map((stack, i) => {
-        const el = slotEl(stack, { kind: 'inventory', index: i }, undefined, `Inventory slot ${i + 1}`);
-        invDrag(el, i, drag, (a, b) => setLoadout(swapSlots(loadout, a, b)));
-        return el;
-      }),
-    );
-    const bankBtn = h('button', { type: 'button', class: 'btn bank-btn', text: 'Bank mode', title: 'Withdraw several of an item at once, wear and deposit as in the game\'s bank' });
-    bankBtn.onclick = openBank;
-    grids.replaceChildren(
-      h('div', {}, h('div', { class: 'lbl', text: 'Equipment' }), doll),
-      h('div', {}, h('div', { class: 'lblrow' }, h('span', { class: 'lbl', text: 'Inventory' }), bankBtn), inv),
-    );
-  };
-
-  // Bank mode: a layer over this modal that edits the same loadout.
-  const openBank = (): void => {
-    if (bank) return;
-    closePopover();
-    closeList();
-    const featured = loadoutItemIds([...encounterLoadouts(deps.encounters ?? [info]), ...info.presets, ...saved]);
-    const filter = { category: 'all' as const, slot: null };
-    bank = createBank({
-      loadout: () => loadout,
-      set: (l) => setLoadout(l),
-      icons,
-      search: (q) => (ext ? searchExternal(ext, deps.items, q, filter, memo).entries : catalogue ? search(catalogue, q, filter).entries : null),
-      featured: () => featured,
-      nameOf,
-      slotOf,
-      isTwoHanded: (i) => deps.items.combat(i)?.twoHanded ?? deps.assets.obj(i)?.wearPos2 === 5,
-      stackable: (i) => deps.assets.obj(i)?.stackable ?? false,
-      openMenu: (el, anchor, host) => openPopover(el, anchor, false, host),
-      closeMenu: closePopover,
-      editPouch: pouchEditor,
-      close: () => {
-        closePopover();
-        bank?.remove();
-        bank = null;
-        modal.focus();
-      },
-    });
-    backdrop.append(bank);
+    gear.update();
   };
 
   const gearPanel = h(
     'section',
-    { class: 'panel', 'aria-label': 'Gear' },
+    { class: 'panel gearpanel', 'aria-label': 'Character' },
     h('div', { class: 'phead gear' }, nameBox, presetsBtn, importBtn, exportBtn),
-    h('div', { class: 'pbody' }, searchBox, chips, grids, h('div', { class: 'hint', text: 'Click a slot, then search. Drag inventory items to swap. Right-click for more. Bank mode adds several of an item at once.' })),
+    gear.character,
   );
 
   // --- panel B: player ----------------------------------------------------------------------------------
 
   const playerBody = h('div', { class: 'pbody' });
   const tabBtn = (t: typeof playerTab, label: string, spriteId: number): HTMLButtonElement => {
-    const b = h('button', { role: 'tab', 'aria-selected': t === playerTab ? 'true' : 'false', class: t === playerTab ? 'on' : '' }, icons.sprite(spriteId), h('span', { text: label }));
-    b.onclick = () => {
-      playerTab = t;
-      tabs.querySelectorAll('button').forEach((x) => {
-        x.classList.toggle('on', x === b);
-        x.setAttribute('aria-selected', x === b ? 'true' : 'false');
-      });
-      renderPlayer();
-    };
+    const b = h('button', { role: 'tab', 'data-tab': t, title: label, 'aria-label': label, 'aria-selected': t === playerTab ? 'true' : 'false', class: t === playerTab ? 'on' : '' }, icons.sprite(spriteId), h('span', { text: label }));
+    b.onclick = () => showTab(t);
     return b;
   };
-  const tabs = h('div', { class: 'tabs', role: 'tablist' }, tabBtn('skills', 'Skills', TAB_ICON.skills), tabBtn('prayers', 'Prayers', TAB_ICON.prayer), tabBtn('style', 'Style', TAB_ICON.combat), tabBtn('magic', 'Magic', TAB_ICON.spellbook));
+  const tabs = h(
+    'div',
+    { class: 'tabs', role: 'tablist' },
+    tabBtn('items', 'Items', TAB_ICON.inventory), tabBtn('skills', 'Skills', TAB_ICON.skills), tabBtn('prayers', 'Prayers', TAB_ICON.prayer), tabBtn('style', 'Style', TAB_ICON.combat), tabBtn('magic', 'Magic', TAB_ICON.spellbook),
+  );
+  function showTab(t: typeof playerTab): void {
+    playerTab = t;
+    tabs.querySelectorAll<HTMLElement>('button').forEach((x) => {
+      x.classList.toggle('on', x.dataset.tab === t);
+      x.setAttribute('aria-selected', x.dataset.tab === t ? 'true' : 'false');
+    });
+    renderPlayer();
+  }
 
   const skillsTab = (): HTMLElement[] => {
     const cur = boostedLevels(loadout.stats, [...boosts], deps.items);
@@ -1149,8 +924,11 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
 
   const renderPlayer = (): void => {
     renderPrayerLevelDependents = () => undefined;
-    const keep = playerBody.querySelector('.boosts')?.scrollTop ?? 0;
+    playerBody.classList.toggle('items', playerTab === 'items');
     playerBody.classList.toggle('stack', playerTab === 'skills');
+    // The Items tab is one element kept for the whole modal (its grid, search and scroll stay put).
+    if (playerTab === 'items') return void (playerBody.firstChild !== gear.items && playerBody.replaceChildren(gear.items));
+    const keep = playerBody.querySelector('.boosts')?.scrollTop ?? 0;
     playerBody.replaceChildren(...(playerTab === 'skills' ? skillsTab() : playerTab === 'prayers' ? prayersTab() : playerTab === 'magic' ? magicTab() : styleTab()));
     const list = playerBody.querySelector('.boosts');
     if (list) list.scrollTop = keep;
@@ -1257,25 +1035,34 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     const t = wornTotals(loadout, deps.items);
     const b = t.bonuses;
     const sign = (n: number): string => (n > 0 ? `+${n}` : String(n));
-    const rows: [string, string, string, string, string, string][] = [
-      ['Stab', sign(b.attack.stab), 'Stab', sign(b.defence.stab), 'Strength', sign(b.strength)],
-      ['Slash', sign(b.attack.slash), 'Slash', sign(b.defence.slash), 'Ranged str', sign(b.rangedStrength)],
-      ['Crush', sign(b.attack.crush), 'Crush', sign(b.defence.crush), 'Magic dmg', `${sign(b.magicDamage)}%`],
-      ['Magic', sign(b.attack.magic), 'Magic', sign(b.defence.magic), 'Prayer', sign(b.prayer)],
-      ['Ranged', sign(b.attack.ranged), 'Ranged', sign(b.defence.ranged), 'Speed', `${t.speed}t`],
-    ];
+    const five = (x: typeof b.attack): string[] => [x.stab, x.slash, x.crush, x.magic, x.ranged].map(sign);
     const ws = setupWarnings(loadout, deps.items, nameOf);
+    // Compact: a 5-column table (offence, defence) and one line for the rest, so the item grid keeps its rows.
     summary.replaceChildren(
-      h('div', { class: 'lbl', text: 'Your setup' }),
+      h(
+        'div',
+        { class: 'shead' },
+        h('span', { class: 'lbl', text: 'Your setup' }),
+        ws.length ? h('span', { class: 'warns', title: ws.map((w) => w.text).join('\n'), text: ws.length > 1 ? `${ws[0]!.text} (+${ws.length - 1} more)` : ws[0]!.text }) : null,
+      ),
       h(
         'table',
         {},
-        h('thead', {}, h('tr', {}, h('th', { colspan: 2, text: 'Offence' }), h('th', { colspan: 2, text: 'Defence' }), h('th', { colspan: 2, text: 'Other' }))),
-        h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((c, i) => h('td', { class: i % 2 ? 'v' : 'k', text: c }))))),
+        h('thead', {}, h('tr', {}, h('th'), ...['Stab', 'Slash', 'Crush', 'Magic', 'Ranged'].map((x) => h('th', { text: x })))),
+        h(
+          'tbody',
+          {},
+          h('tr', {}, h('td', { class: 'k', text: 'Offence' }), ...five(b.attack).map((v) => h('td', { class: 'v', text: v }))),
+          h('tr', {}, h('td', { class: 'k', text: 'Defence' }), ...five(b.defence).map((v) => h('td', { class: 'v', text: v }))),
+        ),
       ),
-      ...(ws.length
-        ? [h('div', { class: 'warns', title: ws.map((w) => w.text).join('\n') }, ...(ws.length > 2 ? [ws[0]!.text, `and ${ws.length - 1} more`] : ws.map((w) => w.text)).map((t) => h('div', { text: t })))]
-        : []),
+      h(
+        'div',
+        { class: 'other' },
+        ...([['Str', sign(b.strength)], ['Ranged str', sign(b.rangedStrength)], ['Magic dmg', `${sign(b.magicDamage)}%`], ['Prayer', sign(b.prayer)], ['Speed', `${t.speed}t`]] as const).map(([k, v]) =>
+          h('span', {}, h('span', { class: 'k', text: k }), h('span', { class: 'v', text: v })),
+        ),
+      ),
     );
   };
 
@@ -1285,8 +1072,8 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     h('div', { class: 'phead' }, h('h3', { text: 'Encounter options' }), h('span', { class: 'phint', text: 'Hover for details' }), resetBtn),
     h('div', { class: 'pbody' }, opts),
   );
-  // The setup totals sit under the player tabs so the options get the whole third panel.
-  const playerPanel = h('section', { class: 'panel playpanel', 'aria-label': 'Player' }, h('div', { class: 'phead' }, tabs), playerBody, summary);
+  // The setup totals sit under the middle tabs so the options get the whole third panel.
+  const playerPanel = h('section', { class: 'panel playpanel', 'aria-label': 'Items and player' }, h('div', { class: 'phead' }, tabs), playerBody, summary);
 
   // --- frame ------------------------------------------------------------------------------------------------
 
@@ -1322,7 +1109,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
       {},
       h('h2', { id: `${id}-title`, text: info.name }),
       h('span', { class: 'sub', text: info.subtitle }),
-      ...info.tags.map((t) => h('span', { class: `chip-tag${t.toLowerCase() === 'available' ? ' ok' : ''}`, text: t.toUpperCase() })),
+      ...info.tags.map((t) => h('span', { class: `chip-tag${t.toLowerCase() === 'available' ? ' ok' : t.toLowerCase() === 'unfinished' ? ' warn' : ''}`, text: t.toUpperCase() })),
       h('span', { class: 'grow' }),
       info.wikiUrl ? h('a', { class: 'btn wiki', href: info.wikiUrl, target: '_blank', rel: 'noopener', text: 'Wiki' }) : null,
       h('button', { class: 'btn icon close', text: 'X', 'aria-label': 'Close', title: 'Close (Esc)', onclick: () => close(null) }),
@@ -1341,7 +1128,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     if (e.key === '/' && !typing) {
       e.preventDefault();
       e.stopPropagation();
-      input.focus();
+      gear.focusSearch();
     } else if (e.key === 'Enter' && !typing && t.tagName !== 'BUTTON' && t.tagName !== 'A') {
       e.preventDefault();
       e.stopPropagation();
@@ -1356,18 +1143,20 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
   renderPlayer();
   renderOptions();
   renderSummary();
-  updatePlaceholder();
+  say('Click a slot, then an item, to fill it. Drag items onto slots. Shift-click wears. Right-click for more.');
   // UI sprites are loaded at boot; ask again in case this screen opens first (cheap when loaded).
-  void deps.assets.require({ sprites: [PRAYER_GLOW, ...Object.values(SKILL_ICON), ...Object.values(WORN_ICON), TAB_ICON.skills, TAB_ICON.prayer, TAB_ICON.combat, ...Object.values(PRAYER_ICON).flatMap((p) => [p.on, p.off])], textures: false }).catch(() => undefined);
+  void deps.assets.require({ sprites: [PRAYER_GLOW, ...Object.values(SKILL_ICON), ...Object.values(WORN_ICON), ...Object.values(TAB_ICON), ...Object.values(PRAYER_ICON).flatMap((p) => [p.on, p.off])], textures: false }).catch(() => undefined);
   if (!ext) {
     void loadCatalogue(deps, presetItemIds(info, loadout)).then((c) => {
       catalogue = c;
-      updatePlaceholder();
-      bank?.refresh();
-      if (document.activeElement === input) openList();
+      gear.refresh();
     });
   }
-  icons.prefetch([...presetItemIds(info, loadout), 2444, 385]);
+  // The obj configs (names of the encounters' own items) load with any obj; list again once they are in.
+  void deps.assets.require({ objs: [...presetItemIds(info, loadout), 2444, 385], textures: false }).then(() => {
+    listed = null;
+    gear.refresh();
+  }, () => undefined);
   const backdrop = h('div', { class: 'rl-setup-backdrop' }, modal);
   setTimeout(() => modal.isConnected && modal.focus(), 0);
   return backdrop;

@@ -27,7 +27,7 @@ code).
   teleport and the end of a fight or replay all come back to it. No player, no walking and no game HUD here.
 - The ring: every registered boss stands on one big ring, in `LOBBY_GROUPS` order (Theatre of Blood, Chambers of
   Xeric, Tombs of Amascut, The Fractured Archive, Desert Treasure II, Inferno and Fight Caves, Fortis Colosseum,
-  Slayer bosses, Bosses; a boss in no group goes in a last "More bosses"), each at its def size and scale (the
+  Slayer bosses, God Wars Dungeon, Bosses; a boss in no group goes in a last "More bosses"), each at its def size and scale (the
   model is never scaled) and facing straight out from the ring's centre. Neighbours are spaced by their posed
   bounding cylinders (radius to the farthest drawn vertex over the stand seq) plus a gap (`RING.gap`, 252 units),
   wider between groups (plus `RING.groupGap`, 364), so no two overlap.
@@ -63,7 +63,7 @@ code).
   previous / next buttons at the stage's left and right edges (vertically centred on the boss) the previous /
   next boss, Up / Down the first boss of the previous / next group. A turn of more than three bosses fades the
   ring out, cuts most of the way and fades back in for the last part. All of it is time-based.
-- The front boss performs: about a second after the ring comes to rest on it, it plays its showcase seqs
+- The selected boss performs: as soon as it is selected, while the ring still turns to it, it plays its showcase seqs
   (`EncounterInfo.showcase.seqs`, its own attack animations from its data module) one after another with idle
   between, silently; the others idle. Its seqs load the first time it comes to the front.
 - Clicking the front boss opens `Set up fight`; clicking another visible boss turns the ring to it.
@@ -74,7 +74,8 @@ code).
 - Dock along the bottom: a square portrait card per boss (each drawn once at boot behind the loading screen, on
   the same floor with its mirror image and a little fog, the model's own screen box fitted to 80% of the card),
   grouped under the group names in `LOBBY_GROUPS` order; the name is the card's tooltip. It fits with no scrolling at 1280x720, 1600x900 and 1920x1080 and wraps onto
-  more rows at 1000 wide. The front boss's card is outlined; the dock and the ring stay in step both ways.
+  more rows at 1000 wide; a group of more than 8 cards folds into two card rows when that gives bigger cards (at 1280x720
+  the 14 of Bosses sit 7 by 2 on 56 px cards). The front boss's card is outlined; the dock and the ring stay in step both ways.
   Resting the pointer on a card for 100 ms turns the ring to that boss (sweeping across turns nothing on the
   way; a far one fades through); clicking a card opens its `Set up fight`.
 - The front boss is kept across reloads (localStorage `sim.bossSelect`); the default is the first of the table.
@@ -89,11 +90,11 @@ The modal is the "loadout + what to practise" screen; its layout and behaviour a
 - Header: boss name, close button (Esc).
 - Setup: `Presets` (the boss's gear presets), `Your loadouts` (saved setups), `Import` (a wiki DPS calculator
   loadout or an Inventory Setups export, pasted) and `Export to clipboard`, `Reset to defaults`.
-- Equipment and inventory editor: "Click a slot, then search. Drag inventory items to swap. Right-click for more."
-  A slot search lists the whole item catalogue (`In presets` / `All items`). The slot menu has Replace, Remove,
-  Move to inventory, Equip and Fill empty inventory slots, and a stack quantity field. The toxic blowpipe always
-  uses dragon darts. `Bank mode` beside the Inventory label opens a bank over the setup: withdraw 1 / 5 / 10 / X /
-  All, shift-click to wear, deposit buttons, spellbook and rune pouch (docs/setup-ui.md 3.10).
+- Equipment and inventory editor: the character column (equipment, inventory, the rune pouch's slots, deposit
+  buttons, spellbook) beside the `Items` tab, a bank-style item grid in sections (docs/setup-ui.md 3.10): click a
+  slot, then an item, to fill it; drag items between the grid and the slots; withdraw 1 / 5 / 10 / X / All,
+  shift-click to wear. The slot menu has Replace, Remove, Take off, Wear and Fill empty inventory slots, and a
+  stack quantity field. The toxic blowpipe always uses dragon darts.
 - Levels: Attack, Strength, Defence, Ranged, Magic, Prayer, Hitpoints and Agility, with `All 70` / `All 90` /
   `All 99`; a boost preview; quick prayers at start; the Deadeye and Mystic Vigour unlock (replaces Eagle Eye and
   Mystic Might in the prayer book).

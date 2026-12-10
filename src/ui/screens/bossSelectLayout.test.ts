@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { TOP_BAR_H } from '../hud/layout';
 import { savedBoss } from './bossSelect';
 import {
-  CHEVRON, DOCK, HERO, HOVER_INTENT_MS, chevronLayout, createHoverIntent, dockLayout, estimateLabel, stageLayout, type DockLayout,
+  CHEVRON, CHEVRON_AT, DOCK, HERO, HOVER_INTENT_MS, chevronLayout, createHoverIntent, dockLayout, estimateLabel, stageLayout, type DockLayout,
 } from './bossSelectLayout';
 
 /** Today's dock: the LOBBY_GROUPS names and sizes (src/app/lobby.ts; lobby.test.ts checks they match). */
 const GROUPS = [
-  ['Theatre of Blood', 2], ['Chambers of Xeric', 1], ['Tombs of Amascut', 2], ['The Fractured Archive', 3], ['Desert Treasure II', 4],
-  ['Inferno and Fight Caves', 2], ['Fortis Colosseum', 2], ['Slayer bosses', 2], ['Bosses', 11],
+  ['Theatre of Blood', 2], ['Chambers of Xeric', 1], ['Tombs of Amascut', 2], ['The Fractured Archive', 6], ['Desert Treasure II', 4],
+  ['Inferno and Fight Caves', 2], ['Fortis Colosseum', 2], ['Slayer bosses', 3], ['God Wars Dungeon', 2], ['Bosses', 14],
 ] as const;
 const SPECS = GROUPS.map(([name, count]) => ({ count, label: estimateLabel(name) }));
 const TOTAL = SPECS.reduce((a, g) => a + g.count, 0);
@@ -38,14 +38,21 @@ function checkDock(d: DockLayout, w: number, what: string): void {
 }
 
 describe('boss select dock', () => {
-  it('fits two rows of cards over 60 px without scrolling at 1280x720', () => {
+  it('fits two rows of groups with cards of 52 px or more without scrolling at 1280x720, the big group folded', () => {
     const d = dockLayout(1280, 720, SPECS);
     checkDock(d, 1280, '1280x720');
     expect(d.scroll).toBe(false);
     expect(d.view).toBe(d.height);
     expect(d.height).toBeLessThanOrEqual(720 * DOCK.maxFrac);
     expect(new Set(d.groups.map((g) => g.y)).size).toBe(2);
-    expect(d.card).toBeGreaterThanOrEqual(60);
+    expect(d.card).toBeGreaterThanOrEqual(52);
+    const big = SPECS.findIndex((s) => s.count === 14);
+    expect(d.groups[big]!.cols).toBe(7);
+  });
+
+  it('folds a big group only when that gives bigger cards', () => {
+    const one = dockLayout(1920, 1080, [{ count: 14, label: estimateLabel('Bosses') }]);
+    expect(one.groups[0]!.cols).toBe(14);
   });
 
   it('grows the cards at 1600x900 and 1920x1080, still without scrolling', () => {
@@ -59,20 +66,20 @@ describe('boss select dock', () => {
     }
   });
 
-  it('stays usable 1000 px wide: more rows, cards at least the minimum, the big group whole on a row, no scrolling', () => {
+  it('stays usable 1000 px wide: more rows, cards at least the minimum, the big group in at most two card rows, no scrolling', () => {
     const d = dockLayout(1000, 720, SPECS);
     checkDock(d, 1000, '1000x720');
     expect(d.card).toBeGreaterThanOrEqual(DOCK.minCard);
     expect(new Set(d.groups.map((g) => g.y)).size).toBeGreaterThanOrEqual(2);
     expect(d.view).toBeLessThanOrEqual(Math.floor(720 * DOCK.maxFrac));
     expect(d.scroll).toBe(false);
-    const big = SPECS.findIndex((s) => s.count === 11);
-    expect(d.groups[big]!.cols).toBe(11);
+    const big = SPECS.findIndex((s) => s.count === 14);
+    expect(d.groups[big]!.cols).toBeGreaterThanOrEqual(7);
   });
 
   it('lets a group wider than the window wrap inside itself', () => {
-    const d = dockLayout(560, 900, [{ count: 11, label: estimateLabel('Bosses') }]);
-    expect(d.groups[0]!.cols).toBeLessThan(11);
+    const d = dockLayout(560, 900, [{ count: 14, label: estimateLabel('Bosses') }]);
+    expect(d.groups[0]!.cols).toBeLessThan(14);
     expect(new Set(d.cards.map((c) => c.y)).size).toBeGreaterThan(1);
     for (const c of d.cards) expect(c.x + d.card).toBeLessThanOrEqual(560 - DOCK.pad + 1e-9);
   });
@@ -85,7 +92,8 @@ describe('boss select dock', () => {
       expect(text.w).toBeGreaterThanOrEqual(HERO.minW);
       expect(text.y).toBeGreaterThan(TOP_BAR_H);
       expect(stage.y).toBeGreaterThan(TOP_BAR_H);
-      expect(stage.x).toBeGreaterThanOrEqual(text.x + text.w);
+      // Centred on the window, so the front boss stands in the middle of the screen.
+      expect(stage.x + stage.w / 2).toBe(w / 2);
       expect(stage.x + stage.w).toBeLessThanOrEqual(w);
       expect(stage.y + stage.h).toBeLessThanOrEqual(h - d.view);
       expect(stage.w).toBeGreaterThan(w * 0.5);
@@ -93,14 +101,16 @@ describe('boss select dock', () => {
     }
   });
 
-  it('puts the previous / next buttons inside the stage at its left and right edges, centred on it vertically', () => {
+  it('puts the previous / next buttons inside the stage at its left and right edges, below its middle', () => {
     for (const [w, h] of [[1000, 720], [1280, 720], [1600, 900], [1920, 1080]] as const) {
       const { stage } = stageLayout(w, h, dockLayout(w, h, SPECS).view);
       const { prev, next } = chevronLayout(stage);
       expect(prev.x).toBe(stage.x + CHEVRON.inset);
       expect(next.x + next.w).toBe(stage.x + stage.w - CHEVRON.inset);
       for (const b of [prev, next]) {
-        expect(Math.abs(b.y + b.h / 2 - (stage.y + stage.h / 2))).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(b.y + b.h / 2 - (stage.y + stage.h * CHEVRON_AT))).toBeLessThanOrEqual(0.5);
+        // Clear of the hero text's buttons, which end about 215 px under the stage's top.
+        expect(b.y).toBeGreaterThan(stage.y + 225);
         expect(b.y).toBeGreaterThanOrEqual(stage.y);
         expect(b.y + b.h).toBeLessThanOrEqual(stage.y + stage.h);
       }

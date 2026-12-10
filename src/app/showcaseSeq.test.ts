@@ -16,12 +16,13 @@ function run(s: ReturnType<typeof createShowcaseSequencer>, ticks: number, dur =
 }
 
 describe('showcase sequencer', () => {
-  it('idles first, then plays each seq once in list order with idle between, looping', () => {
+  it('plays at once, then each seq once in list order with idle between, looping', () => {
     const s = createShowcaseSequencer();
     s.reset([10, 20, 30], 0);
-    expect(SHOWCASE_SEQ.leadMs).toBe(1000);
+    expect(SHOWCASE_SEQ.leadMs).toBe(0);
     const log = run(s, 40);
-    const first = Math.ceil(SHOWCASE_SEQ.leadMs / TICK_MS) * TICK_MS;
+    // No lead: the first step (one tick in) starts it.
+    const first = Math.max(TICK_MS, Math.ceil(SHOWCASE_SEQ.leadMs / TICK_MS) * TICK_MS);
     expect(log[0]).toEqual([first, 10]);
     // Each seq ends on the tick its length reaches, then idles gapMs before the next.
     const cycle = [10, CUE_IDLE, 20, CUE_IDLE, 30, CUE_IDLE];
@@ -49,15 +50,14 @@ describe('showcase sequencer', () => {
     expect(run(s, 11, dur, 11)).toEqual([[11 * TICK_MS, 10]]);
   });
 
-  it('cancels on a new boss: nothing plays until the new lead time, and the list starts over', () => {
+  it('cancels on a new boss: the seq playing stops and the new list starts at the next step', () => {
     const s = createShowcaseSequencer();
     s.reset([10, 20], 0);
-    run(s, 3);
+    run(s, 2);
     expect(s.playing).toBe(10);
     s.reset([30], 0);
     expect([s.playing, s.next, s.dueAt]).toEqual([-1, 30, SHOWCASE_SEQ.leadMs]);
-    expect(run(s, 1)).toEqual([]);
-    expect(run(s, 2, loaded, 2)).toEqual([[2 * TICK_MS, 30]]);
+    expect(run(s, 1)).toEqual([[TICK_MS, 30]]);
     // No seqs: idles for good.
     s.reset([], 0);
     expect(run(s, 30)).toEqual([]);
@@ -67,13 +67,13 @@ describe('showcase sequencer', () => {
   it('plays a forced seq at the next step, then goes on with the list', () => {
     const s = createShowcaseSequencer();
     s.reset([10, 20], 0);
-    run(s, 3);
+    run(s, 2);
     expect(s.playing).toBe(10);
-    s.play(30, 3 * TICK_MS);
-    expect(s.step(4 * TICK_MS, loaded)).toBe(30);
-    expect(s.step(5 * TICK_MS, loaded)).toBe(CUE_IDLE);
+    s.play(30, 2 * TICK_MS);
+    expect(s.step(3 * TICK_MS, loaded)).toBe(30);
+    expect(s.step(4 * TICK_MS, loaded)).toBe(CUE_IDLE);
     // The list resumes where it was (10 was already started).
-    const log = run(s, 20, loaded, 6);
+    const log = run(s, 20, loaded, 5);
     expect(log[0]![1]).toBe(20);
   });
 

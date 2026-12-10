@@ -2,7 +2,7 @@
 // (docs/combat.md 4.2) and the npc attribute tags.
 
 import { describe, expect, it } from 'vitest';
-import { COMBAT_SPELLS, npcHasAttribute, type Bonuses, type EquipSlot, type ItemStack, type WeaponStyle } from '../shared';
+import { COMBAT_SPELLS, npcHasAttribute, npcStats, type Bonuses, type EquipSlot, type ItemStack, type WeaponStyle } from '../shared';
 import { applyStages, magicMaxHit, meleeMaxHit, playerAttackRoll, rangedMaxHit, type Attacker } from './combat';
 import { obsidianBonus, spellStages, targetStages, type NameOf } from './gear';
 
@@ -28,9 +28,14 @@ const pct = (x: number, r: { n: number; d: number }): number => Math.floor((x * 
 
 describe('npc attributes [W infoboxes, npcstats.ts]', () => {
   it('tags the demon bosses and adds, and no other boss', () => {
-    for (const id of [12191, 14176, 14180, 16674, 16677]) expect(npcHasAttribute(id, 'demon')).toBe(true);
+    for (const id of [12191, 14176, 14180, 16674, 16677, 5862, 16665, 16666, 16684]) expect(npcHasAttribute(id, 'demon')).toBe(true);
     for (const id of [3127, 7706, 12821, 8340, 12191]) expect(npcHasAttribute(id, 'undead')).toBe(false);
-    for (const id of [3127, 7706, 12821, 8340]) expect(npcHasAttribute(id, 'demon')).toBe(false);
+    for (const id of [3127, 7706, 12821, 8340, 3162, 963, 13685, 14009, 16640]) expect(npcHasAttribute(id, 'demon')).toBe(false);
+  });
+
+  it('marks the poison-immune bosses and leaves the Kalphite Queen poisonable', () => {
+    for (const id of [5862, 3162, 8713, 13685, 14009, 14011, 14014, 14017, 16640, 16665, 16684]) expect(npcStats(id)?.immunePoison, `${id}`).toBe(true);
+    expect(npcStats(963)?.immunePoison).toBeUndefined();
   });
 });
 

@@ -6,12 +6,12 @@
 import { Collision } from '../../shared';
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitRoll, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
-  ARENA_CENTRE, ATTACK_SPEED, BOSS_HP, CLOUD, CLOUD_TILES, CORRUPTION, DESPAWN_AFTER_DEATH, FIRST_ATTACK, FLIGHT, HIT_TICKS, HOMING,
-  IMPACT_HEIGHT, INITIAL_SPIKES, KNOCKBACK, LOC, MAGIC_CHANCE, MAGIC_LAUNCH, MAX_HIT, MESSAGES, NPC, PLAYER_START, POST_SHIELD_SPIKES_EVERY,
-  RANGED_PRAYED_FRACTION, SEQ, SHIELD_DRAIN, SHIELD_HP, SHIELD_TRIGGER_HP, SHOCKWAVE, SOUL_SPLIT, SOUND, SPAWN_MOVE_AFTER, SPECIAL_HP,
-  SPIKE_GROWTH, SPIKE_HIT, SPIKE_RISE, SPIKE_SHAPE, SPOT, SWAP, TELEPORT, TELEPORT_END, TELEPORT_TILES, bossSpawn, centreOf, chebyshev,
-  cloudDir, formFields, homingStep, inRegion, key, lineBetween, magicEnd, orbSpawn, rangedEnd, sameTile, shouldSwap, spikeHeal, underBoss,
-  type Form,
+  ARENA_CENTRE, ATTACK_SPEED, BOSS_HP, CLOUD, CORRUPTION, DEFENCE, DESPAWN_AFTER_DEATH, FIRST_ATTACK, FLIGHT, HIT_TICKS, HOMING,
+  IMPACT_HEIGHT, INITIAL_SPIKES, KNOCK_SLIDE, KNOCKBACK, LOC, MAGIC_CHANCE, MAGIC_LAUNCH, MAX_HIT, MESSAGES, NPC, PLAYER_START,
+  POST_SHIELD_SPIKES_EVERY, RANGED_PRAYED_FRACTION, SEQ, SHIELD_DRAIN, SHIELD_HP, SHIELD_TRIGGER_HP, SHOCKWAVE, SOUL_SPLIT, SOUND,
+  SPAWN_MOVE_AFTER, SPECIAL_HP, SPIKE_GROWTH, SPIKE_HIT, SPIKE_RISE, SPIKE_SHAPE, SPOT, SWAP, TELEPORT, TELEPORT_END, TELEPORT_TILES,
+  bossSpawn, centreOf, chebyshev, cloudSpots, formFields, homingStep, inRegion, key, lineBetween, local, magicEnd, orbSpawn, rangedEnd, sameTile,
+  shouldSwap, spikeHeal, underBoss, type Form,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -34,6 +34,11 @@ export function readOptions(o: EncounterOptions): MuspahOptions {
 
 interface Homing {
   tile: Tile;
+  /** Tick the idle spike falls; it moves its first tile 2 ticks later. */
+  fallAt: number;
+  nextStep: number;
+  /** Tick it hardens (the special's end). */
+  endAt: number;
   steps: number;
   done: boolean;
 }
@@ -44,6 +49,8 @@ interface Cloud {
   /** Tick of its first step. */
   from: number;
   steps: number;
+  /** It stepped onto the player: burst and hit on this tick. */
+  hitAt: number;
   done: boolean;
 }
 
@@ -70,6 +77,8 @@ export interface MuspahState {
   homing: Homing[];
   clouds: Cloud[];
   shield: number;
+  /** Next passive shield drain tick. */
+  shieldDrainAt: number;
   postShieldAttacks: number;
   /** Hp reached 0 before the shield: it goes on at 1 hp with no shield (W shield skip). */
   skip: boolean;
@@ -79,6 +88,23 @@ export interface MuspahState {
 }
 
 export type MuspahInstance = EncounterInstance & { readonly state: MuspahState; readonly opts: MuspahOptions };
+
+/**
+ * Boxed in by spikes on all 8 sides: the nearest free tile further out (UNVERIFIED: no recording shows it; the
+ * player is never left on a spike).
+ */
+function farther(from: Tile, free: (t: Tile) => boolean): Tile | undefined {
+  for (let r = 2; r <= 10; r++) {
+    const ring: Tile[] = [];
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dy = -r; dy <= r; dy++) if (Math.max(Math.abs(dx), Math.abs(dy)) === r) ring.push({ ...from, x: from.x + dx, y: from.y + dy });
+    }
+    const d2 = (t: Tile): number => (t.x - from.x) ** 2 + (t.y - from.y) ** 2;
+    const hit = ring.filter(free).sort((a, b) => d2(a) - d2(b) || a.x - b.x || a.y - b.y)[0];
+    if (hit) return hit;
+  }
+  return undefined;
+}
 
 export function createFight(ctx: EncounterContext): MuspahInstance {
   const opts = readOptions(ctx.options);
@@ -90,7 +116,7 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
   const s: MuspahState = {
     phase: 'fight', boss, form, startedRanged: ranged, nextAttack: born + FIRST_ATTACK, moveAfter: born + SPAWN_MOVE_AFTER, swapAt: -1,
     settleUntil: -1, formDamage: 0, formHits: 0, swapped: false, specials: 0, lastMagic: false, steppedAt: -10, spikes: new Map(),
-    homing: [], clouds: [], shield: 0, postShieldAttacks: 0, skip: false, spikeImmuneUntil: -1, deathTick: -1, log: [],
+    homing: [], clouds: [], shield: 0, shieldDrainAt: -1, postShieldAttacks: 0, skip: false, spikeImmuneUntil: -1, deathTick: -1, log: [],
   };
   /** Bumped when a special is cut short (shield skip): its scheduled steps check it. */
   let gen = 0;
@@ -116,6 +142,10 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
   ctx.face(boss, PLAYER);
   ctx.playSeq(bref(), SEQ.spawn);
 
+  const sounds = (c: EncounterContext, list: readonly (readonly [number, number])[]): void => {
+    for (const [id, delay] of list) c.sound(id, delay);
+  };
+
   // ---- spikes ----
 
   const spikeHit = (c: EncounterContext): void => {
@@ -128,11 +158,15 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
     });
     if (!s.boss.dead && s.phase !== 'dying') c.heal(s.boss, spikeHeal(dmg), true);
     const from = c.world.player.tile;
-    const dest = KNOCKBACK.map(([dx, dy]) => ({ ...from, x: from.x + dx, y: from.y + dy })).find((t) => clear(c, t) && !underBoss(s.boss.tile, t));
-    if (dest) c.placePlayer(dest);
-    c.playSeq(PLAYER, SEQ.playerKnocked);
-    c.sound(SOUND.spikeStep);
-    c.holdPlayer(c.now + 1, true);
+    const free = (t: Tile): boolean => clear(c, t) && !underBoss(s.boss.tile, t);
+    const dest = KNOCKBACK.map(([dx, dy]) => ({ ...from, x: from.x + dx, y: from.y + dy })).find(free) ?? farther(from, free);
+    // R: an exact move over 29 cycles with seq 1114; the player walks again 2 ticks on.
+    if (dest) c.forceMovePlayer(dest, 0, KNOCK_SLIDE, { seq: SEQ.playerKnocked, lockUntil: c.now + 1 });
+    else {
+      c.playSeq(PLAYER, SEQ.playerKnocked);
+      c.holdPlayer(c.now + 1, true);
+    }
+    c.sound(SOUND.spikeStep[0], SOUND.spikeStep[1]);
     note(c, 'spikeHit', from);
   };
 
@@ -233,8 +267,10 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
       // The impact (or splash) shows on the splat tick, a tick after the read.
       onRoll: (r: HitRoll) => {
         if (r.accuracy === 'none') return;
-        if (r.accuracy === 'hit') c.spotAnim(PLAYER, SPOT.magicImpact, IMPACT_HEIGHT, 30);
-        else c.spotAnim(PLAYER, SPOT.splash, IMPACT_HEIGHT, 60);
+        if (r.accuracy === 'hit') {
+          c.spotAnim(PLAYER, SPOT.magicImpact, IMPACT_HEIGHT, 30);
+          c.sound(SOUND.magicLand);
+        } else c.spotAnim(PLAYER, SPOT.splash, IMPACT_HEIGHT, 60);
       },
     }, () => s.boss.dead);
     note(c, 'magic');
@@ -244,7 +280,7 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
     s.lastMagic = false;
     c.playSeq(bref(), SEQ.melee);
     c.spotAnim(bref(), SPOT.meleeSwing, 0);
-    c.sound(SOUND.melee);
+    c.sound(SOUND.melee[0], SOUND.melee[1]);
     // W step-back method: Protect from Melee blocks the swing only when it chased a step this tick or the one before.
     const chased = s.steppedAt >= c.now - 1;
     c.queueHit({
@@ -285,28 +321,27 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
 
   // ---- lightning clouds ----
 
-  const spawnCloud = (c: EncounterContext, tile: Tile, jump: number): void => {
+  const spawnCloud = (c: EncounterContext, tile: Tile, dir: readonly [number, number]): void => {
     if (s.spikes.has(key(tile))) return;
     const npc = c.spawnNpc(orbSpawn(tile));
-    s.clouds.push({ npc, dir: cloudDir(jump), from: c.now + CLOUD.wait, steps: 0, done: false });
+    s.clouds.push({ npc, dir, from: c.now + CLOUD.wait, steps: 0, hitAt: -1, done: false });
   };
 
+  /** R: the burst (9948) and its sound, removed the next tick. */
   const popCloud = (c: EncounterContext, cl: Cloud): void => {
     cl.done = true;
     c.playSeq(refOf(cl.npc), SEQ.orbExplode);
+    c.sound(SOUND.orbExplode[0], SOUND.orbExplode[1]);
     soon(c, 1, (c1) => c1.despawnNpc(cl.npc));
   };
 
   const cloudHit = (c: EncounterContext, cl: Cloud): void => {
     popCloud(c, cl);
-    c.sound(SOUND.orbExplode);
     const dmg = between(c, CLOUD.minHit, CLOUD.maxHit);
     c.queueHit({
       source: refOf(cl.npc), target: PLAYER, style: 'typeless', minHit: dmg, maxHit: dmg, prayerTick: c.now, applyTick: c.now,
       accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Lightning cloud',
     });
-    // UNVERIFIED: the cloud drains as much prayer as it hits.
-    c.drainPrayer(dmg);
     note(c, 'cloudHit', cl.npc.tile);
   };
 
@@ -314,22 +349,25 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
     const p = c.world.player.tile;
     for (const cl of s.clouds) {
       if (cl.done || c.now < cl.from) continue;
-      if (sameTile(cl.npc.tile, p)) {
+      // R: a cloud that reached the player (or that the player walked onto) bursts and hits a tick later.
+      if (cl.hitAt === c.now || sameTile(cl.npc.tile, p)) {
         cloudHit(c, cl);
         continue;
       }
       if (cl.steps >= CLOUD.steps) {
-        popCloud(c, cl);
+        // R: after its last step it is removed with no burst.
+        cl.done = true;
+        c.despawnNpc(cl.npc);
         continue;
       }
       const next = { ...cl.npc.tile, x: cl.npc.tile.x + cl.dir[0], y: cl.npc.tile.y + cl.dir[1] };
-      if (s.spikes.has(key(next))) {
+      if (!floor(c, next) || s.spikes.has(key(next))) {
         popCloud(c, cl);
         continue;
       }
-      c.moveNpc(cl.npc, next, 'walk');
+      c.moveNpc(cl.npc, next, 'teleport');
       cl.steps++;
-      if (sameTile(next, p)) cloudHit(c, cl);
+      if (sameTile(next, p)) cl.hitAt = c.now + 1;
     }
     s.clouds = s.clouds.filter((cl) => !cl.done);
   };
@@ -338,12 +376,16 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
     s.phase = 'teleport';
     c.playSeq(bref(), SEQ.teleportOut);
     c.spotAnim(bref(), SPOT.teleportOut, 0);
+    sounds(c, SOUND.teleportOut);
     c.message(MESSAGES.darkness);
     note(c, 'teleport');
     later(c, TELEPORT.transform, (c1) => setForm(c1, 'teleporting'));
     for (let i = 0; i < TELEPORT.jumps; i++) {
       later(c, TELEPORT.firstJump + i, (c1) => {
-        for (const t of CLOUD_TILES[i] ?? []) spawnCloud(c1, t, i);
+        // R: each spawn spot of this jump tile is rolled on its own.
+        for (const [x, y, dx, dy, pct] of cloudSpots(TELEPORT_TILES[i]!)) {
+          if (c1.world.rng.int(99) < pct) spawnCloud(c1, local(x, y), [dx, dy]);
+        }
         // The attacks run on through the jumps, from the tile before the jump, with no attack seq.
         const attacking = c1.now >= s.nextAttack && !c1.world.player.dead;
         if (attacking) {
@@ -360,6 +402,7 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
       c1.moveNpc(s.boss, TELEPORT_END, 'teleport');
       setForm(c1, s.form);
       c1.playSeq(bref(), SEQ.teleportIn);
+      c1.spotAnim(bref(), SPOT.swap, 0);
       // W: the form after the clouds takes a full 100 (or 80) damage before it swaps.
       s.formDamage = 0;
       s.formHits = 0;
@@ -378,17 +421,15 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
     c.spotAnim(bref(), SPOT.summon, 0);
     note(c, 'homing');
     const p = c.world.player.tile;
+    // W: never a spike next to the player or under the boss.
     const eligible = [...s.spikes.values()].filter((t) => chebyshev(t, p) > HOMING.minDistance && !underBoss(s.boss.tile, t));
     const chosen: Tile[] = [];
     while (chosen.length < HOMING.max && eligible.length) chosen.push(eligible.splice(c.world.rng.int(eligible.length - 1), 1)[0]!);
-    for (const t of chosen) {
-      s.spikes.delete(key(t));
-      c.addLoc({ id: LOC.moving, tile: t, shape: SPIKE_SHAPE, rotation: 0 });
-      s.homing.push({ tile: t, steps: 0, done: false });
-    }
-    for (let i = 1; i * HOMING.interval <= HOMING.duration; i++) {
-      soon(c, i * HOMING.interval, (c1) => stepHoming(c1, i * HOMING.interval >= HOMING.duration || s.phase === 'dying'));
-    }
+    chosen.forEach((t, i) => {
+      // R: one falls a tick from the next tick on; each moves its first tile 2 ticks after its fall.
+      const fallAt = c.now + 1 + i;
+      s.homing.push({ tile: t, fallAt, nextStep: fallAt + HOMING.firstStep, endAt: c.now + HOMING.duration, steps: 0, done: false });
+    });
     s.nextAttack = c.now + HOMING.nextAttack;
   };
 
@@ -398,19 +439,32 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
     s.spikes.set(key(h.tile), h.tile);
   };
 
-  const stepHoming = (c: EncounterContext, last: boolean): void => {
+  const tickHoming = (c: EncounterContext): void => {
     // W: going into the shielded form ends the attack.
-    const ending = last || s.phase === 'shield' || s.phase === 'postShield';
+    const ending = s.phase === 'shield' || s.phase === 'postShield' || s.phase === 'dying';
     const p = c.world.player.tile;
     for (const h of s.homing) {
       if (h.done) continue;
-      if (ending) {
+      if (c.now < h.fallAt) {
+        if (ending) h.done = true;
+        continue;
+      }
+      if (c.now === h.fallAt) {
+        s.spikes.delete(key(h.tile));
+        c.addLoc({ id: LOC.fallen, tile: h.tile, shape: SPIKE_SHAPE, rotation: 0 });
+        c.mapAnim(h.tile, SPOT.spikeFall, 0);
+        continue;
+      }
+      if (ending || c.now >= h.endAt) {
         harden(c, h);
         continue;
       }
+      if (c.now === h.fallAt + 1 && h.steps === 0) c.removeLoc(h.tile, SPIKE_SHAPE);
+      if (c.now < h.nextStep) continue;
+      h.nextStep = c.now + HOMING.interval;
       const next = homingStep(h.tile, p);
-      if (s.spikes.has(key(next)) || s.homing.some((o) => o !== h && !o.done && sameTile(o.tile, next))) continue;
-      c.removeLoc(h.tile, SPIKE_SHAPE);
+      if (s.spikes.has(key(next)) || s.homing.some((o) => o !== h && !o.done && o.steps > 0 && sameTile(o.tile, next))) continue;
+      if (h.steps > 0) c.removeLoc(h.tile, SPIKE_SHAPE);
       if (sameTile(next, p)) {
         h.done = true;
         c.mapAnim(next, SPOT.spikeFall, 0);
@@ -421,6 +475,7 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
       h.steps++;
       c.addLoc({ id: LOC.moving, tile: next, shape: SPIKE_SHAPE, rotation: 0 });
       c.mapAnim(next, SPOT.spikeMove, 0);
+      sounds(c, SOUND.movingSpike);
     }
     s.homing = s.homing.filter((h) => !h.done);
   };
@@ -445,22 +500,30 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
     s.specials = 3;
     c.playSeq(bref(), SEQ.teleportOut);
     c.spotAnim(bref(), SPOT.teleportOut, 0);
+    sounds(c, SOUND.teleportOut);
     c.message(MESSAGES.darkness);
     note(c, 'shockwave');
     later(c, SHOCKWAVE.jump, (c1) => {
       c1.moveNpc(s.boss, ARENA_CENTRE, 'teleport');
       c1.playSeq(bref(), SEQ.teleportIn);
+      c1.spotAnim(bref(), SPOT.swap, 0);
     });
     later(c, SHOCKWAVE.charge, (c1) => {
       c1.playSeq(bref(), SEQ.explosion);
       c1.spotAnim(bref(), SPOT.explosionCharge, 0);
+      sounds(c1, SOUND.explosionCharge);
     });
     later(c, SHOCKWAVE.wave, (c1) => wave(c1));
     later(c, SHOCKWAVE.shield, (c1) => {
       if (s.skip) return toPostShield(c1, 1);
       s.phase = 'shield';
       s.shield = SHIELD_HP;
+      s.shieldDrainAt = c1.now + SHIELD_DRAIN.first;
+      // R: its first shielded attack 5 ticks on (91 t8198 -> t8203, 3282 t5455 -> t5460, t5596 -> t5601).
+      s.nextAttack = c1.now + ATTACK_SPEED.other;
       setForm(c1, 'shielded');
+      // W: its Defence goes back to 200 with the shield.
+      c1.setNpcDefence(s.boss, DEFENCE.reset);
       c1.setBossBarExtra({ value: s.shield, max: SHIELD_HP });
       note(c1, 'shield');
     });
@@ -504,11 +567,21 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
 
   // ---- corruption ----
 
-  const corrupt = (c: EncounterContext): void => {
+  /** Bumped by each new corruption: it replaces the one running (UNVERIFIED: no overlap in the recordings). */
+  let corruption = 0;
+  const corrupt = (c: EncounterContext, kind: keyof typeof CORRUPTION): void => {
+    const g = ++corruption;
+    const { at, drains } = CORRUPTION[kind];
     c.message(MESSAGES.corrupted);
-    CORRUPTION.drains.forEach((d, i) => {
-      const at = c.now + CORRUPTION.interval * (i + 1);
-      tasks.push({ tick: at, run: (c1) => (c1.world.player.dead ? undefined : c1.drainPrayer(d)) });
+    drains.forEach((d, i) => {
+      tasks.push({
+        tick: c.now + at[i]!,
+        run: (c1) => {
+          if (g !== corruption || c1.world.player.dead) return;
+          c1.drainPrayer(d);
+          if (i === drains.length - 1) c1.message(MESSAGES.corruptionOver);
+        },
+      });
     });
   };
 
@@ -551,7 +624,6 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
     if (c.now < s.nextAttack) return;
     rangedTurn(c, MAGIC_CHANCE.normal, MAX_HIT.shieldRanged, MAX_HIT.shieldMagic);
     s.nextAttack = c.now + ATTACK_SPEED.other;
-    drainShield(c, SHIELD_DRAIN.perAttack);
   };
 
   const postShieldTurn = (n: NpcState, c: EncounterContext): void => {
@@ -618,18 +690,27 @@ export function createFight(ctx: EncounterContext): MuspahInstance {
     opts,
     onTickStart(c) {
       // With the spawn seq (map anims sent before the first tick are not shown).
-      if (c.now === born) initialSpikes(c);
+      if (c.now === born) {
+        initialSpikes(c);
+        c.sound(SOUND.spawn[0], SOUND.spawn[1]);
+      }
       for (const t of tasks.filter((t) => t.tick <= c.now)) t.run(c);
       for (let i = tasks.length - 1; i >= 0; i--) if (tasks[i]!.tick <= c.now) tasks.splice(i, 1);
       if (s.phase === 'dying') return;
       tickClouds(c);
+      tickHoming(c);
+      if (s.phase === 'shield' && c.now >= s.shieldDrainAt) {
+        s.shieldDrainAt = c.now + SHIELD_DRAIN.every;
+        drainShield(c, SHIELD_DRAIN.amount);
+      }
       const p = c.world.player.tile;
-      if (s.spikes.has(key(p)) || s.homing.some((h) => sameTile(h.tile, p))) spikeHit(c);
+      if (s.spikes.has(key(p)) || s.homing.some((h) => h.steps > 0 && sameTile(h.tile, p))) spikeHit(c);
     },
     controller: (n) => (n.index === boss.index ? bossController : undefined),
     onPlayerHit(damage, label, c) {
       if (damage <= 0) return;
-      if (label === 'Phantom Muspah magic') corrupt(c);
+      if (label === 'Phantom Muspah magic') corrupt(c, 'magic');
+      if (label === 'Shockwave') corrupt(c, 'shockwave');
       // W Soul Split: in the shielded form it heals half of the damage it deals.
       if (s.phase === 'shield' && label.startsWith('Phantom Muspah')) {
         const heal = Math.floor(damage * SOUL_SPLIT);

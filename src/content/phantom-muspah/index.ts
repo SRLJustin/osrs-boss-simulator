@@ -52,15 +52,14 @@ export const phantomMuspahEncounter: Encounter = {
     name: 'Phantom Muspah',
     subtitle: 'Ghorrock Dungeon - Secrets of the North',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Phantom_Muspah',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.ranged,
     showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.summon, SEQ.explosion] },
     options: [
       ...SETUP_OPTIONS,
       {
         kind: 'choice', id: START_FORM_OPTION, section: 'mechanics', label: 'Spawn form', choices: START_FORM_CHOICES, default: 'Random',
-        help: 'The form it spawns in: Ranged has the lightning clouds at 75% health, Melee the homing spikes.',
-      },
+        help: 'The form it spawns in: Ranged has the lightning clouds at 75% health, Melee the homing spikes.',      },
     ],
     presets: PRESETS,
     practice: [

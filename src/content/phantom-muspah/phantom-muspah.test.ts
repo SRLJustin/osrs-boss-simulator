@@ -1,5 +1,6 @@
-// The Phantom Muspah on the real engine (docs/bosses/phantom-muspah.md). No tick transcript of a recorded kill yet:
-// these tests pin the wiki rules and the UNVERIFIED timings in data.ts.
+// The Phantom Muspah on the real engine (docs/bosses/phantom-muspah.md): the recorded timings and the wiki rules
+// in data.ts. "Recorded" = replays/community/quests/OSRS-ThroneofMiscellania-91-rev227-LeaguesV (kill t8109-8291)
+// and replays/community/bosses/OSRS-Hespori-3282-rev234-GridMaster (two kills).
 
 import { describe, expect, it } from 'vitest';
 import type { CombatEvent, Encounter, EncounterContext, EncounterOptions, InputPacket, Loadout, TickReport, Tile } from '../../shared';
@@ -7,8 +8,8 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  ARENA_CENTRE, BASE_X, BASE_Y, BOSS_TILE, LOC, NPC, PLAYER_START, SEQ, SHIELD_HP, SOUND, SPOT, TELEPORT, TELEPORT_END, TELEPORT_TILES,
-  centreOf, chebyshev, homingStep, key, lineBetween, rangedEnd,
+  ARENA_CENTRE, BASE_X, BASE_Y, BOSS_TILE, LOC, MESSAGES, NPC, PLAYER_START, SEQ, SHIELD_HP, SOUND, SPOT, TELEPORT, TELEPORT_END,
+  TELEPORT_TILES, centreOf, chebyshev, cloudSpots, homingStep, key, lineBetween, local, rangedEnd,
 } from './data';
 import { START_FORM_OPTION, type MuspahInstance } from './fight';
 import { phantomMuspahEncounter } from '.';
@@ -66,17 +67,19 @@ describe('Phantom Muspah', () => {
     }
   });
 
-  it('raises two of the spawn spikes: warning, rising loc a tick on, the spike two ticks on', () => {
+  it('raises two of the spawn spikes: warning, rising loc 2 ticks on, the spike 3 ticks on (recorded t8109 / 8111 / 8112)', () => {
     const r = start({ [START_FORM_OPTION]: 'Ranged' });
     const first = tick(r);
     const warn = r.engine.snapshot().mapAnims.filter((m) => m.spotAnimId === SPOT.spikeWarning);
     expect(warn).toHaveLength(2);
     tick(r);
+    expect(r.engine.snapshot().locs!.filter((l) => l.id === LOC.rising)).toHaveLength(0);
+    tick(r);
     expect(r.engine.snapshot().locs!.filter((l) => l.id === LOC.rising)).toHaveLength(2);
     tick(r);
     expect(r.engine.snapshot().locs!.filter((l) => l.id === LOC.spike)).toHaveLength(2);
     expect(r.s().spikes.size).toBe(2);
-    expect(r.engine.world.tick - first.tick).toBe(2);
+    expect(r.engine.world.tick - first.tick).toBe(3);
   });
 
   it('Ranged form: an attack every 6 ticks, magic never twice running, ranged splat 2 ticks on and magic 4', () => {
@@ -210,30 +213,64 @@ describe('Phantom Muspah', () => {
     expect(attacks(r).some((a) => a.tick > t0 + TELEPORT.firstJump && a.tick < t0 + TELEPORT.back)).toBe(true);
   });
 
-  it('a lightning cloud on the player hits 12-20 and drains as much prayer', () => {
+  it('clouds spawn on the recorded spots of each jump tile and step a tile a tick from the next tick, 13 steps at most', () => {
     const r = start({ [START_FORM_OPTION]: 'Ranged' });
     run(r, 3);
     r.ctx().setNpcHp(r.boss, 650);
+    r.ctx().placePlayer(T(BASE_X + 2, BASE_Y + 2));
     const t0 = until(r, 'teleport', 5);
-    while (r.engine.world.tick < t0 + TELEPORT.firstJump + 1) tick(r);
-    const cloud = r.s().clouds[0]!;
-    r.ctx().placePlayer({ ...cloud.npc.tile, x: cloud.npc.tile.x + cloud.dir[0] * 3, y: cloud.npc.tile.y + cloud.dir[1] * 3 });
-    const prayer = r.engine.world.player.prayerPoints;
-    const reps = run(r, 6);
-    const h = hits(reps, 'Lightning cloud');
-    expect(h.length).toBeGreaterThan(0);
-    for (const x of h) {
-      expect(x.damage).toBeGreaterThanOrEqual(12);
-      expect(x.damage).toBeLessThanOrEqual(20);
+    const seen = new Map<number, { born: number; tiles: Tile[] }>();
+    for (let i = 0; i < 45; i++) {
+      r.ctx().placePlayer(T(BASE_X + 2, BASE_Y + 2));
+      const rep = tick(r);
+      for (const cl of r.s().clouds) {
+        const e = seen.get(cl.npc.index) ?? { born: rep.tick, tiles: [] };
+        e.tiles.push(cl.npc.tile);
+        seen.set(cl.npc.index, e);
+      }
     }
-    expect(prayer - r.engine.world.player.prayerPoints).toBeGreaterThanOrEqual(h.reduce((n, x) => n + x.damage, 0));
+    expect(seen.size).toBeGreaterThan(10);
+    const spawnTiles = new Set(TELEPORT_TILES.flatMap((t) => cloudSpots(t)).map(([x, y]) => key(local(x, y))));
+    for (const { born, tiles } of seen.values()) {
+      expect(spawnTiles.has(key(tiles[0]!))).toBe(true);
+      expect(born).toBeGreaterThanOrEqual(t0 + TELEPORT.firstJump);
+      // At most 13 steps, one a tick.
+      const moves = tiles.filter((t, i) => i > 0 && key(t) !== key(tiles[i - 1]!)).length;
+      expect(moves).toBeLessThanOrEqual(13);
+      for (let i = 1; i < tiles.length; i++) expect(chebyshev(tiles[i]!, tiles[i - 1]!)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('a cloud that steps onto the player bursts and hits 12-20 a tick later, with no prayer drain', () => {
+    const r = start({ [START_FORM_OPTION]: 'Ranged' }, 4);
+    run(r, 3);
+    r.ctx().setNpcHp(r.boss, 650);
+    const t0 = until(r, 'teleport', 5);
+    while (r.engine.world.tick < t0 + TELEPORT.firstJump || !r.s().clouds.length) tick(r);
+    freeze(r);
+    const cloud = r.s().clouds[0]!;
+    const meet = { ...cloud.npc.tile, x: cloud.npc.tile.x + cloud.dir[0] * 3, y: cloud.npc.tile.y + cloud.dir[1] * 3 };
+    r.ctx().placePlayer(meet);
+    const prayer = r.engine.world.player.prayerPoints;
+    let contact = -1;
+    const reps: TickReport[] = [];
+    for (let i = 0; i < 6; i++) {
+      reps.push(tick(r));
+      if (contact < 0 && key(cloud.npc.tile) === key(meet)) contact = r.engine.world.tick;
+    }
+    const h = hits(reps, 'Lightning cloud');
+    expect(h).toHaveLength(1);
+    expect(h[0]!.tick).toBe(contact + 1);
+    expect(h[0]!.damage).toBeGreaterThanOrEqual(12);
+    expect(h[0]!.damage).toBeLessThanOrEqual(20);
+    expect(prayer - r.engine.world.player.prayerPoints).toBeLessThan(3);
   });
 
   it('homing spikes at 650 for a Melee spawn: a tile every 2 ticks, never diagonally, until they reach the player', () => {
     expect(homingStep(T(0, 0), T(3, 2))).toEqual(T(1, 0));
     expect(homingStep(T(0, 0), T(1, 3))).toEqual(T(0, 1));
     const r = start({ [START_FORM_OPTION]: 'Melee' });
-    run(r, 3);
+    run(r, 5);
     r.s().spikes.clear();
     const p = T(BASE_X + 12, BASE_Y + 50);
     r.ctx().placePlayer(p);
@@ -255,13 +292,29 @@ describe('Phantom Muspah', () => {
       if (e) hitAt = e.tick;
     }
     for (let i = 1; i < path.length; i++) expect(chebyshev(path[i]!, path[i - 1]!) + Math.abs(path[i]!.x - path[i - 1]!.x) * Math.abs(path[i]!.y - path[i - 1]!.y)).toBe(1);
-    // 9 tiles away along the axes: the 9th step lands on the player, 18 ticks on.
-    expect(hitAt - t0).toBe(18);
+    // It falls a tick on and steps 2 ticks after that (recorded t8161 / 8162 / 8164), then every 2: 9 tiles away
+    // along the axes, the 9th step lands on the player 19 ticks on.
+    expect(hitAt - t0).toBe(19);
+  });
+
+  it('homing spikes fall one a tick, never one next to the player', () => {
+    const r = start({ [START_FORM_OPTION]: 'Melee' });
+    run(r, 5);
+    r.s().spikes.clear();
+    const p = T(BASE_X + 12, BASE_Y + 50);
+    r.ctx().placePlayer(p);
+    const far = [T(p.x + 6, p.y), T(p.x - 6, p.y), T(p.x, p.y - 6), T(p.x + 2, p.y)];
+    const near = T(p.x + 1, p.y + 1);
+    for (const t of [...far, near]) r.s().spikes.set(key(t), t);
+    r.ctx().setNpcHp(r.boss, 650);
+    const t0 = until(r, 'homing', 3);
+    expect(r.s().homing.map((h) => h.fallAt).sort((a, b) => a - b)).toEqual([t0 + 1, t0 + 2, t0 + 3, t0 + 4]);
+    expect(r.s().homing.some((h) => key(h.tile) === key(near))).toBe(false);
   });
 
   it('an idle spike stops a homing spike', () => {
     const r = start({ [START_FORM_OPTION]: 'Melee' });
-    run(r, 3);
+    run(r, 5);
     r.s().spikes.clear();
     const p = T(BASE_X + 12, BASE_Y + 50);
     r.ctx().placePlayer(p);
@@ -297,7 +350,7 @@ describe('Phantom Muspah', () => {
     expect(r.boss.hp).toBe(500 + Math.floor((h[0]!.damage * 4 + 4) / 5));
   });
 
-  it('under 128 hp: the jump to the middle, the shockwave 9 ticks on (blocked by a spike in the way), the 75 hp shield at 12', () => {
+  it('under 128 hp: the jump to the middle at 3, the shockwave at 10 (blocked by a spike in the way), the 75 hp shield at 13 (recorded 3 of 3)', () => {
     for (const blocked of [false, true]) {
       const r = start({ [START_FORM_OPTION]: 'Ranged' });
       run(r, 3);
@@ -305,6 +358,8 @@ describe('Phantom Muspah', () => {
       r.ctx().setNpcHp(r.boss, 127);
       const t0 = until(r, 'shockwave', 3);
       while (r.engine.world.tick < t0 + 2) tick(r);
+      expect(r.boss.tile).not.toEqual(ARENA_CENTRE);
+      tick(r);
       expect(r.boss.tile).toEqual(ARENA_CENTRE);
       if (blocked) {
         const line = lineBetween(centreOf(ARENA_CENTRE), r.engine.world.player.tile);
@@ -312,8 +367,8 @@ describe('Phantom Muspah', () => {
         r.s().spikes.set(key(t), t);
       }
       const reps: TickReport[] = [];
-      while (r.engine.world.tick < t0 + 12) reps.push(tick(r));
-      expect(r.s().log.find((l) => l.what === (blocked ? 'waveBlocked' : 'wave'))!.tick).toBe(t0 + 9);
+      while (r.engine.world.tick < t0 + 13) reps.push(tick(r));
+      expect(r.s().log.find((l) => l.what === (blocked ? 'waveBlocked' : 'wave'))!.tick).toBe(t0 + 10);
       const wave = hits(reps, 'Shockwave');
       if (blocked) expect(wave).toHaveLength(0);
       else {
@@ -323,19 +378,54 @@ describe('Phantom Muspah', () => {
       }
       expect(r.s().phase).toBe('shield');
       expect(r.boss.spawn.npcId).toBe(NPC.shielded);
-      expect(r.s().log.find((l) => l.what === 'shield')!.tick).toBe(t0 + 12);
-      // It attacks as the shield goes up: 2 off it.
-      expect(r.s().shield).toBe(SHIELD_HP - 2 * attacks(r).filter((x) => x.tick >= t0 + 12).length);
+      expect(r.s().log.find((l) => l.what === 'shield')!.tick).toBe(t0 + 13);
+      expect(r.s().shield).toBe(SHIELD_HP);
     }
   });
 
-  it('the shield: no regular damage, Smite drains a quarter of a hit, 2 per attack, Soul Split heals half; then 12080 with spikes', () => {
+  it('a shockwave hit corrupts harder: 4, 8 and 12 prayer points 11, 21 and 31 ticks on (recorded 3282 t5452)', () => {
+    const r = start({ [START_FORM_OPTION]: 'Ranged' });
+    run(r, 2);
+    freeze(r);
+    const msgs: string[] = [];
+    const c = r.ctx();
+    const say = c.message.bind(c);
+    Object.assign(c, { message: (text: string) => (msgs.push(text), say(text)) });
+    const p0 = r.engine.world.player.prayerPoints;
+    r.inst().onPlayerHit!(50, 'Shockwave', c);
+    const seen: number[] = [];
+    for (let i = 0; i < 32; i++) {
+      tick(r);
+      seen.push(p0 - r.engine.world.player.prayerPoints);
+    }
+    expect(msgs[0]).toBe(MESSAGES.corrupted);
+    expect(seen[9]).toBe(0);
+    expect(seen[10]).toBe(4);
+    expect(seen[20]).toBe(12);
+    expect(seen[30]).toBe(24);
+    expect(msgs.filter((m) => m === MESSAGES.corruptionOver)).toHaveLength(1);
+  });
+
+  it('the shield: no regular damage, Smite drains a quarter of a hit, 2 every 6 ticks from 9 on, Defence back to 200, Soul Split heals half; then 12080 with spikes', () => {
     const r = start({ [START_FORM_OPTION]: 'Ranged' });
     run(r, 3);
     r.s().specials = 2;
+    r.ctx().setNpcDefence(r.boss, 150);
     r.ctx().setNpcHp(r.boss, 120);
     const t0 = until(r, 'shockwave', 3);
-    while (r.engine.world.tick < t0 + 12) tick(r);
+    while (r.engine.world.tick < t0 + 13) tick(r);
+    expect(r.boss.defence).toBe(200);
+    const shieldAt = t0 + 13;
+    // The passive drain (recorded 91 t8198 -> t8207, then every 6).
+    const drains: number[] = [];
+    let last = r.s().shield;
+    while (r.engine.world.tick < shieldAt + 16) {
+      tick(r);
+      if (r.s().shield !== last) drains.push(r.engine.world.tick - shieldAt);
+      last = r.s().shield;
+    }
+    expect(drains).toEqual([9, 15]);
+    expect(r.s().shield).toBe(SHIELD_HP - 4);
     const ctl = r.inst().controller(r.boss)!;
     const hit = { source: PLAYER_REF, style: 'ranged' as const, damage: 40 };
     const before = r.s().shield;
@@ -345,11 +435,6 @@ describe('Phantom Muspah', () => {
     const s1 = r.s().shield;
     expect(ctl.modifyIncoming!(r.boss, hit, r.ctx())).toBe(0);
     expect(r.s().shield).toBe(s1 - 10);
-    // Two boss attacks drain 4.
-    const s2 = r.s().shield;
-    const n0 = attacks(r).length;
-    while (attacks(r).length < n0 + 2) tick(r);
-    expect(s2 - r.s().shield).toBe(4);
     const hp = r.boss.hp;
     r.inst().onPlayerHit!(31, 'Phantom Muspah ranged', r.ctx());
     expect(r.boss.hp).toBe(hp + 15);
@@ -369,7 +454,7 @@ describe('Phantom Muspah', () => {
     expect(ctl.modifyIncoming!(r.boss, { source: PLAYER_REF, style: 'ranged', damage: 150 }, r.ctx())).toBe(99);
     expect(r.s().skip).toBe(true);
     r.ctx().setNpcHp(r.boss, 1);
-    while (r.engine.world.tick < t0 + 12) tick(r);
+    while (r.engine.world.tick < t0 + 13) tick(r);
     expect(r.s().phase).toBe('postShield');
     expect(r.boss.hp).toBe(1);
   });
@@ -380,7 +465,7 @@ describe('Phantom Muspah', () => {
     r.s().specials = 2;
     r.ctx().setNpcHp(r.boss, 120);
     const t0 = until(r, 'shockwave', 3);
-    while (r.engine.world.tick < t0 + 13) tick(r);
+    while (r.engine.world.tick < t0 + 14) tick(r);
     r.inst().controller(r.boss)!.modifyIncoming!(r.boss, { source: PLAYER_REF, style: 'ranged', damage: 1000 }, r.ctx());
     r.engine.runTick([pk.pray('smite')]);
     r.inst().controller(r.boss)!.modifyIncoming!(r.boss, { source: PLAYER_REF, style: 'ranged', damage: 1000 }, r.ctx());
@@ -430,6 +515,48 @@ describe('Phantom Muspah', () => {
     expect(when).toBe(d + 5);
   });
 
+  it('replays the recorded boss timeline of the clouds and the shockwave (91 t8132-8155, t8185-8198)', () => {
+    // Recorded boss updates, ticks from its 9928: [offset, what] with seq / spot / form ids and jump tiles.
+    const L = (x: number, y: number) => `tile ${x + BASE_X},${y + BASE_Y}`;
+    const clouds: [number, string][] = [
+      [0, 'seq 9928'], [0, 'spot 2332'], [3, 'npc 12082'],
+      ...[[38, 33], [24, 39], [29, 25], [36, 39], [22, 33], [35, 27], [30, 38], [23, 26]].map(([x, y], i): [number, string] => [4 + i, L(x!, y!)]),
+      ...Array.from({ length: 19 }, (_, i): [number, string] => [4 + i, 'spot 2333']),
+      [23, L(36, 39)], [23, 'npc 12077'], [23, 'seq 9932'], [23, 'spot 2334'],
+    ];
+    const shock: [number, string][] = [
+      [0, 'seq 9928'], [0, 'spot 2332'], [3, L(29, 32)], [3, 'seq 9932'], [3, 'spot 2334'], [5, 'seq 9925'], [5, 'spot 2322'],
+      [10, 'spot 2323'], [13, 'npc 12079'],
+    ];
+    const r = start({ [START_FORM_OPTION]: 'Ranged' });
+    const c = r.ctx();
+    const got: [number, string][] = [];
+    const isBoss = (a: { kind: string; index?: number }) => a.kind === 'npc' && a.index === r.boss.index;
+    const wrap = { playSeq: c.playSeq.bind(c), spotAnim: c.spotAnim.bind(c), transformNpc: c.transformNpc.bind(c), moveNpc: c.moveNpc.bind(c) };
+    Object.assign(c, {
+      playSeq: (a: Parameters<typeof c.playSeq>[0], id: number) => (isBoss(a) && got.push([c.now, `seq ${id}`]), wrap.playSeq(a, id)),
+      spotAnim: (a: Parameters<typeof c.spotAnim>[0], id: number, ...rest: [number, number?, number?]) =>
+        (isBoss(a) && got.push([c.now, `spot ${id}`]), wrap.spotAnim(a, id, ...rest)),
+      transformNpc: (n: Parameters<typeof c.transformNpc>[0], f: Parameters<typeof c.transformNpc>[1]) =>
+        (n.index === r.boss.index && got.push([c.now, `npc ${f.npcId}`]), wrap.transformNpc(n, f)),
+      moveNpc: (n: Parameters<typeof c.moveNpc>[0], t: Tile, m: Parameters<typeof c.moveNpc>[2]) =>
+        (n.index === r.boss.index && m === 'teleport' && got.push([c.now, `tile ${t.x},${t.y}`]), wrap.moveNpc(n, t, m)),
+    });
+    const check = (want: [number, string][], what: string, span: number) => {
+      const t0 = until(r, what, 10);
+      freeze(r);
+      while (r.engine.world.tick < t0 + span) tick(r);
+      const seen = new Set(got.filter(([t]) => t >= t0 && t <= t0 + span).map(([t, w]) => `${t - t0} ${w}`));
+      for (const [o, w] of want) expect(seen.has(`${o} ${w}`), `${o} ${w}`).toBe(true);
+    };
+    run(r, 3);
+    r.ctx().setNpcHp(r.boss, 650);
+    check(clouds, 'teleport', 25);
+    r.s().specials = 2;
+    r.ctx().setNpcHp(r.boss, 120);
+    check(shock, 'shockwave', 13);
+  });
+
   it('has two presets of 28 slots', () => {
     expect(phantomMuspahEncounter.info.presets.length).toBeGreaterThanOrEqual(2);
     for (const p of phantomMuspahEncounter.info.presets) expect(p.inventory).toHaveLength(28);
@@ -437,7 +564,7 @@ describe('Phantom Muspah', () => {
 
   it('runs to a kill with the Zaryte crossbow preset, both specials, the shockwave and the shield, and the manifest holds every id it shows', () => {
     const m = phantomMuspahEncounter.assets({});
-    const r = start({ [START_FORM_OPTION]: 'Ranged' }, 7, phantomMuspahEncounter.info.presets[1]);
+    const r = start({ [START_FORM_OPTION]: 'Ranged' }, 11, phantomMuspahEncounter.info.presets[1]);
     const npcs = new Set<number>();
     const seqs = new Set<number>();
     const spots = new Set<number>();

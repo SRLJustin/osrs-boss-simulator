@@ -10,11 +10,15 @@ Code: `src/content/vanguards/` (export `vanguardsEncounter`). Numbers live in `d
 | `replays/bosses/cox/OSRS-COX-CM2.bin` | official, 240 | trio | CM | 2258..2924 |
 | `replays/community/bosses/cox/OSRS-CoX-843-rev234-GridMaster.bin` | Grid Master, 234 | solo | normal | 701..795 |
 | `replays/bosses/cox/OSRS-COX-Solo.bin` | official, 242 | solo | normal | 674..977 |
+| `replays/community/bosses/OSRS-Yama-3285-rev234-GridMaster.bin` | Grid Master, 234 | solo | normal | 15565..15645 |
+| `replays/community/bosses/OSRS-Yama-3389-rev235-GridMaster.bin` | Grid Master, 235 | solo | normal | 3983..4092 |
+| `OSRS-vanguards` ("official solo") | official, 240 | solo | normal | 116..332 (ends mid-fight) |
 
 - The CM files are trios whose recorder fought from one side: npc forms, seqs, projectiles and positions only.
-  The Grid Master file is the one solo normal-mode fight with full npc data (its player is boosted: player damage
-  there is no evidence). The official solo transcript decodes npc movement and seqs poorly (rev 242): only its
+  The Grid Master files (their players are boosted: player damage there is no evidence) and the official solo
+  `OSRS-vanguards` have full npc data. `OSRS-COX-Solo` decodes npc movement and seqs poorly (rev 242): only its
   hitsplats, headbars and swirl spotanims are used. `OSRS-COX-CM3` and the 4-player Grid Master file were not used.
+  The 3285 / 3389 rooms are inside long sessions named after another boss.
 - Wiki Vanguard oldid 15402259 for stats, max hits and the heal threshold. "n/N" = rule held on n of N cases.
 - The room is rotated in every recording (chunk rotation 3 in CM, CM2 and 843, 1 in the solo). The transcript's
   template coords inside a chunk of odd rotation come out turned 180 degrees within the chunk: the true template
@@ -49,13 +53,21 @@ Code: `src/content/vanguards/` (export `vanguardsEncounter`). Numbers live in `d
   from the nearest; once, UNVERIFIED rule). Emerge E, combat forms with their up seq on E+5 (843, 3/3).
 - First attack 5 ticks after each rise, then every 4 (843 and CM2, every rise; wiki speed 4). The melee one first
   steps on U+1 (843).
-- All three dig on one tick: the style's down seq and the moving form. Up time before a natural dig, rise to dig:
-  15, 19, 19, 19, 19, 19, 23, 23, 27, 27, 27, 31 ticks (CM, CM2, 843) - always 15 + 4k; the sim picks one of
-  15 / 19 / 23 / 27 / 31 (UNVERIFIED spread; Mod Ash: "20 - 36 ticks, I think").
-- Dig D to the next rise: 10 (CM 6/6, CM2 9-11, 843 9 and 10). They move underground from D+3 (843), up to 2
-  tiles a tick, and rise on the next spot.
-- Every dig moves all three one spot round the triangle, all the same way; CM2 shows both directions, so the sim
-  picks one at random each dig (UNVERIFIED pick).
+- Aggression: a risen vanguard takes the player as its target only within a short range of its footprint and keeps
+  it until a dig that moves it (wiki: "When shuffling, they will lose aggression over their current target", and an
+  update "reduced" the aggression range). Official solo: at most one vanguard attacks per rise (7 rises), the one the
+  player stands by; the idle ones sat about 7 and 10 tiles out; after a heal dig in place the ranged one shot again
+  from 9 (t329). Grid Master: the magic one opened from 5 tiles (843 t758), the melee one starts walking from 4-6
+  (843 t712, 3285 t15602). The sim uses 6 tiles (UNVERIFIED value). Only the melee one walks (76 steps in 843, 3285,
+  3389, CM, CM2; ranged and magic never).
+- A timed dig: all three on one tick (17/17), the style's down seq and the moving form. Up time from the first rise
+  of a set: after the wake 15 (843, the one case; the sim picks 15 + 4k, k 0..4, UNVERIFIED spread); after a rise
+  from a dig 18 to 31, never 15 (16/16: CM 19, 23, 19, 31; CM2 27, 27, 27, 19, 23; 843 19; 3285 23; 3389 22; official
+  solo 26); the sim picks 19 / 23 / 27 / 31 (UNVERIFIED spread; Mod Ash: "20 - 36 ticks, I think").
+- Timed dig D to the next rise: 10 (CM 6/6, CM2 9-11, 843 9 and 10). They move underground from D+3 (17/17), up to
+  2 tiles a tick, and rise on the next spot.
+- Every timed dig moves all three one spot round the triangle (17 of 17), all the same way; CM2 shows both
+  directions, so the sim picks one at random each dig (UNVERIFIED pick).
 - Underground they have no Attack op. A hit already in flight still lands; a fatal one leaves 1 hp (wiki; 843
   t778: 100 damage on a vanguard with about 74 left, headbar 1/30 after).
 
@@ -68,23 +80,32 @@ Code: `src/content/vanguards/` (export `vanguardsEncounter`). Numbers live in `d
 - Ranged: seq 7446, sound 239 at the centre; projectiles 1334 at the player and 1333 / 1332 at two other tiles,
   start 23 / 25 / 26, angle 10 / 16 / 19, progress 96, height 100 -> 5, end 40 + 6d for every one (46/46, d =
   Chebyshev from the vanguard's centre to the player, 2..9). Hit on the player and splash 305 floor(end / 30)
-  ticks later (92/92 off-tile splashes; 843 player hit +2 for end 70). Splash 305 shows on the player too (delay =
-  end). Landing sound 360 (range 8): at the player delayed by end; on the off tiles 3 and 6 cycles into the landing.
+  ticks later (92/92 off-tile splashes; 843 player hit +2 for end 70). Splash 305 shows on the player too, sent
+  on the cast tick with delay = end. Landing sound 360 (range 8): at the player delayed by end; on the off tiles 3
+  and 6 cycles into the landing.
 - Magic: seq 7436, sound 3530; three 1331 bolts, start 45 (main) / 30, angle 60 / 61 / 62, progress 64, height
   150 -> 5, end 21 + 25d (42/42, d 2..11). Hit floor(end / 30) later (68/70 off-tile blasts); blast 659 on the off
-  tiles 10 cycles into the landing tick, sound 156.
+  tiles 10 cycles into the landing tick, sound 156. Blast 659 also on the player, cast tick, delay = end (14 of 33
+  casts in 843 / 3285 / 3389 / official solo, every one with that delay; none on the others, as with 305 on 25 of
+  33 ranged casts: the sim sends both on every cast).
 - The two other projectiles land one on a tile 2 and one 4 tiles (Chebyshev) from the player (88/88). Whether a
   player standing there is hit is UNVERIFIED; the sim draws them only.
 
 ## 5. Heal reset and swirls
 
-- When the living vanguards' hp percentages differ by 40% (wiki, groups of four or less) they all dig at once:
-  843 t741, 76% / 36% / 20% after a hit, two dug that tick and the third the next. Heal seq and heal splats to
-  full on D+4 (3/3), rise on D+12 (3/3), one spot round like any dig. The sim checks on every hit while they are
-  up and digs all three on that tick; dead vanguards do not count (UNVERIFIED).
+- When the living vanguards' hp percentages differ by 40% (wiki, groups of four or less) they dig: the ones after
+  the vanguard whose hit crossed it (npc index order) on that tick, it and the ones before it on the next (official
+  solo t139/140, t183/184, t254/255; 3285; 3389 t4002; the crosser itself went at once in 843 t741 and 3389 t4036).
+  Each one's timeline runs from its own dig D: heal seq on all and heal splats to full on D+4, rise on D+12 (843,
+  3389, official solo: 23 of 24; 3285 rose a tick early on two). Underground they move 1 tile a tick from D+0 (11
+  of 18; D+1 4, D+2..3 3). They stayed on their spots on 3 of 5 heal digs in the official solo (t184, t277, t312),
+  0 of 4 in Grid Master; the sim stays on one in three (UNVERIFIED odds), else one spot round. The sim checks on
+  every hit while they are up; dead vanguards do not count (UNVERIFIED).
 - Swirls: spotanim 57 on a vanguard whose hp is too high, 56 on one too low, every 2 ticks (843, official solo).
   Seen at drifts of 21-35%, never at 10%: the sim shows them from 20% (UNVERIFIED threshold), 57 on each one 20%
-  above the lowest and 56 on each one 20% below the highest.
+  above the lowest and 56 on each one 20% below the highest. Scored per vanguard on every pulse of 843, 3285, 3389
+  and the official solo this rule fits 142 of 179; "56 on the last one hit, 57 on the full-hp ones" fits 122, "57 on
+  the highest, 56 on the lowest" 127: the real rule is still open.
 
 ## 6. Team scaling
 
@@ -93,9 +114,11 @@ Code: `src/content/vanguards/` (export `vanguardsEncounter`). Numbers live in `d
 
 ## 7. UNVERIFIED (open)
 
-Wake range rule; starting styles per spot; up-time spread (15 + 4k picks); shuffle direction pick; prayed damage
-(half); melee hit type; off-target tiles hurting a player on them; heal check timing (same tick for all) and dead
-vanguards in the drift; swirl threshold; team scaling.
+Wake range rule (5 fits 843 and 3389, the 3285 player came within 3 four ticks before the wake); aggression
+range (6); starting styles per spot; up-time spread (picks); shuffle direction pick and heal-dig stay odds; melee
+hit type; off-target tiles hurting a player on them (never seen); dead vanguards in the drift; swirl rule and
+threshold; team scaling. Prayed damage: at most half the max hit (official solo: prayed ranged hits up to 11);
+the 0..half roll is UNVERIFIED.
 
 ## 8. Needs from the engine
 

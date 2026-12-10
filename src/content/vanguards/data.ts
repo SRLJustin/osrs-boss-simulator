@@ -1,7 +1,9 @@
 // The Vanguards (Chambers of Xeric): every id, tile, stat and timing the fight uses, with its source
 // (docs/bosses/vanguards.md). Recordings: replays/bosses/cox/OSRS-COX-CM.bin and OSRS-COX-CM2.bin (official, trio,
-// Challenge Mode), replays/community/bosses/cox/OSRS-CoX-843-rev234-GridMaster.bin (solo, normal mode); ticks are
-// transcript ticks. Wiki: Vanguard oldid 15402259. "n/N" = held on n of N recorded cases.
+// Challenge Mode), replays/community/bosses/cox/OSRS-CoX-843-rev234-GridMaster.bin, the vanguard rooms of
+// replays/community/bosses/OSRS-Yama-3285-rev234-GridMaster.bin and OSRS-Yama-3389-rev235-GridMaster.bin (solo, normal
+// mode), and the official solo normal-mode recording OSRS-vanguards (rev 240, "official solo"); ticks are transcript
+// ticks. Wiki: Vanguard oldid 15402259. "n/N" = held on n of N recorded cases.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 
@@ -29,6 +31,8 @@ export const SEQ = {
 /**
  * Spotanims: swirls on a vanguard whose hp is too low (56) or too high (57) against the others (recorded, height 0);
  * the ranged rocks 1334 (at the target) / 1333 / 1332 and their splash 305; the magic bolt 1331 and its blast 659.
+ * Both impact spots also go on the player on the cast tick, delayed by the flight's end cycle (305: 25 of 33 ranged
+ * casts, 659: 14 of 33 magic casts in 843 / 3285 / 3389 / official solo, every one with delay = end; the rest show none).
  */
 export const SPOT = { swirlLow: 56, swirlHigh: 57, rangedSplash: 305, magicBlast: 659, magicBolt: 1331, rock0: 1332, rock1: 1333, rock2: 1334 } as const;
 
@@ -68,21 +72,45 @@ export const EMERGE_TO_UP = 5;
 export const FIRST_ATTACK = 5;
 export const ATTACK_SPEED = 4;
 /**
- * Ticks up before the dig: recorded 15, 19, 19, 19, 19, 19, 23, 23, 27, 27, 27, 31 (CM, CM2, 843), always 15 + 4k;
- * the sim picks one of these at random. Mod Ash: "20 - 36 ticks, I think". The spread is UNVERIFIED.
+ * Ticks up before a timed dig, from the first rise of the set. After the wake: 15 (843, the one case); the sim picks
+ * 15 + 4k, k 0..4 (UNVERIFIED spread). After a rise from a dig: 18 to 31, never 15 (16/16: 19, 23, 19, 31 CM; 27, 27,
+ * 27, 19, 23 CM2; 19 843; 23 3285; 22 3389; 26 official solo t196); the sim picks 19 + 4k, k 0..3. Mod Ash: "20 - 36
+ * ticks, I think".
  */
-export const UP_TICKS: readonly number[] = [15, 19, 23, 27, 31];
-/** Dig D to the next rise: 10 ticks (CM 6/6, CM2 3/6 with 9 and 11, 843 9 and 10). */
+export const UP_TICKS_WAKE: readonly number[] = [15, 19, 23, 27, 31];
+export const UP_TICKS: readonly number[] = [19, 23, 27, 31];
+/** Timed dig D to the next rise: 10 ticks (CM 6/6, CM2 3/6 with 9 and 11, 843 9 and 10). */
 export const DOWN_TICKS = 10;
-/** They start moving underground on D+3 (843, 2/2) at up to 2 tiles a tick. */
+/** On a timed dig they start moving underground on D+3 (17/17 digs) at up to 2 tiles a tick. */
 export const MOVE_AFTER = 3;
-/** Forced heal: dig D, heal seq and heal splats to full on D+4, rise on D+12 (843, 1 heal, 3/3 vanguards). */
-export const HEAL = { splat: 4, up: 12 } as const;
+export const MOVE_SPEED = 2;
+/**
+ * Forced heal, per vanguard from its own dig D: heal seq on all, heal splats to full on D+4, rise on D+12 (843, 3389,
+ * official solo: 8 heal digs, 23 of 24 vanguards; 3285 rose a tick early on two). Underground they move 1 tile a tick
+ * from D+0 (11 of 18; D+1 4, D+2..3 3). They stay on their spots on 3 of 5 heal digs in the official solo (t184,
+ * t277, t312), 0 of 4 in 843 / 3285 / 3389: the sim stays on one in three (UNVERIFIED odds). Timed digs always move
+ * (17 of 17).
+ */
+export const HEAL = { splat: 4, up: 12, moveAfter: 0, speed: 1, stayOdds: 3 } as const;
 /** Heal when the hp percentages of the living vanguards differ by this much (wiki: 40% in groups of four or less). */
 export const HEAL_DRIFT = 40;
+/**
+ * On a heal dig the vanguards after the one whose hit crossed the drift (npc index order) dig on that tick, it and
+ * those before it on the next (official solo t139/140, t183/184, t254/255; 3285, 3389 t4002; the crosser itself dug
+ * at once in 843 t741 and 3389 t4036).
+ */
+export const HEAL_LAG = 1;
 /** Swirl shown every 2 ticks while the drift is at least this (recorded at 21-35%, none at 10%); UNVERIFIED threshold. */
 export const SWIRL_DRIFT = 20;
 export const SWIRL_EVERY = 2;
+/**
+ * A risen vanguard takes the player as its target only within this many tiles of its footprint, and keeps it until a
+ * dig that moves it (wiki: "When shuffling, they will lose aggression over their current target"; "aggression range was
+ * reduced"). Official solo: at most one vanguard attacks per rise, the one by the player (7 rises; the idle ones about 7 and
+ * 10 tiles out); after a heal dig in place the ranged one shot again from 9 (t329). 843 / 3285 / 3389: the magic one
+ * opens from 5 (843 t758), the melee one starts walking from 4-6. UNVERIFIED value.
+ */
+export const AGGRO_RANGE = 6;
 /** Death seq D, npc gone D+3 (843, 3/3). */
 export const DESPAWN_AFTER_DEATH = 3;
 

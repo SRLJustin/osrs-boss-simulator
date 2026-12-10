@@ -3,9 +3,10 @@
 
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  ATTACK_SPEED, BOOK, COMBAT, DESPAWN_AFTER_DEATH, DOWN_TICKS, EMERGE_TO_UP, FIRST_ATTACK, HEAL, HEAL_DRIFT, MAGIC_BLAST_DELAY, MAGIC_VOLLEY,
-  MAX_HIT, MELEE_HITS, MELEE_TYPE, MOVE_AFTER, NPC, OFF_RINGS, OFF_SOUND_DELAY, PLAYER_START, PRAYED_FRACTION, RANGED_VOLLEY, ROOM, SEQ, SOUND,
-  SOUND_RANGE, SPOT, SPOTS, STYLES, SWIRL_DRIFT, SWIRL_EVERY, UP_TICKS, WAKE_RANGE, dormantSpawn, landTicks, volleyEnd, type Style, type Volley,
+  ATTACK_SPEED, BOOK, COMBAT, DESPAWN_AFTER_DEATH, DOWN_TICKS, EMERGE_TO_UP, FIRST_ATTACK, HEAL, HEAL_DRIFT, HEAL_LAG, MAGIC_BLAST_DELAY, MAGIC_VOLLEY,
+  MAX_HIT, MELEE_HITS, MELEE_TYPE, MOVE_AFTER, MOVE_SPEED, NPC, OFF_RINGS, OFF_SOUND_DELAY, PLAYER_START, PRAYED_FRACTION, RANGED_VOLLEY, ROOM, SEQ,
+  SOUND, SOUND_RANGE, SPOT, SPOTS, STYLES, SWIRL_DRIFT, SWIRL_EVERY, UP_TICKS, UP_TICKS_WAKE, WAKE_RANGE, AGGRO_RANGE, dormantSpawn, landTicks, volleyEnd,
+  type Style, type Volley,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -24,19 +25,19 @@ export function readOptions(o: EncounterOptions): VanguardOptions {
 }
 
 export type Phase = 'dormant' | 'emerging' | 'up' | 'down';
-export interface Vanguard { readonly npc: NpcState; readonly style: Style; spot: number; nextAttack: number }
+/** Underground state of one vanguard, from its own dig tick (heal digs stagger by a tick). */
+export interface Dig { readonly at: number; readonly healAt: number; readonly upAt: number; readonly moveAt: number; readonly speed: number }
+export interface Vanguard { readonly npc: NpcState; readonly style: Style; spot: number; nextAttack: number; dig: Dig | null; sunk: boolean; engaged: boolean }
 export interface AttackLog { readonly tick: number; readonly land: number; readonly style: Style }
-export interface DigLog { readonly tick: number; readonly heal: boolean; readonly dir: 1 | -1 }
+/** dir 0 = they rise on the spots they dug on. */
+export interface DigLog { readonly tick: number; readonly heal: boolean; readonly dir: 1 | -1 | 0 }
 
 export interface VanguardState {
   phase: Phase;
   readonly vanguards: Vanguard[];
-  /** Tick of the next rise (emerging / down), the next dig (up), the heal splats (down after a heal, else -1). */
+  /** Tick of the rise after the wake (emerging), of the next timed dig (up). */
   upAt: number;
   downAt: number;
-  healAt: number;
-  /** Tick the underground move starts. */
-  moveAt: number;
   wakeTick: number;
   nextSwirl: number;
   readonly attacks: AttackLog[];
@@ -62,13 +63,13 @@ export function createFight(ctx: EncounterContext): VanguardInstance {
   }
   ctx.placePlayer(o.awake ? { ...PLAYER_START, y: ROOM.minY + 1 } : PLAYER_START);
   const s: VanguardState = {
-    phase: 'dormant', vanguards: [], upAt: -1, downAt: -1, healAt: -1, moveAt: -1, wakeTick: -1, nextSwirl: 0,
+    phase: 'dormant', vanguards: [], upAt: -1, downAt: -1, wakeTick: -1, nextSwirl: 0,
     attacks: [], digs: [], rises: [], deaths: new Map(), bookAt: -1,
   };
   order.forEach((style, i) => {
     const npc = ctx.spawnNpc(dormantSpawn(style, SPOTS[i]!));
     ctx.faceTile(npc, PLAYER_START, true);
-    s.vanguards.push({ npc, style, spot: i, nextAttack: Infinity });
+    s.vanguards.push({ npc, style, spot: i, nextAttack: Infinity, dig: null, sunk: false, engaged: false });
   });
   const live = () => s.vanguards.filter((v) => !v.npc.dead);
   const pct = (n: NpcState) => (100 * n.hp) / n.maxHp;
@@ -80,45 +81,86 @@ export function createFight(ctx: EncounterContext): VanguardInstance {
     s.upAt = c.now + EMERGE_TO_UP;
   }
 
-  function rise(c: EncounterContext) {
-    for (const v of live()) {
-      if (v.npc.tile.x !== SPOTS[v.spot]!.x || v.npc.tile.y !== SPOTS[v.spot]!.y) c.moveNpc(v.npc, SPOTS[v.spot]!, 'teleport');
-      c.transformNpc(v.npc, { npcId: formId(v.style), standSeq: SEQ[v.style].stand, walkSeq: SEQ[v.style].stand, combat: COMBAT[v.style] });
-      c.playSeq(refOf(v.npc), SEQ[v.style].up);
-      c.setNpcAttackable(v.npc, true);
-      c.setTarget(v.npc, PLAYER);
-      c.face(v.npc, PLAYER);
-      v.nextAttack = c.now + FIRST_ATTACK;
-    }
-    s.phase = 'up';
-    s.rises.push(c.now);
-    s.downAt = c.now + UP_TICKS[c.world.rng.int(UP_TICKS.length - 1)]!;
-    s.healAt = -1;
+  function riseOne(v: Vanguard, c: EncounterContext) {
+    if (v.npc.tile.x !== SPOTS[v.spot]!.x || v.npc.tile.y !== SPOTS[v.spot]!.y) c.moveNpc(v.npc, SPOTS[v.spot]!, 'teleport');
+    c.transformNpc(v.npc, { npcId: formId(v.style), standSeq: SEQ[v.style].stand, walkSeq: SEQ[v.style].stand, combat: COMBAT[v.style] });
+    c.playSeq(refOf(v.npc), SEQ[v.style].up);
+    c.setNpcAttackable(v.npc, true);
+    v.nextAttack = c.now + FIRST_ATTACK;
+    v.dig = null;
+    v.sunk = false;
+    if (v.engaged || inAggro(v, c)) engage(v, c);
   }
 
-  function dig(c: EncounterContext, heal: boolean) {
-    // Every dig shuffles all three one spot round, either way (CM2 shows both directions). UNVERIFIED: the pick.
-    const dir: 1 | -1 = c.world.rng.next() < 0.5 ? 1 : -1;
+  const inAggro = (v: Vanguard, c: EncounterContext): boolean =>
+    c.world.distance({ ...v.npc.tile, size: v.npc.spawn.size }, { ...c.world.player.tile, size: 1 }) <= AGGRO_RANGE;
+
+  function engage(v: Vanguard, c: EncounterContext) {
+    v.engaged = true;
+    c.setTarget(v.npc, PLAYER);
+    c.face(v.npc, PLAYER);
+  }
+
+  /** The set's first rise starts the timed-dig clock (843: 19 from the first of a staggered rise). */
+  function risen(c: EncounterContext, afterWake: boolean) {
+    s.rises.push(c.now);
+    const ups = afterWake ? UP_TICKS_WAKE : UP_TICKS;
+    s.downAt = c.now + ups[c.world.rng.int(ups.length - 1)]!;
+  }
+
+  function rise(c: EncounterContext) {
+    for (const v of live()) riseOne(v, c);
+    s.phase = 'up';
+    risen(c, true);
+  }
+
+  function sink(v: Vanguard, c: EncounterContext) {
+    c.transformNpc(v.npc, { npcId: NPC.moving, standSeq: SEQ.movingStand, walkSeq: SEQ.movingWalk });
+    c.playSeq(refOf(v.npc), SEQ[v.style].down);
+    c.setNpcAttackable(v.npc, false);
+    c.setTarget(v.npc, null);
+    v.nextAttack = Infinity;
+    v.sunk = true;
+  }
+
+  /** A dig: `crosser` is the vanguard whose hit set off a heal dig (it and lower npc indexes go a tick late). */
+  function dig(c: EncounterContext, heal: boolean, crosser?: NpcState) {
+    // Both directions are recorded (CM2); the pick and the heal-dig stay odds are UNVERIFIED.
+    const stay = heal && c.world.rng.int(HEAL.stayOdds - 1) === 0;
+    const dir: 1 | -1 | 0 = stay ? 0 : c.world.rng.next() < 0.5 ? 1 : -1;
     for (const v of live()) {
-      c.transformNpc(v.npc, { npcId: NPC.moving, standSeq: SEQ.movingStand, walkSeq: SEQ.movingWalk });
-      c.playSeq(refOf(v.npc), SEQ[v.style].down);
-      c.setNpcAttackable(v.npc, false);
-      c.setTarget(v.npc, null);
+      const at = c.now + (crosser && v.npc.index <= crosser.index ? HEAL_LAG : 0);
+      v.dig = heal
+        ? { at, healAt: at + HEAL.splat, upAt: at + HEAL.up, moveAt: at + HEAL.moveAfter, speed: HEAL.speed }
+        : { at, healAt: -1, upAt: at + DOWN_TICKS, moveAt: at + MOVE_AFTER, speed: MOVE_SPEED };
       v.spot = (v.spot + dir + SPOTS.length) % SPOTS.length;
       v.nextAttack = Infinity;
+      // A dig that moves them drops the target; one in place keeps it (official solo t329).
+      if (dir !== 0) v.engaged = false;
+      if (at === c.now) sink(v, c);
     }
     s.phase = 'down';
     s.digs.push({ tick: c.now, heal, dir });
-    s.moveAt = c.now + MOVE_AFTER;
-    s.upAt = c.now + (heal ? HEAL.up : DOWN_TICKS);
-    s.healAt = heal ? c.now + HEAL.splat : -1;
   }
 
-  function healAll(c: EncounterContext) {
+  /** The heal on a vanguard's own D+4: every one plays the heal seq, the damaged ones splat to full (official solo, 15 seqs / 6 splats). */
+  function healOne(v: Vanguard, c: EncounterContext) {
+    c.playSeq(refOf(v.npc), SEQ.heal);
+    if (v.npc.hp < v.npc.maxHp) c.heal(v.npc, v.npc.maxHp - v.npc.hp, true);
+  }
+
+  /** Down phase, per vanguard: the late dig, the heal, the rise; 'up' once every living one is up. */
+  function downTick(c: EncounterContext) {
+    let rose = false;
     for (const v of live()) {
-      c.playSeq(refOf(v.npc), SEQ.heal);
-      if (v.npc.hp < v.npc.maxHp) c.heal(v.npc, v.npc.maxHp - v.npc.hp, true);
+      const d = v.dig;
+      if (!d) continue;
+      if (!v.sunk && c.now >= d.at) sink(v, c);
+      if (c.now === d.healAt) healOne(v, c);
+      if (c.now >= d.upAt) { riseOne(v, c); rose = true; }
     }
+    if (rose && s.digs.at(-1)!.tick > (s.rises.at(-1) ?? -1)) risen(c, false);
+    if (live().every((v) => !v.dig)) s.phase = 'up';
   }
 
   function drift(): number {
@@ -169,7 +211,7 @@ export function createFight(ctx: EncounterContext): VanguardInstance {
     });
     c.projectile({ ...flight(0), target: PLAYER });
     c.soundAt(p, ranged ? SOUND.rangedLand : SOUND.magicLand, SOUND_RANGE.land, end);
-    if (ranged) c.spotAnim(PLAYER, SPOT.rangedSplash, 0, end);
+    c.spotAnim(PLAYER, ranged ? SPOT.rangedSplash : SPOT.magicBlast, 0, end);
     OFF_RINGS.forEach((ring, i) => {
       const tile = offTile(c, p, ring);
       c.projectileToTile({ ...flight(i + 1), targetTile: tile });
@@ -206,11 +248,12 @@ export function createFight(ctx: EncounterContext): VanguardInstance {
           if (c.now === (s.deaths.get(n.index) ?? -1) + DESPAWN_AFTER_DEATH) c.despawnNpc(n);
           return;
         }
-        if (s.phase === 'down') {
-          if (c.now < s.moveAt) return;
+        if (v.dig) {
+          if (!v.sunk || c.now < v.dig.moveAt) return;
           const to = SPOTS[v.spot]!;
-          const dx = Math.sign(to.x - n.tile.x) * Math.min(2, Math.abs(to.x - n.tile.x));
-          const dy = Math.sign(to.y - n.tile.y) * Math.min(2, Math.abs(to.y - n.tile.y));
+          const sp = v.dig.speed;
+          const dx = Math.sign(to.x - n.tile.x) * Math.min(sp, Math.abs(to.x - n.tile.x));
+          const dy = Math.sign(to.y - n.tile.y) * Math.min(sp, Math.abs(to.y - n.tile.y));
           if (dx === 0 && dy === 0) return;
           c.moveNpc(n, { x: n.tile.x + dx, y: n.tile.y + dy, plane: n.tile.plane }, Math.max(Math.abs(dx), Math.abs(dy)) > 1 ? 'run' : 'walk');
           return;
@@ -218,6 +261,10 @@ export function createFight(ctx: EncounterContext): VanguardInstance {
         if (s.phase !== 'up' || !o.attacks) return;
         const p = c.world.player;
         if (p.dead) return;
+        if (!v.engaged) {
+          if (!inAggro(v, c)) return;
+          engage(v, c);
+        }
         if (v.style === 'melee') {
           const me = { ...n.tile, size: n.spawn.size };
           if (!c.world.inMeleeRange(me, { ...p.tile, size: 1 })) {
@@ -243,7 +290,7 @@ export function createFight(ctx: EncounterContext): VanguardInstance {
         if (n.hp <= 0) return;
         if (s.phase === 'up') {
           if (s.attacks.at(-1)?.tick !== c.now) c.playSeq(refOf(n), SEQ[v.style].defend);
-          if (o.heal && drift() >= HEAL_DRIFT) dig(c, true);
+          if (o.heal && drift() >= HEAL_DRIFT) dig(c, true, n);
         }
       },
       onDeath(n, c) {
@@ -268,8 +315,8 @@ export function createFight(ctx: EncounterContext): VanguardInstance {
         return;
       }
       if (live().length === 0) return;
-      if (s.phase === 'down' && c.now === s.healAt) healAll(c);
-      if ((s.phase === 'emerging' || s.phase === 'down') && c.now >= s.upAt) rise(c);
+      if (s.phase === 'emerging' && c.now >= s.upAt) rise(c);
+      else if (s.phase === 'down') downTick(c);
       else if (s.phase === 'up' && c.now >= s.downAt) dig(c, false);
       if (s.phase === 'up' && c.now >= s.nextSwirl) swirl(c);
     },

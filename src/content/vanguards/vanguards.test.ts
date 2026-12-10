@@ -8,8 +8,8 @@ import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, BOOK, DESPAWN_AFTER_DEATH, DOWN_TICKS, EMERGE_TO_UP, FIRST_ATTACK, HEAL, MAGIC_VOLLEY, MAX_HIT, MOVE_AFTER, NPC, PLAYER_START,
-  RANGED_VOLLEY, SEQ, SPOT, SPOTS, UP_TICKS, landTicks, volleyEnd,
+  ATTACK_SPEED, BOOK, DESPAWN_AFTER_DEATH, DOWN_TICKS, EMERGE_TO_UP, FIRST_ATTACK, HEAL, HEAL_LAG, MAGIC_VOLLEY, MAX_HIT, MOVE_AFTER, MOVE_SPEED, NPC,
+  AGGRO_RANGE, PLAYER_START, RANGED_VOLLEY, SEQ, SPOT, SPOTS, UP_TICKS, UP_TICKS_WAKE, landTicks, volleyEnd,
 } from './data';
 import { createFight, type VanguardInstance } from './fight';
 import { vanguardsEncounter } from '.';
@@ -55,12 +55,17 @@ const room = () => collisionFromMask(FLOOR, 3304, 5310, false);
 
 const PLAYER = { kind: 'player', pid: 0 } as const;
 
-function start(options: EncounterOptions = {}, seed = 1, lo: Loadout = loadout()) {
+/** Room centre: within AGGRO_RANGE of all three spots. */
+const MID = { x: 3313, y: 5329, plane: 0 };
+
+/** "In the room" starts move the player to MID (all three engage) unless `at` is given. */
+function start(options: EncounterOptions = {}, seed = 1, lo: Loadout = loadout(), at?: { x: number; y: number; plane: number }) {
   let inst!: VanguardInstance;
   let ctx!: EncounterContext;
   const enc: Encounter = { ...vanguardsEncounter, create: (c) => ((ctx = c), (inst = createFight(c))) };
   const engine = createEngine();
   engine.start({ encounter: enc, options: { invincible: true, ...options }, loadout: lo, collision: room(), items: createItemTables(), assets: NO_ASSETS, seed });
+  if (options.start === 'In the room') ctx.placePlayer(at ?? MID);
   const reports: TickReport[] = [];
   const run = (n: number, packets: (t: number) => InputPacket[] = () => [], heal = true): void => {
     for (let i = 0; i < n; i++) {
@@ -154,6 +159,9 @@ describe('Vanguards: attacks', () => {
     const rocks = snap.projectiles.filter((x) => [SPOT.rock0, SPOT.rock1, SPOT.rock2].includes(x.spotAnimId as never));
     const bolts = snap.projectiles.filter((x) => x.spotAnimId === SPOT.magicBolt);
     expect([rocks.length, bolts.length]).toEqual([3, 3]);
+    const me = snap.actors.find((a) => a.kind === 'player')!.spotAnims.map((x) => x.spotAnimId);
+    expect(me).toContain(SPOT.rangedSplash);
+    expect(me).toContain(SPOT.magicBlast);
   });
 
   it('the melee vanguard walks into reach and hits three times on its attack tick', () => {
@@ -164,6 +172,17 @@ describe('Vanguards: attacks', () => {
     expect(playerHits(r, 'Vanguard melee').filter((x) => x === t)).toHaveLength(3);
     const ticks = r.s.attacks.filter((a) => a.style === 'melee').map((a) => a.tick);
     expect(ticks[0]).toBeGreaterThanOrEqual(r.s.rises[0]! + FIRST_ATTACK);
+  });
+
+  it('only a vanguard within 6 tiles of the player takes it as target; a timed dig drops it', () => {
+    const r = start({ ...AWAKE, healReset: false }, 1, loadout(), { x: 3314, y: 5322, plane: 0 });
+    r.run(EMERGE_TO_UP + FIRST_ATTACK + 8);
+    const south = r.s.vanguards.find((v) => v.npc.tile.y === SPOTS[0]!.y)!;
+    expect(r.s.vanguards.filter((v) => v.engaged)).toEqual([south]);
+    expect(new Set(r.s.attacks.map((a) => a.style))).toEqual(new Set([south.style]));
+    r.until(() => r.s.digs.length > 0, 60);
+    expect(r.s.vanguards.some((v) => v.engaged)).toBe(false);
+    expect(AGGRO_RANGE).toBe(6);
   });
 
   it('protection prayers cut the damage to at most half the max hit, never block it', () => {
@@ -183,13 +202,15 @@ describe('Vanguards: attacks', () => {
 });
 
 describe('Vanguards: dig and shuffle', () => {
-  it('they dig after 15 + 4k ticks up, rise 10 later one spot round, all the same way', () => {
+  it('they dig 15 + 4k ticks after the wake rise, 19 + 4k after later ones, rise 10 later one spot round, all the same way', () => {
     const r = start({ ...AWAKE, healReset: false, attacks: false });
     r.until(() => r.s.rises.length >= 4, 400);
     for (let i = 0; i < 3; i++) {
       const up = r.s.digs[i]!.tick - r.s.rises[i]!;
-      expect(UP_TICKS).toContain(up);
+      expect(i === 0 ? UP_TICKS_WAKE : UP_TICKS).toContain(up);
+      expect(up).toBeGreaterThanOrEqual(i === 0 ? 15 : 19);
       expect(r.s.rises[i + 1]! - r.s.digs[i]!.tick).toBe(DOWN_TICKS);
+      expect(r.s.digs[i]!.dir).not.toBe(0);
     }
     for (const v of r.s.vanguards) expect(v.npc.tile).toEqual(SPOTS[v.spot]);
     const spots = r.s.vanguards.map((v) => v.spot).sort();
@@ -220,22 +241,68 @@ describe('Vanguards: dig and shuffle', () => {
 });
 
 describe('Vanguards: heal reset', () => {
-  it('a 40% drift digs them at once, heals all to full on D+4 and raises them on D+12', () => {
+  it('a 40% drift digs them: later npc indexes at once, the crosser and earlier ones a tick late; each heals on its D+4, rises on its D+12', () => {
     const r = start(AWAKE);
     r.until(() => r.s.phase === 'up', 20);
     r.run(1);
-    const m = byStyle(r, 'magic');
-    r.ctx.damageNpc(m, 71, PLAYER);
+    const mid = [...r.s.vanguards].sort((a, b) => a.npc.index - b.npc.index)[1]!;
+    r.ctx.damageNpc(mid.npc, 71, PLAYER);
     expect(r.s.phase).toBe('up');
-    r.ctx.damageNpc(m, 1, PLAYER);
+    r.ctx.damageNpc(mid.npc, 1, PLAYER);
     expect(r.s.phase).toBe('down');
     const d = r.s.digs[0]!;
     expect([d.tick, d.heal]).toEqual([r.engine.world.tick, true]);
-    r.until(() => r.engine.world.tick === d.tick + HEAL.splat, 20);
-    r.run(1);
+    const digAt = new Map(r.s.vanguards.map((v) => [v.npc.index, v.dig!.at]));
+    for (const v of r.s.vanguards) {
+      expect(digAt.get(v.npc.index)).toBe(d.tick + (v.npc.index <= mid.npc.index ? HEAL_LAG : 0));
+      expect(v.sunk).toBe(v.npc.index > mid.npc.index);
+    }
+    const heals: number[] = [];
+    const rises = new Map<number, number>();
+    for (let i = 0; i < HEAL.up + 2; i++) {
+      r.run(1);
+      const t = r.engine.world.tick;
+      for (const v of r.s.vanguards) {
+        if (v.npc.hp === 180 && !heals.includes(v.npc.index) && t >= d.tick + HEAL.splat) heals.push(v.npc.index);
+        if (!rises.has(v.npc.index) && v.dig === null) rises.set(v.npc.index, t);
+      }
+    }
+    for (const v of r.s.vanguards) expect(rises.get(v.npc.index)).toBe(digAt.get(v.npc.index)! + HEAL.up);
     for (const v of r.s.vanguards) expect(v.npc.hp).toBe(180);
-    r.until(() => r.s.rises.length === 2, 20);
     expect(r.s.rises[1]).toBe(d.tick + HEAL.up);
+    expect(r.s.phase).toBe('up');
+  });
+
+  it('underground after a heal dig they move 1 tile a tick from their own dig tick; after a timed dig 2 a tick from D+3', () => {
+    const r = start({ ...AWAKE, attacks: false });
+    r.until(() => r.s.phase === 'up', 20);
+    r.inst.practice!('heal', r.ctx);
+    const tiles = () => r.s.vanguards.map((v) => ({ ...v.npc.tile }));
+    let prev = tiles();
+    let maxStep = 0;
+    while (r.s.phase === 'down') {
+      r.run(1);
+      const now = tiles();
+      now.forEach((t, i) => (maxStep = Math.max(maxStep, Math.abs(t.x - prev[i]!.x), Math.abs(t.y - prev[i]!.y))));
+      prev = now;
+    }
+    if (r.s.digs[0]!.dir !== 0) expect(maxStep).toBe(HEAL.speed);
+    expect(MOVE_SPEED).toBe(2);
+  });
+
+  it('a heal dig sometimes leaves them on their spots, a timed dig never does', () => {
+    const dirs: number[] = [];
+    for (let seed = 1; seed <= 12; seed++) {
+      const r = start({ ...AWAKE, attacks: false }, seed);
+      r.until(() => r.s.phase === 'up', 20);
+      r.inst.practice!('heal', r.ctx);
+      const before = r.s.vanguards.map((v) => v.spot);
+      dirs.push(r.s.digs[0]!.dir);
+      r.until(() => r.s.phase === 'up', 40);
+      if (r.s.digs[0]!.dir === 0) expect(r.s.vanguards.map((v) => v.spot)).toEqual(before);
+    }
+    expect(dirs).toContain(0);
+    expect(dirs.some((d) => d !== 0)).toBe(true);
   });
 
   it('no heal with the heal option off', () => {

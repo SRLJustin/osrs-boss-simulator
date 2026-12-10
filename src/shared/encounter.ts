@@ -4,7 +4,6 @@ import type { AssetManifest, Assets } from './cache';
 import type { CombatStyle, Loadout, OverheadIcon, Prayer } from './game';
 import type { HitSpec, NpcSpawn, NpcState, World } from './engine';
 import type { InputPacket } from './input';
-import type { OverlayItem } from './scene';
 import type { ActorRef, Tile, TickNo } from './types';
 import type { SimAddon } from './addon';
 
@@ -59,12 +58,9 @@ export function visibleOptions(info: EncounterInfo, addon: SimAddon | null): Enc
   return { ...info, options: info.options.filter((o) => o.section !== 'extra') };
 }
 
-/**
- * Option values that switch every 'extra' option off (toggle false, choice its 'Off' choice, else its first), and
- * LEGACY_EXTRA_OPTION false (an absent value reads as on).
- */
+/** Option values that switch every 'extra' option off (toggle false, choice its 'Off' choice, else its first). */
 export function extraValuesOff(info: EncounterInfo): EncounterOptions {
-  const off: Record<string, boolean | string> = { [LEGACY_EXTRA_OPTION]: false };
+  const off: Record<string, boolean | string> = {};
   for (const o of info.options) if (o.section === 'extra') off[o.id] = o.kind === 'toggle' ? false : o.choices.includes('Off') ? 'Off' : o.choices[0]!;
   return off;
 }
@@ -72,17 +68,6 @@ export function extraValuesOff(info: EncounterInfo): EncounterOptions {
 /** The options a fight runs with: with no add-on, every 'extra' option forced off whatever was saved. */
 export function fightOptions(info: EncounterInfo, options: EncounterOptions, addon: SimAddon | null): EncounterOptions {
   return addon ? options : { ...options, ...extraValuesOff(info) };
-}
-
-// LEGACY (docs/addons.md): option ids and colours encounters not yet moved to the add-on still use. They go
-// with the last of them.
-/** Option id read as on unless false. */
-export const LEGACY_EXTRA_OPTION = 'ovPrayer';
-export const PRAYER_HELPER_OPTION = LEGACY_EXTRA_OPTION;
-export const ATTACK_TILES_OPTION = 'ovAttackTiles';
-export function attackColor(style: 'unknown' | 'melee' | 'ranged' | 'magic', ticks: number): string {
-  const c = { unknown: ['#ffffff', '#808080'], melee: ['#ffc800', '#ff0000'], ranged: ['#00ff00', '#008000'], magic: ['#00ffff', '#0000ff'] }[style];
-  return c[ticks === 1 ? 1 : 0]!;
 }
 
 /** Practice panel phase jump / Actions menu entry. */
@@ -200,8 +185,6 @@ export interface EncounterContext {
   holdPlayer(untilTick: TickNo, stun: boolean): void;
   /** Fight-wide player modifiers (Colosseum Frailty and Myopia). */
   modifyPlayer(m: { readonly maxHitpoints?: number; readonly attackRangeDelta?: number }): void;
-  /** Mark tiles in the overlay until untilTick. */
-  markTiles(tiles: readonly Tile[], kind: 'danger' | 'safe', untilTick: TickNo): void;
   /** Runtime collision: block or free a tile for movement. */
   setBlocked(tile: Tile, blocked: boolean): void;
   /** Add a loc (drawn and colliding); one loc per (tile, shape) replaces the old one. */
@@ -248,8 +231,6 @@ export interface EncounterInstance {
   onPlayerHit?(damage: number, label: string, ctx: EncounterContext): void;
   /** The player attacked an npc this tick (the tick of their attack animation); `spell` = a cast's spell obj id. */
   onPlayerAttack?(target: NpcState, ctx: EncounterContext, spell?: number): void;
-  /** Overlay items for this tick, built after the tick into WorldSnapshot.overlay. */
-  overlay?(world: World): readonly OverlayItem[];
   /**
    * Where the fight's start camera looks while no npc is up (a boss that rises later: the Great Olm); `height` =
    * units above the tile kept in view (default 96 per tile of size).

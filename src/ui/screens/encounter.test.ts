@@ -99,10 +99,6 @@ describe('setup modal fits its panels', () => {
     for (const view of setupViews(enc.info)) expect(optionsHeight(view.options)).toBeLessThanOrEqual(OPTIONS_BOX_720);
   });
 
-  it.each(ENCOUNTERS)('turns every $info.id extra option on by default', (enc) => {
-    for (const o of enc.info.options.filter((x) => x.section === 'extra')) expect(o.default === true || (o.kind === 'choice' && o.default !== 'Off')).toBe(true);
-  });
-
   it('lays the extra options three to a row in their own scroll box, with a scroll cue', () => {
     expect(SETUP_CSS).toMatch(/\.opts \.hgrid \{ display: grid; grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
     expect(SETUP_CSS).toMatch(new RegExp(`\\.opts \\.grp\\.extra \\{ flex: 1 1 0; min-height: ${EXTRA_MIN}px;`));
@@ -180,7 +176,6 @@ describe('variant chooser (Ocellus phases)', () => {
     const ids = p4.options.map((o) => o.id);
     expect(ids).toContain('p4Wind');
     expect(ids).not.toContain('p1Volleys');
-    expect(ids).not.toContain('ovCracks');
     expect(variantInfo(info, v('Phase 1')).options.map((o) => o.id)).not.toContain('quadrant');
     expect(p4.variants).toBeUndefined();
   });

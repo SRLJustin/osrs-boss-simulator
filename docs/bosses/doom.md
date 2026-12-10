@@ -1,8 +1,8 @@
 # Doom of Mokhaiotl (delves 1-8)
 
 The sim's `doom` encounter: one delve of the Doom, chosen in the setup (Delve 1-8), solo, in his room under the Ruins
-of Mokhaiotl. Numbers live in `src/content/doom/data.ts`; tests pinning them in `src/content/doom/doom.test.ts` and
-`src/content/doom/autopray.test.ts`.
+of Mokhaiotl. Numbers live in `src/content/doom/data.ts`; tests pinning them in
+`src/content/doom/doom.test.ts`.
 
 Sources:
 - [R] recordings read tick by tick (delves 1-8 across both): `replays/community/bosses/OSRS-Doom-1164-rev237-LeaguesVI`

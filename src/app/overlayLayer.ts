@@ -355,9 +355,8 @@ export function createOverlayLayer(gameCanvas: HTMLCanvasElement, renderer: Over
         if (arrow && p) g.drawImage(arrow, Math.round(p.x - arrow.width / 2), Math.round(p.y - arrow.height));
         return;
       }
-      case 'prayer':
-      case 'actorTag':
-        return; // data for the add-on, not drawn
+      default:
+        return; // actorTag and add-on kinds: data for the add-on, not drawn
     }
   };
 

@@ -454,7 +454,6 @@ describe('Xarpus module (the registry checks, run here until it is registered)',
     const ids = info.options.map((o) => o.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const o of info.options) if (o.kind === 'choice') expect(o.choices).toContain(o.default);
-    for (const o of info.options.filter((x) => x.section === 'extra')) expect(o.default).toBe(true);
   });
   it('loads the lobby npc, the region and every form of the chosen mode', () => {
     for (const mode of ['Normal', 'Hard', 'Entry'] as const) {

@@ -20,8 +20,6 @@ export interface AddonTickView {
   readonly world: World;
   /** The options the fight runs with. */
   readonly options: EncounterOptions;
-  /** Items the encounter itself emitted this tick (its overlay() and markTiles), in order. */
-  readonly items: readonly OverlayItem[];
   /** Hits queued on the player whose prayer has not been read yet, in queue order. */
   readonly unreadHits: readonly HitSpec[];
 }
@@ -80,7 +78,7 @@ export interface SimAddon {
   readonly extraTitle?: string;
   /** The setup as the page shows it (the add-on adds its own options here). */
   setupInfo?(info: EncounterInfo): EncounterInfo;
-  /** The full overlay list after a tick (return `view.items` plus or minus what the add-on draws). */
+  /** The overlay list after a tick (WorldSnapshot.overlay). */
   overlay?(view: AddonTickView): readonly OverlayItem[];
   /**
    * Each input packet of a fight tick, before the encounter's own onPacket: true drops it (it stays recorded and

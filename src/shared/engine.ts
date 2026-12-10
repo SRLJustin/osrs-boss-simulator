@@ -88,7 +88,7 @@ export interface NpcSpawn {
   readonly combat: NpcCombat;
   /** Shown in the boss bar. */
   readonly boss?: boolean;
-  /** False = the player cannot attack it (no Attack op: the glyph, helpers); absent = attackable. */
+  /** False = the player cannot attack it (no Attack op: the glyph, some adds); absent = attackable. */
   readonly attackable?: boolean;
   /** Starting hp below combat.hitpoints (the boss bar still counts the full pool); absent = full. */
   readonly hp?: number;

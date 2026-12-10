@@ -372,9 +372,6 @@ export const createEngine: CreateEngine = (opts = {}) => {
       }
       if (m.attackRangeDelta !== undefined) rangeDelta = m.attackRangeDelta;
     },
-    markTiles(tiles, kind, untilTick) {
-      marks.push({ tiles: [...tiles], kind, until: untilTick });
-    },
     setBlocked(tile, blocked) {
       if (blocked) collision.add(tile.x, tile.y, tile.plane, Collision.Object);
       else collision.remove(tile.x, tile.y, tile.plane, Collision.BlockMovementFull);
@@ -476,7 +473,6 @@ export const createEngine: CreateEngine = (opts = {}) => {
   let startSeen = false;
   let hpCap: number | null = null;
   let rangeDelta = 0;
-  let marks: { tiles: Tile[]; kind: 'danger' | 'safe'; until: number }[] = [];
   let varbits = new Map<number, number>();
   let bossBarExtra: { readonly value: number; readonly max: number } | null = null;
 
@@ -580,12 +576,9 @@ export const createEngine: CreateEngine = (opts = {}) => {
   }
 
   function overlayNow(): OverlayItem[] {
-    marks = marks.filter((m) => m.until >= tick);
-    const out: OverlayItem[] = [...(run?.instance.overlay?.(world) ?? [])];
-    for (const m of marks) out.push({ kind: 'tiles', tiles: m.tiles, color: m.kind === 'danger' ? MARK_DANGER : MARK_SAFE, id: `mark-${m.kind}` });
-    if (!run || !addon?.overlay) return out;
+    if (!run || !addon?.overlay) return [];
     const unreadHits = playerHits.filter((h) => !h.resolved).map((h) => h.spec);
-    return [...addon.overlay({ encounterId: run.encounter.info.id, instance: run.instance, world, options: startOptions, items: out, unreadHits })];
+    return [...addon.overlay({ encounterId: run.encounter.info.id, instance: run.instance, world, options: startOptions, unreadHits })];
   }
 
   function makeSnapshot(): WorldSnapshot {
@@ -1877,7 +1870,6 @@ export const createEngine: CreateEngine = (opts = {}) => {
       startSeen = false;
       hpCap = null;
       rangeDelta = 0;
-      marks = [];
       varbits = new Map();
       bossBarExtra = null;
       npcs = [];
@@ -1910,9 +1902,6 @@ export const createEngine: CreateEngine = (opts = {}) => {
 
 /** Overhead text shows for 150 client cycles (5 ticks). UNVERIFIED for npc say. */
 const OVERHEAD_TEXT_CYCLES = 5 * CYCLES_PER_TICK;
-/** markTiles colours (our choice). */
-const MARK_DANGER = 'rgba(255, 40, 40, 0.9)';
-const MARK_SAFE = 'rgba(60, 220, 90, 0.9)';
 
 /** How long spotanims and mapanims stay in the snapshot after they start (the renderer ends them earlier). */
 const KEEP_CYCLES = 10 * CYCLES_PER_TICK;

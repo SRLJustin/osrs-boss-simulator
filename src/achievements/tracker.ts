@@ -26,7 +26,7 @@ const view = (world: World, tick: number, events: RunTick['events']): RunTick =>
 });
 
 /** Why a run does not count, or null. */
-export function assistReasons(info: EncounterInfo, options: EncounterOptions, allow: readonly string[] = []): string[] {
+export function voidReasons(info: EncounterInfo, options: EncounterOptions, allow: readonly string[] = []): string[] {
   const out: string[] = [];
   for (const o of info.options) {
     if (o.section !== 'mechanics' || allow.includes(o.id)) continue;
@@ -61,7 +61,7 @@ export function createTracker(registry: Readonly<Record<string, EncounterAchieve
       options = opts;
       startTick = world.tick;
       ticks = [view(world, world.tick, [])];
-      reasons = def ? assistReasons(info, opts, def.allowOptions) : [];
+      reasons = def ? voidReasons(info, opts, def.allowOptions) : [];
       practiced = false;
       failed = new Map();
     },

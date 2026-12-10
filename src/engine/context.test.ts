@@ -122,19 +122,14 @@ describe('EncounterContext', () => {
     expect(s.engine.snapshot().actors.find((a) => a.key === 'n0')!.attackable).toBe(false);
   });
 
-  it('say shows overhead text and a tag-free chat line; markTiles reaches the overlay until its tick', () => {
+  it('say shows overhead text and a tag-free chat line', () => {
     // Said during create: tick 1 keeps what create logged.
-    const s = setup((c) => {
-      c.say(c.world.npcs[0]!, '<col=ff0000>Hi');
-      c.markTiles([START], 'danger', 1);
-    });
+    const s = setup((c) => c.say(c.world.npcs[0]!, '<col=ff0000>Hi'));
     s.engine.runTick([]);
     const snap = s.engine.snapshot();
     expect(snap.actors.find((a) => a.key === 'n0')!.overheadText).toBe('<col=ff0000>Hi');
     expect(snap.chat.map((c) => c.text)).toContain('Hi');
-    expect(snap.overlay!.map((o) => o.kind)).toEqual(['tiles']);
-    s.engine.runTick([]);
-    expect(s.engine.snapshot().overlay).toEqual([]);
+    expect(snap.overlay).toEqual([]);
   });
 
   it('modifyPlayer caps hitpoints (Frailty) and heals stop at the cap', () => {

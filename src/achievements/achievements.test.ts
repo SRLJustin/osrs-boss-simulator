@@ -9,7 +9,7 @@ import { ACHIEVEMENTS } from '../content/achievements';
 import { jadEncounter } from '../content/jad';
 import { resultLines } from '../ui/screens/achievements';
 import { ACHIEVEMENTS_KEY, createAchievementStore } from './store';
-import { assistReasons, createTracker } from './tracker';
+import { voidReasons, createTracker } from './tracker';
 import { ticksIn, withinSeconds } from './judges';
 
 const mem = (): Pick<Storage, 'getItem' | 'setItem'> & { data: Map<string, string> } => {
@@ -175,9 +175,9 @@ describe('views and rules', () => {
     expect(lines).toEqual(['[Elite] A - COMPLETED', '[Master] B - 2/5']);
   });
   it('only mechanics options changed from default void a run', () => {
-    expect(assistReasons(jadEncounter.info, { jadAttacks: false })).toEqual(['Jad Attacks changed']);
-    expect(assistReasons(jadEncounter.info, { jadAttacks: false }, ['jadAttacks'])).toEqual([]);
-    expect(assistReasons(jadEncounter.info, { invincible: false, ovTicksJad: false })).toEqual([]);
+    expect(voidReasons(jadEncounter.info, { jadAttacks: false })).toEqual(['Jad Attacks changed']);
+    expect(voidReasons(jadEncounter.info, { jadAttacks: false }, ['jadAttacks'])).toEqual([]);
+    expect(voidReasons(jadEncounter.info, { invincible: false, prepot: false })).toEqual([]);
   });
   it('every registered task id is unique within its boss', () => {
     for (const [id, a] of Object.entries(ACHIEVEMENTS)) {

@@ -109,7 +109,7 @@ export interface ActorView {
   readonly transparency?: TransparencyFade;
   /** Overhead text (npc say), absent = none. */
   readonly overheadText?: string;
-  /** False for npcs the player cannot attack (helpers, the glyph); absent = attackable. */
+  /** False for npcs the player cannot attack (the glyph, some adds); absent = attackable. */
   readonly attackable?: boolean;
 }
 
@@ -188,8 +188,15 @@ export interface TileMarker {
   readonly border?: number;
 }
 
-/** What the overlay layer draws over the 3D view (RuneLite overlay style), from the encounter and the add-on. */
+/**
+ * Item kinds an add-on adds by declaration merging (`interface AddonOverlayItems { name: { kind: 'name'; ... } }`),
+ * carried in WorldSnapshot.overlay for its own hooks and not drawn here. None in this repository.
+ */
+export interface AddonOverlayItems {}
+
+/** What the overlay layer draws over the 3D view (RuneLite overlay style), from the add-on. */
 export type OverlayItem =
+  | AddonOverlayItems[keyof AddonOverlayItems]
   /**
    * Tile outlines (OverlayUtil.renderPolygon of each tile, stroke 2); `count` is drawn on the middle tile of the list
    * (e.g. the Wardens' next collapse row).
@@ -228,11 +235,6 @@ export type OverlayItem =
   | { readonly kind: 'hintArrow'; readonly tile: Tile }
   /** A tag on an actor for the add-on's own hooks to read (not drawn). */
   | { readonly kind: 'actorTag'; readonly actor: ActorKey; readonly tag: string }
-  /**
-   * A prayer and the ticks to the tick it is read, for the add-on (not drawn here). LEGACY (docs/addons.md): goes
-   * to the add-on with the last encounter that emits it. `exact`, `hold`, `dropBetween`: how it is clicked.
-   */
-  | { readonly kind: 'prayer'; readonly prayer: Prayer; readonly ticks: number; readonly color: string; readonly exact?: boolean; readonly hold?: boolean; readonly dropBetween?: boolean }
   /** Filled ground marker. */
   | ({ readonly kind: 'marker' } & TileMarker);
 
@@ -322,7 +324,7 @@ export interface WorldSnapshot {
   readonly destination: Tile | null;
   readonly hud: PlayerHud;
   readonly bossBar: BossBar | null;
-  /** Overlay items for this tick (EncounterInstance.overlay plus markTiles, through the add-on); absent = none. */
+  /** Overlay items for this tick (the add-on's, docs/addons.md); absent = none. */
   readonly overlay?: readonly OverlayItem[];
   /** Locs added at runtime; absent = none. */
   readonly locs?: readonly LocView[];

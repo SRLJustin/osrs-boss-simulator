@@ -141,7 +141,7 @@ export const HEAL: Readonly<Record<Mode, readonly number[]>> = {
   Hard: [20, 16, 12, 9, 8],
   Entry: [6, 6, 6, 6, 6],
 };
-/** Exhumes by party 1..5 [REC]; normal 5 and hard 1/2 from the helper table (UNVERIFIED). */
+/** Exhumes by party 1..5 [REC]; normal 5 and hard 1/2 from a client plugin's table (UNVERIFIED). */
 export const EXHUMES: Readonly<Record<Mode, readonly number[]>> = {
   Normal: [7, 9, 12, 15, 18],
   Hard: [9, 13, 16, 20, 24],

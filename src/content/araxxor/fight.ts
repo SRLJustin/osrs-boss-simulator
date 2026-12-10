@@ -24,7 +24,7 @@ const gapTo = (p: Tile, f: Tile, size: number): number => Math.max(f.x - p.x, 0,
 const middleOf = (n: NpcState): Tile => T(n.tile.x + Math.floor(n.spawn.size / 2), n.tile.y + Math.floor(n.spawn.size / 2));
 const landingTicks = (endCycles: number): number => Math.floor(endCycles / CYCLES_PER_TICK) + 1;
 
-/** Assist option ids; absent = off so tests start plain. */
+/** Mechanics option values; absent = off so tests start plain. */
 export interface AraxxorOptions {
   readonly colour: 'any' | 'green' | 'white' | 'red';
   readonly style: 'auto' | 'ranged' | 'magic';

@@ -10,10 +10,11 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, CENTRE_SW, DASH_ENDS, IMMUNE_MARGIN, INTRO, LOC, MAGE_TILES, MAGES, NEX_HP, NPC, PHASE_FIRST, PLANE, PLAYER_START,
-  SACRIFICE, SAY, SEQ, SOUND, SPECIAL_RECOVER, SPOT, THRESHOLD, WRATH, ZAROS_HEAL, failSay, hitTicks, mageFlightEnd, nexFlightEnd,
+  ATTACK_SPEED, CENTRE_SW, CONTAIN, DARKNESS, DASH_ENDS, IMMUNE_MARGIN, INTRO, INTRO_IMMUNE, LOC, MAGE_TILES, MAGES, MSG, NEX_HP, NPC,
+  PHASE_FIRST, PLANE, PLAYER_START, PRISON, SACRIFICE, SAY, SEQ, SIPHON, SOUND, SPECIAL_RECOVER, SPOT, THRESHOLD, WRATH, WRATH_BOLTS,
+  ZAROS_HEAL, failSay, hitTicks, mageFlightEnd, nexFlightEnd,
 } from './data';
-import { createFight, dashEnd, inDashStrip, type NexInstance } from './fight';
+import { createFight, inDashStrip, type NexInstance } from './fight';
 import { nexEncounter } from '.';
 
 /** The chamber floor (C collision of map square 45,81 plane 0, x 2910..2941); '#' blocked. Row 0 is y 5216. */
@@ -48,7 +49,7 @@ const MELEE = loadout({
 });
 
 /** Every id the fight emits through any ctx the engine hands it (create, controllers, hooks). */
-interface Emitted { npcs: Set<number>; seqs: Set<number>; spots: Set<number>; locs: Set<number>; sounds: Set<number> }
+interface Emitted { npcs: Set<number>; seqs: Set<number>; spots: Set<number>; locs: Set<number>; sounds: Set<number>; msgs: { tick: number; text: string }[] }
 function spying(e: Emitted) {
   const cache = new WeakMap<EncounterContext, EncounterContext>();
   const wrap = (c: EncounterContext): EncounterContext => {
@@ -65,7 +66,10 @@ function spying(e: Emitted) {
       spotAnim: (a: ActorRef, id: number, h: number, d?: number) => (e.spots.add(id), c.spotAnim(a, id, h, d)),
       mapAnim: (t: Parameters<EncounterContext['mapAnim']>[0], id: number, h: number, d?: number) => (e.spots.add(id), c.mapAnim(t, id, h, d)),
       projectile: (p: Parameters<EncounterContext['projectile']>[0]) => (e.spots.add(p.spotAnimId), c.projectile(p)),
+      projectileToTile: (p: Parameters<EncounterContext['projectileToTile']>[0]) => (e.spots.add(p.spotAnimId), c.projectileToTile(p)),
       soundAt: (t: Parameters<EncounterContext['soundAt']>[0], id: number, r: number, d?: number) => (e.sounds.add(id), c.soundAt(t, id, r, d)),
+      sound: (id: number, d?: number) => (e.sounds.add(id), c.sound(id, d)),
+      message: (text: string, kind?: 'game' | 'npc', speaker?: string) => (e.msgs.push({ tick: c.now, text }), c.message(text, kind, speaker)),
       addLoc: (l: Parameters<EncounterContext['addLoc']>[0]) => (e.locs.add(l.id), c.addLoc(l)),
     });
     Object.defineProperty(w, 'now', { get: () => c.now });
@@ -84,7 +88,7 @@ function spying(e: Emitted) {
 function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loadout = MELEE) {
   let inst!: NexInstance;
   let ctx!: EncounterContext;
-  const emitted: Emitted = { npcs: new Set(), seqs: new Set(), spots: new Set(), locs: new Set(), sounds: new Set() };
+  const emitted: Emitted = { npcs: new Set(), seqs: new Set(), spots: new Set(), locs: new Set(), sounds: new Set(), msgs: [] };
   const spy = spying(emitted);
   const ctrl = new Map<NpcController, NpcController>();
   const enc: Encounter = {
@@ -102,6 +106,7 @@ function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loa
         },
         onTickStart: (x) => inst.onTickStart?.(spy.wrap(x)),
         onPlayerHit: (d, l, x, h) => inst.onPlayerHit?.(d, l, spy.wrap(x), h),
+        onPlayerAttack: (n, x, sp) => inst.onPlayerAttack?.(n, spy.wrap(x), sp),
         status: (x) => inst.status(x),
         practice: (id, x) => inst.practice?.(id, spy.wrap(x)),
       };
@@ -114,7 +119,7 @@ function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loa
     (engine.world.player.skills.hitpoints as { current: number }).current = 99;
     (engine.world.player as { prayerPoints: number }).prayerPoints = 99;
   };
-  return { engine, s: () => inst.state, heal, emitted, ctx: () => ctx };
+  return { engine, s: () => inst.state, heal, emitted, ctx: () => ctx, wrapped: () => spy.wrap(ctx), inst: () => inst, ctrl: (n: Parameters<NexInstance['controller']>[0]) => inst.controller(n)! };
 }
 type Run = ReturnType<typeof start>;
 
@@ -258,21 +263,97 @@ describe('Nex: thresholds and mages (W, R6 headbars)', () => {
   });
 });
 
-describe('Nex: specials', () => {
-  it('Smoke Dash runs the bridge the player is on; the strip covers both footprints', () => {
-    expect(dashEnd({ x: 2915, y: 5203, plane: 0 })).toEqual(DASH_ENDS.west);
-    expect(dashEnd({ x: 2925, y: 5212, plane: 0 })).toEqual(DASH_ENDS.north);
+/** The player kept on one tile: east of her footprint (2 from her centre) or on the west bridge (10 from it). */
+const NEXT_TO = { x: 2927, y: 5203, plane: PLANE }, WEST = { x: 2915, y: 5203, plane: PLANE };
+const stand = (r: Run, tile: typeof NEXT_TO) => () => (r.ctx().placePlayer(tile), []);
+const ticksOf = (r: Run, text: string) => r.emitted.msgs.filter((m) => m.text === text).map((m) => m.tick);
+
+describe('Nex: specials (R6-R8)', () => {
+  it('intro: attacks on the three ticks after the fill say are answered "immune" and do nothing', () => {
+    const r = start();
+    runN(r, INTRO.fill + 1);
+    const fill = r.s().phaseStarts[0]!.tick;
+    const nex = r.s().nex;
+    const x = r.wrapped();
+    r.inst().onPlayerAttack!(nex, x);
+    const hit = { source: { kind: 'player', pid: 0 } as ActorRef, style: 'melee' as const, damage: 30 };
+    expect(r.ctrl(nex).modifyIncoming!(nex, hit, x)).toBe(0);
+    expect(r.engine.world.tick).toBeLessThanOrEqual(fill + INTRO_IMMUNE);
+    expect(ticksOf(r, MSG.nexImmune)).toEqual([r.engine.world.tick]);
+    expect(r.ctrl(nex).modifyIncoming!(nex, hit, x)).toBe(30);
+  });
+
+  it('Smoke Dash: +5 she jumps to a bridge end, +6 she is back on the centre; the strip covers both footprints', () => {
+    const tiles = new Map<number, string>();
+    const ends = new Set<string>();
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const r = start({ intro: false }, seed);
+      runN(r, 120, () => (tiles.set(r.engine.world.tick, `${r.s().nex.tile.x},${r.s().nex.tile.y}`), []));
+      const dash = r.s().actions.find((a) => a.kind === 'dash')!;
+      // tiles[t] = her tile after tick t.
+      const at5 = tiles.get(dash.tick + 5)!, at6 = tiles.get(dash.tick + 6)!;
+      expect(Object.values(DASH_ENDS).map((e) => `${e.x},${e.y}`)).toContain(at5);
+      expect(at6).toBe(`${CENTRE_SW.x},${CENTRE_SW.y}`);
+      ends.add(at5);
+      tiles.clear();
+    }
+    // Not the player's bridge: the ends vary with the player on the west bridge every time.
+    expect(ends.size).toBeGreaterThan(1);
     expect(inDashStrip(DASH_ENDS.east, { x: 2936, y: 5204, plane: 0 })).toBe(true);
     expect(inDashStrip(DASH_ENDS.east, { x: 2930, y: 5205, plane: 0 })).toBe(false);
   });
 
-  it('Blood Sacrifice: hit 10 ticks after the mark when closer than 7 tiles, healing her', () => {
+  it('Embrace Darkness: engulfed after 8 ticks within 2 of her centre, then a hit every tick until +31', () => {
+    const r = start({ startPhase: 'Shadow' });
+    const rs = runN(r, 80, stand(r, NEXT_TO));
+    const t0 = r.s().actions.find((a) => a.kind === 'darkness')!.tick;
+    expect(ticksOf(r, MSG.darkStart)).toContain(t0);
+    const first = (t: number) => t <= t0 + DARKNESS.end;
+    expect(ticksOf(r, MSG.engulf).filter(first)).toEqual([t0 + DARKNESS.engulf]);
+    const dark = hits(rs, 'Nex darkness').filter((h) => first(h.tick));
+    expect(dark.map((h) => h.tick)).toEqual(Array.from({ length: DARKNESS.end - DARKNESS.engulf - 1 }, (_, i) => t0 + DARKNESS.engulf + 1 + i));
+    expect(dark.every((h) => h.damage >= DARKNESS.minHit && h.damage <= DARKNESS.maxHit)).toBe(true);
+    expect(ticksOf(r, MSG.recede).filter(first)).toEqual([t0 + DARKNESS.end]);
+  });
+
+  it('Blood Sacrifice: cast at +6, the hit when the projectile lands, her next action +10', () => {
     const r = start({ startPhase: 'Blood' });
-    const rs = runN(r, 200, fightOn(r));
+    const rs = runN(r, 200, stand(r, NEXT_TO));
     const marks = r.s().actions.filter((x) => x.kind === 'sacrifice').map((a) => a.tick);
     expect(marks.length).toBeGreaterThan(0);
-    // Meleeing her the player is in range: every mark lands.
-    expect(hits(rs, 'Nex Blood Sacrifice').map((h) => h.tick)).toEqual(marks.map((t) => t + SACRIFICE.hit).filter((t) => t <= r.engine.world.tick));
+    // Two tiles from her centre: flight end 60, two ticks.
+    const land = SACRIFICE.check + hitTicks(nexFlightEnd(2));
+    expect(hits(rs, 'Nex Blood Sacrifice').map((h) => h.tick)).toEqual(marks.map((t) => t + land).filter((t) => t <= r.engine.world.tick));
+    const next = r.s().actions.find((a) => a.tick > marks[0]!)!;
+    expect(next.tick - marks[0]!).toBe(SACRIFICE.failRecover);
+  });
+
+  it('Blood Siphon: hits landing +2..+9 heal her while the reaver lives; a reaver left over is consumed for its hp at +3', () => {
+    const r = start({ startPhase: 'Blood' });
+    const rs = runN(r, 150, stand(r, NEXT_TO));
+    const siphons = r.s().actions.filter((a) => a.kind === 'siphon').map((a) => a.tick);
+    expect(siphons.length).toBeGreaterThanOrEqual(2);
+    // The second siphon consumes the first's reaver (untouched: 150 hp).
+    const heals = rs.flatMap((x) => x.events).filter((e) => e.kind === 'heal' && e.target.kind === 'npc' && e.target.index === r.s().nex.index);
+    expect(heals.some((e) => e.tick === siphons[1]! + 3 && e.kind === 'heal' && e.amount === 150)).toBe(true);
+    const r2 = start({ startPhase: 'Blood' });
+    const nex = r2.s().nex;
+    let t0 = -1;
+    for (let i = 0; i < 150 && t0 < 0; i++) {
+      runN(r2, 1, stand(r2, NEXT_TO));
+      t0 = r2.s().actions.find((x) => x.kind === 'siphon')?.tick ?? -1;
+    }
+    const hit = { source: { kind: 'player', pid: 0 } as ActorRef, style: 'ranged' as const, damage: 10 };
+    const land = () => {
+      const hp = nex.hp;
+      return [r2.ctrl(nex).modifyIncoming!(nex, hit, r2.wrapped()), nex.hp - hp];
+    };
+    expect(r2.engine.world.tick).toBe(t0);
+    expect(land()).toEqual([10, 0]);
+    runN(r2, SIPHON.from, stand(r2, NEXT_TO));
+    expect(land()).toEqual([0, 10]);
+    r2.ctx().damageNpc(r2.s().reavers[0]!, 999, { kind: 'player', pid: 0 });
+    expect(land()).toEqual([10, 0]);
   });
 
   it('Shadow Smash puts a shadow under the player and Containment rings her with stalagmites', () => {
@@ -282,6 +363,30 @@ describe('Nex: specials', () => {
     runN(r2, 120);
     expect(r.emitted.locs.has(LOC.shadow) || r.s().actions.every((a) => a.kind !== 'smash')).toBe(true);
     expect(r2.emitted.locs.has(LOC.contain) || r2.emitted.locs.has(LOC.prison)).toBe(true);
+  });
+
+  it('Ice Prison: the trap when its projectile lands, the shatter 8 and the hit 9 ticks after it', () => {
+    const r = start({ startPhase: 'Ice' });
+    const rs = runN(r, 120, stand(r, WEST));
+    const t0 = r.s().actions.find((a) => a.kind === 'prison')!.tick;
+    // Ten tiles from her centre: flight end 136, five ticks.
+    const trap = t0 + hitTicks(nexFlightEnd(10));
+    expect(ticksOf(r, MSG.prison)[0]).toBe(trap);
+    expect(ticksOf(r, MSG.shatter)[0]).toBe(trap + PRISON.shatter);
+    expect(hits(rs, 'Nex Ice Prison')[0]!.tick).toBe(trap + PRISON.hit);
+  });
+
+  it('Containment: spiked at +5, the hit at +6', () => {
+    const r = start({ startPhase: 'Ice' });
+    const rs = runN(r, 120, stand(r, NEXT_TO));
+    const t0 = r.s().actions.find((a) => a.kind === 'contain')!.tick;
+    expect(ticksOf(r, MSG.spiked)[0]).toBe(t0 + CONTAIN.form);
+    expect(hits(rs, 'Nex Containment')[0]!.tick).toBe(t0 + CONTAIN.hit);
+  });
+
+  it('wrath: bolts SW first 4 cycles apart, the hit reaches 3 tiles from her centre', () => {
+    expect(WRATH_BOLTS.map((b) => b[2])).toEqual([4, 8, 12, 16, 20, 24, 28, 32]);
+    expect(WRATH.reach).toBe(3);
   });
 });
 
@@ -309,7 +414,7 @@ describe('Nex: full fights', () => {
       emitted.push(r.emitted);
     }
     const m = nexEncounter.assets({});
-    const all = (k: keyof Emitted) => [...new Set(emitted.flatMap((e) => [...e[k]]))];
+    const all = (k: Exclude<keyof Emitted, 'msgs'>) => [...new Set(emitted.flatMap((e) => [...e[k]]))];
     expect(all('npcs').filter((id) => !m.npcs!.includes(id))).toEqual([]);
     expect(all('seqs').filter((id) => !m.seqs!.includes(id))).toEqual([]);
     expect(all('spots').filter((id) => !m.spotAnims!.includes(id))).toEqual([]);

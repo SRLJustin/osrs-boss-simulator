@@ -6,12 +6,13 @@ import {
   type Prayer, type Tile, type World,
 } from '../../shared';
 import {
-  ATTACK_SPEED, ATTACKS_PER_SPECIAL, CENTRE_SW, CHOKE, CONTAIN, CURSE_ATTACKS, CURSE_ORDER, DARKNESS, DASH, DASH_ENDS, DEFLECT_BACK,
-  FREEZE, IMMUNE_MARGIN, INTRO, INTRO_FACE, LEECH, LOC, LOC_SHAPE, MAGE_DESPAWN, MAGE_FIRST, MAGE_NO_PROJ_TICKS, MAGES, MAX_HIT,
-  MSG, NEX_FLIGHT, NEX_HEIGHTS, NEXT_PHASE_DELAY, NPC, PHASE_FIRST, PHASE_SPECIALS, PHASES, PLAYER_START, PRAYED_KEEP, PRISON,
-  REAVER_FIRST, REAVER_FLIGHT, REAVER_OFFSET, SACRIFICE, SAY, SEQ, SIPHON, SMASH, SOUL_SPLIT_HEAL, SOUND, SOUND_DELAY, SPECIAL_RECOVER,
-  SPOT, THRESHOLD, WRATH, ZAROS_EXTRA, ZAROS_HEAL, MAGE_FLIGHT, failSay, hitTicks, mageFlightEnd, mageSpawn, nexFlightEnd, nexSpawn,
-  reaverSpawn, type Curse, type MageId, type Phase, type Special,
+  ATTACK_SPEED, ATTACKS_PER_SPECIAL, CENTRE_SW, CHOKE, CONSUME, CONTAIN, CURSE_ATTACKS, CURSE_ORDER, DARKNESS, DASH, DASH_ENDS,
+  DASH_FACE, DEFLECT_BACK, FREEZE, IMMUNE_MARGIN, INTRO, INTRO_FACE, INTRO_IMMUNE, LEECH, LOC, LOC_SHAPE, MAGE_DESPAWN, MAGE_FIRST,
+  MAGE_NO_PROJ_TICKS, MAGES, MAX_HIT, MSG, NEX_FLIGHT, NEX_HEIGHTS, NEXT_PHASE_DELAY, NPC, PHASE_FIRST, PHASE_SPECIALS, PHASES,
+  PLAYER_START, PRAYED_KEEP, PRISON, REAVER_DESPAWN, REAVER_FIRST, REAVER_FLIGHT, REAVER_REACH, SACRIFICE, SAY, SEQ, SIPHON, SMASH,
+  SOUL_SPLIT_DELAY, SOUND, SOUND_DELAY, SPECIAL_RECOVER, SPOT, THRESHOLD, WRATH, WRATH_BOLTS, WRATH_CLOUDS, WRATH_SLOPE,
+  ZAROS_EXTRA, ZAROS_HEAL, MAGE_FLIGHT, failSay, hitTicks, mageFlightEnd, mageSpawn, nexFlightEnd, nexSpawn, reaverSpawn,
+  type Curse, type MageId, type Phase, type Special,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -50,12 +51,16 @@ export interface NexState {
   sinceSpecial: number;
   /** Which of the phase's two specials comes next. */
   specialIndex: number;
-  /** Damage on Nex heals her until this tick (Blood Siphon). */
+  /** Damage on Nex heals her from siphonFrom through siphonUntil while a reaver lives (Blood Siphon). */
+  siphonFrom: number;
   siphonUntil: number;
   /** Nex is immune through this tick (Smoke Dash). */
   immuneUntil: number;
-  darkness: boolean;
-  darkTicks: number;
+  /** Attacks made in the intro's immune ticks whose hits still have to land as 0. */
+  immuneHits: number;
+  /** Embrace Darkness runs through this tick (-1 = off); darkCharge 0..9 builds next to her. */
+  darkUntil: number;
+  darkCharge: number;
   engulfed: boolean;
   chokeUntil: number;
   curse: Curse;
@@ -75,15 +80,6 @@ function walkable(w: World, x: number, y: number, plane: number): boolean {
   return (w.collision.flags(x, y, plane) & Collision.BlockMovementFull) === 0;
 }
 
-/** The bridge Smoke Dash runs down: the one the player stands on, else the nearest end (UNVERIFIED rule). */
-export function dashEnd(p: Tile): Tile {
-  const c = CENTRE_SW;
-  if (p.y >= c.y && p.y <= c.y + 2 && (p.x < c.x || p.x > c.x + 2)) return p.x < c.x ? DASH_ENDS.west : DASH_ENDS.east;
-  if (p.x >= c.x && p.x <= c.x + 2 && (p.y < c.y || p.y > c.y + 2)) return p.y < c.y ? DASH_ENDS.south : DASH_ENDS.north;
-  const ends = Object.values(DASH_ENDS);
-  return ends.reduce((a, b) => (cheb({ ...b, x: b.x + 1, y: b.y + 1 }, p) < cheb({ ...a, x: a.x + 1, y: a.y + 1 }, p) ? b : a));
-}
-
 /** The 3-wide strip of a bridge from its end to the centre (both 3x3 footprints included). */
 export function inDashStrip(end: Tile, p: Tile): boolean {
   const x0 = Math.min(end.x, CENTRE_SW.x), x1 = Math.max(end.x, CENTRE_SW.x) + 2;
@@ -97,9 +93,11 @@ export function createFight(ctx: EncounterContext): NexInstance {
   const nex = ctx.spawnNpc(nexSpawn());
   const s: NexState = {
     nex, mages: new Map(), reavers: [], phase: 'intro', vulnerable: null, nextAction: Infinity, sinceSpecial: 0, specialIndex: 0,
-    siphonUntil: -1, immuneUntil: -1, darkness: false, darkTicks: 0, engulfed: false, chokeUntil: -1, curse: 'none', zarosAttacks: 0,
-    wrathTick: null, wonTick: null, actions: [], phaseStarts: [], forceSpecial: false,
+    siphonFrom: -1, siphonUntil: -1, immuneUntil: -1, immuneHits: 0, darkUntil: -1, darkCharge: 0, engulfed: false, chokeUntil: -1,
+    curse: 'none', zarosAttacks: 0, wrathTick: null, wonTick: null, actions: [], phaseStarts: [], forceSpecial: false,
   };
+  /** The intro's last immune tick (attacks made through it do no damage). */
+  let introImmuneUntil = -1;
   const controllers = new Map<number, NpcController>();
   const mageNext = new Map<number, number>();
   const reaverNext = new Map<number, number>();
@@ -114,6 +112,20 @@ export function createFight(ctx: EncounterContext): NexInstance {
 
   const phaseIndex = (p: Phase) => PHASES.indexOf(p);
   const mageOf = (p: Phase): MageId | null => (p === 'zaros' ? null : MAGES[phaseIndex(p)]!);
+
+  /** A random free 2x2 spot whose centre is within REAVER_REACH of hers, off her footprint (UNVERIFIED pick). */
+  function reaverTile(c: EncounterContext): Tile {
+    const ctr = centreOf(nex);
+    const plane = nex.tile.plane;
+    for (let i = 0; i < 40; i++) {
+      const x = ctr.x - REAVER_REACH + c.world.rng.int(2 * REAVER_REACH - 1);
+      const y = ctr.y - REAVER_REACH + c.world.rng.int(2 * REAVER_REACH - 1);
+      const over = x + 1 >= nex.tile.x && x <= nex.tile.x + 2 && y + 1 >= nex.tile.y && y <= nex.tile.y + 2;
+      const free = [[0, 0], [1, 0], [0, 1], [1, 1]].every(([dx, dy]) => walkable(c.world, x + dx!, y + dy!, plane));
+      if (!over && free) return { x, y, plane };
+    }
+    return { x: nex.tile.x, y: nex.tile.y - 3, plane };
+  }
 
   function spawnMage(c: EncounterContext, m: MageId) {
     const n = c.spawnNpc(mageSpawn(m));
@@ -131,20 +143,45 @@ export function createFight(ctx: EncounterContext): NexInstance {
     c.soundAt(m.tile, SOUND.leech[0], SOUND.leech[1], SOUND_DELAY.leech);
   }
 
-  function killReavers(c: EncounterContext, heal: boolean) {
+  /** Every Nex heal splat comes with sound 5281 on her centre (R). */
+  function healNex(c: EncounterContext, amount: number) {
+    if (amount <= 0 || nex.dead) return;
+    c.heal(nex, amount, true);
+    c.soundAt(centreOf(nex), SOUND.heal[0], SOUND.heal[1]);
+  }
+
+  /** Reavers left over: a new siphon consumes them (heal their hp), a phase change just removes them. */
+  function killReavers(c: EncounterContext, consume: boolean) {
+    const t0 = c.now;
     for (const r of s.reavers) {
       if (r.dead) continue;
-      if (heal) {
-        const end = nexFlightEnd(cheb(r.tile, centreOf(nex)));
-        c.projectile({
-          spotAnimId: SPOT.siphonProj, source: refOf(r), sourceTile: r.tile, target: refOf(nex), startCycle: NEX_FLIGHT.start, endCycle: end,
-          startHeight: NEX_HEIGHTS.siphon[0], endHeight: NEX_HEIGHTS.siphon[1], slope: NEX_FLIGHT.slope, progress: NEX_FLIGHT.progress,
-        });
-        c.heal(nex, r.hp, true);
+      if (!consume) {
+        c.despawnNpc(r);
+        continue;
       }
-      c.despawnNpc(r);
+      controllers.delete(r.index);
+      c.setNpcAttackable(r, false);
+      c.projectile({
+        spotAnimId: SPOT.soulSplit, source: refOf(r), sourceTile: r.tile, target: refOf(nex), startCycle: CONSUME.start, endCycle: CONSUME.end,
+        startHeight: CONSUME.startHeight, endHeight: CONSUME.endHeight, slope: CONSUME.slope, progress: 0,
+      });
+      c.soundAt(r.tile, SOUND.consume[0], SOUND.consume[1], SOUND_DELAY.consume);
+      at(c, t0 + CONSUME.death, (x) => {
+        x.playSeq(refOf(r), SEQ.reaverDeath);
+        x.soundAt(r.tile, SOUND.reaverDeath[0], SOUND.reaverDeath[1]);
+      });
+      at(c, t0 + CONSUME.heal, (x) => healNex(x, r.hp));
+      at(c, t0 + CONSUME.gone, (x) => x.despawnNpc(r));
     }
     s.reavers = [];
+  }
+
+  function endDarkness(c: EncounterContext) {
+    if (s.darkUntil < 0) return;
+    s.darkUntil = -1;
+    s.darkCharge = 0;
+    s.engulfed = false;
+    c.message(MSG.recede);
   }
 
   function startPhase(c: EncounterContext, p: Phase) {
@@ -152,9 +189,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
     s.vulnerable = null;
     s.sinceSpecial = ATTACKS_PER_SPECIAL;
     s.specialIndex = p === 'smoke' ? 0 : c.world.rng.int(1);
-    s.darkness = false;
-    s.engulfed = false;
-    s.darkTicks = 0;
+    endDarkness(c);
     s.nextAction = c.now + PHASE_FIRST;
     s.phaseStarts.push({ phase: p, tick: c.now });
     c.say(nex, SAY.fill[p]);
@@ -168,7 +203,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
     // NOW, THE POWER OF ZAROS!
     c.playSeq(refOf(nex), SEQ.turmoil);
     c.spotAnim(refOf(nex), SPOT.turmoil, 0);
-    c.heal(nex, ZAROS_HEAL, true);
+    healNex(c, ZAROS_HEAL);
     s.curse = 'none';
     s.zarosAttacks = 0;
   }
@@ -210,7 +245,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
       prayerTick: land, applyTick: land, accuracy: 'roll', blockedByPrayer: true, capped: true, label: `Nex ${p}`,
       onRoll: (roll) => {
         if (roll.damage <= 0) return;
-        if (p === 'blood') c.heal(nex, Math.floor(roll.damage * SIPHON.barrageHeal), true);
+        if (p === 'blood') healNex(c, Math.floor(roll.damage * SIPHON.barrageHeal));
         if (p === 'ice') {
           c.drainPrayer(Math.floor(roll.damage / 2));
           if (roll.prayed !== 'protect_from_magic') c.holdPlayer(land + FREEZE.nex, false);
@@ -236,6 +271,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
     if (curse === s.curse) return;
     s.curse = curse;
     c.transformNpc(nex, { npcId: curse === 'soulSplit' ? NPC.soulSplit : curse === 'deflect' ? NPC.deflect : NPC.nex });
+    c.soundAt(centreOf(nex), SOUND.curse[0], SOUND.curse[1]);
   }
 
   // ---- specials ----
@@ -243,9 +279,6 @@ export function createFight(ctx: EncounterContext): NexInstance {
   function special(c: EncounterContext, p: Exclude<Phase, 'zaros'>): number {
     const kind = PHASE_SPECIALS[p][s.specialIndex % 2]!;
     s.specialIndex++;
-    s.darkness = false;
-    s.engulfed = false;
-    s.darkTicks = 0;
     const t0 = c.now;
     const me = refOf(nex);
     const say = { choke: SAY.choke, dash: SAY.dash, smash: SAY.smash, darkness: SAY.darkness, sacrifice: SAY.sacrifice, siphon: SAY.siphon, contain: SAY.contain, prison: SAY.prison }[kind];
@@ -258,18 +291,29 @@ export function createFight(ctx: EncounterContext): NexInstance {
           x.message(MSG.smokeOn);
           s.chokeUntil = t0 + CHOKE.on + CHOKE.ticks;
         });
-        // A cough (and prayer drain) every 3 ticks while the smoke lasts.
-        for (let k = CHOKE.on + 1; k < CHOKE.on + CHOKE.ticks; k += CHOKE.coughEvery) at(c, t0 + k, (x) => x.drainPrayer(CHOKE.drain));
+        // A cough every 3 ticks while the smoke lasts. UNVERIFIED in the sim: the 4 Ranged each cough (no stat drain API).
+        for (let k = CHOKE.on + 1; k < CHOKE.on + CHOKE.ticks; k += CHOKE.coughEvery) {
+          at(c, t0 + k, (x) => {
+            if (x.world.player.dead) return;
+            x.drainPrayer(CHOKE.drain);
+            x.spotAnim(PLAYER, SPOT.cough, 160);
+            x.sound(SOUND.cough[0]);
+          });
+        }
         at(c, t0 + CHOKE.on + CHOKE.ticks, (x) => x.message(MSG.smokeOff));
         break;
       case 'dash': {
-        const end = dashEnd(c.world.player.tile);
+        const side = (['east', 'west', 'north', 'south'] as const)[c.world.rng.int(3)]!;
+        const end = DASH_ENDS[side];
         c.playSeq(me, SEQ.dash, 80);
         s.immuneUntil = t0 + DASH.move + 2;
         at(c, t0 + DASH.face, (x) => x.faceTile(nex, { x: end.x + 1, y: end.y + 1, plane: end.plane }));
-        at(c, t0 + DASH.say2, (x) => x.say(nex, SAY.dash2));
-        at(c, t0 + DASH.move, (x) => {
+        at(c, t0 + DASH.jump, (x) => {
+          x.say(nex, SAY.dash2);
           x.moveNpc(nex, end, 'teleport');
+          x.faceAngle(nex, DASH_FACE[side], true);
+        });
+        at(c, t0 + DASH.move, (x) => {
           x.forceMoveNpc(nex, CENTRE_SW, 0, DASH.slide);
           x.soundAt(centreOf(nex), SOUND.dash[0], SOUND.dash[1]);
           if (!x.world.player.dead && inDashStrip(end, x.world.player.tile)) {
@@ -291,6 +335,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
           x.soundAt(tile, SOUND.smashBurst[0], SOUND.smashBurst[1]);
           const p2 = x.world.player.tile;
           if (!x.world.player.dead && p2.x === tile.x && p2.y === tile.y) {
+            x.message(MSG.consumes);
             x.queueHit({
               source: me, target: PLAYER, style: 'typeless', maxHit: MAX_HIT.smash, prayerTick: x.now, applyTick: x.now,
               accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Nex Shadow Smash',
@@ -302,7 +347,13 @@ export function createFight(ctx: EncounterContext): NexInstance {
       case 'darkness':
         c.playSeq(me, SEQ.blast);
         c.soundAt(centreOf(nex), SOUND.darkness[0], SOUND.darkness[1]);
-        s.darkness = true;
+        c.message(MSG.darkStart);
+        s.darkUntil = t0 + DARKNESS.end - 1;
+        s.darkCharge = 0;
+        s.engulfed = false;
+        at(c, t0 + DARKNESS.end, (x) => {
+          if (s.darkUntil === t0 + DARKNESS.end - 1) endDarkness(x);
+        });
         break;
       case 'sacrifice':
         c.message(MSG.marked);
@@ -316,13 +367,19 @@ export function createFight(ctx: EncounterContext): NexInstance {
           x.message(MSG.failed);
           x.playSeq(me, SEQ.castAlt);
           x.soundAt(centreOf(nex), SOUND.sacrificeHit[0], SOUND.sacrificeHit[1]);
-          const land = t0 + SACRIFICE.hit;
-          x.spotAnim(PLAYER, SPOT.sacrificeImpact, 0, (land - x.now) * 30 - 14);
+          s.nextAction = t0 + SACRIFICE.failRecover;
+          const end = nexFlightEnd(cheb(centreOf(nex), x.world.player.tile));
+          const land = x.now + hitTicks(end);
+          x.projectile({
+            spotAnimId: SPOT.siphonProj, source: me, sourceTile: nex.tile, target: PLAYER, startCycle: NEX_FLIGHT.start, endCycle: end,
+            startHeight: NEX_HEIGHTS.siphon[0], endHeight: NEX_HEIGHTS.siphon[1], slope: NEX_FLIGHT.slope, progress: NEX_FLIGHT.progress,
+          });
+          x.spotAnim(PLAYER, SPOT.sacrificeImpact, 0, end);
           x.queueHit({
             source: me, target: PLAYER, style: 'magic', maxHit: MAX_HIT.sacrifice, prayerTick: land, applyTick: land,
             accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Nex Blood Sacrifice',
             onRoll: (roll) => {
-              if (roll.damage > 0) x.heal(nex, Math.floor(roll.damage * SACRIFICE.heal), true);
+              if (roll.damage > 0) healNex(x, Math.floor(roll.damage * SACRIFICE.heal));
               x.drainPrayer(Math.floor(x.world.player.prayerPoints * SACRIFICE.prayerDrain));
             },
           });
@@ -331,13 +388,14 @@ export function createFight(ctx: EncounterContext): NexInstance {
       case 'siphon': {
         c.playSeq(me, SEQ.siphon);
         c.spotAnim(me, SPOT.siphon, 0);
-        c.soundAt(centreOf(nex), SOUND.siphon[0], SOUND.siphon[1]);
         killReavers(c, true);
-        s.siphonUntil = t0 + SIPHON.ticks - 1;
+        s.siphonFrom = t0 + SIPHON.from;
+        s.siphonUntil = t0 + SIPHON.until;
         for (let i = 0; i < SIPHON.reavers; i++) {
-          const tile = { x: nex.tile.x + REAVER_OFFSET.dx, y: nex.tile.y + REAVER_OFFSET.dy, plane: nex.tile.plane };
-          const r = c.spawnNpc(reaverSpawn(walkable(c.world, tile.x, tile.y, tile.plane) ? tile : nex.tile));
+          const r = c.spawnNpc(reaverSpawn(reaverTile(c)));
           c.spotAnim(refOf(r), SPOT.summon, 0);
+          // R 40 of 43: sound 4497 on the new reaver's tile.
+          c.soundAt(r.tile, SOUND.siphon[0], SOUND.siphon[1]);
           c.setTarget(r, PLAYER);
           s.reavers.push(r);
           reaverNext.set(r.index, t0 + REAVER_FIRST);
@@ -363,12 +421,14 @@ export function createFight(ctx: EncounterContext): NexInstance {
           }
           x.soundAt(centreOf(nex), SOUND.icicles[0], SOUND.icicles[1]);
           if (!x.world.player.dead && x.world.distance(footprint(nex), playerArea(x.world)) <= 1) {
+            const land = t0 + CONTAIN.hit;
             x.queueHit({
               source: me, target: PLAYER, style: 'ranged', maxHit: MAX_HIT.contain, prayed: { minHit: 0, maxHit: Math.floor(MAX_HIT.contain * PRAYED_KEEP.ice) },
-              prayerTick: x.now, applyTick: x.now, accuracy: 'always', blockedByPrayer: true, capped: true, label: 'Nex Containment',
+              prayerTick: land, applyTick: land, accuracy: 'always', blockedByPrayer: true, capped: true, label: 'Nex Containment',
             });
             x.message(MSG.spiked);
-            for (const pr of PROTECT) x.disablePrayer(pr, x.now, MSG.noProtect);
+            for (const pr of PROTECT) x.disablePrayer(pr, land, MSG.noProtect);
+            x.holdPlayer(t0 + CONTAIN.clear - 1, false);
           }
           at(x, t0 + CONTAIN.clear, (y) => placed.forEach((tile) => y.removeLoc(tile, LOC_SHAPE)));
         });
@@ -383,7 +443,8 @@ export function createFight(ctx: EncounterContext): NexInstance {
           spotAnimId: SPOT.prisonProj, source: me, sourceTile: nex.tile, target: PLAYER, startCycle: NEX_FLIGHT.start, endCycle: end,
           startHeight: NEX_HEIGHTS.prison[0], endHeight: NEX_HEIGHTS.prison[1], slope: NEX_FLIGHT.slope, progress: NEX_FLIGHT.progress,
         });
-        at(c, t0 + PRISON.form, (x) => {
+        const trap = t0 + hitTicks(end);
+        at(c, trap, (x) => {
           if (x.world.player.dead) return;
           const pt = x.world.player.tile;
           const placed: Tile[] = [];
@@ -399,14 +460,14 @@ export function createFight(ctx: EncounterContext): NexInstance {
           x.soundAt(pt, SOUND.icicles[0], 8);
           x.message(MSG.prison);
           x.message(MSG.noProtect);
-          x.holdPlayer(t0 + PRISON.shatter - 1, false);
+          x.holdPlayer(trap + PRISON.shatter - 1, false);
           // UNVERIFIED: protection prayers stay off 5 ticks, so Protect from Missiles can be back on for the shatter (W).
           for (const pr of PROTECT) x.disablePrayer(pr, x.now + 4, MSG.noProtect);
-          at(x, t0 + PRISON.shatter, (y) => {
+          at(x, trap + PRISON.shatter, (y) => {
             placed.forEach((tile) => y.removeLoc(tile, LOC_SHAPE));
             y.message(MSG.shatter);
           });
-          const land = t0 + PRISON.hit;
+          const land = trap + PRISON.hit;
           x.queueHit({
             source: me, target: PLAYER, style: 'ranged', maxHit: MAX_HIT.prison, prayed: { minHit: 0, maxHit: Math.floor(MAX_HIT.prison * PRAYED_KEEP.ice) },
             prayerTick: land, applyTick: land, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Nex Ice Prison',
@@ -439,8 +500,18 @@ export function createFight(ctx: EncounterContext): NexInstance {
     at(c, t0 + WRATH.cloud, (x) => {
       const ctr = centreOf(nex);
       x.mapAnim(ctr, SPOT.wrathCloud, 0);
-      for (const [dx, dy, delay] of [[-3, 0, 8], [0, -3, 12], [3, 0, 20], [0, 3, 28], [-2, 2, 36], [2, -2, 36]] as const) {
-        x.mapAnim({ x: ctr.x + dx, y: ctr.y + dy, plane: ctr.plane }, SPOT.wrathSmall, 0, delay);
+      for (const [dx, dy, delay] of WRATH_BOLTS) {
+        const tile = { x: ctr.x + dx, y: ctr.y + dy, plane: ctr.plane };
+        if (!walkable(x.world, tile.x, tile.y, tile.plane)) continue;
+        x.projectileToTile({
+          spotAnimId: SPOT.wrathProj, source: refOf(nex), sourceTile: nex.tile, targetTile: tile, startCycle: 0, endCycle: delay,
+          startHeight: 0, endHeight: 0, slope: WRATH_SLOPE, progress: 0,
+        });
+        x.mapAnim(tile, SPOT.wrathSmall, 0, delay);
+      }
+      for (const [dx, dy, delay] of WRATH_CLOUDS) {
+        const tile = { x: ctr.x + dx, y: ctr.y + dy, plane: ctr.plane };
+        if (walkable(x.world, tile.x, tile.y, tile.plane)) x.mapAnim(tile, SPOT.wrathSmall, 0, delay);
       }
       x.soundAt(ctr, SOUND.wrath1[0], SOUND.wrath1[1], SOUND_DELAY.wrath1);
       x.soundAt(ctr, SOUND.wrath2[0], SOUND.wrath2[1], SOUND_DELAY.wrath2);
@@ -464,21 +535,20 @@ export function createFight(ctx: EncounterContext): NexInstance {
       const p = c.world.player;
       if (p.dead) return;
       const phase = s.phase;
-      // Embrace Darkness: in her melee range too long, the darkness hits every tick there.
-      if (s.darkness) {
-        if (c.world.inMeleeRange(footprint(n), playerArea(c.world))) {
-          s.darkTicks++;
-          if (s.darkTicks > DARKNESS.engulfAfter) {
-            if (!s.engulfed) c.message(MSG.engulf);
+      // Embrace Darkness: the charge builds within 2 tiles of her centre; engulfed at 8, then a hit each tick at 8+.
+      if (s.darkUntil >= c.now) {
+        const near = cheb(centreOf(n), p.tile) <= DARKNESS.reach;
+        s.darkCharge = near ? Math.min(DARKNESS.cap, s.darkCharge + 1) : Math.max(0, s.darkCharge - 1);
+        if (s.darkCharge >= DARKNESS.engulf) {
+          if (!s.engulfed) {
             s.engulfed = true;
+            c.message(MSG.engulf);
+          } else {
             c.queueHit({
               source: refOf(n), target: PLAYER, style: 'typeless', minHit: DARKNESS.minHit, maxHit: DARKNESS.maxHit, prayerTick: c.now,
               applyTick: c.now, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Nex darkness',
             });
           }
-        } else {
-          s.darkTicks = 0;
-          s.engulfed = false;
         }
       }
       const edge = c.world.distance(footprint(n), playerArea(c.world));
@@ -510,8 +580,12 @@ export function createFight(ctx: EncounterContext): NexInstance {
     },
     modifyIncoming(n, hit, c) {
       if (s.phase === 'intro' || s.wrathTick !== null || c.now <= s.immuneUntil) return 0;
-      if (c.now <= s.siphonUntil) {
-        c.heal(n, hit.damage, true);
+      if (s.immuneHits > 0 && hit.source.kind === 'player') {
+        s.immuneHits--;
+        return 0;
+      }
+      if (c.now >= s.siphonFrom && c.now <= s.siphonUntil && s.reavers.some((r) => !r.dead)) {
+        healNex(c, hit.damage);
         return 0;
       }
       if (s.phase === 'zaros') {
@@ -586,6 +660,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
       onDeath(n, c) {
         deaths.set(n.index, c.now);
         c.playSeq(refOf(n), SEQ.mageDeath);
+        endDarkness(c);
         const next = PHASES[phaseIndex(s.phase as Phase) + 1]!;
         s.vulnerable = null;
         s.nextAction = Infinity;
@@ -598,7 +673,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
     return {
       tick(n, c) {
         if (n.dead) {
-          if (c.now >= (deaths.get(n.index) ?? Infinity) + 2) c.despawnNpc(n);
+          if (c.now >= (deaths.get(n.index) ?? Infinity) + REAVER_DESPAWN) c.despawnNpc(n);
           return;
         }
         if (c.world.player.dead || c.now < (reaverNext.get(n.index) ?? Infinity)) return;
@@ -623,6 +698,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
       onDeath(n, c) {
         deaths.set(n.index, c.now);
         c.playSeq(refOf(n), SEQ.reaverDeath);
+        c.soundAt(n.tile, SOUND.reaverDeath[0], SOUND.reaverDeath[1]);
         s.reavers = s.reavers.filter((r) => r !== n);
       },
     };
@@ -678,6 +754,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
       x.setNpcAttackable(nex, true);
       x.setTarget(nex, PLAYER);
       x.face(nex, PLAYER);
+      introImmuneUntil = x.now + INTRO_IMMUNE;
       startPhase(x, 'smoke');
     });
   }
@@ -695,7 +772,16 @@ export function createFight(ctx: EncounterContext): NexInstance {
     },
     onPlayerHit(damage, _label, c, hit) {
       const fromNex = hit?.source.kind === 'npc' && hit.source.index === nex.index;
-      if (fromNex && damage > 0 && s.phase === 'zaros' && s.curse === 'soulSplit' && !nex.dead) soulSplitHeal(c, nex);
+      if (fromNex && damage > 0 && s.phase === 'zaros' && s.curse === 'soulSplit' && !nex.dead) {
+        soulSplitProjectile(c, nex);
+        at(c, c.now + SOUL_SPLIT_DELAY, (x) => healNex(x, damage));
+      }
+    },
+    onPlayerAttack(target, c) {
+      if (target === nex && c.now <= introImmuneUntil) {
+        s.immuneHits++;
+        c.message(MSG.nexImmune);
+      }
     },
     status(c) {
       if (c.world.player.dead) return 'lost';
@@ -712,13 +798,10 @@ export function createFight(ctx: EncounterContext): NexInstance {
   };
 }
 
-/** Soul split: her damaging hits heal her 7-8 (R6), with the soul projectile from the player. Used by the instance. */
-export function soulSplitHeal(c: EncounterContext, nex: NpcState): number {
-  const heal = SOUL_SPLIT_HEAL[0] + c.world.rng.int(SOUL_SPLIT_HEAL[1] - SOUL_SPLIT_HEAL[0]);
+/** Soul split's projectile from the player to her (R 2009: cycles 0 -> 60, heights 120 -> 190, slope 5). */
+function soulSplitProjectile(c: EncounterContext, nex: NpcState): void {
   c.projectile({
     spotAnimId: SPOT.soulSplit, source: PLAYER, sourceTile: c.world.player.tile, target: refOf(nex), startCycle: 0, endCycle: 60,
     startHeight: 120, endHeight: 190, slope: 5, progress: 0,
   });
-  c.heal(nex, heal, true);
-  return heal;
 }

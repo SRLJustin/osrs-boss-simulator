@@ -37,6 +37,8 @@ export const SPOT = {
   smoke: 1997, smokeImpact: 1998, shadow: 1999, blood: 2000, bloodImpact: 2001, siphonProj: 2002, sacrificeImpact: 2003,
   ice: 2004, iceImpact: 2005, prisonProj: 2006, zaros: 2007, zarosImpact: 2008, soulSplit: 2009, leech: 2010,
   wrathProj: 2012, wrathCloud: 2013, wrathSmall: 2014, siphon: 2015, turmoil: 2016, summon: 2017,
+  /** On the player with each cough of the virus (R spotanim 1103, height 160). */
+  cough: 1103,
   /** Mage spells (R): smoke barrage 390 / 391, ice barrage 368 / 369, shadow 383 and blood 377 (impacts only). */
   smokeBarrage: 390, smokeBarrageImpact: 391, iceBarrage: 368, iceBarrageImpact: 369, shadowBarrageImpact: 383,
   bloodBarrageImpact: 377, mageTeleport: 409, reaverRush: 372, reaverRushImpact: 373,
@@ -53,10 +55,13 @@ export const SOUND = {
   choke: [5211, 15], dash: [2549, 7], smashBurst: [5220, 4], darkness: [5240, 15], sacrifice: [5223, 15],
   sacrificeHit: [5182, 15], siphon: [4497, 8], icicles: [5199, 12], prison: [5244, 15],
   wrath1: [5236, 15], wrath2: [5241, 15], fumus: [183, 12], umbra: [178, 12], cruor: [106, 12], glacies: [171, 12],
-  mageDeath: [5206, 10],
+  /** R: 5206 on a reaver's tile as it dies, 5237 (delay 30) as a siphon consumes it, 5281 on her centre with every heal splat, 5214 with each Zaros form change. */
+  reaverDeath: [5206, 10], consume: [5237, 8], heal: [5281, 9], curse: [5214, 15],
+  /** The player's own sound with each cough (R synth 5213); range 0 = played to the player only. */
+  cough: [5213, 0],
 } as const;
-/** Delays in cycles of the sounds sent with one (R): the leech 30, the wrath's two 60 and 90. */
-export const SOUND_DELAY = { leech: 30, wrath1: 60, wrath2: 90 } as const;
+/** Delays in cycles of the sounds sent with one (R): the leech 30, the wrath's two 60 and 90, the consume 30. */
+export const SOUND_DELAY = { leech: 30, wrath1: 60, wrath2: 90, consume: 30 } as const;
 
 // ---- stats ----
 
@@ -132,6 +137,8 @@ export const failSay = (m: MageId): string => `${MAGE_NAMES[m]}, don't fail me!`
 
 export const MSG = {
   smokeOn: '<col=a53fff>You become surrounded by smoke clouds!</col>', smokeOff: '<col=229628>The smoke clouds around you dissipate.</col>',
+  darkStart: '<col=ff289d>Darkness begins to surround Nex.</col>', recede: '<col=229628>The darkness recedes.</col>',
+  consumes: "<col=a53fff>Nex's shadow consumes you!</col>",
   engulf: '<col=ff289d>The darkness starts to engulf you!</col>', marked: '<col=ff3045>Nex has marked you for a blood sacrifice! RUN!</col>',
   escaped: "<col=229628>You managed to escape from Nex's blood sacrifice.</col>", failed: "<col=ff3045>You failed to escape from Nex's blood sacrifice!</col>",
   prison: "<col=ff289d>You've been trapped in an ice prison!</col>", noProtect: "You've been injured and can't use protection prayers!",
@@ -147,6 +154,11 @@ export const MSG = {
  * attackable; her first action (Choke) +25.
  */
 export const INTRO = { mages: [5, 9, 13, 17], fill: 21, first: 25 } as const;
+/**
+ * After the fill say she is attackable but answers "Nex is immune to your attacks!" to attacks made on +1..+3 (R6-R8
+ * 43 messages, all at +1..+3); her first damage splat is +6, from an attack on +4.
+ */
+export const INTRO_IMMUNE = 3;
 /** Nex's facing on each mage's call (R: 768, 1280, 1792, 256) and at spawn (R: west, 512). */
 export const INTRO_FACE = [768, 1280, 1792, 256] as const;
 export const SPAWN_FACE = 512;
@@ -200,61 +212,88 @@ export const LEECH = { start: 30, end: 120, startHeight: 140, endHeight: 190, sl
 
 // ---- specials ----
 
-/** Choke: 10 ticks of smoke (R6 +1 "surrounded" .. +11 "dissipate"), a cough every 3 ticks (R6 *Cough* +2, +5, +8). */
-export const CHOKE = { on: 1, ticks: 10, coughEvery: 3, /** UNVERIFIED: W "two prayer points" per drain. */ drain: 2 } as const;
+/**
+ * Choke: 10 ticks of smoke (R6 +1 "surrounded" .. +11 "dissipate"), a cough every 3 ticks (R6 *Cough* +2, +5, +8), each
+ * with spotanim 1103 and sound 5213 on the player and 4 Prayer and 4 Ranged off (R7 t123, t525, t901, t1260: prayer and
+ * ranged levels drop 4 on every cough).
+ */
+export const CHOKE = { on: 1, ticks: 10, coughEvery: 3, drain: 4 } as const;
 
 /**
- * Smoke Dash (R6-R8 37 dashes): say +0 with seq 9178 (delay 80), +2 she faces the aisle, +5 "NO ESCAPE!", +6 she is set at
- * that bridge's end (her SW tile 10 tiles from the centre) and slides back to the centre over 60 cycles (exact_move).
- * UNVERIFIED: the hit (no recorded one): everyone on that bridge, the 3-wide strip from the end to the centre.
+ * Smoke Dash (R6-R8 37 dashes): say +0 with seq 9178 (delay 80), +2 she faces the bridge, +5 "NO ESCAPE!" and she
+ * jumps to that bridge's end (her SW tile 10 tiles from the centre) facing back in, +6 she slides back to the centre over
+ * 60 cycles (exact_move). The bridge is not the player's: E 13, S 9, N 8, W 7 of 37, with the player on the west bridge
+ * in most of them, so one is picked at random. UNVERIFIED: the hit (no recorded one): everyone on that bridge, the 3-wide
+ * strip from the end to the centre.
  */
-export const DASH = { face: 2, say2: 5, move: 6, slide: 60 } as const;
+export const DASH = { face: 2, jump: 5, move: 6, slide: 60 } as const;
 export const CENTRE_SW = t(2924, 5202);
 export const DASH_ENDS = { east: t(2934, 5202), west: t(2914, 5202), north: t(2924, 5212), south: t(2924, 5192) } as const;
+/** Her facing on the jump, back toward the centre (R every dash): east end 512, west 1536, north 0, south 1024. */
+export const DASH_FACE = { east: 512, west: 1536, north: 0, south: 1024 } as const;
 
 /**
  * Shadow Smash (R6-R8 39): a Shadow loc 42942 (1x1) under the player at +0, at +4 it goes, shadow barrage impact 383 and
- * sound 5220 on its tile. UNVERIFIED: the hit on a player still on that tile (none recorded, the player always stepped off).
+ * sound 5220 on its tile, and a player who started +4 on it is hit with "Nex's shadow consumes you!" (R6-R8 5 of 5 hits,
+ * 33-41, all on the loc's tile; R7 t265 the player stepped off on +4 and was still hit).
  */
 export const SMASH = { burst: 4 } as const;
 
 /**
- * Embrace Darkness (R6-R8 37): "The darkness starts to engulf you!" after 4 ticks in her melee range (R6 +8 with melee
- * swings from +4), then a hit every tick there, 9-23 recorded (R6 t2062, t2886, t4402). UNVERIFIED: how long it lasts
- * (kept to her next special) and that the hits ignore prayer.
+ * Embrace Darkness (R6-R8 37): "Darkness begins to surround Nex." with the say. From +1 a charge goes up 1 each tick the
+ * player starts within 2 tiles (Chebyshev) of her centre and down 1 otherwise, 0..9; reaching 8 the first time prints
+ * "The darkness starts to engulf you!" (no hit that tick), after that every tick at 8 or more hits 9-17 through prayer
+ * (R6 t250, t2062, t4402, R7 t223, t3545, R8 t1180: every engulf and splat fits). It ends at +31 "The darkness recedes."
+ * (13 of 37) or on the tick Umbra dies (23 of the other 24; the last on the next phase's say).
  */
-export const DARKNESS = { engulfAfter: 4, minHit: 9, maxHit: 23 } as const;
+export const DARKNESS = { reach: 2, engulf: 8, cap: 9, minHit: 9, maxHit: 17, end: 31 } as const;
 
 /**
  * Blood Sacrifice (R6-R8 27): mark +0, at +6 the player escapes when 7 or more tiles from her footprint (edge to edge)
- * as they stood at the end of +5 (27 of 27), else cast 9188 and the hit +10 (impact 2003, delay 106), healing her 1.5x
- * the damage (R6 24 -> 36, 30 -> 45). W: drains a third of the prayer points; ignores Protect from Magic.
+ * as they stood at the end of +5 (27 of 27); else at +6 cast 9188, sound 5182 and projectile 2002 (her flight, heights
+ * 50 -> 40) with impact 2003 at its end, the hit hitTicks(end) later (R6 t297 end 106 -> +10, t2117 96 -> +9, t3679 60 ->
+ * +8), healing her 1.5x the damage (R6 24 -> 36, 30 -> 45); her next action +10 (13 of 13), +7 after an escape.
+ * W: drains a third of the prayer points; ignores Protect from Magic.
  */
-export const SACRIFICE = { check: 6, hit: 10, escape: 7, heal: 1.5, prayerDrain: 1 / 3 } as const;
+export const SACRIFICE = { check: 6, escape: 7, heal: 1.5, prayerDrain: 1 / 3, failRecover: 10 } as const;
 
 /**
  * Blood Siphon (R6-R8 43): seq 9183 and spotanim 2015 on her, one reaver per siphon solo and duo (R6-R8 43 of 43; W: up
- * to eight with team size, UNVERIFIED scaling) beside her with spotanim 2017, sound 4497; damage on her heals her
- * instead (R6 hitsplats) until her next action, 10 ticks. W: a reaver alive at the next siphon or phase change heals
- * her its hp. Her blood barrage heals her 1.15x the damage (R6 33 of 33 hits, floored).
+ * to eight with team size, UNVERIFIED scaling) with spotanim 2017, sound 4497. Player hits landing +2..+9 heal her
+ * instead (R6-R8: 0 damage and 36 heal splats on +2..+6, 7 damage and 11 heals on +7..+9, 3 of those damage after the
+ * reaver died, mostly damage from +10; +0 / +1 mostly damage), and hits before that land
+ * normally; it stops when the reaver dies (R7 t1444, R8 t1271: reaver gone by +4, damage on +7 / +8). Her blood barrage
+ * heals her 1.15x the damage (R6 33 of 33 hits, floored).
  */
-export const SIPHON = { ticks: 10, reavers: 1, barrageHeal: 1.15 } as const;
-/** The reaver is placed 3 tiles south of her SW tile (R6 t328: Nex (2935, 5207), reaver (2935, 5204)). */
-export const REAVER_OFFSET = { dx: 0, dy: -3 } as const;
-/** Reaver attacks: first +1 after the summon, then every 5 (R6 t328: summon, attacks t329, 334, 339). */
+export const SIPHON = { from: 2, until: 9, reavers: 1, barrageHeal: 1.15 } as const;
+/**
+ * A reaver still alive at the next siphon is consumed (R7 t1444, t4039, t5798, t7147): projectile 2009 (cycles 30 -> 90,
+ * heights 50 -> 190, slope 5) to her and sound 5237 (delay 30) with the say, death seq 9192 and sound 5206 at +2, its hp
+ * (all four 150) healed at +3, gone +5. W: a reaver alive at a phase change heals her too (UNVERIFIED there).
+ */
+export const CONSUME = { start: 30, end: 90, startHeight: 50, endHeight: 190, slope: 5, death: 2, heal: 3, gone: 5 } as const;
+/**
+ * The reaver appears on a random tile near her: its centre 0.5..9.5 tiles (Chebyshev) from hers in 43 of 43 (R6-R8),
+ * not by the player (0..19 tiles from them). UNVERIFIED: the distribution (uniform within 9 here).
+ */
+export const REAVER_REACH = 9;
+/** Reaver attacks: first +1 after the summon, then every 5 (R6 t328: summon, attacks t329, 334, 339); a dead one goes +3 (R7 t4039, R8 t1271). */
 export const REAVER_FIRST = 1;
+export const REAVER_DESPAWN = 3;
 
 /**
- * Containment (R6-R8 47): seq 9186, at +5 stalagmites 42943 round her and a hit on players within one tile of her
- * footprint (the 5x5), protection prayers off (W); the stalagmites go at +15 (R6). UNVERIFIED: the hit tick.
+ * Containment (R6-R8 47): seq 9186, at +5 stalagmites 42943 round her and "Nex's icicles spike you to the spot!" with
+ * protection prayers off for a player within one tile of her footprint (the 5x5), the hit at +6 (6 of 6, 33-49); the
+ * stalagmites go at +15 and the caught player's first step is +15..+17 (6 of 6), so they are held through +14.
  */
-export const CONTAIN = { form: 5, clear: 15 } as const;
+export const CONTAIN = { form: 5, hit: 6, clear: 15 } as const;
 
 /**
- * Ice Prison (R6-R8 46): cast 9188 with projectile 2006 at the player, at +2 stalagmites 42944 on the 8 tiles round the
- * player, the player frozen and protection prayers off, at +10 they shatter and +11 the hit (R6 62, 17).
+ * Ice Prison (R6-R8 46): cast 9188 with projectile 2006 at the player; when it lands (hitTicks of its end, +2..+5)
+ * stalagmites 42944 on the 8 tiles round the player, the player frozen and protection prayers off, 8 ticks later they
+ * shatter and 9 ticks later the hit (R6-R8 38 traps: trap +2 -> shatter +10, hit +11; trap +5 -> +13, +14).
  */
-export const PRISON = { form: 2, shatter: 10, hit: 11 } as const;
+export const PRISON = { shatter: 8, hit: 9 } as const;
 
 /** Freezes (W): Nex's ice barrage 15 ticks without Protect from Magic, Glacies 6 ticks even through it. */
 export const FREEZE = { nex: 15, glacies: 6 } as const;
@@ -266,17 +305,29 @@ export const FREEZE = { nex: 15, glacies: 6 } as const;
 export const CURSE_ATTACKS = 4;
 export type Curse = 'soulSplit' | 'deflect' | 'none';
 export const CURSE_ORDER: readonly Curse[] = ['soulSplit', 'deflect', 'none'];
-/** Soul split heals her 7-8 per damaging hit (R6 5 hits of 12-57). UNVERIFIED: the rule behind it. */
-export const SOUL_SPLIT_HEAL = [7, 8] as const;
+/**
+ * Soul split: projectile 2009 from the player (cycles 0 -> 60, heights 120 -> 190) and a heal the tick after each of her
+ * hits that lands, the size of the damage (R6-R8 131 projectiles; pairs 6 -> 7, 7 -> 8, 11 -> 12, 13 -> 15: the boosted
+ * recorder's splats read 1-2 under the heal, so the rule is UNVERIFIED to the point).
+ */
+export const SOUL_SPLIT_DELAY = 1;
 /** Deflect melee (W): melee does her no damage and a tenth comes back at the player. UNVERIFIED: the fraction. */
 export const DEFLECT_BACK = 0.1;
 
 /**
  * Wrath (R6-R8 36): at 0 hp she says "Taste my wrath!" and turns 11282; +1 death seq 9184, +4 the cloud 2013 on her
- * centre with small clouds 2014 round it and sounds 5236 / 5241, +7 she is gone and the hit lands on a player within 2
- * tiles of her centre (R6-R8 10 hits 27-43 at distance 2; none at 3 or more).
+ * centre and sounds 5236 / 5241, +7 she is gone and the hit lands on a player within 3 tiles of her centre (R6-R8 25
+ * of 25 hits at distance 2 and 3, 26-43; none of 11 at 4 or more).
  */
-export const WRATH = { seq: 1, cloud: 4, hit: 7, reach: 2 } as const;
+export const WRATH = { seq: 1, cloud: 4, hit: 7, reach: 3 } as const;
+/**
+ * The wrath's small clouds [dx, dy, delay] from her centre (R6-R8 36 deaths): bolt 2012 (cycles 0 -> delay, slope 32,
+ * heights 0) and cloud 2014 at that delay on the 8 tiles 3 out, SW first, 4 cycles apart; clouds alone (delay 36) on the
+ * 4 diagonals 2 out. A tile off the floor gets neither.
+ */
+export const WRATH_BOLTS = [[-3, -3, 4], [0, -3, 8], [3, -3, 12], [-3, 0, 16], [3, 0, 20], [-3, 3, 24], [0, 3, 28], [3, 3, 32]] as const;
+export const WRATH_CLOUDS = [[-2, -2, 36], [2, -2, 36], [-2, 2, 36], [2, 2, 36]] as const;
+export const WRATH_SLOPE = 32;
 
 // ---- spawns ----
 

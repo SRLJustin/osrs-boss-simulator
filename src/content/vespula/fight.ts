@@ -246,11 +246,11 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
   };
 
   const enragedTurn = (c: EncounterContext, n: NpcState): void => {
+    // Enraged she flies back to her spawn tile and holds it, wherever the player is.
     const p = c.world.player;
-    const x = step(n.tile.x, clamp(p.tile.x - 2, FLY_BOX.minX, FLY_BOX.maxX), ENRAGE.speed);
-    if (x !== n.tile.x) c.moveNpc(n, { ...n.tile, x, y: FLY_BOX.y }, Math.abs(x - n.tile.x) > 1 ? 'run' : 'walk');
+    const sw = { ...n.tile, x: step(n.tile.x, VESPULA_START.x, ENRAGE.speed), y: step(n.tile.y, VESPULA_START.y, ENRAGE.speed) };
+    if (sw.x !== n.tile.x || sw.y !== n.tile.y) c.moveNpc(n, sw, 'walk');
     if (p.dead) return;
-    const sw = { ...n.tile, x, y: FLY_BOX.y };
     if (inside(p.tile, sw, 5)) {
       c.queueHit({
         source: refOf(n), target: PLAYER, style: 'typeless', minHit: STOMP.min, maxHit: STOMP.max, prayerTick: c.now, applyTick: c.now,

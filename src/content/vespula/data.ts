@@ -131,8 +131,11 @@ export const ENRAGE = {
   lasts: 20,
   /** Back in the air, she enrages again the next tick if the portal was attacked this recently (6/6 flips re-enraged 1 tick later; window UNVERIFIED). */
   recentAttack: 6,
-  /** Tiles her south-west tile moves a tick toward the player (UNVERIFIED: CM2 1 a tick, Solo 2-3). */
-  speed: 2,
+  /**
+   * Enraged she flies back to her spawn tile this many tiles a tick and holds it (CM2 t2656-2658 3336 -> 3339, then
+   * there to t2739; 820 back to her spawn t4529, there to t4632): she does not chase the player.
+   */
+  speed: 1,
 } as const;
 /** Sting on a player in melee reach: every 3 ticks (820: 38 of 39 seq gaps), splat the next tick (5/5), 5-20 typeless (wiki). */
 export const STING = { every: 3, delay: 1, min: 5, max: 20 } as const;

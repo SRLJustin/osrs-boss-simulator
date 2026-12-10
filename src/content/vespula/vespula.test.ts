@@ -9,7 +9,7 @@ import { createCollisionMap } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import {
   DRAIN, END, END_MESSAGE, ENRAGE, FLOOR, GRUB_STING, HATCH, HEAL_SHARE, INFECT, LAND, LOC, NPC, PLANE, PLAYER_START, POISON, PORTAL_COMBAT,
-  PORTAL_LOC, PORTAL_TILE, SEQ, SICKLY_AFTER, SOLDIER, SPOT, STING, STOMP, VESPULA_COMBAT,
+  PORTAL_LOC, PORTAL_TILE, SEQ, SICKLY_AFTER, SOLDIER, SPOT, STING, STOMP, VESPULA_COMBAT, VESPULA_START,
 } from './data';
 import type { VespulaState } from './fight';
 import { vespulaEncounter } from '.';
@@ -148,9 +148,23 @@ describe('enrage', () => {
     expect(ticksOf(f, 'enraged')[1]).toBe(first + 2 + ENRAGE.lasts);
   });
 
+  it('flies back to her spawn tile one tile a tick once enraged and holds it, whatever the player does', () => {
+    const f = start({ ...OFF, invincible: true });
+    f.ctx.moveNpc(f.s.boss, { x: 3336, y: 5288, plane: PLANE }, 'teleport');
+    f.ctx.placePlayer({ x: 3350, y: 5290, plane: PLANE });
+    f.practice('enrage');
+    const xs: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      f.run(1);
+      xs.push(f.s.boss.tile.x);
+    }
+    expect(xs).toEqual([3337, 3338, 3339, 3339, 3339, 3339]);
+    expect(f.s.boss.tile.y).toBe(VESPULA_START.y);
+  });
+
   it('stomps a player under her STOMP.min-max every tick', () => {
     const f = start({ ...OFF, invincible: true });
-    f.ctx.placePlayer({ x: 3346, y: 5290, plane: PLANE });
+    f.ctx.placePlayer({ x: 3341, y: 5290, plane: PLANE });
     f.practice('enrage');
     f.run(12);
     const st = f.hits('Vespula stomp');
@@ -238,7 +252,7 @@ describe('portal', () => {
   it('kills the player with Invincible off', () => {
     const weak: Loadout = { ...vespulaEncounter.info.presets[0]!, inventory: Array(28).fill(null), stats: { ...vespulaEncounter.info.presets[0]!.stats, hitpoints: 30 } };
     const f = start({ grubStings: false, portalDrain: false }, 2, weak);
-    f.ctx.placePlayer({ x: 3346, y: 5290, plane: PLANE });
+    f.ctx.placePlayer({ x: 3341, y: 5290, plane: PLANE });
     f.practice('enrage');
     f.until(() => f.reports[f.reports.length - 1]?.status === 'lost', 300);
     expect(f.engine.world.player.dead).toBe(true);

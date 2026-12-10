@@ -77,8 +77,9 @@ All of Vespula's and the soldiers' seqs share framemap 1670 (cache), so the form
   The enraged form lasts 20 ticks and flips back to flying (Solo 1036 -> 1056, 1057 -> 1077; CM2 2655 -> 2675,
   2676 -> 2696, 2697 -> 2717; CM3 1742 -> 1762, 1763 -> 1783: 7/7); with the portal still under attack she enrages
   again the next tick (7/7). The sim re-enrages when the portal was attacked in the last 6 ticks (window UNVERIFIED).
-- Enraged: she keeps her row (y 5288, so her 5x5 covers the whole corridor height) and flies along it toward the
-  player (CM2 1 tile a tick; the sim moves up to 2, UNVERIFIED). A player under her is stomped 2-8 typeless every tick
+- Enraged: she flies back to her spawn tile (3339,5288) one tile a tick and holds it, wherever the players are (CM2
+  t2656-2658 from the stung grub 3336 -> 3339, then there to t2739; 820 back to her spawn t4529 and there to t4632);
+  her 5x5 there covers the corridor in front of the portal. A player under her is stomped 2-8 typeless every tick
   (wiki; Solo: all 30 hits on the player while she was enraged read 2..8, in runs of consecutive ticks); a player in
   melee reach beside her is stung every 3 ticks (820: 38 of 39 sting seqs 3 apart), the splat the next tick (5/5), 5-20 typeless
   (wiki), sound 819 at the target.
@@ -94,7 +95,7 @@ All of Vespula's and the soldiers' seqs share framemap 1670 (cache), so the form
 - All healthy grubs turn sickly 10 ticks after the start (Solo t1040, 820 t4531, CM2 t2659: 3/3); sickly and infected
   grubs have the Feed op (cache).
 - A stung grub shows 17/30 of its bar the tick after the sting (CM2, CM3, 820: 3/3): the sim leaves it 70 of 125 hp.
-  It then loses 1 hp a tick (820: 17/30 to 0 in 69 ticks; the CM trios drained slower, about 12 ticks per 1/30).
+  It then loses 1 hp a tick (820: 17/30 to 0 in 69 ticks; the CM trios drained 1 hp per 3 ticks: every bar step there is 12 or 15 ticks).
 - Feeding a blossom heals 30 (strategy page); a fed grub back at 125 turns sickly again (UNVERIFIED). Picking blossoms
   from the roots is not modelled: the setup's "Medivaemia blossoms" choice is what you carry in, and Feed works from
   a tile next to the grub.
@@ -129,7 +130,7 @@ All of Vespula's and the soldiers' seqs share framemap 1670 (cache), so the form
 ## 8. UNVERIFIED (open)
 
 Her ranged attack (projectile flight, hit delay, prayer read tick); the interval between grub stings; the re-enrage
-window; enraged flying speed; the landing chance, whether she can die while landed and whether she attacks there;
+window; the landing chance, whether she can die while landed and whether she attacks there;
 the soldier's landing threshold, blast damage and reach, and whether a walking soldier still heals; the solo heal
 amount; feeding curing a grub; the portal's "under attack" window; the portal npc tile (+-1).
 

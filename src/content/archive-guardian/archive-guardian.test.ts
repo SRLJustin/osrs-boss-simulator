@@ -3,13 +3,13 @@
 // whole fight run to a kill with the first preset.
 
 import { describe, expect, it } from 'vitest';
-import { Collision, type CombatEvent, type EncounterContext, type InputPacket, type Loadout, type TickReport } from '../../shared';
+import { Collision, npcStats, type CombatEvent, type EncounterContext, type InputPacket, type Loadout, type TickReport } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import {
-  AFTER_RISE, ATTACK_SPEED, BEAM_WALLS, BOSS_START, CHASE_ATTACK_DELAY, CHASE_DISTANCE, FALL_TICKS, FIRST_ATTACK, GROUNDED_STEP, GROUNDED_TICKS,
-  HEALTH, L, MUSHROOM_FIRST, MUSHROOM_INTERVAL, MUSHROOM_TRIGGER, NPC, PLAYER_START, ROCK_IMPACT, SHIELD, VINE_LAST_BEFORE_RISE, WAKE_TICK,
-  WAKE_TICKS, BATTERIES, bossCombat, isEnrageHp,
+  AFTER_RISE, ATTACK_SPEED, BEAM_WALLS, BOSS_START, CHASE_ATTACK_DELAY, CHASE_DISTANCE, DROWSY_TICKS, FALL_TICKS, FIRST_ATTACK, GROUNDED_STEP, GROUNDED_TICKS,
+  HEALTH, L, MESSAGES, MUSHROOM_DAMAGE, MUSHROOM_FIRST, MUSHROOM_INTERVAL, MUSHROOM_TRIGGER, NPC, PLAYER_START, ROCK_IMPACT, SHIELD, VINE_LAST_BEFORE_RISE, WAKE_TICK,
+  WAKE_TICKS, BATTERIES, batterySpawn, bossCombat, isEnrageHp,
 } from './data';
 import type { ArchiveGuardianInstance } from './fight';
 import { createFight } from './fight';
@@ -43,6 +43,11 @@ const ticksOf = (inst: ArchiveGuardianInstance, what: string): number[] => inst.
 /** A bot that only clicks the boss (no food, no prayer switching) needs this long on the weaker preset. */
 const MAX_TICKS = 12000;
 const attack = (index: number): InputPacket => ({ kind: 'opnpc', index, op: 2, t: 0, frameId: 0 });
+/** Preset 0 without its serpentine helm (the helm keeps poison off). */
+const NO_HELM: Partial<Loadout> = (() => {
+  const { head: _head, ...equipment } = archiveGuardianEncounter.info.presets[0]!.equipment;
+  return { equipment };
+})();
 
 describe('archive guardian', () => {
   it('stands dormant with four batteries, wakes, and flies WAKE_TICKS later', () => {
@@ -83,27 +88,110 @@ describe('archive guardian', () => {
     }
   });
 
-  it('a ripe mushroom bursts MUSHROOM_TRIGGER ticks after it grew: 10 beside it, 2-4 two tiles off, nothing farther', () => {
+  /** A mushroom grown now beside L(31, 23); the player stands there until it bursts, then at `dist` from it. */
+  function burstAt(dist: number, loadout: Partial<Loadout> = NO_HELM, before?: (c: EncounterContext) => void) {
+    const s = start({ invincible: true }, 0, 7, loadout);
+    const { e, inst, ctx } = s;
+    run(e, 10);
+    before?.(ctx());
+    const m = { tile: L(31, 22), born: e.world.tick, burst: -1 };
+    inst().state.mushrooms.push(m);
+    // Beside it from the start: it waits for the trigger tick.
+    ctx().placePlayer(L(31, 23));
+    const rs: TickReport[] = [];
+    for (let i = 0; i < MUSHROOM_TRIGGER; i++) rs.push(e.runTick([]));
+    expect(m.burst).toBe(m.born + MUSHROOM_TRIGGER);
+    ctx().placePlayer(L(31, 22 + dist));
+    rs.push(e.runTick([]));
+    const splatTick = e.world.tick;
+    rs.push(...run(e, 2));
+    return { ...s, m, rs, splatTick, hits: hitsOnPlayer(rs).filter((h) => h.label === 'Archive Guardian mushroom') };
+  }
+
+  it('a ripe mushroom bursts MUSHROOM_TRIGGER ticks after it grew: 10 and poison beside it, 2-4 two tiles off, nothing farther', () => {
     for (const [dist, lo, hi] of [[1, 10, 10], [2, 2, 4], [3, 0, 0]] as const) {
-      const { e, inst, ctx } = start();
-      run(e, 10);
-      const m = { tile: L(31, 22), born: e.world.tick, burst: -1 };
-      inst().state.mushrooms.push(m);
-      // Beside it from the start: it waits for the trigger tick.
-      ctx().placePlayer(L(31, 23));
-      const rs: TickReport[] = [];
-      for (let i = 0; i < MUSHROOM_TRIGGER; i++) rs.push(e.runTick([]));
-      expect(m.burst).toBe(m.born + MUSHROOM_TRIGGER);
-      ctx().placePlayer(L(31, 22 + dist));
-      rs.push(...run(e, 3));
-      const hits = hitsOnPlayer(rs).filter((h) => h.label === 'Archive Guardian mushroom');
+      const { e, hits } = burstAt(dist);
       if (hi === 0) expect(hits).toHaveLength(0);
       else {
         expect(hits).toHaveLength(1);
         expect(hits[0]!.damage).toBeGreaterThanOrEqual(lo);
         expect(hits[0]!.damage).toBeLessThanOrEqual(hi);
       }
+      // Only the burst beside him poisons (severity 50 = starting at 10).
+      expect(e.world.player.effects?.poison?.severity ?? 0).toBe(dist === 1 ? 5 * MUSHROOM_DAMAGE : 0);
     }
+  });
+
+  it('a burst beside him turns run off and refuses it for DROWSY_TICKS, then turns it back on', () => {
+    const { e, splatTick } = burstAt(1, NO_HELM, (c) => c.setPlayerRun(true));
+    expect(e.world.player.running).toBe(false);
+    expect(e.world.player.effects?.runLockedUntil).toBe(splatTick + DROWSY_TICKS - 1);
+    const r = e.runTick([{ kind: 'run', t: 0, frameId: 0 }]);
+    expect(e.world.player.running).toBe(false);
+    expect(r.refused.length).toBeGreaterThan(0);
+    while (e.world.tick < splatTick + DROWSY_TICKS) e.runTick([]);
+    expect(e.world.player.running).toBe(true);
+  });
+
+  it('with a poison immunity a burst beside him does no damage but still stops his run; a serpentine helm takes the 10 and keeps poison and the lock off', () => {
+    const immune = burstAt(1, NO_HELM, (c) => {
+      c.setPlayerRun(true);
+      (c.world.player as { effects?: object }).effects = { poisonImmuneUntil: 10000 };
+    });
+    expect(immune.hits).toHaveLength(0);
+    expect(immune.e.world.player.effects?.poison).toBeUndefined();
+    expect(immune.e.world.player.running).toBe(false);
+    expect(immune.e.world.player.effects?.runLockedUntil).toBe(immune.splatTick + DROWSY_TICKS - 1);
+    // Preset 0 wears the serpentine helm.
+    expect(archiveGuardianEncounter.info.presets[0]!.equipment.head?.id).toBe(12931);
+    const helm = burstAt(1, {}, (c) => c.setPlayerRun(true));
+    expect(helm.hits.map((h) => h.damage)).toEqual([MUSHROOM_DAMAGE]);
+    expect(helm.e.world.player.effects?.poison).toBeUndefined();
+    expect(helm.e.world.player.running).toBe(false);
+    expect(helm.e.world.player.effects?.runLockedUntil ?? -1).toBeLessThan(helm.splatTick);
+    helm.e.runTick([{ kind: 'run', t: 0, frameId: 0 }]);
+    expect(helm.e.world.player.running).toBe(true);
+  });
+
+  it('slams only a target under it the tick before (1 in 2), never one beside an edge; stepping out dodges it', () => {
+    for (const [dy, slams] of [[0, true], [-1, false]] as const) {
+      let n = 0;
+      let hit = 0;
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const { e, inst, ctx } = start({ invincible: true }, 0, seed);
+        run(e, WAKE_TICK + WAKE_TICKS);
+        const sw = inst().state.boss.tile;
+        const rs: TickReport[] = [];
+        for (let i = 0; i < 40; i++) {
+          // Under its south-west tile (or beside its south edge) at every tick start, so the slam's landing finds him there too.
+          ctx().placePlayer({ ...sw, x: sw.x + 2, y: sw.y + dy });
+          rs.push(e.runTick([]));
+        }
+        n += ticksOf(inst(), 'slam').length;
+        hit += hitsOnPlayer(rs).filter((h) => h.label === 'Archive Guardian slam').length;
+      }
+      if (slams) {
+        expect(n).toBeGreaterThan(5);
+        expect(hit).toBe(n);
+      } else expect(n).toBe(0);
+    }
+    // Under it before the slam, out on the slam tick: no hit.
+    const { e, inst, ctx } = start({ invincible: true }, 0, 2);
+    run(e, WAKE_TICK + WAKE_TICKS);
+    const sw = inst().state.boss.tile;
+    let dodged = 0;
+    for (let i = 0; i < 60; i++) {
+      const under = { ...sw, x: sw.x + 2, y: sw.y + 1 };
+      ctx().placePlayer(under);
+      const r = e.runTick([]);
+      if (ticksOf(inst(), 'slam').at(-1) === r.tick) {
+        ctx().placePlayer({ ...sw, x: sw.x + 2, y: sw.y - 1 });
+        const next = e.runTick([]);
+        expect(hitsOnPlayer([next]).filter((h) => h.label === 'Archive Guardian slam')).toHaveLength(0);
+        dodged++;
+      }
+    }
+    expect(dodged).toBeGreaterThan(0);
   });
 
   it('charges a target more than 6 tiles off between slots, landing 3 tiles off its west edge; the next attack 3 ticks on', () => {
@@ -163,10 +251,26 @@ describe('archive guardian', () => {
     expect(inst().state.nextAt).toBe(ticksOf(inst(), 'rise')[0]! + AFTER_RISE);
   });
 
-  it('melee cannot hurt it while it flies unless the weapon is a halberd', () => {
-    for (const [weapon, hurt] of [[4151, false], [3204, true]] as const) {
+  it('melee on it while it flies is refused with the game line unless the weapon is a halberd', () => {
+    // The unit item table has no halberd row: ask the controller with a halberd's category.
+    const { e: e0, inst: i0, ctx: c0 } = start();
+    run(e0, 8);
+    const b0 = i0().state.boss;
+    const ask = (category: string, style: 'melee' | 'ranged') => i0().controller(b0)?.refuseAttack?.(b0, { style, category, special: false }, c0());
+    expect(ask('polearm', 'melee')).toBeNull();
+    expect(ask('whip', 'melee')).toBe(MESSAGES.melee);
+    expect(ask('crossbow', 'ranged')).toBeNull();
+    for (const [weapon, hurt] of [[4151, false]] as const) {
       let inst!: ArchiveGuardianInstance;
-      const enc = { ...archiveGuardianEncounter, create: (c: EncounterContext) => (inst = createFight(c)) };
+      const refused: string[] = [];
+      const enc = {
+        ...archiveGuardianEncounter,
+        create: (c: EncounterContext) => {
+          const say = c.message.bind(c);
+          (c as { message: EncounterContext['message'] }).message = (text, ...rest) => (refused.push(text), say(text, ...rest));
+          return (inst = createFight(c));
+        },
+      };
       const base = archiveGuardianEncounter.info.presets[0]!;
       const e = createEngine();
       e.start({
@@ -180,9 +284,13 @@ describe('archive guardian', () => {
       let swings = 0;
       for (let i = 0; i < 120 && inst.state.phase === 'flying'; i++) {
         const r = e.runTick(e.world.player.interaction ? [] : [attack(boss.index)]);
-        swings += r.events.filter((ev) => ev.kind === 'attack').length;
+        swings += r.events.filter((ev) => ev.kind === 'attack' && ev.source.kind === 'player').length;
       }
-      expect(swings).toBeGreaterThan(10);
+      if (hurt) expect(swings).toBeGreaterThan(10);
+      else {
+        expect(swings).toBe(0);
+        expect(refused).toContain(MESSAGES.melee);
+      }
       expect(inst.state.boss.hp < SHIELD || inst.state.phase !== 'flying').toBe(hurt);
     }
   });
@@ -331,10 +439,13 @@ describe('archive guardian', () => {
     expect(status).toBe('lost');
   });
 
-  it('bossCombat is the wiki infobox per form', () => {
+  it('bossCombat is the wiki infobox per form; fire weakness 80% and the Inert Guardian flat armour -4', () => {
     expect(bossCombat(false).defenceBonus.magic).toBe(130);
     expect(bossCombat(true).defenceBonus.magic).toBe(50);
     expect(bossCombat(true).hitpoints).toBe(1100);
+    for (const id of [NPC.flying, NPC.grounded]) expect(npcStats(id)?.weakness).toMatchObject({ element: 'fire', percent: 80 });
+    expect(batterySpawn(L(18, 24), 'active', true).combat.flatArmour).toBe(-4);
+    expect(batterySpawn(L(18, 24), 'wreck', false).combat.flatArmour).toBeUndefined();
   });
 
   it('a preset fight runs to a kill', () => {

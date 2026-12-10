@@ -6,7 +6,7 @@
 // (touched t2531, killed t3895: six groundings, the enraged loop, 7 breaths), [TEAM] the other raid recordings named
 // in the doc, UNVERIFIED = a value no source above gives.
 
-import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
+import { npcStats, type NpcCombat, type NpcSpawn, type Tile } from '../../shared';
 
 /** The room is an instance of map square 64,87 copied unrotated: a local tile + (4096, 5568) is the world tile [REC: boss at 4125,5597 = local 29,29]. */
 export const REGION = (64 << 8) | 87;
@@ -111,16 +111,17 @@ export const MUSHROOM_AFTER_RISE = 15;
 export const MUSHROOM_INTERVAL = 25;
 export const MUSHROOM_ONE_IN = 2;
 export const MUSHROOM_MIN_SHIELD = 0.15;
-/** A rock lands 4 ticks after the throw [SOLO 2540 -> 2544]; the slam 1 tick after (UNVERIFIED). */
+/** A rock lands 4 ticks after the throw [SOLO 2540 -> 2544]; the slam lands 1 tick after it. */
 export const ROCK_IMPACT = 4;
 export const SLAM_IMPACT = 1;
 /**
- * The slam goads on the target's tile the tick before: under it 1 in 2, beside an edge (not a corner) 1 in 4, never
- * farther [UNVERIFIED; no slam in the solo kill].
- * It lands only on a player still under it; stepping out on the slam tick dodges it (UNVERIFIED).
+ * The slam comes only for a target under it the tick before, 1 in 2 [TEAM, every Guardian recording: the recorder
+ * under it before 9 attack slots got 5 slams and 4 volleys; beside an edge 0 slams in 25, at a corner 0 in 6; the
+ * other raiders' faced tiles agree, 9 slams all from under it, 0 in 29 beside]. It lands a tick later on a player
+ * still under it: 5 of 5 slams on a recorder who stepped out on the slam tick drew no splat
+ * (replays/bosses/tfa/OSRS-TFA-Played-Guardian-Bork-Moia-Xarth-Ocellus-4raids.bin t3202, t3207, t3232, t5789).
  */
 export const SLAM_ONE_IN_UNDER = 2;
-export const SLAM_ONE_IN_BESIDE = 4;
 /**
  * Charge: a target more than 6 tiles off its edge [SOLO: 20 of 20 charges at 7-10] is charged between attack slots,
  * at least 2 ticks after an attack, 4 after a rise, 1 after it first flies; the next attack comes 3 ticks after it
@@ -129,6 +130,8 @@ export const SLAM_ONE_IN_BESIDE = 4;
 export const CHASE_DISTANCE = 7;
 export const CHASE_ATTACK_DELAY = 3;
 export const CHARGE_AFTER_ATTACK = 2;
+/** After a mushroom wave the charge waits 3 ticks [TEAM + SOLO, every Guardian recording: 43 charges 3 after a wave, none at 2; 54 at 2 after rocks]. */
+export const CHARGE_AFTER_MUSHROOMS = 3;
 export const CHARGE_AFTER_RISE = 4;
 export const CHARGE_AFTER_START = 1;
 /**
@@ -188,50 +191,60 @@ export const BASE_MAGIC = 250; // [CACHE][W]
 export const DEFENCE_LOST = 130;
 export const MAGIC_GAINED = 125;
 /**
- * Rocks: [W] infobox max hit 25, strategy page "up to 50+"; 50 UNVERIFIED. Protect from
- * Missiles leaves 0-10 [SOLO: every prayed hit 0-10], read on the throw tick [TEAM: prayed the tick after a throw,
- * replays/bosses/tfa/OSRS-TFA-Played-Guardian-Bork-Dreadnoth-Xarth-OcellusP1-01.bin t345 -> 24 at t349].
+ * Rocks: up to 50 [W strategy page "up to 50+"; TEAM: 12 hits on a recorder without Protect from Missiles at the throw,
+ * 2-48, e.g. replays/bosses/tfa/OSRS-TFA-Played-Guardian-Bork-Dreadnoth-Xarth-Ocellus-4raids-02.bin t10854 -> 48].
+ * Protect from Missiles leaves 0-10 [TEAM: 437 of 438 prayed hits on recorders 0-10], read on the throw tick [TEAM: prayed
+ * the tick after a throw, replays/bosses/tfa/OSRS-TFA-Played-Guardian-Bork-Dreadnoth-Xarth-OcellusP1-01.bin t345 -> 24 at t349].
  */
 export const ROCK_MAX = 50;
 export const ROCK_PRAYED_MAX = 10;
-/** Slam: UNVERIFIED 50, 27 through Protect from Melee (scaled as the vines are; no slam has hit a recorder). */
+/** Slam: UNVERIFIED 50 [W "heavy damage"], 27 through Protect from Melee (scaled as the vines are; no slam has hit a recorder). */
 export const SLAM_MAX = 50;
 export const SLAM_PRAYED_MAX = 27;
 /**
- * Landing: up to 30 [W] to a player under it or beside it [SOLO t3528 -> 27; TEAM: 24-28 on 7 landings with the
- * recorder within a tile, none farther out]; 24 is the lowest recorded, the low end UNVERIFIED.
+ * Landing: up to 30 [W] to a player under it or beside it [SOLO t3528 -> 27; TEAM: 24-28 on all 9 landings with the
+ * recorder within a tile, none 2 or more tiles out (59 landings)].
  */
 export const LAND_HIT: readonly [number, number] = [24, 30];
-/** Vines: 17-19 [W "up to 20"; 17-19 UNVERIFIED], 10-11 with Protect from Melee read on the swipe [SOLO 3364 / 3367 / 3370: 10]. */
+/**
+ * Vines: 17-19 [W "up to 20"; TEAM: 103 of 108 unprayed swipes on recorders 17-19], 10-11 with Protect from Melee read
+ * on the swipe [SOLO 3364 / 3367 / 3370: 10; TEAM: 122 of 125 prayed swipes 10-11].
+ */
 export const VINE_HIT: readonly [number, number] = [17, 19];
 export const VINE_PRAYED_HIT: readonly [number, number] = [10, 11];
 /**
- * Mushroom: 10 to a player beside it as it bursts [W][SOLO 2649, 2685]; 3 or 4 (2 one time in 20) to one 2 tiles off
- * [SOLO 2596: 4, 2654: 4, 2893: 3; the 2 one time in 20 UNVERIFIED]; nothing farther. Poison and the run lock are not
- * modelled (no engine support).
+ * Mushroom, a tick after the burst by the tile he ended the burst tick on: beside it a 10 poison splat and poison
+ * starting at 10 (severity 50), run off and refused for 12 ticks, then back on [W; SOLO 2649: poison 0 -> 50, a 10
+ * poison splat, run off, "You're too drowsy to run!" at 2655, run on at 2661; 2685 -> 2697]. A poison immunity takes no
+ * splat and no poison but run still goes off [W Strategies; TEAM]; a serpentine helm takes the splat, no poison, and
+ * run can be turned back on at once [W Strategies]. 2 tiles off: a 3 or 4 poison splat (2 one time in 20), nothing
+ * else [SOLO 2596: 4, 2654: 4, 2893: 3]; nothing farther.
  */
 export const MUSHROOM_DAMAGE = 10;
 export const MUSHROOM_SPLASH_RANGE = 2;
 export const mushroomSplash = (roll: number): number => (roll === 0 ? 2 : 3 + (roll & 1));
 export const MUSHROOM_SPLASH_ROLL = 20;
+export const DROWSY_TICKS = 12;
 /**
- * Beam: 60-71 (UNVERIFIED unprayed; the prayed SOLO hits fit two thirds of it), two thirds through Protect from Magic on its tick
- * [SOLO: 7 prayed breaths 40-46]; a wall takes a third off [W, UNVERIFIED].
+ * Beam: 60-71, two thirds through Protect from Magic on its tick [SOLO: 7 prayed breaths 40-46 = two thirds of
+ * 60-70; W: prayer and a wall each take a third, multiplied]. Team breaths are split along the line, no solo range.
  */
 export const BEAM_DAMAGE: readonly [number, number] = [60, 71];
 export const BEAM_THIRD = 2 / 3;
 /** Inert Guardian: 150 hitpoints solo [SOLO: splats 2583-2729 sum to 150, a breath splat of 150 at 3804], flat armour -4 [W]. */
 export const BATTERY_HP = 150;
-export const BATTERY_FLAT_ARMOUR = 4;
 /** Blast: 40% of its maximum shield while flying, 15% of its maximum hitpoints while grounded [W]. */
 export const BLAST_SHIELD = 0.4;
 export const BLAST_HEALTH = 0.15;
-/** Halberds reach it in the air [W]: dragon, crystal, noxious (ids UNVERIFIED as a complete list). */
-export const HALBERDS: ReadonlySet<number> = new Set([3204, 23987, 29796]);
+/** Halberds reach it in the air [W]: the weapon category the game's halberds share. */
+export const REACHES_FLYING = 'polearm';
 
 export const MESSAGES = {
-  melee: "It's flying too high to hit using melee.", // [SOLO t2840]
-  beam: 'The Archive Guardian focuses intently on you!', // [W]
+  melee: "It's flying too high to hit using melee.", // [SOLO t2840; TEAM: 94 times]
+  beam: 'The Archive Guardian focuses intently on you!', // [W][TEAM: 61 times]
+  poisoned: 'You have been poisoned!', // [TEAM: 50 times]
+  /** The north-west Inert Guardian behind its short vines: the game's line for a target melee cannot reach. UNVERIFIED for it. */
+  reach: "I can't reach that!",
 } as const;
 
 /** Tiles of the room's east and west walls that stop the beam: pillars (2x2), wall pieces beside them and low walls. UNVERIFIED (the pillar columns 21-22 / 40-41 match the cache's blocked tiles). */
@@ -268,10 +281,11 @@ export function bossCombat(grounded: boolean, magic: number = BASE_MAGIC): NpcCo
 }
 
 const NO_BONUS = { stab: 0, slash: 20, crush: -20, magic: -20, ranged: 20 }; // [W] Inert Guardian infobox
-const BATTERY_COMBAT: NpcCombat = {
-  hitpoints: BATTERY_HP, attack: 1, strength: 1, defence: 50, ranged: 1, magic: 50, defenceBonus: NO_BONUS, attackBonus: 0, attackSpeed: 4,
+const MINOR_COMBAT: NpcCombat = {
+  hitpoints: 1, attack: 1, strength: 1, defence: 50, ranged: 1, magic: 50, defenceBonus: NO_BONUS, attackBonus: 0, attackSpeed: 4,
 };
-const MINOR_COMBAT: NpcCombat = { ...BATTERY_COMBAT, hitpoints: 1 };
+/** Flat armour -4 [W]: each successful melee or ranged hit does 4 more. */
+const BATTERY_COMBAT: NpcCombat = { ...MINOR_COMBAT, hitpoints: BATTERY_HP, flatArmour: npcStats(NPC.battery)?.flatArmour ?? -4 };
 
 const base = { size: BOSS_SIZE, walkSeq: -1, orientation: 0, combatLevel: 984 } as const;
 

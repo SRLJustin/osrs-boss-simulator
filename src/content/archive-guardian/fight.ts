@@ -6,13 +6,13 @@
 
 import { COMBAT_SPELLS, Collision, type ActorRef, type EncounterContext, type EncounterInstance, type HitSpec, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  AFTER_RISE, ATTACK_SPEED, BATTERIES, BATTERY_DEATH_SEQ, BATTERY_FLAT_ARMOUR, BATTERY_SIZE, BASE_DEFENCE, BASE_MAGIC, BEAM_DAMAGE, BEAM_IMPACT,
-  BEAM_THIRD, BEAM_WALLS, BLAST_HEALTH, BLAST_SHIELD, BLAST_TICKS, BOSS_SIZE, CHARGE_AFTER_ATTACK, CHARGE_AFTER_RISE, CHARGE_AFTER_START,
-  CHARGE_BEFORE_FOCUS, CHARGE_BOUNDS, CHARGE_SIDES, CHASE_ATTACK_DELAY, CHASE_DISTANCE, DEATH_TICKS, DEFENCE_FLOOR, DEFENCE_LOST,
-  ENRAGED_TO_BEAM, ENRAGED_TO_MUSHROOMS, ENRAGE_PERCENT, FALL_TICKS, FIRST_ATTACK, GROUNDED_STEP, GROUNDED_TICKS, HALBERDS, HEALTH, LANDING_ANIM_DELAY, LAND_HIT,
+  AFTER_RISE, ATTACK_SPEED, BATTERIES, BATTERY_DEATH_SEQ, BATTERY_SIZE, BASE_DEFENCE, BASE_MAGIC, BEAM_DAMAGE, BEAM_IMPACT,
+  BEAM_THIRD, BEAM_WALLS, BLAST_HEALTH, BLAST_SHIELD, BLAST_TICKS, BOSS_SIZE, CHARGE_AFTER_ATTACK, CHARGE_AFTER_MUSHROOMS, CHARGE_AFTER_RISE, CHARGE_AFTER_START,
+  CHARGE_BEFORE_FOCUS, CHARGE_BOUNDS, CHARGE_SIDES, CHASE_ATTACK_DELAY, CHASE_DISTANCE, DEATH_TICKS, DEFENCE_FLOOR, DEFENCE_LOST, DROWSY_TICKS,
+  ENRAGED_TO_BEAM, ENRAGED_TO_MUSHROOMS, ENRAGE_PERCENT, FALL_TICKS, FIRST_ATTACK, GROUNDED_STEP, GROUNDED_TICKS, HEALTH, LANDING_ANIM_DELAY, LAND_HIT,
   MAGIC_GAINED, MESSAGES, MUSHROOM_AFTER_RISE, MUSHROOM_DAMAGE, MUSHROOM_FIRST, MUSHROOM_GONE, MUSHROOM_HIT, MUSHROOM_INTERVAL, MUSHROOM_LOC,
   MUSHROOM_MIN_SHIELD, MUSHROOM_ONE_IN, MUSHROOM_RIPE, MUSHROOM_SEQ, MUSHROOM_SHAPE, MUSHROOM_SPLASH_RANGE, MUSHROOM_SPLASH_ROLL, MUSHROOM_TRIGGER,
-  PLAYER_START, ROCK_FLIGHT, ROCK_IMPACT, ROCK_MAX, ROCK_PRAYED_MAX, SEQ, SHIELD, SLAM_IMPACT, SLAM_MAX, SLAM_ONE_IN_BESIDE, SLAM_ONE_IN_UNDER,
+  PLAYER_START, REACHES_FLYING, ROCK_FLIGHT, ROCK_IMPACT, ROCK_MAX, ROCK_PRAYED_MAX, SEQ, SHIELD, SLAM_IMPACT, SLAM_MAX, SLAM_ONE_IN_UNDER,
   SLAM_PRAYED_MAX, SOUND, SPOT, VINE_DESPAWN, VINE_EVERY, VINE_FIRST, VINE_GONE, VINE_HIT, VINE_LAST_BEFORE_RISE, VINE_PRAYED_HIT, VINE_SWIPES,
   WAKE_TICK, WAKE_TICKS, WRECK_TICKS, batterySpawn, bossSpawn, chargeCycles, dormantSpawn, isEnrageHp, localKey, mushroomSplash, vineSpawn,
   type BatteryId,
@@ -46,6 +46,8 @@ export interface ArchiveGuardianState {
   /** Log of what it did, for the tests: tick and name. */
   log: { tick: number; what: string }[];
   deathTick: number;
+  /** Replay tests: the mushroom wave roll of an eligible slot at this tick (undefined = roll). */
+  waveAt?: (tick: number) => boolean | undefined;
 }
 
 export type ArchiveGuardianInstance = EncounterInstance & { readonly state: ArchiveGuardianState };
@@ -137,8 +139,9 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
     if (s.enraged) return enragedTurn(c);
     s.nextAt = c.now + ATTACK_SPEED;
     chargeFrom = c.now + CHARGE_AFTER_ATTACK;
-    if (c.now >= mushroomFrom && s.boss.hp >= SHIELD * MUSHROOM_MIN_SHIELD && rng(c).int(MUSHROOM_ONE_IN - 1) === 0) {
+    if (c.now >= mushroomFrom && s.boss.hp >= SHIELD * MUSHROOM_MIN_SHIELD && (s.waveAt?.(c.now) ?? rng(c).int(MUSHROOM_ONE_IN - 1) === 0)) {
       mushroomFrom = c.now + MUSHROOM_INTERVAL;
+      chargeFrom = c.now + CHARGE_AFTER_MUSHROOMS;
       sowMushrooms(c);
       return;
     }
@@ -148,13 +151,8 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
     else throwRocks(c);
   };
 
-  /** 1 in N for the slam: under it, or beside an edge (not a corner); 0 = rocks only. */
-  const slamOneIn = (sw: Tile, p: Tile): number => {
-    const d = edgeDistance(sw, BOSS_SIZE, p);
-    if (d === 0) return SLAM_ONE_IN_UNDER;
-    const besideEdge = (p.x >= sw.x && p.x < sw.x + BOSS_SIZE) || (p.y >= sw.y && p.y < sw.y + BOSS_SIZE);
-    return d === 1 && besideEdge ? SLAM_ONE_IN_BESIDE : 0;
-  };
+  /** 1 in N for the slam: only under it; 0 = rocks only. */
+  const slamOneIn = (sw: Tile, p: Tile): number => (within(sw, BOSS_SIZE, p) ? SLAM_ONE_IN_UNDER : 0);
 
   const enragedTurn = (c: EncounterContext): void => {
     if (enragedNext === 'mushrooms') {
@@ -264,6 +262,37 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
     }
   };
 
+  const poisonSplat = (c: EncounterContext, dmg: number): void =>
+    queue(c, {
+      style: 'typeless', minHit: dmg, maxHit: dmg, prayerTick: c.now, applyTick: c.now, accuracy: 'always', blockedByPrayer: false, capped: true,
+      splat: 'poison', label: 'Archive Guardian mushroom',
+    });
+
+  /**
+   * Beside a burst: a poison immunity takes the hit for him (no splat); otherwise a 10 poison splat and poison
+   * (the engine keeps it off under a serpentine helm). Run goes off either way and stays locked for 12 ticks
+   * unless the helm kept the poison off; then it comes back on if it was on.
+   */
+  const poisonBurst = (c: EncounterContext): void => {
+    const p = c.world.player;
+    const immune = c.now <= (p.effects?.poisonImmuneUntil ?? -1);
+    let locked = immune;
+    if (!immune) {
+      poisonSplat(c, MUSHROOM_DAMAGE);
+      const before = p.effects?.poison?.severity ?? 0;
+      c.poisonPlayer(MUSHROOM_DAMAGE);
+      const after = c.world.player.effects;
+      locked = after?.poison !== undefined || after?.venom !== undefined;
+      if ((after?.poison?.severity ?? 0) > before) c.message(MESSAGES.poisoned);
+    }
+    const wasRunning = p.running;
+    if (!locked) return c.setPlayerRun(false);
+    c.setPlayerRun(false, c.now + DROWSY_TICKS - 1);
+    at(c.now + DROWSY_TICKS, (cc) => {
+      if (wasRunning && !cc.world.player.running) cc.setPlayerRun(true);
+    });
+  };
+
   /** A ripe mushroom bursts when the player stands beside it, at the earliest MUSHROOM_TRIGGER ticks after it grew. */
   const tickMushrooms = (c: EncounterContext): void => {
     const player = c.world.player;
@@ -275,15 +304,12 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
       log(c, 'burst');
       setMushroom(c, m, 'bursting');
       c.soundAt(m.tile, SOUND.burst[0], SOUND.burst[1], SOUND.burst[2]);
-      // A tick later, by the tile he ended the burst tick on: 10 beside it, a small splash 2 tiles off.
+      // A tick later, by the tile he ended the burst tick on: poison beside it, a small poison splat 2 tiles off.
       at(c.now + MUSHROOM_HIT, (cc) => {
         const d = cheb(cc.world.player.tile, m.tile);
-        if (d > MUSHROOM_SPLASH_RANGE || !live()) return;
-        const dmg = d <= 1 ? MUSHROOM_DAMAGE : mushroomSplash(rng(cc).int(MUSHROOM_SPLASH_ROLL - 1));
-        queue(cc, {
-          style: 'typeless', minHit: dmg, maxHit: dmg, prayerTick: cc.now, applyTick: cc.now, accuracy: 'always', blockedByPrayer: false, capped: true,
-          label: 'Archive Guardian mushroom',
-        });
+        if (d > MUSHROOM_SPLASH_RANGE || !live() || cc.world.player.dead) return;
+        if (d <= 1) return poisonBurst(cc);
+        poisonSplat(cc, mushroomSplash(rng(cc).int(MUSHROOM_SPLASH_ROLL - 1)));
       });
       at(c.now + MUSHROOM_GONE, (cc) => {
         cc.removeLoc(m.tile, MUSHROOM_SHAPE);
@@ -533,13 +559,14 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
     tick(n, c) {
       if (n === s.boss) bossTurn(c);
     },
+    // Flying, only a halberd reaches it: any other melee click is refused with the game's line.
+    refuseAttack(n, attack) {
+      if (n !== s.boss || s.phase !== 'flying') return null;
+      return attack.style === 'melee' && attack.category !== REACHES_FLYING ? MESSAGES.melee : null;
+    },
     modifyIncoming(n, hit, c) {
       if (n !== s.boss || s.phase === 'dormant' || s.phase === 'waking' || s.phase === 'falling' || s.phase === 'dead') return 0;
       if (s.phase === 'flying') {
-        if (hit.style === 'melee' && !HALBERDS.has(c.world.player.equipment.weapon?.id ?? -1)) {
-          c.message(MESSAGES.melee);
-          return 0;
-        }
         if (hit.style === 'magic') {
           while (casts.length > 0 && c.now - casts[0]!.tick > 12) casts.shift();
           if (casts.shift()?.ancient) return 0;
@@ -564,12 +591,9 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
 
   const batteryController: NpcController = {
     tick() {},
-    modifyIncoming(n, hit) {
-      const b = batteryOf(n);
-      if (!b || hit.damage <= 0) return hit.damage;
-      // The north-west one is behind short vines: no melee [W].
-      if (hit.style === 'melee') return b.reach === 'distance' ? 0 : hit.damage + BATTERY_FLAT_ARMOUR;
-      return hit.style === 'ranged' ? hit.damage + BATTERY_FLAT_ARMOUR : hit.damage;
+    // The north-west one is behind short vines: no melee [W]. Flat armour is the engine's (data.ts BATTERY_COMBAT).
+    refuseAttack(n, attack) {
+      return attack.style === 'melee' && batteryOf(n)?.reach === 'distance' ? MESSAGES.reach : null;
     },
     onDeath(n, c) {
       const b = batteryOf(n);

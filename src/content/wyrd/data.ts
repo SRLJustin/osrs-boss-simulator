@@ -80,24 +80,27 @@ export const VELIAF_TILE = t(2966, 7459);
 export const VANESCULA_TILE = t(2965, 7454);
 export const FACE = { west: 512, southEast: 1792 } as const;
 
-/** The ruin's floor [C: map square 11892 plane 0, walkable tiles], x from 2958, top row y 7470. */
+/**
+ * The ruin's floor [C: map square 11892 plane 0, tiles with no full movement block in the built collision], x from
+ * 2958, top row y 7470. R: no player, boss, pool or shockwave tile of the three attempts is on a '#'.
+ */
 export const ROOM_X = 2958;
 export const ROOM_TOP = 7470;
 export const ROOM = [
   '###################################', '###################################', '###################################',
-  '################..###.#############', '##############.....#....###########', '#############......#.....##########',
-  '#############.............#########', '##############...........##########', '##########..##...........##..######',
-  '#########.....................#####', '########.......................####', '#######.......................#####',
-  '######.........................####', '######........................#####', '######.............##.......#######',
-  '######......................#######', '######.......................######', '#######.....................#######',
-  '#########...................#######', '##########.................########', '###########.##...........##########',
-  '##############...........##########', '#############.............#########', '##############.....#......#########',
-  '################..##......#########', '#####################.##.##########', '###################################',
+  '###################################', '################..###.#############', '##############....###...###########',
+  '##############....###....##########', '###############.........###########', '###############.........###########',
+  '##########..##...........##..######', '#########.....................#####', '########.....................######',
+  '#######.......................#####', '######............####.....########', '######............####.....########',
+  '######............####.....########', '######......................#######', '#########..................########',
+  '##########.................########', '###########.##...........##########', '###############.........###########',
+  '###############.........###########', '##############....###....##########', '################..###....##########',
+  '#####################.##.##########', '###################################', '###################################',
   '###################################', '###################################', '###################################',
   '###################################',
 ];
-/** Inside the ruin [R: every recorded player, boss and pool tile is in x 2964..2988, y 7446..7462]. */
-export const ARENA = { x0: 2963, x1: 2989, y0: 7445, y1: 7465 } as const;
+/** The ruin's walkable box [C: the open tiles above span x 2964..2987, y 7446..7466; R: every map anim is inside]. */
+export const ARENA = { x0: 2964, x1: 2987, y0: 7446, y1: 7466 } as const;
 
 // ---- Cadence [R, 106 attack seqs over the three attempts] ----
 
@@ -161,13 +164,20 @@ export const SLAM_MAX = 35;
 /**
  * Each slam hits the side of the hand of the matching punch of the pair before the screech [W "the areas of ground
  * he smashes matches the hand(s) he punched with"; R: right slams 14022 after right punches 5 of 5, a left slam 14021
- * at t27960 after the left punch of t27946]. The side is left / right of his facing (held cardinal through the
- * screech, R t27821-27830): every tile up to SLAM_REACH from his centre on that side or on the centre line, outside
- * his footprint. The recorded fans are rays of this half-plane (46 to 145 tiles); the exact ray shape is UNVERIFIED.
+ * at t27960 after the left punch of t27946]. The side is left / right of his cardinal facing toward the player,
+ * taken again at each slam [W "if you dodge more, the Wyrd will turn around"; R: the facing pointed at the player at
+ * all 6 slams]. The shockwave covers his footprint and every open tile on that side or on his centre line within
+ * manhattan distance R of his centre, R = the player's manhattan distance at the slam + SLAM_REACH_PAST (R: the drawn
+ * tiles match this exactly at all 6 slams, t27828 / 27830 / 27958 / 27960 / 29178 / 29180, R 6, 6, 19, 15, 10, 10).
+ * The hit lands on a player standing on one of those tiles (R: 5 hits on the fan, the one player off it unhit, t27958).
  */
-export const SLAM_REACH = 9;
-/** Shockwave map anim delay in cycles by chebyshev distance from the centre (R t27828: 2 next to him, then 10, 15 ... 30). */
-export const shockDelay = (d: number): number => (d <= 1 ? 2 : 5 * d);
+export const SLAM_REACH_PAST = 3;
+/**
+ * Shockwave map anim delay in cycles: 0 on his centre, 2 on the rest of his footprint, floor(30 * m / R) at manhattan
+ * distance m beyond it (R: every one of the 563 recorded tiles).
+ */
+export const shockDelay = (dx: number, dy: number, reach: number): number =>
+  dx === 0 && dy === 0 ? 0 : Math.max(Math.abs(dx), Math.abs(dy)) <= 1 ? 2 : Math.floor((30 * (Math.abs(dx) + Math.abs(dy))) / reach);
 
 /** Punch [W max hit 30, chip through prayer; R 6 prayed punches 0..5, unprayed 0s 9 of 15 = accuracy rolled]. */
 export const PUNCH_MAX = 30;
@@ -179,8 +189,8 @@ export const HIT_DELAY = 1;
 
 /**
  * A punch knocks the player one tile away from his centre as it stood at the start of the tick, on the longer axis
- * (R 17 of 17); a diagonal tie goes NE -> N, SE -> E, SW -> S, NW -> W (R 4 of 4). The game moves the player with an
- * exact move (from cycle 23 to 28, R 21 of 21); the sim snaps the player there.
+ * (R 17 of 17); a diagonal tie goes NE -> N, SE -> E, SW -> S, NW -> W (R 4 of 4), as an exact move from cycle 23
+ * to 28 (R 21 of 21).
  */
 export const KNOCK_MOVE = { start: 23, end: 28 } as const;
 /** Back to a wall: "You hit the wall behind you painfully." [W]; the damage, 0..10, is UNVERIFIED (never recorded). */
@@ -190,26 +200,48 @@ export const WALL_MAX = 10;
 // ---- Bloody screech (W "second phase": blood pools instead of the screech) ----
 
 /**
- * The screech slot arms it once he is at or below this hp, and from then on every screech slot (UNVERIFIED: W
- * "instead of a normal screech"; R saw one per attempt before the player died). Threshold: R normal screech at 468
- * (t29171), bloody slots at 411 and 454 - UNVERIFIED in (411, 468); R t27986 also skipped a slot at hp 503.
+ * A punch pair whose first punch comes with him below this hp ends in the bloody screech instead of the screech; a
+ * pair begun above it keeps its screech (and slams) [R: bloody pairs began at 524 (t27977) and 426 (t28869), normal
+ * pairs at 663 (t27932) and 945 (t29044, its slot at 468); hp at the slot does not split them: 503 bloody, 468 not].
+ * The value in (524, 663] is UNVERIFIED; 660 = 60%.
  */
-export const BLOODY_HP = 462;
-/** It fires on the 1st..3rd attack after the slot (R: 3rd t28006, 1st t28882); that attack is a tantrum seq that deals nothing. */
-export const BLOODY_DEFER = { min: 1, max: 3 } as const;
+export const BLOODY_HP = 660;
+/**
+ * The slot only arms it: he chases and throws tantrums as before, and fires it on the first attack with the player in
+ * his reach, standing, with the tantrum seq and no gfx, sound or hit (R: tantrums at t27990 / t27999 with the player
+ * 4 and 7 from his centre, then the bloody screech at t28006 and t28882 with the player beside his footprint).
+ */
 /** Pools on every open floor tile 3..7 tiles (chebyshev) from his centre [R t28006: 114, t28882: 126, dx and dy within -7..7]. */
 export const POOL_RING = { inner: 3, outer: 7 } as const;
 /**
- * From the screech tick on, a pool under the player's tile (where they ended the last tick) bursts: the pool goes and
- * a hit lands that tick of 18, then 11 more for each pool burst since the rain began [R: 19, 26, 38 and 18, 29, 40, 49]
- * plus 0..2 (UNVERIFIED spread). Not cut by prayer.
+ * From the tick after the pools, a pool under the player's tile (where they ended the last tick) bursts: the pool goes
+ * and a hit lands that tick of 18, then 11 more for each pool burst since the rain began [R: 19, 26, 38 and 18, 29,
+ * 40, 49] plus 0..2 (UNVERIFIED spread). Not cut by prayer.
  */
 export const BURST = { base: 18, ramp: 11, spread: 2 } as const;
-/** Lightning clears 5..8 pools a tick from the screech + 2 [R: 5, 7, 7, 3, 7, 18, 13 and 5, 8, 7, 3, 6, 21, 15, 21, 16, 13]. */
-export const LIGHTNING_FROM = 2;
-export const LIGHTNING_COUNT = { min: 5, max: 8 } as const;
-/** The rain ends this many ticks after the screech, whatever pools are left (UNVERIFIED: both recorded players died in it). */
-export const RAIN_TICKS = 30;
+/**
+ * Lightning, by age = ticks since the pools (R: the same pattern in both rains, t28006 and t28882):
+ * - scattered strikes on SCATTER[age - 3] random pools a tick from age 3 to 8, each pool's distance from his centre in
+ *   [b - 0.5, b + 1.5), b = 3 + 1.4 * (age - 3) (R: 5, 7 / 8, 7, 3, then 2 and 1 / 2 beside the dome, all in band);
+ * - from age 7 a dome clears every pool within (age - 3.5) of his centre, one tile wider a tick, until no pool is left
+ *   (R: bands 3.0-3.2, 3.6-4.5, 5.0-5.4, 5.7-6.4, 6.7-7.3, 7.6-8.5 at ages 7..12; the last pools, up to 9.9 out,
+ *   go by age 14 on this rule, past where the players died).
+ * Each strike draws the lightning spotanim and sound on the pool.
+ */
+export const SCATTER = [5, 7, 7, 3, 2, 2] as const;
+export const SCATTER_FROM = 3;
+export const scatterBand = (age: number): readonly [number, number] => {
+  const b = 3 + 1.4 * (age - SCATTER_FROM);
+  return [b - 0.5, b + 1.5];
+};
+export const DOME_FROM = 7;
+export const domeRadius = (age: number): number => age - 3.5;
+/**
+ * The dome hurts a player inside it [W "the dome of lightning around the boss will grow progressively larger, to the
+ * edges of the blood pools, with damage from it starting at 6"]: 6 the first tick, 6 more each further tick inside
+ * (the ramp is UNVERIFIED: no recorded player lived to it). Not cut by prayer.
+ */
+export const DOME_HIT = { base: 6, ramp: 6 } as const;
 
 // ---- End and taunts ----
 
@@ -219,17 +251,35 @@ export const END_HP = 143;
 export const END_DESPAWN = 2;
 
 /**
- * Taunts [R: 5]: screech01 and an overhead line, then a tantrum seq pose 2 ticks later with no gfx, sound or hit.
- * Order "<name>... Leave!" then "Your blood... I... Hunger!" (R 2 attempts; the third only the second). The trigger
- * is UNVERIFIED: here the line comes due as hp falls below 80% / 55% (R hp 873 / 873 at "Leave", 574 / 596 / 439
- * at "Hunger") and is said on the next chase tick 4 or more ticks after an attack.
+ * Taunts [R: 5]: screech01 and an overhead line, then a tantrum seq pose 2 ticks later with no gfx, sound or hit, and
+ * the player answers on the pose tick. A taunt comes due on the hit that takes him below 80% / 55% hp and is said on
+ * the first chase tick 4 or more ticks after an attack with no punch since the last screech; a newer due taunt
+ * replaces one still unsaid. R fits it 5 of 5: "Leave!" on the 887 -> 873 / 886 -> 873 hits (t27865, t28699),
+ * "Hunger!" on the 608 -> 596 hit (t28786) and, its 55% hit coming mid punch pair, after the slams (t27964, t29184,
+ * slam + 4); the third attempt crossed 80% mid pair too and only "Hunger!" was said. The recorded first line starts
+ * with the player's name ("<name>... Leave!"); the sim has none.
  */
 export const TAUNTS = [
-  { frac: 0.8, text: '... Leave!', name: true },
-  { frac: 0.55, text: 'Your blood... I... Hunger!', name: false },
+  { frac: 0.8, text: '... Leave!', answer: 'No! Safalaan, stay with me!' },
+  { frac: 0.55, text: 'Your blood... I... Hunger!', answer: 'You can beat this Safalaan!' },
 ] as const;
 export const TAUNT_AFTER = 4;
 export const TAUNT_POSE = 2;
+
+/**
+ * Overhead prayers the screech punishes [W "turn off overhead prayers during the screech"; R: only Protect from
+ * Melee recorded; Retribution, Redemption and Smite UNVERIFIED].
+ */
+export const SCREECH_OVERHEADS = ['protect_from_magic', 'protect_from_missiles', 'protect_from_melee', 'retribution', 'redemption', 'smite'] as const;
+/**
+ * Earmuffs or a slayer helmet "negate some of the damage" of the screech [W]: the sim halves it (UNVERIFIED). Ids:
+ * Earmuffs 4166, every (colour) slayer helmet and its (i) [C].
+ */
+export const EAR_COVER: ReadonlySet<number> = new Set([
+  4166, 11864, 11865, 19639, 19641, 19643, 19645, 19647, 19649, 21264, 21266, 21888, 21890, 23073, 23075,
+  24370, 24444, 25898, 25900, 25904, 25906, 25910, 25912, 29816, 29818, 33066, 33068,
+]);
+export const EAR_COVER_FACTOR = 0.5;
 /** Punch grunts (R: 6 of 21 punches; "Grah!" 5, "Ragh!" 1). */
 export const GRUNTS = ['Grah!', 'Ragh!'] as const;
 export const GRUNT_ONE_IN = 4;

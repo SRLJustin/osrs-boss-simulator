@@ -9,9 +9,10 @@ import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  BLOODY_HP, BOSS_START, BURST, END_DESPAWN, END_HP, FIRST_ATTACK, FIRST_CHASE, HOLDER_LIFE, NPC, PLAYER_START, POOL_LOC, PUNCH_GAP,
-  PUNCH_AFTER_PUNCH, PUNCH_PRAYED, REGION, ROOM, ROOM_TOP, ROOM_X, SCREECH_AFTER_PUNCH, SCREECH_CAST, SEQ, SIZE, SLAM_AFTER, SLAM_SECOND,
-  SOUND, SPOT, TANTRUM_GAP, TANTRUM_MAX, WAVE_DAMAGE, WAVE_FIRST,
+  BLOODY_HP, BOSS_START, BURST, DOME_FROM, DOME_HIT, EAR_COVER, EAR_COVER_FACTOR, END_DESPAWN, END_HP, FIRST_ATTACK, FIRST_CHASE,
+  HOLDER_LIFE, NPC, PLAYER_START, POOL_LOC, POOL_RING, PUNCH_GAP, PUNCH_AFTER_PUNCH, PUNCH_PRAYED, REGION, ROOM, ROOM_TOP, ROOM_X,
+  SCATTER, SCREECH_AFTER_PUNCH, SCREECH_CAST, SEQ, SIZE, SLAM_AFTER, SLAM_SECOND, SOUND, SPOT, TANTRUM_GAP, TANTRUM_MAX, TAUNTS,
+  TAUNT_AFTER, TAUNT_POSE, WAVE_DAMAGE, WAVE_FIRST, domeRadius,
 } from './data';
 import { createFight, type WyrdInstance } from './fight';
 import { wyrdEncounter } from '.';
@@ -50,12 +51,17 @@ function runN(r: Run, n: number, before?: (tick: number) => InputPacket[] | void
 const hits = (rs: readonly TickReport[], label: string) =>
   rs.flatMap((x) => x.events).filter((e): e is Extract<CombatEvent, { kind: 'hit' }> => e.kind === 'hit' && e.target.kind === 'player' && e.label === label);
 const bossTile = (r: Run) => r.s().boss.tile;
-/** Keep the player `d` tiles east or west of his footprint, switching sides every `every` ticks: he never covers them. */
+/** Keep the player `d` tiles east or west of his footprint on row 7459, switching sides every `every` ticks. */
 const kite = (r: Run, d: number, every: number) => (tick: number) => {
   const b = bossTile(r);
   const east = Math.floor(tick / every) % 2 === 0;
-  const x = east ? Math.min(b.x + SIZE - 1 + d, 2984) : Math.max(b.x - d, 2966);
-  r.ctx().placePlayer(T(x, 7455));
+  const x = east ? Math.min(b.x + SIZE - 1 + d, 2986) : Math.max(b.x - d, 2966);
+  r.ctx().placePlayer(T(x, 7459));
+};
+/** Stand the player on the tile west of his footprint's middle row. */
+const besideHim = (r: Run) => {
+  const b = bossTile(r);
+  r.ctx().placePlayer(T(b.x - 1, b.y + 1));
 };
 
 describe('Wyrd: spawn (data.ts)', () => {
@@ -92,8 +98,9 @@ describe('Wyrd: punch and knockback', () => {
     const rs = runN(r, 8);
     const a = r.s().attacks[0]!;
     expect(a.kind).toBe('punch');
-    // His centre before the step was (2970, 7456); the player at (2968, 7455): pushed west.
+    // His centre before the step was (2970, 7456); the player at (2968, 7455): pushed west, an exact move.
     expect(r.engine.world.player.tile).toEqual(T(2967, 7455));
+    expect(r.engine.world.player.lock).toBeDefined();
     const h = hits(rs, 'Wyrd punch');
     expect(h.map((x) => x.tick)).toEqual([a.tick + 1]);
   });
@@ -221,12 +228,12 @@ describe('Wyrd: slams', () => {
   it('a slam hits a tick later on its side and misses the other side', () => {
     for (const side of ['right', 'left'] as const) {
       const r = start();
-      // Facing east (player due east of his centre), the right hand smashes the south side.
-      r.ctx().placePlayer(T(2977, 7456));
+      // Facing north (player north of his centre (2973, 7456)), the right hand smashes the east side.
+      r.ctx().placePlayer(T(2973, 7461));
       r.inst().practice!('slams', r.ctx());
       r.s().punches = [side, side];
       const rs = runN(r, SLAM_AFTER + 1, (tick) => {
-        if (tick >= 2) r.ctx().placePlayer(T(2977, 7452));
+        if (tick >= 2) r.ctx().placePlayer(T(2975, 7461));
       });
       const s = r.s().attacks.filter((x) => x.kind === 'slam');
       expect(s.length).toBe(1);
@@ -234,56 +241,180 @@ describe('Wyrd: slams', () => {
       expect(h.length).toBe(side === 'right' ? 1 : 0);
     }
   });
+
+  it('he faces the player again at each slam: a long dodge turns him and moves the fan', () => {
+    const r = start();
+    r.ctx().placePlayer(T(2973, 7461));
+    r.inst().practice!('slams', r.ctx());
+    r.s().punches = ['right', 'right'];
+    // North at the screech, then far east before the first slam: he faces east, right = south.
+    runN(r, SLAM_AFTER + 1, (tick) => {
+      if (tick >= 3) r.ctx().placePlayer(T(2983, 7457));
+    });
+    expect(r.s().attacks.filter((x) => x.kind === 'slam').length).toBe(1);
+    const snap = r.engine.snapshot();
+    const shock = snap.mapAnims.filter((m) => m.spotAnimId === SPOT.shockwave);
+    expect(shock.length).toBeGreaterThan(20);
+    const c = { x: bossTile(r).x + 1, y: bossTile(r).y + 1 };
+    for (const m of shock) if (Math.max(Math.abs(m.tile.x - c.x), Math.abs(m.tile.y - c.y)) > 1) expect(m.tile.y).toBeLessThanOrEqual(c.y);
+  });
 });
 
 describe('Wyrd: bloody screech', () => {
-  it('pools 3..7 tiles out on the attack tick (no hit), screech03 next tick, bursts ramp by 11, lightning clears pools', () => {
-    const r = start({ seed: 6 });
+  /** Arm it, keep the player away (tantrums only), then step beside him: it fires on that attack. Returns its tick. */
+  function fire(r: Run, away = 30): { tick: number; rs: TickReport[] } {
     runN(r, 8);
     r.inst().practice!('bloody', r.ctx());
     const s = r.s();
-    let fired = -1;
-    let poolsAt = 0;
     const rs: TickReport[] = [];
-    for (let i = 0; i < 60 && fired < 0; i++) {
+    for (let i = 0; i < away + 60; i++) {
       r.heal();
-      kite(r, 4, 6)(r.engine.world.tick + 1);
+      if (i < away) kite(r, 4, 6)(r.engine.world.tick + 1);
+      else besideHim(r);
       rs.push(r.engine.runTick([]));
       const b = s.attacks.find((x) => x.kind === 'bloody');
-      if (b) {
-        fired = b.tick;
-        poolsAt = s.pools.size;
-      }
+      if (b) return { tick: b.tick, rs };
     }
-    expect(fired).toBeGreaterThan(0);
-    expect(poolsAt).toBeGreaterThan(80);
-    expect(hits(rs, 'Wyrd tantrum').some((h) => h.tick === fired + 1)).toBe(false);
+    return { tick: -1, rs };
+  }
+
+  it('armed, it waits through tantrums and fires standing on the first attack with the player in reach', () => {
+    const r = start({ seed: 6 });
+    const { tick, rs } = fire(r);
+    expect(tick).toBeGreaterThan(0);
+    const a = r.s().attacks;
+    expect(a.filter((x) => x.kind === 'tantrum' && x.tick < tick).length).toBeGreaterThan(1);
+    expect(a.some((x) => x.kind === 'punch' && x.tick > 8 && x.tick < tick)).toBe(false);
+    expect(hits(rs, 'Wyrd tantrum').some((h) => h.tick === tick + 1)).toBe(false);
+  });
+
+  it('pools 3..7 tiles out, screech03 next tick, bursts ramp by 11, scattered strikes from +3, the dome from +7, gone by +14', () => {
+    const r = start({ seed: 6 });
+    const { tick: fired } = fire(r);
+    const s = r.s();
+    expect(s.pools.size).toBeGreaterThan(80);
     const ce = { x: bossTile(r).x + 1, y: bossTile(r).y + 1 };
     for (const t of s.pools.values()) {
       const d = Math.max(Math.abs(t.x - ce.x), Math.abs(t.y - ce.y));
-      expect(d).toBeGreaterThanOrEqual(3);
-      expect(d).toBeLessThanOrEqual(7);
+      expect(d).toBeGreaterThanOrEqual(POOL_RING.inner);
+      expect(d).toBeLessThanOrEqual(POOL_RING.outer);
     }
-    // Walk the player over three pools in a row.
+    // Walk the player over three pools in a row (ages 1..3), then out of the ruin's middle.
     const out: TickReport[] = [];
+    const sizes: number[] = [];
     for (let i = 0; i < 3; i++) {
-      const pool = [...s.pools.values()][0]!;
+      const pool = [...s.pools.values()].find((t) => Math.abs(t.x - ce.x) + Math.abs(t.y - ce.y) >= 9)!;
       r.ctx().placePlayer(pool);
       r.heal();
       out.push(r.engine.runTick([]));
+      sizes.push(s.pools.size);
     }
+    expect(r.s().attacks.some((x) => x.kind === 'bloody' && x.tick === fired)).toBe(true);
     const b = hits(out, 'Wyrd blood pool').map((h) => h.damage);
     expect(b.length).toBe(3);
     b.forEach((d, i) => {
       expect(d).toBeGreaterThanOrEqual(BURST.base + BURST.ramp * i);
       expect(d).toBeLessThanOrEqual(BURST.base + BURST.ramp * i + BURST.spread);
     });
-    const left = s.pools.size;
-    runN(r, 3);
-    expect(s.pools.size).toBeLessThan(left - 5);
-    runN(r, 40);
+    // Age 1 and 2: only the bursts; age 3: the first scattered strikes.
+    expect(sizes[1]).toBe(sizes[0]! - 1);
+    expect(sizes[2]).toBeLessThan(sizes[1]! - 1 - SCATTER[0] + 1);
+    r.ctx().placePlayer(T(2986, 7459));
+    for (let age = 4; age <= 14 && s.rainFrom >= 0; age++) {
+      r.heal();
+      r.engine.runTick([]);
+      if (age >= DOME_FROM) for (const t of s.pools.values()) expect(Math.hypot(t.x - ce.x, t.y - ce.y)).toBeGreaterThan(domeRadius(age));
+    }
     expect(s.pools.size).toBe(0);
-    expect(BLOODY_HP).toBe(462);
+    expect(s.rainFrom).toBe(-1);
+  });
+
+  it('the dome hits a player inside it, 6 and then 6 more each tick', () => {
+    const r = start({ seed: 6 });
+    fire(r);
+    const rs: TickReport[] = [];
+    for (let i = 0; i < 12; i++) {
+      r.heal();
+      besideHim(r);
+      rs.push(r.engine.runTick([]));
+    }
+    const d = hits(rs, 'Wyrd lightning dome').map((h) => h.damage);
+    expect(d.slice(0, 3)).toEqual([DOME_HIT.base, DOME_HIT.base + DOME_HIT.ramp, DOME_HIT.base + 2 * DOME_HIT.ramp]);
+  });
+
+  it('a punch pair begun below BLOODY_HP arms it at its slot; one begun above keeps its screech', () => {
+    for (const [hp, bloody] of [[BLOODY_HP - 1, true], [BLOODY_HP, false]] as const) {
+      const r = start({ seed: 4, prayers: ['protect_from_melee'] });
+      r.ctx().setNpcHp(r.s().boss, hp);
+      let slot = -1;
+      for (let i = 0; i < 80 && slot < 0; i++) {
+        runN(r, 1);
+        if (r.s().bloodyArmed || r.s().attacks.some((x) => x.kind === 'screech')) slot = r.engine.world.tick;
+      }
+      expect(slot).toBeGreaterThan(0);
+      expect(r.s().bloodyArmed).toBe(bloody);
+      expect(r.s().attacks.some((x) => x.kind === 'screech')).toBe(!bloody);
+    }
+  });
+});
+
+describe('Wyrd: taunts', () => {
+  it('a hit below 80% makes "Leave!" due; said on a chase tick 4+ after an attack, the player answers at the pose', () => {
+    const r = start({ seed: 4 });
+    // Stand until the first screech closes the opening punch pair, then keep away (tantrums only).
+    for (let i = 0; i < 80 && !r.s().attacks.some((x) => x.kind === 'screech'); i++) runN(r, 1);
+    const b = r.s().boss;
+    let said = -1;
+    for (let i = 0; i < 120 && said < 0; i++) {
+      r.heal();
+      kite(r, 4, 6)(r.engine.world.tick + 1);
+      if (i === 15) r.ctx().damageNpc(b, b.hp - 870, { kind: 'player', pid: 0 });
+      r.engine.runTick([]);
+      const t = r.s().attacks.find((x) => x.kind === 'taunt');
+      if (t) said = t.tick;
+    }
+    expect(said).toBeGreaterThan(0);
+    const a = r.s().attacks;
+    const before = a.filter((x) => x.tick < said).at(-1)!;
+    expect(said - before.tick).toBeGreaterThanOrEqual(TAUNT_AFTER);
+    expect(r.engine.snapshot().actors.find((x) => x.kind === 'npc' && x.overheadText !== undefined)?.overheadText).toBe(TAUNTS[0].text);
+    runN(r, TAUNT_POSE);
+    expect(r.engine.snapshot().chat.some((l) => l.text.includes(TAUNTS[0].answer))).toBe(true);
+  });
+
+  it('due while a punch pair is open it waits for the screech; a newer due line replaces it', () => {
+    const r = start({ seed: 4, prayers: ['protect_from_melee'] });
+    const b = r.s().boss;
+    let crossed = false;
+    for (let i = 0; i < 200; i++) {
+      r.heal();
+      r.engine.runTick([]);
+      // Both lines cross on the tick after the first punch of a pair.
+      if (!crossed && r.s().punches.length === 1) {
+        r.ctx().damageNpc(b, b.hp - 590, { kind: 'player', pid: 0 });
+        crossed = true;
+      }
+      if (crossed && r.s().attacks.some((x) => x.kind === 'taunt')) break;
+    }
+    const a = r.s().attacks;
+    const t = a.filter((x) => x.kind === 'taunt');
+    expect(t.length).toBe(1);
+    const sc = a.find((x) => x.kind === 'screech')!;
+    expect(t[0]!.tick).toBeGreaterThan(sc.tick);
+    expect(r.engine.snapshot().chat.some((l) => l.text.includes(TAUNTS[1].text))).toBe(true);
+    expect(r.engine.snapshot().chat.some((l) => l.text.includes(TAUNTS[0].text))).toBe(false);
+  });
+});
+
+describe('Wyrd: screech and the head slot', () => {
+  it('earmuffs halve a screech wave', () => {
+    const lo = loadout({ quickPrayers: ['protect_from_melee'], equipment: { head: { id: 4166, qty: 1 } } });
+    const r = start({ prayers: ['protect_from_melee'], seed: 4, lo });
+    const rs = runN(r, 60);
+    const w = hits(rs, 'Wyrd screech');
+    expect(w.length).toBeGreaterThan(0);
+    for (const x of w) expect(x.damage).toBeLessThanOrEqual(Math.floor(WAVE_DAMAGE.max * EAR_COVER_FACTOR));
+    expect(EAR_COVER.has(4166)).toBe(true);
   });
 });
 
@@ -358,8 +489,11 @@ describe('Wyrd: asset manifest', () => {
     for (let i = 0; i < 500; i++) {
       r.heal();
       if (i === 100) r.inst().practice!('slams', r.ctx());
+      if (i >= 140 && i < 200) kite(r, 4, 6)(r.engine.world.tick + 1);
       if (i === 200) r.inst().practice!('bloody', r.ctx());
-      if (i > 200 && i < 260 && r.s().pools.size) r.ctx().placePlayer([...r.s().pools.values()][0]!);
+      if (i > 200 && i < 300 && r.s().bloodyArmed) besideHim(r);
+      if (i > 200 && i < 300 && r.s().pools.size) r.ctx().placePlayer([...r.s().pools.values()][0]!);
+      if (i === 300) r.ctx().damageNpc(r.s().boss, r.s().boss.hp - 600, { kind: 'player', pid: 0 });
       if (i === 490) r.ctx().damageNpc(r.s().boss, 2000, { kind: 'player', pid: 0 });
       r.engine.runTick([]);
       const snap = r.engine.snapshot();

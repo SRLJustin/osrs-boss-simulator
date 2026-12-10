@@ -55,6 +55,22 @@ export const SMOKE_HEIGHT = 0;
 export const SPAWN_SOUND = { id: 1930, range: 5 } as const;
 
 /**
+ * Synth sounds to the player [REC, every one]: cast 128 (22 of 22), impact 129 (accurate, 8) or splash 227 (miss) with
+ * the flight's end as delay, melee 449 (13 of 13), her death 450 (8 of 8), her hurt 451 once per splat on her, 0s
+ * included (t88, t103); growthling attack 825 (9 of 9) and death 826 on the death seq tick (9 of 9).
+ */
+export const SOUND = {
+  cast: 128, impact: 129, splash: 227, melee: 449, death: 450, hurt: 451, growthlingAttack: 825, growthlingDeath: 826,
+} as const;
+
+/**
+ * Cutting a growthling [REC t107, 108, 110, 282, 284, 286, 366, 367, 369]: the player plays 405, the game says
+ * "You prune the Growthling.", synths 2497 and 2567; prunes came on consecutive ticks (t107, t108; t366, t367), so
+ * a prune does not wait out the weapon's attack speed.
+ */
+export const PRUNE = { seq: 405, sounds: [2497, 2567], message: 'You prune the Growthling.' } as const;
+
+/**
  * Earth blast flight [REC, 22 casts]: launch cycle 51, end 46 + 10 per tile (edge distance; 56 at 1, 96 at 5, 106 at 6,
  * 116 at 7), heights 172 -> 124, angle 16, progress 64. The hit lands floor(end / 30) ticks after the cast (t26 -> 29,
  * t32 -> 33, t183 -> 186, t259 -> 262).
@@ -98,7 +114,9 @@ export const MAGIC_RANGE = 10;
  * hp, only while the player attacks her; one batch at a time and a 20-tick lock after the last one dies (Mod Ash,
  * 19 May 2023). The roll is on the player's attack tick [REC: t97, t272, t358 are player attack ticks, 1 to 3 ticks
  * after her own attacks], so the whole attack is nullified [REC t273, t359: three 0 splats]. The 75% line is UNVERIFIED
- * (the wiki says "~25%"; the recorded spawns were at 54, 40 and 70 hp).
+ * (the wiki says "~25%"; the recorded spawns were at 54, 40 and 70 hp). The recording fits 1/5: 3 batches over
+ * about 16 player attacks below the line with none alive and no lock. Spawn tiles may lie under her own footprint
+ * [REC t272: (3221, 9936) inside her 3x3 on (3219, 9934); that growthling never moved].
  */
 export const GROWTHLINGS = { count: 3, oneIn: 5, hpFraction: 0.75, cooldown: 20, spawnReach: 5 } as const;
 

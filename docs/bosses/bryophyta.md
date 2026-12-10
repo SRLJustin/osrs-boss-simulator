@@ -46,7 +46,7 @@ growthling stand 3259, walk 3261, attack 3262, block 3260, death 3263. All of he
 - Prayer for magic is read before the landing tick: in kill 2 Protect from Magic went on at t87, the cast of t84 (impact
   140) landed at t87 for 4 [REC]. The sim reads it at the cast tick (where the impact / splash is picked). With the prayer
   blocked (no roll) the sim shows the impact 140; the recording shows both 140 and 85 under prayer (the game still rolls).
-- Protection prayers block fully [W]. Poison [W: 8, members]: not modelled (see 6).
+- Protection prayers block fully [W]. Poison [W: 8, members]: not modelled (see 7).
 
 ## 4. Growthlings
 
@@ -57,21 +57,35 @@ growthling stand 3259, walk 3261, attack 3262, block 3260, death 3263. All of he
 - Recorded: the three batches appeared on player attack ticks, not on hers: t97 (her cast t96, hp 54), t272 (her melee
   t271, hp 40), t358 (her melee t355, hp 70) [REC]. The sim rolls on each player attack on her when hp <= 75% (UNVERIFIED
   line), none alive and the lock is over; the batch comes the same tick, so the whole spawning attack lands as 0 [REC t273,
-  t359: three 0 splats each].
+  t359: three 0 splats each]. The first batch's spawning attack still landed (t97 -> t98: 10, 5, 0), so which side of
+  the roll the spawning hit falls on is unsettled (2 of 3 nullified); the sim nullifies it. Odds: 3 batches over about 16
+  player attacks below 75% with none alive and no lock, which fits the wiki's 1/5.
 - She takes no damage while a growthling is up, its death anim included [REC t103, t278, t372: 0 splats; t372 had a
   growthling on its death seq].
 - Spawn: three tiles, smoke puff 188 on each, area sound 1930 (range 5) at her tile once per growthling [REC]. Recorded
   tiles were within -5..+3 x and -5..+5 y of her SW tile; the sim picks free tiles within 5 of it (UNVERIFIED spread).
+  Her own footprint is not excluded: at t272 one spawned on (3221, 9936) under her 3x3 on (3219, 9934) and never moved.
 - They walk one tile a tick and swing the tick they reach the player, then every 4 ticks [REC t98..101 / t101, t276 /
   t280, t359 / t363]; max 5 slash [W].
 - Killing them [W Growthling, 2 July 2025 update]: with an axe or magic secateurs worn, one hit kills (a miss too in the
   sim); other damage leaves them on 1 hp. Recorded with the axe: the block 3260 on the player's attack tick, death 3263
   the next tick, removed 2 ticks after the death [REC t107/108/110, t366/367/369]. The sim's cutters: the woodcutting and
   felling axes and both magic secateurs (`CUTTERS`); the blessed axe and the zombie axe do not work [W].
+- A cut is a prune, not a swing [REC t107, 108, 110, 282, 284, 286, 366, 367, 369]: the player plays 405, the game
+  says "You prune the Growthling.", synths 2497 and 2567, and no hitsplat shows on the growthling. Prunes came on
+  consecutive ticks (t107 / t108, t366 / t367), so the sim readies the player's next attack after one. The sim still
+  draws a splat for the killing hit (see 7).
 - Not modelled: using an axe or secateurs from the inventory on a growthling, and taking the bronze axe from the Logs
-  (see 6).
+  (see 7).
 
-## 5. Death and setups
+## 5. Sounds
+
+Synth sounds to the player [REC, every occurrence]: her cast 128 (22 of 22) with impact 129 on an accurate cast or
+splash 227 on a miss, delay = the flight's end (t26: 227 delay 106); melee 449 (13 of 13); hurt 451 once per splat on her,
+0s included (t88, t103); death 450 on the death seq tick (8 of 8); growthling attack 825 (9 of 9) and death 826 on its
+death seq tick (9 of 9). Area sound 1930 per growthling (section 4).
+
+## 6. Death and setups
 
 - Death seq 4659 on the killing hit; removed 6 ticks later in all 8 kills [REC t41 -> 47 ... t382 -> 388]; the run is
   won then.
@@ -82,14 +96,15 @@ growthling stand 3259, walk 3261, attack 3262, block 3260, death 3263. All of he
 - Combat achievements [W]: Quick Cutter (all three growthlings within 3 seconds of the first dying) and Protection from
   Moss (kill with Protect from Magic on) fit the existing pattern; not added yet.
 
-## 6. UNVERIFIED and needs from the engine
+## 7. UNVERIFIED and needs from the engine
 
 UNVERIFIED: the 1/2 melee / magic pick in reach, the 75% line, the magic reach (10 tiles; she cast from 7), the growthling
 spawn spread, the magic prayer-read tick (before landing; the cast is assumed), the impact shown when the prayer blocks,
-the cooldown counted from the last death.
+the cooldown counted from the last death, whether the spawning attack itself is nullified (section 4).
 
 Needs from the engine:
 - Player poison (status, damage every 30 ticks, antipoison): she poisons for 8 on members worlds [W].
+- A kill with no hitsplat (the prune): `damageNpc` and a player hit both draw one.
 - Item-on-npc (use an axe or secateurs from the inventory on a growthling) and loc ops (Take-axe on the Logs, the
   Rock Pile quick exit).
 

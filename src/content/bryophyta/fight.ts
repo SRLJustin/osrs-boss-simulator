@@ -3,7 +3,8 @@
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
   ATTACK_SPEED, BRYO_SEQ, CUTTERS, DESPAWN, FIRST_ATTACK, FLIGHT, GROWTHLINGS, GROWTHLING_SEQ, IMPACT_HEIGHT, LAIR_BOX, MAGIC_RANGE,
-  MAX_HIT, MELEE_ONE_IN, NPC, PLAYER_START, SMOKE_HEIGHT, SPAWN_SOUND, SPOT, bryophytaSpawn, flightEnd, flightTicks, growthlingSpawn,
+  MAX_HIT, MELEE_ONE_IN, NPC, PLAYER_START, PRUNE, SMOKE_HEIGHT, SOUND, SPAWN_SOUND, SPOT, bryophytaSpawn, flightEnd, flightTicks,
+  growthlingSpawn,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -62,8 +63,7 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
   function freeTile(c: EncounterContext, x: number, y: number, taken: readonly Tile[]): boolean {
     if (x < LAIR_BOX.x0 || x > LAIR_BOX.x1 || y < LAIR_BOX.y0 || y > LAIR_BOX.y1) return false;
     if (c.world.collision.flags(x, y, 0) & Collision.BlockMovementFull) return false;
-    const b = boss.tile;
-    if (x >= b.x && x < b.x + boss.spawn.size && y >= b.y && y < b.y + boss.spawn.size) return false;
+    // Her own footprint is allowed (REC t272).
     const p = c.world.player.tile;
     if (x === p.x && y === p.y) return false;
     return !taken.some((t) => t.x === x && t.y === y);
@@ -107,12 +107,14 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
       c.face(n, PLAYER);
       if (melee) {
         c.playSeq(refOf(n), BRYO_SEQ.melee);
+        c.sound(SOUND.melee);
         c.queueHit({
           source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: MAX_HIT.melee,
           prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Bryophyta melee',
         });
       } else {
         c.playSeq(refOf(n), BRYO_SEQ.magic);
+        c.sound(SOUND.cast);
         const end = flightEnd(d);
         c.projectile({
           spotAnimId: SPOT.blast, source: refOf(n), sourceTile: n.tile, target: PLAYER, startCycle: FLIGHT.start, endCycle: end,
@@ -122,7 +124,11 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
         c.queueHit({
           source: refOf(n), target: PLAYER, style: 'magic', maxHit: MAX_HIT.magic,
           prayerTick: c.now, applyTick: c.now + flightTicks(d), accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Bryophyta magic',
-          onRoll: (roll) => c.spotAnim(PLAYER, roll.accuracy === 'miss' ? SPOT.splash : SPOT.impact, IMPACT_HEIGHT, end),
+          onRoll: (roll) => {
+            const miss = roll.accuracy === 'miss';
+            c.spotAnim(PLAYER, miss ? SPOT.splash : SPOT.impact, IMPACT_HEIGHT, end);
+            c.sound(miss ? SOUND.splash : SOUND.impact, end);
+          },
         });
       }
       s.attacks.push({ tick: c.now, who: 'bryophyta', kind: melee ? 'melee' : 'magic' });
@@ -132,9 +138,13 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
     modifyIncoming(_n, hit) {
       return s.growthlings.length > 0 ? 0 : hit.damage;
     },
+    onHit(_n, _damage, _hpBefore, c, source) {
+      if (source.kind === 'player') c.sound(SOUND.hurt);
+    },
     onDeath(n, c) {
       s.deaths.set(n.index, c.now);
       c.playSeq(refOf(n), BRYO_SEQ.death);
+      c.sound(SOUND.death);
     },
   };
 
@@ -153,6 +163,7 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
       if (!c.world.inMeleeRange(footprint(n), playerArea(c))) c.stepToward(n, p.tile);
       if (!c.world.inMeleeRange(footprint(n), playerArea(c)) || c.now < (nextGrowthling.get(n.index) ?? 0)) return;
       c.playSeq(refOf(n), GROWTHLING_SEQ.attack);
+      c.sound(SOUND.growthlingAttack);
       c.queueHit({
         source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'slash', maxHit: MAX_HIT.growthling,
         prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Growthling',
@@ -168,6 +179,7 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
     onDeath(n, c) {
       s.deaths.set(n.index, c.now);
       c.playSeq(refOf(n), GROWTHLING_SEQ.death);
+      c.sound(SOUND.growthlingDeath);
       if (s.growthlings.every((g) => g.dead)) s.cooldownUntil = c.now + GROWTHLINGS.cooldown;
     },
   };
@@ -189,8 +201,15 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
       }
       if (target.spawn.npcId !== NPC.growthling) return;
       const w = c.world.player.equipment.weapon?.id;
-      cut.set(target.index, w !== undefined && CUTTERS.has(w));
+      const cutter = w !== undefined && CUTTERS.has(w);
+      cut.set(target.index, cutter);
       c.playSeq(refOf(target), GROWTHLING_SEQ.block);
+      if (!cutter) return;
+      // A prune, not a swing: its own seq, message and sounds, and the next action may come next tick (REC t107, t108).
+      c.playSeq(PLAYER, PRUNE.seq);
+      c.message(PRUNE.message);
+      for (const id of PRUNE.sounds) c.sound(id);
+      c.readyPlayerAttack();
     },
     status(c) {
       if (c.world.player.dead) return 'lost';

@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { BRYO_SEQ, GROWTHLING_SEQ, NPC, REGION, SPAWN_SOUND, SPOT } from './data';
+import { BRYO_SEQ, GROWTHLING_SEQ, NPC, PRUNE, REGION, SOUND, SPAWN_SOUND, SPOT } from './data';
 import { GROWTHLINGS_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -71,9 +71,9 @@ export const bryophytaEncounter: Encounter = {
   regions: () => [REGION],
   assets: () => ({
     npcs: [NPC.bryophyta, NPC.growthling],
-    seqs: [...Object.values(BRYO_SEQ), ...Object.values(GROWTHLING_SEQ)],
+    seqs: [...Object.values(BRYO_SEQ), ...Object.values(GROWTHLING_SEQ), PRUNE.seq],
     spotAnims: Object.values(SPOT),
-    sounds: [SPAWN_SOUND.id],
+    sounds: [SPAWN_SOUND.id, ...Object.values(SOUND), ...PRUNE.sounds],
     regions: [REGION],
   }),
   create: (ctx) => createFight(ctx),

@@ -11,7 +11,7 @@ import { HAND_INDEX } from '../../engine/items/table';
 import type { CatalogueItem } from '../../engine/items/catalogue';
 import {
   ATTACK_SPEED, BRYO_SEQ, BRYO_START, CUTTERS, DESPAWN, FIRST_ATTACK, GROWTHLINGS, GROWTHLING_SEQ, LAIR_BASE, LAIR_ROWS, MAX_HIT, NPC,
-  PLAYER_START, SPAWN_SOUND, SPOT, flightEnd, flightTicks,
+  PLAYER_START, PRUNE, SOUND, SPAWN_SOUND, SPOT, flightEnd, flightTicks,
 } from './data';
 import { createFight, type BryophytaInstance } from './fight';
 import { bryophytaEncounter } from '.';
@@ -156,6 +156,43 @@ describe('Bryophyta: attacks (REC replays/bosses/OSRS-Bryophitabin, W Bryophyta)
   });
 });
 
+describe('Bryophyta: sounds (REC synth sounds)', () => {
+  it('cast 128, impact 129 / splash 227, melee 449, hurt 451 per splat on her, death 450', () => {
+    const r = start({}, 2, scytheLoadout());
+    r.ctx().placePlayer({ x: 3219, y: 9935, plane: 0 });
+    const boss = r.s().boss!;
+    const ids = new Set<number>();
+    let hurtTicks = 0, splatTicks = 0;
+    for (let i = 0; i < 300; i++) {
+      r.heal();
+      const rep = r.engine.runTick(boss.dead ? [] : [topUp(r, boss, 30, 100)].flat());
+      const snap = r.engine.snapshot();
+      const now = snap.sounds.filter((s) => s.tile === null);
+      for (const s of now) ids.add(s.soundId);
+      const splats = hitsOnNpc([rep], boss.index).length;
+      if (splats > 0) splatTicks++;
+      if (splats > 0 && now.filter((s) => s.soundId === SOUND.hurt).length >= splats) hurtTicks++;
+    }
+    for (const id of [SOUND.cast, SOUND.melee, SOUND.hurt]) expect(ids.has(id), `sound ${id}`).toBe(true);
+    expect(ids.has(SOUND.impact) || ids.has(SOUND.splash)).toBe(true);
+    expect(splatTicks).toBeGreaterThan(10);
+    expect(hurtTicks).toBe(splatTicks);
+    const d = start();
+    runN(d, 2);
+    let death = false;
+    const dBoss = d.s().boss!;
+    const inst = d.inst();
+    const tickStart = inst.onTickStart?.bind(inst);
+    (inst as { onTickStart?: (c: EncounterContext) => void }).onTickStart = (c) => {
+      tickStart?.(c);
+      if (!dBoss.dead) c.damageNpc(dBoss, 999, PLAYER);
+    };
+    d.engine.runTick([]);
+    death = d.engine.snapshot().sounds.some((s) => s.soundId === SOUND.death);
+    expect(death).toBe(true);
+  });
+});
+
 describe('Bryophyta: growthlings (W Bryophyta Strategy, W Growthling)', () => {
   it('none while she is above 75% hp, nor with the option off', () => {
     const r = start({}, 2, scytheLoadout());
@@ -226,6 +263,44 @@ describe('Bryophyta: growthlings (W Bryophyta Strategy, W Growthling)', () => {
     expect(hits[0]!.damage).toBe(10);
     expect(rs.some((x) => x.tick === died + DESPAWN.growthling && !a.engine.world.npcs.includes(g2))).toBe(true);
     expect(GROWTHLING_SEQ.death).toBe(3263);
+  });
+
+  it('a cut is a prune: seq 405, the message and sounds 2497 / 2567, death 826 next tick; the next prune can follow a tick later', () => {
+    const a = start({}, 1, scytheLoadout());
+    a.ctx().setNpcHp(a.s().boss!, 50);
+    a.inst().practice!('growthlings', a.ctx());
+    runN(a, 1, () => wield(a, DRAGON_AXE));
+    const pruned: number[] = [], ticks: number[] = [];
+    let deathSounds = 0;
+    for (let i = 0; i < 60 && a.s().growthlings.some((g) => !g.dead); i++) {
+      a.heal();
+      const live = a.s().growthlings.find((g) => !g.dead && !pruned.includes(g.index));
+      a.engine.runTick(live ? [attack(live.index)] : []);
+      const snap = a.engine.snapshot();
+      const me = snap.actors.find((x) => x.kind === 'player')!;
+      if (snap.chat.some((l) => l.text === PRUNE.message && l.tick === snap.tick)) {
+        expect(me.actionSeq?.seqId).toBe(PRUNE.seq);
+        for (const id of PRUNE.sounds) expect(snap.sounds.some((s) => s.soundId === id)).toBe(true);
+        pruned.push(live!.index);
+        ticks.push(snap.tick);
+      }
+      deathSounds += snap.sounds.filter((s) => s.soundId === SOUND.growthlingDeath).length;
+    }
+    expect(pruned.length).toBe(GROWTHLINGS.count);
+    // The dragon axe swings every 5 ticks; prunes do not wait for it.
+    expect(Math.min(ticks[1]! - ticks[0]!, ticks[2]! - ticks[1]!)).toBeLessThan(5);
+    expect(deathSounds).toBe(GROWTHLINGS.count);
+  });
+
+  it('may spawn one under her own footprint (REC t272)', () => {
+    let under = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const r = start({}, seed);
+      r.inst().practice!('growthlings', r.ctx());
+      const b = r.s().boss!.tile;
+      under += r.s().growthlings.filter((g) => g.tile.x >= b.x && g.tile.x < b.x + 3 && g.tile.y >= b.y && g.tile.y < b.y + 3).length;
+    }
+    expect(under).toBeGreaterThan(0);
   });
 
   it('no new batch for 20 ticks after the last one dies', () => {

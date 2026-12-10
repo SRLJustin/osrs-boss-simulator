@@ -2,7 +2,8 @@
 // stat and timing with its source: R = recordings (replays/bosses/dt2/OSRS-Vardovis-normal.bin, seven normal kills;
 // replays/community/vard/OSRS-Yama-3285-rev234-GridMaster.bin t18741-19022, two awakened fights), C = the cache
 // (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim defs, region 4405 collision), W = the OSRS wiki ("Vardorvis",
-// "Vardorvis/Strategies"; awakened values labelled W-awakened). UNVERIFIED = no recording or wiki number.
+// "Vardorvis/Strategies"; awakened values labelled W-awakened). A2 = replays/bosses/dt2/OSRS-Vardorvis-awakened.bin
+// (official world, rev 242, one awakened fight to hp 609). UNVERIFIED = no recording or wiki number.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 
@@ -45,16 +46,30 @@ export const SEQ = {
 
 export const SPOT = {
   headRanged: 2550, headMagic: 2549, projRanged: 2521, projMagic: 2520, spikeWarn: 2510, spikeErupt: 2512,
-  ringShort: 2516, ringMed: 2517,
+  ringShort: 2516, ringMed: 2517, ringTall: 2518,
+  /** On the player at the head's cast (R 2552 with all 34 gazes; A2 2551 for magic heads). */
+  impactRanged: 2552, impactMagic: 2551,
 } as const;
+/** Head impact spot: delay 90 cycles, height 124 (R spotanim on the cast tick). */
+export const HEAD_IMPACT = { delay: 90, height: 124 } as const;
 
 /** Ring locs (R t51 loc_add_change_v2, shape 10, rotation 0): 47599 on even ring steps, 47600 on 3 and 9, else 47601. */
 export const RING_LOC = { even: 47599, mid: 47600, odd: 47601 } as const;
 export const RING_SHAPE = 10;
+/**
+ * The ring's rising spikes (R t51 / t198, 48 map anims): short / medium / tall by the loc on that tile, delay 2
+ * cycles per tile walked from the south-east corner (1135,3412) - 2 beside it, 48 at the far corner.
+ */
+export const ringSpot = (id: number): number => (id === RING_LOC.even ? SPOT.ringShort : id === RING_LOC.mid ? SPOT.ringMed : SPOT.ringTall);
+export const ringDelay = (p: Tile): number => 2 * (RING.x1 - p.x + (p.y - RING.y0));
 
 /** Synths (R synth_sound on the tick of each event) and area sounds (R sound_area: [id, range, delay]). */
 export const SOUND = {
   tendril: 7078, spikeErupt: 7145, entangle: 565, entangleLoop: 7099, escape: 2414, head: 3539, headLand: 4015,
+  /** The ring rising (R 7088 + 3906 on all 6 ring ticks) and dropping (R 7155, the tick after he goes). */
+  ringRise: 7088, ringRise2: 3906, ringDrop: 7155,
+  /** With "You have started bleeding!" (R 7081 + 7083, t367 and t629). */
+  bleed: 7081, bleed2: 7083,
 } as const;
 export const AREA_SOUND = {
   hurt: [7139, 9, 0], spikeWarn: [7154, 10, 0], spikeHit: [7109, 10, 30],
@@ -170,39 +185,63 @@ export const TENDRILS: readonly { readonly tile: Tile; readonly dx: number; read
 export const AXE_PATH = [0, 2, 4, 6, 7] as const;
 /**
  * An axe hits whoever stood in its 3x3 at the end of a tick, on the next tick (R t367: both axes of t366 hit the
- * t366 tile; R t18777 awakened). Normal skips the launch footprint (W: safe beside the tendrils as they appear);
- * awakened hits on it too (W-awakened "deal damage upon appearing", R t18776 -> t18777).
+ * t366 tile; R t18777 awakened), its launch footprint included in both modes (R t372: the axe added on the player's
+ * tile hit 16 at t373; A t18776 -> t18777).
  */
-export const AXE_FIRST_HIT_STEP: Readonly<Record<Mode, number>> = { Normal: 1, Awakened: 0 };
+export const AXE_FIRST_HIT_STEP: Readonly<Record<Mode, number>> = { Normal: 0, Awakened: 0 };
 
 /**
- * Axes per set by his hp. Normal: two above 525, two or three from 525 to 350 (three 51 times in 93), three below
- * (R 432 sets from 36 kills: the highest three at 522, 12 of 12 from 525 to 549 had two, three in 272 of 272 below
- * 350). Awakened (R 450 sets from 14 fights): two above 1380 [W], three above 1050, four 58 times in 121 from 1050
- * to 700 and 185 times in 213 below 700.
+ * Axes per set by his hp at the start of the set's tick. Normal (R 65 sets in 6 kills): one above 690 [W; R t212 at
+ * 700], two or three from 690 to 350 (three in 4 of 27: R t264 at 552, t453 434, t758 516, t969 490), three below
+ * 350 (37 of 37). Awakened: two above 1380 [W], three above 1050 (A2 10 of 10), four 58 times in 121 from 1050 to
+ * 700 (A2 7 of 13) and 185 times in 213 below 700 (A2 4 of 4).
  */
+export const AXE_THIRD_CHANCE = 4 / 27;
 export function axeCount(m: Mode, hp: number, roll: number): number {
-  if (m === 'Normal') return hp > 525 ? 2 : hp >= 350 ? 2 + (roll < 51 / 93 ? 1 : 0) : 3;
+  if (m === 'Normal') return hp > 690 ? 1 : hp >= 350 ? 2 + (roll < AXE_THIRD_CHANCE ? 1 : 0) : 3;
   if (hp > 1380) return 2;
   if (hp > 1050) return 3;
   return 3 + (roll < (hp >= 700 ? 58 / 121 : 185 / 213) ? 1 : 0);
 }
 
-/** Axe sets thrown after a strangle before the next may come (R 44 of 44 gaps were 2 sets or more). */
+/** Axe sets thrown after a strangle before the next may come (R 6 of 6 in-kill gaps were 2 sets or more, A2 3 of 3). */
 export const STRANGLE_MIN_SETS = 2;
 
-/** Bleed (W: 5 splats; R t369, 373, 378 then every tick while running): every 4 ticks, the next tick after a move. */
-export const BLEED = { first: 2, every: 4, splats: 5 } as const;
+/**
+ * Bleed splats after the axe hit tick H: H+6, H+11, H+16, plus one 2 ticks after every tick the player ran (moved 2
+ * tiles), none after H+16 (R t367: ran H+0, 12, 13, 14 -> +2, 6, 11, 14, 15, 16; R t629: ran +7, +12 -> +6, 9, 11, 14,
+ * 16; walking adds none). A later axe hit does not restart it (R t373).
+ */
+export const BLEED = { base: [6, 11, 16], afterRun: 2, last: 16 } as const;
 
 /** Enrage below 33% (W 231 of 700; the awakened 4-axe line 462 of 1400). */
 export const ENRAGE_SHARE = 0.33;
-/** Head gazes and the strangle start below 570 of 700 (W); the awakened line is scaled (UNVERIFIED 1140). */
+/** Head gazes start below 570 of 700 (W; R none above, the first at 566-536); awakened scaled (A2 first at 1103). */
 export const SPECIAL_SHARE = 570 / 700;
-/** Awakened heads fire in pairs below 50% (W-awakened), the second a tick after the first (R t18773/74, 18785/86). */
+/**
+ * The strangle only below two thirds of his hp: the highest recorded are R 453 of 700 and A2 921 of 1400, and none
+ * of the 14 sets due from there to 570 / 1140 with two sets behind them was one (R 7, A2 7). Exact line UNVERIFIED.
+ */
+export const STRANGLE_SHARE = 2 / 3;
+/**
+ * Awakened heads fire in pairs once he has been below 50% (W-awakened; A2 t169 at 696), the second a tick after the
+ * first in the other style, either first (A2 magic first in 3 of 8); later gazes stay pairs when he heals back above
+ * 50% (A2 t179-222: five pairs at 716-748).
+ */
 export const PAIR_SHARE = 0.5;
 
-/** A head gaze on an attack tick: 1/3 calm, 1/2 enraged (UNVERIFIED; R normal ~5 of 14 attacks below 570). */
+/**
+ * A head gaze rides a melee below SPECIAL_SHARE, never the melee straight after a gaze (R 0 of 28 gaps); past that,
+ * per melee 1/3 calm and 1/2 enraged (R 21 of 57 above 231 hp, 13 of 28 below).
+ */
 export const HEAD_CHANCE = { calm: 1 / 3, enraged: 1 / 2 } as const;
+export const HEAD_MIN_GAP = 2;
+/**
+ * Heads rise in the middle 5x5 of the floor (R 31 of 34, A2 15 of 16), never within 1 of the player (R 34 of 34 at
+ * 2-6) or under him; the few outside it and the spread inside are UNVERIFIED.
+ */
+export const HEAD_ZONE = { x0: 1127, x1: 1131, y0: 3416, y1: 3420 } as const;
+export const HEAD_MIN_PLAYER = 2;
 /** Head projectile (R map_projanim 2520 / 2521): start 15, end 90 cycles, heights 124 -> 96, angle 8. */
 export const HEAD_PROJ = { start: 15, end: 90, startHeight: 124, endHeight: 96, slope: 8, progress: 0 } as const;
 /** It lands 3 ticks after the head rises (90 cycles; R gaze messages vs the injured messages t18773 -> t18776). */
@@ -213,22 +252,23 @@ export const HEAD_LIFE = 3;
 export const HEAD_DRAIN = 10;
 export const HEAD_DISABLE_TICKS = 3;
 
-/** Normal: chance a slot past the gap below is a dash (UNVERIFIED; R ~1 per 2 axe sets). Awakened has no roll. */
-export const DASH_CHANCE = 1 / 4;
 /**
- * Ticks from the start of one dash to the next (R normal: none closer than 31 in 36 kills; awakened: on his first
- * slot 24 or more after the last, every time in 14 fights).
+ * Darts run on a clock with no roll: on his first slot DASH_FIRST after the fight starts, then on his first slot
+ * DASH_GAP after the last (normal: R 82, 229, 588, 749, 947 = start + 32; then last dart + 31: 82 -> 113, 114 -> 145,
+ * 260 -> 291, 487 -> 519, a strangle or its plain melee taking the slot pushes it on; awakened counts from the dash's
+ * first dart: A2 55 = start + 27, then 26, 31, 25, 30, 27, 25, 25 apart, UNVERIFIED past that). The two lone darts
+ * with no cracks (R t824, t867) are not modelled.
  */
+export const DASH_FIRST: Readonly<Record<Mode, number>> = { Normal: 32, Awakened: 26 };
 export const DASH_GAP: Readonly<Record<Mode, number>> = { Normal: 31, Awakened: 24 };
-/** Awakened: the first dash is on his first slot this many ticks after the fight starts (R 13 of 14 fights). */
-export const AWAKENED_FIRST_DASH = 26;
 /**
- * Darts per dash by hp: one above two thirds of his hp, two below, three at 130 or less normal [W] / 200 or less
- * awakened (R normal: single from 500 to 467, no pair above 466, 74 pairs from 466 to 131; awakened: one at 1400 to
- * 939, two at 779 to 419, three at 193 and in 6 of 7 sets at 13% and below, none of 15 from 15% to 25%).
+ * Darts per dash by hp: one above two thirds of his hp, two below, three at 100 or less normal / 200 or less awakened
+ * (R normal: singles at 639-513, pairs at 434-123, threes at 94 and 68 - the wiki's ~130 is refuted by the pairs at
+ * 127 and 123; awakened: A2 singles at 1151 and 1087, pairs at 954-655 (954 above two thirds: UNVERIFIED), three at
+ * 193 and the 200 line UNVERIFIED).
  */
 export function dashCount(m: Mode, hp: number): number {
-  return hp <= (m === 'Normal' ? 130 : 200) ? 3 : hp <= (STATS[m].hp * 2) / 3 ? 2 : 1;
+  return hp <= (m === 'Normal' ? 100 : 200) ? 3 : hp <= (STATS[m].hp * 2) / 3 ? 2 : 1;
 }
 /** Each dart is a tick; his attack follows the last dart (R D 113, 114 -> M 115; W "delays his next attack"). */
 export const SPIKE_ERUPT = 3;
@@ -243,16 +283,21 @@ export const SPIKES: readonly (readonly { readonly dx: number; readonly dy: numb
 export const THIRD_DART_DELAYS = [3, 3, 6, 9, 12] as const;
 
 /**
- * Strangle: in place of an axe set (it comes on his next attack slot; the next set 8 ticks later). R: sets 104 ->
- * E 120 -> set 128; 141 -> 157 -> 165. Chance per due set once below SPECIAL_SHARE with STRANGLE_MIN_SETS behind it: 79 of 323 (R 36 kills).
+ * Strangle: in place of an axe set; it comes on his next attack slot, which still lands a melee hit the next tick
+ * under the entangle anim (R 12 of 12, A2 4 of 4), and the next set comes 3 ticks after the escape (R 10 of 11: 125
+ * -> 128, 285 -> 288; A2 4 of 4: 123 -> 126). Chance per due set below STRANGLE_SHARE with STRANGLE_MIN_SETS behind
+ * it: 79 of 323 (UNVERIFIED; R has 12 strangles in 6 kills).
  */
 export const STRANGLE_CHANCE = 79 / 323;
-export const STRANGLE_NEXT_SET = 8;
+export const STRANGLE_NEXT_SET = 3;
 /** The spore overlay opens 2 ticks after his anim (R E+2 every time). */
 export const SPORES_OPEN = 2;
 /** Blood captcha (Auto) escapes this many ticks after the overlay opens (R one-click: 2 or 3). */
 export const ESCAPE_AFTER = [2, 3] as const;
-/** His next attack: E+5 if you escaped by E+4, else E+10 (R 9/9 normal); awakened E+3 (R 2/2). */
+/**
+ * His next attack: E+5 if you escaped by E+4, a plain melee with no dart or gaze (R 5 of 5: 286, 509, 619, 780,
+ * 1000), else E+10 (R 6 of 6); awakened E+3 while you are still held (A 2/2, A2 4 of 4).
+ */
 export const AFTER_STRANGLE = { quick: 5, slow: 10, awakened: 3 } as const;
 
 /** Death anim 120 cycles (C); the kill message and drop 4-5 ticks later (R). */

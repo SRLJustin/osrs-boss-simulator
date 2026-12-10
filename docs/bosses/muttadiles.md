@@ -53,20 +53,28 @@ Code: `src/content/muttadiles/` (export `muttadilesEncounter`). Numbers live in 
 
 ## 3. Attacks
 
-- Spit (ranged, both): seq 7421, projectile 1291, launch cycle 5, heights 100 (small) or 185 (large) -> 146, angle 5,
-  progress 115, area sound 385 range 10. End cycle = 61 + 5 per tile from the npc's centre (GM4 / GM1: d 3 -> 76,
-  4 -> 81, 5 -> 86, 7 -> 96, 8 -> 101; 13 of 15 recorder-targeted spits, the other two off by a tile while the
-  player moved).
+- Spit (ranged, both): seq 7421, projectile 1291, launch cycle 5, angle 5, area sound 385 range 10. Small: heights
+  100 -> 146, progress 115, end cycle = 61 + 5 per tile from the npc's centre (GM4 28 of 28, GM1 6 of 6: d 3 -> 76,
+  4 -> 81, 5 -> 86, 7 -> 96, 8 -> 101). Large: heights 185 -> 146, progress 250, end = 56 + 5 per tile from its centre
+  (GM4 12 of 12, t3934 d 8 -> 96, t3961 d 6 -> 86; CM the same progress and heights).
 - Magic ball (large on land, seq 7422; from the water, no seq): projectile 393, launch 61, heights 250 -> 146, angle 5,
   progress 128, area sound 162 delay 10 (range 15 from the water, 10 on land). End = 56 + 5 per tile from the centre
-  (d 9 -> 101, 10 -> 106, 12 -> 116).
-- Hitsplat on attack tick + floor(end / 30) [GM4 t3590 spit 81 -> +2, t3622 76 -> +2, t3700 101 -> +3, t3961 86 -> +2,
-  t3591 ball 116 -> +3]. The tick the prayer is read is not separable: the sim reads it at the hitsplat.
+  (GM4 60 of 60, both forms; d 9 -> 101, 10 -> 106, 12 -> 116).
+- Hitsplat on attack tick + floor(end / 30), 34 of 34 at the recorder [GM4 t3590 spit 81 -> +2, t3622 76 -> +2,
+  t3700 101 -> +3, t3934 96 -> +3, t3961 86 -> +2, t3591 ball 116 -> +3; GM1 t627 ball 106 -> +3]. The tick the prayer
+  is read is not separable: the sim reads it at the hitsplat.
+- Prayer: protection blocks the bites but only reduces the spit and the magic [wiki Chambers of Xeric/Strategies:
+  "protection prayers block the melee attacks, while only reducing their ranged and magic attacks"]. Recorded: a spit of
+  23 under Protect from Missiles [GM4 t3592, overhead icon 1], a water ball of 4 under Protect from Magic [GM1 t636].
+  GM4 hits are scaled (stomp 99 > 72, ball 29 > 23), so the share let through is not measurable; the sim uses half.
 - Bite: seq 7420, lands on the seq tick (the engine's npc melee rule).
-- Stomp (large only): seq 7424, area sound 163 delay 30 range 6, hitsplat a tick later [GM4 3831 -> 3832,
-  3835 -> 3836]; 50% over the melee max, a crush melee attack [W, Mod Ash].
+- Stomp (large only): seq 7424, area sound 163 delay 30 range 6, hitsplat a tick later [GM4 3831 -> 3832 (99 on the
+  recorder), 3835 -> 3836]; 50% over the melee max, a crush melee attack [W, Mod Ash]. In melee reach the large one
+  stomped 3 times in 10 melee attacks [GM4 t3798..3947: bites 3798, 3828, 3881, 3897, 3901, 3938, 3947; stomps 3831,
+  3835, 3943].
 - Choice [W]: melee when in melee reach, else ranged from a distance; the large one stays on ranged or magic for at
-  least three attacks before switching (melee not counted). GM4 runs: 4 ranged, 4 magic, then 3, 3 and 2+ ranged.
+  least three attacks before switching (melee not counted). GM4 runs: 4 ranged (3804..3822), 4 magic (3851..3864),
+  then ranged 3 (3884..3892), 3 (3925..3934), 2 (3952, 3961) with melee between - never a lone magic attack.
 - Attack clock: 4 ticks [W]; recorded gaps 4 and 5 with walking between (GM4 small 3732..3759: 4, 5, 4, 5, 4, 5).
 
 ## 4. The water and the emerge
@@ -74,10 +82,11 @@ Code: `src/content/muttadiles/` (export `muttadilesEncounter`). Numbers live in 
 - While the small one lives the large one sits in the water (7561, no attack op) and sends a volley every 6 ticks
   [GM4 t3555..t3789, 34 volleys with a ball at a player, all on one 6-tick grid; CM t3913..t3979 likewise]. Each player in its line of sight is
   picked with chance 1/3 [W, Mod Ash 19 Aug 2020]; GM1 (solo) got a ball in 3 of 5 volleys.
-- Small death D (seq 7426), gone on D+3 [GM1 648 -> 651, GM4 3784 -> 3787, CM 3975 -> 3978]. Emerge seq 7423 on D+5,
-  one tile south a tick for 5 ticks (teleport moves), form change to 7563 on D+10 [GM1 653 -> 658, GM4 3789 -> 3794].
-  Volleys run up to the emerge tick [GM4 3789, GM1 651]. First land attack 4 ticks after the form change [GM1 662,
-  GM4 3798].
+- Small death D (seq 7426), gone on D+3 [GM1 648 -> 651, GM4 3784 -> 3787, CM 3975 -> 3978, CM2 3729 -> 3732]. Emerge
+  seq 7423 on D+5, one tile a tick for 5 ticks (teleport moves), form change to 7563 5 ticks after the emerge seq
+  [GM1 653 -> 658, GM4 3789 -> 3794; CM2 emerged on D+4: 3733 -> 3738]. Volleys run up to the emerge tick [GM4 3789,
+  CM2 3733, GM1 651]. First land attack 4 ticks after the form change [GM1 662, GM4 3798, both bites after walking 2
+  ticks]; CM2 barked 1 tick after it [3739].
 - Large death: seq 7426, gone 3 ticks later [GM1 669 -> 672]; the fight is won then.
 
 ## 5. The meat tree
@@ -97,8 +106,11 @@ Code: `src/content/muttadiles/` (export `muttadilesEncounter`). Numbers live in 
 - First attack of the small one 2 ticks in (recorders stepped in and were spat at on the same tick).
 - Attack range 10 for spit and magic; the water ignores line of sight (its footprint is in solid tiles).
 - The water's first volley 6 ticks in, and its max hit = the large one's magic (23).
-- Prayer read at the hitsplat for spit and magic.
-- Style switch chance 1/2 once three of a style are done; stomp or bite in melee reach 1/2 each.
+- Prayer read at the hitsplat for spit and magic; the share of a spit / magic hit let through a protection prayer
+  (one half; up to half the max hit).
+- The emerge on D+5 (CM2: D+4) and the first land attack 4 ticks after the form change (CM2: 1 tick).
+- Style switch chance 1/2 once three of a style are done; the stomp rate 0.3 (3 of 10 recorded).
+- Whether Protect from Melee blocks the stomp (the sim treats it as melee: blocked).
 - The stomp's reach is checked on the seq tick only.
 - The bite's melee type (crush, like the stomp).
 - Heal rule 15% per bite (37 recorded at 250 hp only); giving up after 25 ticks without reaching the tree ([W] "~15

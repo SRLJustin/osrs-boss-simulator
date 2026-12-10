@@ -5,7 +5,7 @@ import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, N
 import {
   ATTACK_RANGE, ATTACK_SPEED, CRYSTAL, DESPAWN_AFTER_DEATH, EMERGE, FIRST_ATTACK, LOC, MAGIC_FLIGHT, MAX_HIT, MEAT, MELEE_TYPE, NPC,
   SEQ, SOUND, SOUND_DELAY, SOUND_RANGE, SPAWN, SPIT_FLIGHT, SPOT, STOMP_CHANCE, STOMP_DELAY, STYLE_MIN, STYLE_SWITCH_CHANCE,
-  TENDRILS, TREE, WATER, flightEnd, landTicks, largeSpawn, smallSpawn, waterSpawn,
+  TENDRILS, TREE, WATER, flightEnd, landTicks, largeSpawn, prayedMax, smallSpawn, waterSpawn,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -108,16 +108,17 @@ export function createFight(ctx: EncounterContext): MuttInstance {
   }
 
   function spit(n: NpcState, c: EncounterContext, who: 'small' | 'large') {
-    const end = flightEnd(SPIT_FLIGHT, cheb(centre(n), c.world.player.tile));
+    const end = flightEnd(SPIT_FLIGHT.base[who], SPIT_FLIGHT.perTile, cheb(centre(n), c.world.player.tile));
     const at = c.now + landTicks(end);
+    const max = who === 'small' ? MAX_HIT.smallRanged : MAX_HIT.largeRanged;
     c.playSeq(refOf(n), SEQ.bark);
     c.soundAt(centre(n), SOUND.spit, SOUND_RANGE.spit);
     c.projectile({
       spotAnimId: SPOT.spit, source: refOf(n), sourceTile: n.tile, target: PLAYER, startCycle: SPIT_FLIGHT.start, endCycle: end,
-      startHeight: SPIT_FLIGHT.startHeight[who], endHeight: SPIT_FLIGHT.endHeight, slope: SPIT_FLIGHT.slope, progress: SPIT_FLIGHT.progress,
+      startHeight: SPIT_FLIGHT.startHeight[who], endHeight: SPIT_FLIGHT.endHeight, slope: SPIT_FLIGHT.slope, progress: SPIT_FLIGHT.progress[who],
     });
     c.queueHit({
-      source: refOf(n), target: PLAYER, style: 'ranged', maxHit: who === 'small' ? MAX_HIT.smallRanged : MAX_HIT.largeRanged,
+      source: refOf(n), target: PLAYER, style: 'ranged', maxHit: max, prayed: { minHit: 0, maxHit: prayedMax(max) },
       prayerTick: at, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Muttadile ranged',
     });
     log(c, who, 'ranged', at);
@@ -125,8 +126,9 @@ export function createFight(ctx: EncounterContext): MuttInstance {
 
   /** A magic ball from the large one, on land (seq 7422) or from the water (no seq). */
   function magic(n: NpcState, c: EncounterContext, who: 'large' | 'water') {
-    const end = flightEnd(MAGIC_FLIGHT, cheb(centre(n), c.world.player.tile));
+    const end = flightEnd(MAGIC_FLIGHT.base, MAGIC_FLIGHT.perTile, cheb(centre(n), c.world.player.tile));
     const at = c.now + landTicks(end);
+    const max = who === 'large' ? MAX_HIT.largeMagic : MAX_HIT.water;
     if (who === 'large') c.playSeq(refOf(n), SEQ.lazor);
     c.soundAt(centre(n), SOUND.magic, who === 'large' ? SOUND_RANGE.magicLand : SOUND_RANGE.magicWater, SOUND_DELAY.magic);
     c.projectile({
@@ -134,7 +136,7 @@ export function createFight(ctx: EncounterContext): MuttInstance {
       startHeight: MAGIC_FLIGHT.startHeight, endHeight: MAGIC_FLIGHT.endHeight, slope: MAGIC_FLIGHT.slope, progress: MAGIC_FLIGHT.progress,
     });
     c.queueHit({
-      source: refOf(n), target: PLAYER, style: 'magic', maxHit: who === 'large' ? MAX_HIT.largeMagic : MAX_HIT.water,
+      source: refOf(n), target: PLAYER, style: 'magic', maxHit: max, prayed: { minHit: 0, maxHit: prayedMax(max) },
       prayerTick: at, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Muttadile magic',
     });
     log(c, who, 'magic', at);

@@ -33,19 +33,34 @@ export const SEQ = {
 export const SPOT = { spit: 1291, magic: 393 } as const;
 
 /**
- * Projectile flights [GM4 / GM1, every recorder-targeted one]: end cycle = base + 5 per tile, the distance measured from
- * the npc's centre tile (the transcript's source coord) to the player. Spit: launch 5, base 61, heights 100 (small) or
- * 185 (large) -> 146, angle 5, progress 115 (d 3 -> 76, 4 -> 81, 5 -> 86, 7 -> 96, 8 -> 101). Magic: launch 61, base 56,
- * heights 250 -> 146, angle 5, progress 128 (d 9 -> 101, 10 -> 106, 12 -> 116).
+ * Projectile flights [GM4 / GM1, every one at any player]: end cycle = base + 5 per tile, the distance measured from the
+ * npc's centre tile (the transcript's source coord) to the player. Small spit: launch 5, base 61, heights 100 -> 146,
+ * angle 5, progress 115 (GM4 28 of 28, GM1 6 of 6; d 3 -> 76, 4 -> 81, 5 -> 86, 7 -> 96, 8 -> 101). Large spit: launch 5,
+ * base 56, heights 185 -> 146, angle 5, progress 250 (GM4 12 of 12, CM likewise). Magic (water and large): launch 61,
+ * base 56, heights 250 -> 146, angle 5, progress 128 (GM4 60 of 60; d 9 -> 101, 10 -> 106, 12 -> 116).
  */
-export const SPIT_FLIGHT = { start: 5, base: 61, perTile: 5, startHeight: { small: 100, large: 185 }, endHeight: 146, slope: 5, progress: 115 } as const;
+export const SPIT_FLIGHT = {
+  start: 5, perTile: 5, endHeight: 146, slope: 5,
+  base: { small: 61, large: 56 }, startHeight: { small: 100, large: 185 }, progress: { small: 115, large: 250 },
+} as const;
 export const MAGIC_FLIGHT = { start: 61, base: 56, perTile: 5, startHeight: 250, endHeight: 146, slope: 5, progress: 128 } as const;
-export const flightEnd = (f: { readonly base: number; readonly perTile: number }, d: number): number => f.base + f.perTile * d;
+export const flightEnd = (base: number, perTile: number, d: number): number => base + perTile * d;
 /**
- * Ticks from the attack to the hitsplat for a flight ending on cycle `end`: floor(end / 30) [GM4: spit 81 -> +2 (t3590),
- * 76 -> +2 (t3622), 101 -> +3 (t3700), 86 -> +2 (t3961); magic 116 -> +3 (t3591)]. Prayer read at the hitsplat, UNVERIFIED.
+ * Ticks from the attack to the hitsplat for a flight ending on cycle `end`: floor(end / 30) [GM4 / GM1, 34 of 34 at the
+ * recorder: spit 76 / 81 / 86 -> +2, 96 / 101 -> +3 (GM4 t3590, 3622, 3700, 3934, 3961); magic 101 / 106 / 116 -> +3
+ * (GM4 t3591, GM1 t627)]. Prayer read at the hitsplat, UNVERIFIED.
  */
 export const landTicks = (end: number): number => Math.max(1, Math.floor(end / 30));
+
+/**
+ * Protection prayers block the bite but only reduce the spit and the magic ["protection prayers block the melee attacks,
+ * while only reducing their ranged and magic attacks", wiki Chambers of Xeric/Strategies]. Recorded: a spit of 23 under
+ * Protect from Missiles [GM4 t3592], a water ball of 4 under Protect from Magic [GM1 t636]. The share let through is
+ * UNVERIFIED: GM4 scales hits by at least 1.375 (stomp 99 against 72), so that spit puts it at 0.55 or more if the scale is
+ * exactly that; one half is used.
+ */
+export const PRAYED_SHARE = 0.5;
+export const prayedMax = (max: number): number => Math.floor(max * PRAYED_SHARE);
 
 /**
  * Area sounds [GM4, GM1, CM]: 385 with every spit (range 10), 162 with every magic ball (delay 10; range 15 from the water,
@@ -95,8 +110,11 @@ export const MEAT = { below: 0.5, bites: 3, healFraction: 0.15, meals: 3, attack
 export const STYLE_MIN = 3;
 /** Chance to switch once STYLE_MIN is reached. UNVERIFIED (GM4 runs: 4 ranged, 4 magic, 3, 3, 2+ ranged). */
 export const STYLE_SWITCH_CHANCE = 0.5;
-/** Large one in melee reach: stomp or bite. UNVERIFIED rate (GM4: bite, stomp, stomp; bite, stomp, bite). */
-export const STOMP_CHANCE = 0.5;
+/**
+ * Large one in melee reach: stomp or bite. 3 stomps in 10 melee attacks [GM4 t3798..3947: bite 3798, 3828, stomp 3831,
+ * 3835, bite 3881, 3897, 3901, 3938, stomp 3943, bite 3947]; the rate itself is UNVERIFIED.
+ */
+export const STOMP_CHANCE = 0.3;
 /** The stomp's hitsplat lands a tick after seq 7424 [GM4 3831 -> 3832, 3835 -> 3836]. */
 export const STOMP_DELAY = 1;
 

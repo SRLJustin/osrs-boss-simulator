@@ -8,7 +8,7 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
   ATTACK_SPEED, EMERGE, FIRST_ATTACK, LOC, MAGIC_FLIGHT, MAX_HIT, MEAT, NPC, PLANE, ROOM, SEQ, SOUND, SPAWN, SPIT_FLIGHT, SPOT,
-  STOMP_DELAY, STYLE_MIN, TREE, WATER, flightEnd, landTicks,
+  STOMP_DELAY, STYLE_MIN, TREE, WATER, flightEnd, landTicks, prayedMax,
 } from './data';
 import { createFight, type MuttInstance } from './fight';
 import { muttadilesEncounter } from '.';
@@ -86,10 +86,14 @@ describe('Muttadiles: spawn (data.ts)', () => {
 });
 
 describe('Muttadiles: flights (GM4 / GM1 recordings)', () => {
-  it('spit end 61 + 5 per tile, magic 56 + 5 per tile, the hit on floor(end / 30)', () => {
-    expect([3, 4, 5, 7, 8].map((d) => flightEnd(SPIT_FLIGHT, d))).toEqual([76, 81, 86, 96, 101]);
-    expect([9, 10, 12].map((d) => flightEnd(MAGIC_FLIGHT, d))).toEqual([101, 106, 116]);
-    expect([76, 81, 86, 96, 101, 116].map(landTicks)).toEqual([2, 2, 2, 3, 3, 3]);
+  it('small spit end 61 + 5 per tile, large spit and magic 56 + 5 per tile, the hit on floor(end / 30)', () => {
+    const spit = (who: 'small' | 'large', d: number) => flightEnd(SPIT_FLIGHT.base[who], SPIT_FLIGHT.perTile, d);
+    expect([3, 4, 5, 7, 8].map((d) => spit('small', d))).toEqual([76, 81, 86, 96, 101]);
+    expect([6, 8].map((d) => spit('large', d))).toEqual([86, 96]);
+    expect([9, 10, 12].map((d) => flightEnd(MAGIC_FLIGHT.base, MAGIC_FLIGHT.perTile, d))).toEqual([101, 106, 116]);
+    expect([76, 81, 86, 96, 101, 106, 116].map(landTicks)).toEqual([2, 2, 2, 3, 3, 3, 3]);
+    // GM4 / CM: progress 115 for the small one's spit, 250 for the large one's.
+    expect(SPIT_FLIGHT.progress).toEqual({ small: 115, large: 250 });
   });
 });
 
@@ -130,10 +134,19 @@ describe('Muttadiles: the small one', () => {
     for (const h of hitsBy(rs, 'Muttadile melee')) expect(h.damage).toBeLessThanOrEqual(MAX_HIT.smallMelee);
   });
 
-  it('Protect from Missiles blocks the spits', () => {
+  it('Protect from Missiles only reduces the spits (to at most half the max)', () => {
     const r = start({ waterMagic: false, quickPrayersOn: true }, 3, loadout({ quickPrayers: ['protect_from_missiles'] }));
-    const hits = hitsBy(runN(r, 60), 'Muttadile ranged');
-    expect(hits.length).toBeGreaterThan(5);
+    const hits = hitsBy(runN(r, 200), 'Muttadile ranged');
+    expect(hits.length).toBeGreaterThan(20);
+    expect(hits.every((h) => h.damage <= prayedMax(MAX_HIT.smallRanged))).toBe(true);
+    expect(hits.some((h) => h.damage > 0)).toBe(true);
+  });
+
+  it('Protect from Melee blocks the bite in full', () => {
+    const r = start({ waterMagic: false, quickPrayersOn: true }, 3, loadout({ quickPrayers: ['protect_from_melee'] }));
+    r.ctx().placePlayer(T(3344, 5317));
+    const hits = hitsBy(runN(r, 40), 'Muttadile melee');
+    expect(hits.length).toBeGreaterThan(3);
     expect(hits.every((h) => h.damage === 0)).toBe(true);
   });
 });

@@ -8,8 +8,8 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  AFTER_SPECIAL, AFTER_STUN, ATTACK_SPEED, BOLTS, BOSS_COMBAT, BURST_EVERY, FIRST_CLEAVE, NPC, SIDES, STAR_DAMAGE, SWORD_FLIGHT, SWORD_GONE, SWORD_HP, STUN_TICKS,
-  bossSpawn, room, toRoom,
+  AFTER_SPECIAL, AFTER_STUN, AFTER_STUN_CHARGED, ATTACK_SPEED, BOLTS, BOSS_COMBAT, BURST_EVERY, FIRST_CLEAVE, NPC, SIDES, STAR_DAMAGE, STUN_TICKS,
+  STUN_TICKS_CHARGED, SWORD_DAMAGE, SWORD_FLIGHT, SWORD_FULL, SWORD_GONE, SWORD_HP, SWORD_STRIKE, bossSpawn, room, toRoom,
 } from './data';
 import { createFight, laneOf, type EzekielInstance } from './fight';
 import { ezekielEncounter } from '.';
@@ -48,16 +48,20 @@ const at = (x: number, y: number) => room(x, y);
 const live = (r: Run) => r.engine.world.npc(r.boss.index)!;
 const logTicks = (r: Run, what: string): number[] => r.s().log.filter((l) => l.what === what).map((l) => l.tick);
 
-/** Start with the player beside him (he does not walk) and run to the tick the first special fires. */
-function toSpecial(options: Record<string, boolean | string> = {}, seed = 1, lo: Loadout = loadout()) {
+/**
+ * Start with the player beside him (he does not walk) and run to the tick the first special fires. `hp` set at the
+ * start (2000 = under 80%) makes that special a row of three.
+ */
+function toSpecial(options: Record<string, boolean | string> = {}, seed = 1, lo: Loadout = loadout(), hp?: number) {
   const r = start(options, seed, lo);
   r.ctx().placePlayer(at(33, 31));
+  if (hp !== undefined) r.ctx().setNpcHp(r.boss, hp);
   for (let i = 0; i < 40 && r.s().swords.length === 0; i++) tick(r);
   return r;
 }
 /** The first seed whose special puts its swords where `pred` says (in game the set is random). */
-function seedWhere(pred: (r: Run) => boolean): number {
-  for (let seed = 1; seed < 400; seed++) if (pred(toSpecial({}, seed))) return seed;
+function seedWhere(pred: (r: Run) => boolean, hp?: number): number {
+  for (let seed = 1; seed < 400; seed++) if (pred(toSpecial({}, seed, loadout(), hp))) return seed;
   throw new Error('no seed');
 }
 const aligned = (r: Run): boolean => r.s().swords.some((sw) => sw.lane.low === 30);
@@ -79,7 +83,8 @@ describe('Ezekiel: spawn (data.ts)', () => {
     const a = ezekielEncounter.assets({});
     expect(a.npcs).toContain(ezekielEncounter.info.lobbyNpcId);
     expect(a.seqs).toEqual(expect.arrayContaining([14685, 14687, 14705, 14706, 14741, 14724]));
-    expect(a.spotAnims).toEqual(expect.arrayContaining([4169, 4394, 4182, 4198]));
+    expect(a.spotAnims).toEqual(expect.arrayContaining([4169, 4394, 4182, 4198, 4173, 4174, 4178]));
+    expect(a.sounds).toEqual(expect.arrayContaining([12432, 12407, 12416]));
     expect(a.regions).toEqual([16214]);
   });
 });
@@ -98,7 +103,7 @@ describe('Ezekiel: the beat (R t360-t383: cleave 5 apart, special 5 on, next cle
     expect(AFTER_SPECIAL).toBe(7);
   });
 
-  it('a cleave through Protect from Melee leaves 0 to 9; without it up to the wiki max 77', () => {
+  it('a cleave through Protect from Melee leaves 0 to 7; without it up to the wiki max 77', () => {
     const all = { prayed: [] as number[], bare: [] as number[] };
     for (const prayer of [true, false]) {
       for (let seed = 1; seed <= 12; seed++) {
@@ -110,32 +115,59 @@ describe('Ezekiel: the beat (R t360-t383: cleave 5 apart, special 5 on, next cle
       }
     }
     expect(all.prayed.length).toBeGreaterThan(20);
-    expect(Math.max(...all.prayed)).toBeLessThanOrEqual(9);
+    expect(Math.max(...all.prayed)).toBeLessThanOrEqual(7);
     expect(Math.max(...all.bare)).toBeLessThanOrEqual(77);
-    expect(Math.max(...all.bare)).toBeGreaterThan(9);
+    expect(Math.max(...all.bare)).toBeGreaterThan(7);
   });
 
-  it('a player out of reach is hit by his magic attack 2 ticks after it', () => {
+  it('a player under him is cleaved too, and he does not step (P t4817)', () => {
     const r = start();
-    r.ctx().placePlayer(at(34, 40));
-    const rs = runN(r, 12);
+    r.ctx().placePlayer(at(31, 31));
+    const rs = runN(r, 8);
+    expect(hitsBy(rs, 'Ezekiel cleave').map((h) => h.tick)).toEqual([r.s().startTick + FIRST_CLEAVE]);
+  });
+
+  it('a player out of reach on his beat: he steps, and the magic attack comes the tick after the beat, landing 2 on (P t4538-t4541)', () => {
+    const r = start();
+    // Far off on the open test square: still out of reach after his beat's step.
+    r.ctx().placePlayer(at(63, 63));
+    const rs: TickReport[] = [];
+    const sounds = new Map<number, number[]>();
+    for (let i = 0; i < 12; i++) {
+      rs.push(tick(r));
+      sounds.set(r.engine.world.tick, r.engine.snapshot().sounds.map((x) => x.soundId));
+    }
     const t0 = r.s().startTick;
-    // He walks toward the player until the beat; the magic attack is the first whenever he is not beside him.
-    expect(logTicks(r, 'magic')[0]).toBe(t0 + FIRST_CLEAVE);
+    expect(logTicks(r, 'magic')[0]).toBe(t0 + FIRST_CLEAVE + 1);
     const m = hitsBy(rs, 'Ezekiel magic');
     expect(m.length).toBeGreaterThan(0);
-    expect(m[0]!.tick).toBe(t0 + FIRST_CLEAVE + 2);
+    expect(m[0]!.tick).toBe(t0 + FIRST_CLEAVE + 3);
+    expect(sounds.get(t0 + FIRST_CLEAVE + 1)).toContain(12432);
+  });
+
+  it('a step on his beat that brings him beside the player cleaves from the new tile that tick', () => {
+    const r = start();
+    tick(r);
+    runTo(r, r.s().startTick + FIRST_CLEAVE - 1);
+    // Two tiles east of his 3x3 at 30,30: one step east on the beat puts him beside the player.
+    r.ctx().moveNpc(live(r), at(30, 30), 'teleport');
+    r.ctx().placePlayer(at(34, 31));
+    tick(r);
+    expect(logTicks(r, 'cleave')).toEqual([r.s().startTick + FIRST_CLEAVE]);
+    expect(toRoom(live(r).tile)).toEqual([31, 30]);
   });
 });
 
 describe('Ezekiel: the special', () => {
-  it('the Star Explosion covers the tiles 4 steps from his middle but his own, cut at the floor, and hits twice, 3 and 5 ticks on, for 20 to 35 through the prayer', () => {
+  it('the Star Explosion: the ring 2 out, three a side at 3, one straight out at 4 and 5, cut at the floor (A 126 of 126); hits 3 and 5 ticks on for 20 to 34', () => {
     const r = toSpecial();
     const t0 = logTicks(r, 'special')[0]!;
     const star = r.s().star!;
-    // 41 tiles of the diamond, his 3x3 (9, all inside it) not among them.
+    // From the middle (31,31): 16 + 12 + 4 tiles; the four at 5 out are off the 9x9.
     expect(star.tiles).toHaveLength(32);
     expect(star.tiles.some(([x, y]) => x >= 30 && x <= 32 && y >= 30 && y <= 32)).toBe(false);
+    const has = (x: number, y: number) => star.tiles.some((t) => t[0] === x && t[1] === y);
+    expect([has(33, 33), has(34, 32), has(35, 31), has(34, 33), has(35, 32)]).toEqual([true, true, true, false, false]);
     expect(star.hits).toEqual([t0 + 3, t0 + 5]);
     // On a star tile at both hits (the player placed 2 tiles east of his middle: 33,31 is on it).
     r.ctx().placePlayer(at(34, 31));
@@ -146,6 +178,19 @@ describe('Ezekiel: the special', () => {
       expect(h.e.damage).toBeGreaterThanOrEqual(STAR_DAMAGE.min);
       expect(h.e.damage).toBeLessThanOrEqual(STAR_DAMAGE.max);
     }
+  });
+
+  it('off the middle the star reaches 5 straight out (P t4045: his south-west on 31,32, 29 tiles, 27,33 and 32,28 among them)', () => {
+    const r = start();
+    tick(r);
+    r.ctx().moveNpc(live(r), at(31, 32), 'teleport');
+    r.ctx().placePlayer(at(34, 33));
+    r.s().next = 'special';
+    r.s().nextAt = r.engine.world.tick + 1;
+    for (let i = 0; i < 4 && !r.s().star; i++) tick(r);
+    const star = r.s().star!;
+    expect(star.tiles).toHaveLength(29);
+    for (const t of [[27, 33], [32, 28]]) expect(star.tiles).toContainEqual(t);
   });
 
   it('stepping out of the star (5 tiles from his middle) takes nothing; Protect from Melee does not cut it', () => {
@@ -161,14 +206,14 @@ describe('Ezekiel: the special', () => {
     expect(Math.min(...hs.map((h) => h.e.damage))).toBeGreaterThanOrEqual(STAR_DAMAGE.min);
   });
 
-  it('brings three or four swords at the room edges, each flying 14 ticks on (a row of three a tick apart) and gone 2 ticks after', () => {
+  it('brings four swords above 80% and a row of three first under it, each flying 14 ticks on (a row a tick apart)', () => {
     const sets = new Set<number>();
     for (let seed = 1; seed <= 40; seed++) {
-      const r = toSpecial({}, seed);
+      const r = toSpecial({}, seed, loadout(), seed % 2 ? undefined : 2000);
       const t0 = logTicks(r, 'special')[0]!;
       const sw = r.s().swords;
       sets.add(sw.length);
-      expect(sw.length === 3 || sw.length === 4).toBe(true);
+      expect(sw.length).toBe(seed % 2 ? 4 : 3);
       for (const w of sw) {
         expect(w.pos.some((v) => v === 24 || v === 36)).toBe(true);
         expect(r.engine.world.npc(w.npc.index)!.spawn.size).toBe(3);
@@ -178,6 +223,24 @@ describe('Ezekiel: the special', () => {
       else expect(fly).toEqual([SWORD_FLIGHT, SWORD_FLIGHT + 1, SWORD_FLIGHT + 2]);
     }
     expect([...sets].sort()).toEqual([3, 4]);
+  });
+
+  it('the eight fours are the recorded ones and the wiki eleventh is not drawn (A 126 specials)', () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 120; seed++) seen.add(JSON.stringify([...toSpecial({}, seed).s().swords.map((w) => w.pos)].sort()));
+    expect(seen.size).toBe(8);
+  });
+
+  it('under 80% rows and fours take turns, a row first (A: 126 of 126)', () => {
+    const r = toSpecial({}, 1, loadout(), 2000);
+    const kinds: number[] = [r.s().swords.length];
+    for (let i = 0; i < 400 && kinds.length < 4; i++) {
+      const before = logTicks(r, 'special').length;
+      tick(r);
+      r.ctx().setNpcHp(live(r), 2000);
+      if (logTicks(r, 'special').length > before) kinds.push(r.s().swords.filter((w) => w.comesAt === r.engine.world.tick).length);
+    }
+    expect(kinds).toEqual([3, 4, 3, 4]);
   });
 
   it('a sword crosses the room in the tick it flies and is despawned 2 ticks later', () => {
@@ -213,15 +276,16 @@ describe('Ezekiel: the swords hit and the dodge (F: a click on the tick it flies
     return null;
   };
 
-  it('standing in a lane takes 28 to 55 and a bleed of 2 at 6, 11 and 16 ticks on', () => {
+  it('standing in a four\'s lane takes 46 to 54 (P: two swords at once) and a bleed of 2 at 6, 11 and 16 ticks on', () => {
     const { r, fly } = lanes();
     runTo(r, fly - 1);
     const rs = runN(r, 20);
     const hit = hitsBy(rs, 'Animated Sword');
     expect(hit).toHaveLength(1);
     expect(hit[0]!.tick).toBe(fly);
-    expect(hit[0]!.e.damage).toBeGreaterThanOrEqual(28);
-    expect(hit[0]!.e.damage).toBeLessThanOrEqual(55);
+    expect(hit[0]!.e.damage).toBeGreaterThanOrEqual(SWORD_DAMAGE.four.min);
+    expect(hit[0]!.e.damage).toBeLessThanOrEqual(SWORD_DAMAGE.four.max);
+    expect(SWORD_DAMAGE.row).toEqual({ min: 27, max: 32 });
     const bleed = hitsBy(rs, 'Bleed');
     for (const t of [6, 11, 16]) expect(bleed.filter((b) => b.tick === fly + t).map((b) => b.e.damage)).toEqual([2]);
   });
@@ -263,8 +327,9 @@ describe('Ezekiel: a sword through him (R t384: "Agh!" the tick it flies, recove
     expect(r.s().nextAt).toBe(fly + AFTER_STUN);
     tick(r);
     const dealt = before - live(r).hp;
-    expect(dealt).toBeGreaterThanOrEqual(12);
-    expect(dealt % 1).toBe(0);
+    const through = r.s().swords.filter((w) => w.fliesAt === fly && w.lane.low === 30).length;
+    expect(dealt).toBeGreaterThanOrEqual(through * SWORD_STRIKE.min);
+    expect(dealt).toBeLessThanOrEqual(through * SWORD_STRIKE.max);
     runTo(r, fly + AFTER_STUN - 1);
     expect(live(r).tile).toEqual(pos);
     const cleavesBefore = logTicks(r, 'cleave').length;
@@ -281,6 +346,19 @@ describe('Ezekiel: a sword through him (R t384: "Agh!" the tick it flies, recove
     const before = live(r).hp;
     runTo(r, fly + 1);
     expect(before - live(r).hp).toBeGreaterThanOrEqual(12 + 70);
+    expect(r.s().stunnedUntil).toBe(fly + STUN_TICKS);
+  });
+
+  it('a four with a fully charged sword through him stuns him 12 ticks and he cleaves 16 after (A 9 of 9)', () => {
+    const r = toSpecial({}, seedWhere((x) => x.s().swords.length === 4 && aligned(x)));
+    const sw = r.s().swords.find((w) => w.lane.low === 30)!;
+    // damageNpc skips modifyIncoming (which keeps a sword at 1 hp): deal exactly a full charge.
+    r.ctx().damageNpc(r.engine.world.npc(sw.npc.index)!, SWORD_FULL, { kind: 'player', pid: 0 });
+    expect(SWORD_HP - r.engine.world.npc(sw.npc.index)!.hp).toBe(SWORD_FULL);
+    const fly = sw.fliesAt;
+    runTo(r, fly);
+    expect(r.s().stunnedUntil).toBe(fly + STUN_TICKS_CHARGED);
+    expect(r.s().nextAt).toBe(fly + AFTER_STUN_CHARGED);
   });
 });
 
@@ -307,7 +385,7 @@ describe('Ezekiel: no sword strikes him (W "Saradomin, give me strength"; F 3 of
   });
 
   it('a row of three that misses him carries on: no heal, cleaves on their beat', () => {
-    const r = toSpecial({}, seedWhere((x) => x.s().swords.length === 3));
+    const r = toSpecial({}, seedWhere((x) => x.s().swords.length === 3, 2000), loadout(), 2000);
     // Every row has a lane on his 30 row / column: move him off it (31,31) so none of the three strikes him.
     r.ctx().placePlayer(at(34, 31));
     r.ctx().moveNpc(live(r), at(31, 31), 'teleport');
@@ -340,8 +418,8 @@ describe('Ezekiel: his magic resistance and the swords as targets', () => {
   });
 });
 
-describe('Ezekiel: the last phase (R t505 enrage; F: 13 kills)', () => {
-  /** Start under 35% and run to the tick the phase begins. */
+describe('Ezekiel: the last phase (R t505 enrage; P t5703; A: 15 last phases)', () => {
+  /** Start under 34% and run to the tick the phase begins. */
   function last(seed = 1) {
     const r = start({ startLastPhase: true }, seed);
     r.ctx().placePlayer(at(33, 31));
@@ -349,19 +427,42 @@ describe('Ezekiel: the last phase (R t505 enrage; F: 13 kills)', () => {
     return { r, l: r.engine.world.tick };
   }
 
-  it('begins 1 to 6 ticks after he is under 35%, and he goes to the nearest side (west first of equals) facing the middle', () => {
-    const { r } = last();
+  it('begins once he is under 34% (P t5703: 33.9%), and he goes to the nearest side (west first of equals) facing the middle', () => {
+    const { r, l } = last();
     expect(r.s().phase).toBe('last');
+    // The practice option puts him under at the start, so it begins at once.
+    expect(l).toBe(r.s().startTick);
     expect(r.s().side).toBe('west');
     expect(toRoom(live(r).tile)).toEqual(SIDES.west.pos);
-    const waits = new Set<number>();
-    for (let seed = 1; seed <= 40; seed++) {
-      const x = last(seed);
-      waits.add(x.l - x.r.s().startTick);
-    }
-    expect(Math.min(...waits)).toBeGreaterThanOrEqual(1);
-    expect(Math.max(...waits)).toBeLessThanOrEqual(6);
-    expect(waits.size).toBeGreaterThan(2);
+    // 34.0% does not start it.
+    const k = start();
+    tick(k);
+    k.ctx().setNpcHp(live(k), 1020);
+    runN(k, 3);
+    expect(k.s().phase).toBe('fighting');
+    k.ctx().setNpcHp(live(k), 1019);
+    tick(k);
+    expect(k.s().phase).toBe('last');
+  });
+
+  it('from near the north cell he takes the north side (P t5703: south-west on 30,32)', () => {
+    const r = start();
+    tick(r);
+    r.ctx().moveNpc(live(r), at(30, 32), 'teleport');
+    r.ctx().setNpcHp(live(r), 1000);
+    tick(r);
+    expect(r.s().side).toBe('north');
+    expect(toRoom(live(r).tile)).toEqual(SIDES.north.pos);
+  });
+
+  it('a special\'s 5 still ticks finish before it begins (A 2 of 2)', () => {
+    const r = toSpecial();
+    const t0 = logTicks(r, 'special')[0]!;
+    r.ctx().setNpcHp(live(r), 1000);
+    runTo(r, t0 + 4);
+    expect(r.s().phase).toBe('fighting');
+    tick(r);
+    expect(r.s().phase).toBe('last');
   });
 
   it('closes the middle 3x3 in at 5, drops swords at 6 and brings the player in, raises the V at 8, enrages at 3 (F 4 of 4)', () => {

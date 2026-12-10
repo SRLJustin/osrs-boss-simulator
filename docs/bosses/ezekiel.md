@@ -5,8 +5,10 @@ numbers, `fight.ts`, `index.ts`, `ezekiel.test.ts`).
 Sources: cache (OpenRS2 `DEFAULT_CACHE_ID`: npc 16652-16656, seqs, spotanims, map square 63,86 = region 16214 collision),
 the OSRS wiki (Ezekiel oldid 15421824, Animated_Sword, The_Fractured_Archive/Strategies), our recording
 `replays/bosses/tfa/OSRS-TFA-Played-Guardian-Ezekiel-Dreadnoth-Xarth-Ocellus-02.bin` (one raid, cited as R with its
-transcript ticks), and published fight logs of 20+ kills read for the port (F; counts in the code comments). A value none
-of them gives is marked UNVERIFIED.
+transcript ticks), `replays/bosses/tfa/OSRS-TFA-Played-Guardian-Ezekiel-Dreadnoth-Practice.bin` (a solo kill of 22 minutes:
+202 cleaves, 51 specials, 47 bursts; P), all 14 recordings of him in `replays/bosses/tfa/` (126 specials, 15 last
+phases; A), and published fight logs of 20+ kills read for the port (F; counts in the code comments). A value none of
+them gives is marked UNVERIFIED. Where F and the recordings differ, the recordings are used.
 
 ## 1. Arena
 
@@ -37,29 +39,38 @@ cache has 80), Defence 115, Magic 90, +100 on every defence, wiki ranged defence
 
 | What | Value | Source |
 |---|---|---|
-| First cleave | 6 ticks after the fight starts; his line 2 ticks after | F 4 of 4 |
+| First cleave | 6 ticks after the fight starts; his line 2 ticks after | F 4 of 4, P t4029 / t4031 / t4035 |
 | Cleave, 5 ticks apart | two, then the special 5 ticks after the second | R t360 / 365 / 370, t396 / 401 / 406, t433 / 438 / 443, t469 / 474 / 479 |
 | After the special | next cleave 7 ticks on, the second 5 later, then he waits for the swords | R 3 of 4 at 7 (one at 8, t370 -> 378), F 18 of 18 |
 | Special's animation | holds him still 5 ticks | F |
 | Swords fly | 14 ticks after the special (a row of three: 14, 15, 16) | wiki; R stun at +14, +15, +14, +15 |
 | Swords gone | 2 ticks after they fly | F |
-| Stun | recover 8 ticks after "Agh!", next cleave 12 ticks after it | R t384 -> 392 -> 396, t421 -> 429 -> 433, t457 -> 465 -> 469; F 16 of 16 |
-| No sword strikes him | line 2 ticks on, held 3, heal 4 ticks on (a tenth of his hitpoints), next cleave 7 after the swords | F 3 of 3; wiki: levels +10..40 to 200% (Defence 150%) |
+| Stun | recover 8 ticks after "Agh!", next cleave 12 ticks after it | R t384 -> 392 -> 396, t421 -> 429 -> 433, t457 -> 465 -> 469; F 16 of 16; P 25 of 25 |
+| Stun by a full sword | a four whose sword through him was fully charged before its flight tick: 12 ticks, next cleave 16 after | A 9 of 9 (`...-Xarth-Ocellus-01` t464 -> 476 -> 480); filled on the flight tick 8 (`-03` t914, `-07` t638); a full row-of-three sword 8 (9 of 9) |
+| No sword strikes him | line 2 ticks on, held 3, heal 4 ticks on (a tenth of his hitpoints, spots 4173 / 4174), next cleave 7 after the swords | F 3 of 3, P 17 of 17 (t4059 -> 4061 -> 4063 -> 4066); wiki: levels +10..40 to 200% (Defence 150%) |
+| Which set | fours only until his hp has once been at or under 80% (floored); then a row of three, a four, a row... | A 126 of 126 (a row came at 80.1%, a four at 81.8%) |
 
-- Cleave: the 16 tiles round his 3x3 but the 3 behind him (F, 74 cleaves), up to 77 (wiki max), 0 to 9 through Protect from
-  Melee (F: 74 splats). If he cannot reach the player he casts a magic attack instead (wiki): 2 ticks to land, max 77
-  UNVERIFIED (seen once in F, damage never recorded).
-- Star Explosion: the tiles 4 steps (|dx| + |dy|) from his middle but his own, cut at the floor's edge; hits twice, 3 and 5
-  ticks after the special, 20 to 35 whatever the prayer (F 29 hits; wiki says 25-35, the recorded 20s are under it).
-- Swords: three or four at the room's edges in one of eleven sets (nine fours, two rows of three; F 44 specials). Each flies
-  across the room (its lane 3 tiles wide) up to 55 and a bleed of 2 (wiki; F 28-55; bleed at 6, 11, 16 ticks and by chance at
-  the others, F 16 bleeds). Charged (hitpoints taken off it): up to 70 (wiki), lower bound UNVERIFIED. One hit a tick however
-  many lanes cover the player.
+- Cleave: the 16 tiles round his 3x3 but the 3 behind him (F, 74 cleaves), and a player under him (A 9 of 9, P t4817);
+  up to 77 (wiki max, UNVERIFIED for the tank: others took 36 and 22 unprayed in A), 0 to 7 through Protect from Melee (P
+  202 cleaves 0-6, A the tank of a four 19 cleaves 0-7; F said 0-9).
+- Out of reach on his beat he steps; a step into reach cleaves from the new tile that tick, else he casts the magic attack
+  the tick after his beat, stepping then too (P t4538 / t4539, t4960 / t4961): sound 12432 at his middle, 2 ticks to land,
+  21 and 22 through Protect from Melee (P), max 77 (wiki) UNVERIFIED.
+- Star Explosion: round his middle by Chebyshev distance, the ring at 2, the middle three of each side at 3, one tile
+  straight out at 4 and at 5, cut at the floor's edge (A 126 of 126; P t4045 reaches 27,33 from a middle on 32,33); hits
+  twice, 3 and 5 ticks after the special, 20 to 34 whatever the prayer (P 64 hits, 20 at t4956; wiki says 25-35).
+- Swords: three or four at the room's edges; ten sets are recorded (eight fours, two rows of three; A 126 specials), the
+  wiki's eleventh is in none (UNVERIFIED). Each flies across the room (its lane 3 tiles wide): a row's sword hits 27 to 32,
+  a four's lane (two swords flying at each other) 46 to 54 (P 22 hits, uncharged; wiki up to 55), and a bleed of 2 (bleed at
+  6, 11, 16 ticks and by chance at the others, F 16 bleeds). Charged (hitpoints taken off it): its charge is added, capped
+  at 70 (wiki); no recording has a charged sword on the recorder. One hit a tick however many lanes cover the player.
 - A sword strikes him only with his whole 3x3 in its lane (F 41 of 41 sets). He takes one splat a tick on: each sword
-  through him 12 to 16 plus its charge (F 53 strikes).
+  through him 12 to 15 plus its charge (A: one sword 12-15, two 24-30, a full one 92-95 = 12-15 + its 80; F said 12-16).
+- A sword is fully charged at 119 taken: the sim keeps it at 1 hp (it is never killed).
 - Dodge: a walk click on the tick a sword flies or a bolt strikes, while the player would be hit, moves him up to 3 tiles
   toward the clicked tile onto a tile that attack does not cover (F 75 dodges), with a roll (14705, 2-3 tiles) or backstep
-  (14706, 1 tile). Not with an attack click. The sim teleports the player (F shows the move takes under a tick).
+  (14706, 1 tile). Not with an attack click. The sim teleports the player (F shows the move takes under a tick). P: 91 of 93
+  dodges ended on the clicked tile; a click outside the closed middle stopped on its edge (t5986).
 - Wind spells deal 125% more on a sword and always max (wiki); the sim applies the 2.25x, the always-max is not modelled
   (the engine has no hook for a guaranteed spell hit). A sword is never killed, only charged (UNVERIFIED: kept at 1 hp).
 - He takes 15% of magic damage (wiki "roughly 85%" resisted; no recording has a cast at him). His 25% earth weakness is not
@@ -67,16 +78,19 @@ cache has 80), Defence 115, Magic 90, +100 on every defence, wiki ranged defence
 
 ## 4. The last phase
 
-- Starts when his hitpoints fall under 35% (wiki; F by damage dealt), 1 to 6 ticks after the hit (F 13 kills).
-- Tick offsets from its start (F 4 of 4): he goes to the nearest side of the middle at once and faces it (west 7 times of 13,
-  south and east 3 each, north never: UNVERIFIED, taken as the south turned); enrage animation at 3 with spots 4175 / 4177;
-  the 9x9 but the middle closes at 5; seven fallen swords drop at 6 and a player outside the middle is put on its nearest
-  tile; the V of three lightning swords rises at 8 (tip toward the players, the others at his sides); first burst at 12, then
-  every 11 ticks.
+- Starts the tick after his hp is under 34% (floored percent at or under 33), not at the wiki's 35%: A 13 of 15 last
+  phases enrage 4 ticks after the first such tick (P t5703 1016 of 3000; 34.7% 14 ticks earlier did not start it); the
+  other 2 fell inside a special's 5 still ticks and waited for their end.
+- Tick offsets from its start (F 4 of 4, A 15 of 15): he goes to the side of the middle nearest his south-west tile at once
+  and faces it (A 15 of 15: west 6, south 4, north 3, east 2; four-way ties west 4 of 4, east over north once);
+  enrage animation at 3 with spots 4175 / 4177; the 9x9 but the middle closes at 5 with sound 12407 and spot 4178; seven fallen swords drop at 6
+  and a player outside the middle is put on its nearest tile; the V of three lightning swords rises at 8 (tip toward the
+  players, the others at his sides); first burst at 12, then every 11 ticks, each with spot 4175 on him 225 cycles on.
 - A burst is the three patterns once each, the tip's never last (wiki). The sword each bolt spares is the one not lit; the
   bolt strikes these middle tiles: the tip spared = the two rows nearest him, a side spared = all but that
   side's two far tiles (F 96 bolts). Bolts land 4, 5 and 6 ticks after the burst.
-- Bolt damage by bolt, unprayed and through Protect from Magic (F 125 bolts): 16-23 / 9-14, 10-23 / 6-14, 5-19 / 2-12.
+- Bolt damage by bolt, unprayed and through Protect from Magic (F 125 bolts): 16-23 / 9-14, 10-24 / 6-14, 5-19 / 2-12 (P 43
+  bolts through Protect from Melee: 16-22, 11-24, 5-15; the Protect from Magic ranges are F's only).
 - A bolt reads the player's tile at the start of the tick; F shows the game reads where he ends it (7 of 7 who walked onto a
   struck tile were hit). UNVERIFIED simplification.
 - Death: "...Formidable.", the fixtures fall and are gone a tick on, a sword (16656) stands where he stood, the run is won 10

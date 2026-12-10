@@ -401,25 +401,6 @@ describe('Hunllef: stomp and death', () => {
   });
 });
 
-describe('Hunllef: assist overlay', () => {
-  it('counts 5 .. 1 to his next attack, the floor warning to its orange tick, and never shows a 0', () => {
-    const r = start({ ovHunTicks: true, ovHunFloor: true, ovHunMarker: true, ovHunTornado: true });
-    const seen = new Set<string>();
-    const counts = new Set<number>();
-    for (let i = 0; i < 90; i++) {
-      runN(r, 1);
-      for (const it of r.inst().overlay!(r.engine.world)) {
-        if (it.kind === 'actorText') seen.add(it.text);
-        if (it.kind === 'tiles' && it.count !== undefined) counts.add(it.count);
-      }
-    }
-    expect([...seen].sort()).toEqual(['1', '2', '3', '4', '5']);
-    expect(counts.has(0)).toBe(false);
-    expect(Math.max(...counts)).toBe(FIRST_WARN_TICKS);
-    expect(Math.min(...counts)).toBe(1);
-  });
-});
-
 describe('Hunllef: a full kill with each preset', () => {
   const style = (id: number | undefined): 'ranged' | 'magic' => (id !== undefined && BOW_IDS.has(id) ? 'ranged' : 'magic');
   for (const preset of hunllefEncounter.info.presets) {

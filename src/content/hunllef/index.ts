@@ -1,10 +1,10 @@
 // Corrupted Hunllef, the boss of the Corrupted Gauntlet (docs/bosses/hunllef.md). The content module's export: hunllefEncounter.
 
 import {
-  ATTACK_TILES_OPTION, INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type ItemStack, type Loadout,
+  INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type ItemStack, type Loadout,
 } from '../../shared';
 import { ARMOUR, LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
-import { createFight, OV, PROTECTION_CHOICES, PROTECTION_OPTION } from './fight';
+import { createFight, PROTECTION_CHOICES, PROTECTION_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 // Gauntlet levels are the player's own: 99s here (the wiki's entry floor is lower: Attack 80, Ranged 85, Prayer 77).
@@ -39,12 +39,6 @@ const PRESETS: readonly Loadout[] = [
 const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
   { kind: 'choice', id: PROTECTION_OPTION, section: 'mechanics', label: 'Starting protection', help: 'The prayer he protects with when the fight starts; Random picks one.', choices: [...PROTECTION_CHOICES], default: 'Random' },
-  { kind: 'toggle', id: OV.ticks, section: 'extra', label: 'Attack countdown', help: 'The ticks to his next attack at his feet.', default: true },
-  { kind: 'toggle', id: OV.marker, section: 'extra', label: 'Protection outline', help: 'Outline his tiles by his protection prayer: green ranged, blue magic, red melee.', default: true },
-  { kind: 'toggle', id: OV.floor, section: 'extra', label: 'Floor tiles', help: 'The crimson tiles counted to the tick they turn orange, then the orange ones.', default: true },
-  { kind: 'toggle', id: OV.tornado, section: 'extra', label: 'Tornado tiles', help: 'Each tornado\'s tile.', default: true },
-  { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
-  { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The prayer for each of his attacks in flight.', default: true },
 ];
 
 export const hunllefEncounter: Encounter = {

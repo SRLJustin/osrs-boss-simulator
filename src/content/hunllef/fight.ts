@@ -9,31 +9,23 @@ import {
   SPOT, STOMP_MAX, SWITCH_AFTER, TORNADO_CORNER, TORNADO_COUNT, TORNADO_DAMAGE, TORNADO_LIFE, TORNADO_SPAWN_DELAY, WARN_TICKS, armourTier, flightEnd,
   floorPhase, landTicks, npcSpawn, tornadoSpawn, type Protection,
 } from './data';
-import { hunllefOverlay } from './overlay';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 const T = (x: number, y: number): Tile => ({ x, y, plane: PLANE });
 const centre = (): Tile => T(BOSS_TILE.x + (SIZE >> 1), BOSS_TILE.y + (SIZE >> 1));
 
-/** Assist option ids; absent = off so tests start plain. */
-export const OV = { ticks: 'ovHunTicks', marker: 'ovHunMarker', floor: 'ovHunFloor', tornado: 'ovHunTornado' } as const;
 /** Option: his protection prayer at the start ('Random' = seeded pick). */
 export const PROTECTION_OPTION = 'hunProtection';
 export const PROTECTION_CHOICES = ['Random', 'Melee', 'Ranged', 'Magic'] as const;
 
 export interface HunllefOptions {
   readonly protection: Protection | null;
-  readonly prayerHelper: boolean;
-  readonly ov: { readonly [K in keyof typeof OV]: boolean };
 }
 
 export function readOptions(o: EncounterOptions): HunllefOptions {
   const p = PROTECTIONS.find((x) => x === String(o[PROTECTION_OPTION] ?? '').toLowerCase()) ?? null;
-  return {
-    protection: p, prayerHelper: o.ovPrayer !== false,
-    ov: Object.fromEntries(Object.entries(OV).map(([k, id]) => [k, o[id] === true])) as unknown as HunllefOptions['ov'],
-  };
+  return { protection: p };
 }
 
 export type Phase = 'fight' | 'dying';
@@ -48,7 +40,7 @@ export interface Pattern {
 }
 export interface Tornado { readonly npc: NpcState; readonly spawned: number }
 
-/** Everything the tests and the overlay read. */
+/** Everything the tests read. */
 export interface HunllefState {
   phase: Phase;
   boss: NpcState;
@@ -314,6 +306,5 @@ export function createFight(ctx: EncounterContext): HunllefInstance {
       else if (id === 'p2' && alive()) c.setNpcHp(s.boss, Math.floor((s.boss.maxHp * 2) / 3));
       else if (id === 'p3' && alive()) c.setNpcHp(s.boss, Math.floor(s.boss.maxHp / 3));
     },
-    overlay: (w) => hunllefOverlay(s, w, opts),
   };
 }

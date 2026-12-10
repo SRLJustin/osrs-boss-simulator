@@ -1,6 +1,6 @@
 # Corrupted Hunllef (the Corrupted Gauntlet)
 
-Module: `src/content/hunllef/` (`data.ts` numbers, `fight.ts` the fight, `overlay.ts` assists, `hunllef.test.ts`).
+Module: `src/content/hunllef/` (`data.ts` numbers, `fight.ts` the fight, `hunllef.test.ts`).
 Sources: `[W]` OSRS wiki Corrupted_Hunllef oldid 15404193 (fetched 2026-12-10); `[CACHE]` cache 2746;
 `[REC]` `replays/bosses/OSRS-GauntletCorrupted.bin`, one full kill (transcript ticks 733 to 1042, the Hunllef
 npc index 56497); `UNVERIFIED` = nothing above covers it. Every number in `data.ts` carries its source.
@@ -85,8 +85,3 @@ Seq 8421 on the death tick, 8422 three ticks later, the run is won four ticks af
   (heals 20 [W]), corrupted paddlefish and Egniol potion have no rows in `facts.ts` yet, so eating and drinking them
   does nothing until they do (engine follow-up).
 - Bow shot: the engine's crystal-bow shot; staff: the corrupted staff spots 1722 / 1723 / 1724 (`weapons.ts`).
-
-## 9. Assists (`overlay.ts`)
-
-Attack countdown at his feet; protection outline (green ranged, blue magic, red melee); floor tiles with the warning
-counted to the tick they turn orange; tornado tiles; the engine's prayer helper from the queued hits; Attack tiles.

@@ -5,6 +5,7 @@ import { getPath, setPath } from '../settings/store';
 import { ACHIEVEMENT_CSS } from './achievementsCss';
 import { SETUP_CSS } from './setupCss';
 import { SELECT_CSS } from './bossSelectCss';
+import { BANK_CSS } from './bankCss';
 
 type Attrs = Record<string, string | number | boolean | ((e: Event) => void) | undefined>;
 type Child = Node | string | null | undefined | false;
@@ -42,7 +43,7 @@ let injected = false;
 export function injectStyles(): void {
   if (injected || typeof document === 'undefined') return;
   injected = true;
-  document.head.append(h('style', { text: CSS + SETUP_CSS + ACHIEVEMENT_CSS + SELECT_CSS }));
+  document.head.append(h('style', { text: CSS + SETUP_CSS + BANK_CSS + ACHIEVEMENT_CSS + SELECT_CSS }));
 }
 
 export const CSS = `

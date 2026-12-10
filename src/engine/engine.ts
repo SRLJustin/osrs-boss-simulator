@@ -54,6 +54,7 @@ import {
   SPELL_ATTACK_SPEED,
   SPLASH,
   type CombatSpell,
+  wornOff,
 } from '../shared';
 import { addLoc as addLocCollision, areaDistance, createCollisionMap, inMeleeDistance, layeredCollision, meleeReach, withNpcBlocks, type LayeredCollisionMap, type MutableCollisionMap } from './collision';
 import {
@@ -1494,14 +1495,12 @@ export const createEngine: CreateEngine = (opts = {}) => {
   function equip(slot: number, it: { id: number; qty: number }, target: EquipSlot, twoHanded: boolean): string | null {
     const e = player.equipment;
     const tables = items();
-    if (target === 'ammo' && e.ammo?.id === it.id) {
-      e.ammo = { id: it.id, qty: e.ammo.qty + it.qty };
+    const off = wornOff(e, it.id, target, twoHanded, (id) => !!tables.combat(id)?.twoHanded);
+    if (off === 'stack') {
+      e.ammo = { id: it.id, qty: e.ammo!.qty + it.qty };
       player.inventory[slot] = null;
       return null;
     }
-    const off: EquipSlot[] = [target];
-    if (twoHanded && e.shield) off.push('shield');
-    if (target === 'shield' && e.weapon && tables.combat(e.weapon.id)?.twoHanded) off.push('weapon');
     const removed = off.map((s) => e[s]).filter((x): x is { id: number; qty: number } => !!x);
     const free = player.inventory.filter((s, i) => s === null && i !== slot).length + 1;
     if (removed.length > free) {

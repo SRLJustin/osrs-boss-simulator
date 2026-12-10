@@ -78,7 +78,8 @@ The modal is the "loadout + what to practise" screen; its layout and behaviour a
 - Equipment and inventory editor: "Click a slot, then search. Drag inventory items to swap. Right-click for more."
   A slot search lists the whole item catalogue (`In presets` / `All items`). The slot menu has Replace, Remove,
   Move to inventory, Equip and Fill empty inventory slots, and a stack quantity field. The toxic blowpipe always
-  uses dragon darts.
+  uses dragon darts. `Bank mode` beside the Inventory label opens a bank over the setup: withdraw 1 / 5 / 10 / X /
+  All, shift-click to wear, deposit buttons, spellbook and rune pouch (docs/setup-ui.md 3.10).
 - Levels: Attack, Strength, Defence, Ranged, Magic, Prayer, Hitpoints and Agility, with `All 70` / `All 90` /
   `All 99`; a boost preview; quick prayers at start; the Deadeye and Mystic Vigour unlock (replaces Eagle Eye and
   Mystic Might in the prayer book).

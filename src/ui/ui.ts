@@ -256,7 +256,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
           lastLoadout.set(key, req.loadout);
           return finish(req);
         }
-        openLayer('modal', createEncounterModal(shown, loadout, { renderer, assets, items: deps.items, extraTitle: addon?.extraTitle }, (req) => {
+        openLayer('modal', createEncounterModal(shown, loadout, { renderer, assets, items: deps.items, extraTitle: addon?.extraTitle, encounters: deps.encounters }, (req) => {
           if (req) lastLoadout.set(key, req.loadout);
           finish(req && toReq(req));
         }));

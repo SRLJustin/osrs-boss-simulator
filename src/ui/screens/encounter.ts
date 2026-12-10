@@ -17,6 +17,8 @@ import { h } from './dom';
 import { autocastChoices, clampPouchQty, POUCH_MAX, POUCH_RUNES, pouchTypes, runeLabel, withAutocast, withPouch, withSpellbook } from './magicSetup';
 import { applyPick, boostedLevels, boostGroups, clampLevel, combatLevel, moveItem, setQuantity, setupWarnings, wornTotals, type PickTarget } from './loadoutCalc';
 import { readSaved, removeSaved, saveLoadout, toLoadout, type KeyStore } from './savedLoadouts';
+import { DOLL, encounterLoadouts, loadoutItemIds } from './bank';
+import { createBank, invDrag, type BankLayer } from './bankScreen';
 import { exportSetup, importSetup, slotForWearPos, swapSlots, unknownIds, withAllStats } from './setups';
 
 /** window.localStorage, or null where the page may not use it. */
@@ -171,8 +173,7 @@ export function presetItemIds(info: EncounterInfo, current: Loadout): Set<number
   return ids;
 }
 
-/** Paper doll, 3 x 5 as in the game's equipment tab; null = gap. */
-export const DOLL: readonly (EquipSlot | null)[] = [null, 'head', 'quiver', 'cape', 'amulet', 'ammo', 'weapon', 'body', 'shield', null, 'legs', null, 'hands', 'feet', 'ring'];
+export { DOLL };
 
 /** Prayer book cells in book order; with the unlock, Deadeye and Mystic Vigour take Eagle Eye's and Mystic Might's cells. */
 export function prayerBook(unlocked: boolean): Prayer[] {
@@ -222,6 +223,8 @@ interface IconDeps {
   readonly items: ItemTables;
   /** Heading of the 'extra' section (the add-on's); absent = Extra. */
   readonly extraTitle?: string;
+  /** Every registered encounter: their presets fill the bank's "In loadouts" section (absent = this one). */
+  readonly encounters?: readonly EncounterInfo[];
 }
 
 // --- catalogue (built once per assets + item tables) -------------------------------------------------------
@@ -435,12 +438,14 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
   let playerTab: 'skills' | 'prayers' | 'style' | 'magic' = 'skills';
   let popover: HTMLElement | null = null;
 
+  let bank: BankLayer | null = null;
   const setLoadout = (l: Loadout, isEdit = true): void => {
     loadout = l;
     if (isEdit) edited = true;
     renderGear();
     renderPlayer();
     renderSummary();
+    bank?.update();
   };
   const status = h('div', { class: 'status', role: 'status' });
   const say = (text: string): void => void (status.textContent = text);
@@ -451,12 +456,12 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     popover = null;
     return true;
   };
-  /** Place a popover menu under (or beside) an anchor, inside the modal. */
-  const openPopover = (el: HTMLElement, anchor: HTMLElement, below = true): void => {
+  /** Place a popover menu under (or beside) an anchor, inside the modal (or the bank). */
+  const openPopover = (el: HTMLElement, anchor: HTMLElement, below = true, host: HTMLElement = modal): void => {
     closePopover();
     popover = el;
-    modal.append(el);
-    const m = modal.getBoundingClientRect();
+    host.append(el);
+    const m = host.getBoundingClientRect();
     const r = anchor.getBoundingClientRect();
     const w = el.offsetWidth;
     const hgt = el.offsetHeight;
@@ -816,7 +821,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
   };
 
   /** Rune pouch contents: up to 3 (rune pouch) or 4 (divine) runes with a quantity each, saved on `loadout.runePouch`. */
-  const pouchEditor = (anchor: HTMLElement, pouchId: number): void => {
+  const pouchEditor = (anchor: HTMLElement, pouchId: number, host: HTMLElement = modal): void => {
     const types = pouchTypes(pouchId);
     const cur = loadout.runePouch ?? [];
     const rows = Array.from({ length: types }, (_, i) => {
@@ -837,7 +842,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
       body.append(h('div', { class: 'qty' }, r.sel, r.qty));
     }
     body.append(h('div', { class: 'qty' }, h('button', { class: 'btn sm', text: 'Save', style: 'width:auto', onclick: save }), h('button', { class: 'btn sm', text: 'Cancel', style: 'width:auto', onclick: () => closePopover() })));
-    openPopover(body, anchor, false);
+    openPopover(body, anchor, false, host);
   };
 
   const slotMenu = (t: Exclude<PickTarget, null>, anchor: HTMLElement): void => {
@@ -909,31 +914,59 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
       { class: 'doll' },
       ...DOLL.map((slot) => (slot ? slotEl(loadout.equipment[slot], { kind: 'equip', slot }, WORN_ICON[slot], slot.charAt(0).toUpperCase() + slot.slice(1)) : h('div'))),
     );
-    let dragFrom = -1;
+    const drag = { at: -1 };
     const inv = h(
       'div',
       { class: 'inv' },
       ...loadout.inventory.map((stack, i) => {
         const el = slotEl(stack, { kind: 'inventory', index: i }, undefined, `Inventory slot ${i + 1}`);
-        el.draggable = true;
-        el.ondragstart = () => (dragFrom = i);
-        el.ondragover = (e) => (e.preventDefault(), el.classList.add('drag-over'));
-        el.ondragleave = () => el.classList.remove('drag-over');
-        el.ondrop = (e) => {
-          e.preventDefault();
-          if (dragFrom >= 0 && dragFrom !== i) setLoadout(swapSlots(loadout, dragFrom, i));
-        };
+        invDrag(el, i, drag, (a, b) => setLoadout(swapSlots(loadout, a, b)));
         return el;
       }),
     );
-    grids.replaceChildren(h('div', {}, h('div', { class: 'lbl', text: 'Equipment' }), doll), h('div', {}, h('div', { class: 'lbl', text: 'Inventory' }), inv));
+    const bankBtn = h('button', { type: 'button', class: 'btn bank-btn', text: 'Bank mode', title: 'Withdraw several of an item at once, wear and deposit as in the game\'s bank' });
+    bankBtn.onclick = openBank;
+    grids.replaceChildren(
+      h('div', {}, h('div', { class: 'lbl', text: 'Equipment' }), doll),
+      h('div', {}, h('div', { class: 'lblrow' }, h('span', { class: 'lbl', text: 'Inventory' }), bankBtn), inv),
+    );
+  };
+
+  // Bank mode: a layer over this modal that edits the same loadout.
+  const openBank = (): void => {
+    if (bank) return;
+    closePopover();
+    closeList();
+    const featured = loadoutItemIds([...encounterLoadouts(deps.encounters ?? [info]), ...info.presets, ...saved]);
+    const filter = { category: 'all' as const, slot: null };
+    bank = createBank({
+      loadout: () => loadout,
+      set: (l) => setLoadout(l),
+      icons,
+      search: (q) => (ext ? searchExternal(ext, deps.items, q, filter, memo).entries : catalogue ? search(catalogue, q, filter).entries : null),
+      featured: () => featured,
+      nameOf,
+      slotOf,
+      isTwoHanded: (i) => deps.items.combat(i)?.twoHanded ?? deps.assets.obj(i)?.wearPos2 === 5,
+      stackable: (i) => deps.assets.obj(i)?.stackable ?? false,
+      openMenu: (el, anchor, host) => openPopover(el, anchor, false, host),
+      closeMenu: closePopover,
+      editPouch: pouchEditor,
+      close: () => {
+        closePopover();
+        bank?.remove();
+        bank = null;
+        modal.focus();
+      },
+    });
+    backdrop.append(bank);
   };
 
   const gearPanel = h(
     'section',
     { class: 'panel', 'aria-label': 'Gear' },
     h('div', { class: 'phead gear' }, nameBox, presetsBtn, importBtn, exportBtn),
-    h('div', { class: 'pbody' }, searchBox, chips, grids, h('div', { class: 'hint', text: 'Click a slot, then search. Drag inventory items to swap. Right-click for more.' })),
+    h('div', { class: 'pbody' }, searchBox, chips, grids, h('div', { class: 'hint', text: 'Click a slot, then search. Drag inventory items to swap. Right-click for more. Bank mode adds several of an item at once.' })),
   );
 
   // --- panel B: player ----------------------------------------------------------------------------------
@@ -1330,6 +1363,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
     void loadCatalogue(deps, presetItemIds(info, loadout)).then((c) => {
       catalogue = c;
       updatePlaceholder();
+      bank?.refresh();
       if (document.activeElement === input) openList();
     });
   }

@@ -138,7 +138,8 @@ Vertical budget at 720: header 44 + 12 + search 32 + 6 + chips 28 + 12 + grids 2
 - Slot actions: left-click selects the slot as the search target (gold 2 px ring) and focuses the search with the
   slot's filter; right-click (or long-press) opens a small menu at the slot: Remove, Set quantity (stackables:
   numeric input 72 px, 1..2147483647), Move to inventory / Equip, Fill empty inventory slots (consumables).
-- Hint row 18 px, 11 px `--m-dim`: "Click a slot, then search. Drag inventory items to swap. Right-click for more."
+- Hint row, 11 px `--m-dim`: "Click a slot, then search. Drag inventory items to swap. Right-click for more. Bank mode
+  adds several of an item at once." A small "Bank mode" button sits beside the Inventory label (3.10).
 
 ### 3.4 Item search (combobox)
 
@@ -270,3 +271,31 @@ Keyboard and ARIA:
   In a fight the pouch's "Open" lists its runes in the chatbox (`pouchLines`, `entries.ts`).
 - The player panel's Magic tab picks the spellbook and, for a staff that can autocast from it, the autocast spell
   (`autocastSpells`); a book change drops an autocast of another book. Saved loadouts keep both.
+
+### 3.10 Bank mode
+A layer over the setup modal (`src/ui/screens/bankScreen.ts`, pure rules in `bank.ts`, styles `bankCss.ts`) that
+edits the setup's own loadout: every change goes through the setup's `setLoadout`, so closing it (Done, X, Esc)
+leaves the setup as edited. It has no Start button. The one-slot picker is unchanged.
+- Left column: the equipment doll (click a worn item: off into the inventory, a stackable joins its stack, to the
+  bank when the inventory is full), "Deposit worn items", a hint, and the Spellbook buttons (same state as the
+  Magic tab, `withSpellbook`).
+- Centre: a search box over the setup's catalogue (runes and rune pouches included), tabs All / Food / Potions /
+  Runes / Gear taken from the catalogue's own category (food, potion, rune; anything with a worn slot is Gear), and
+  a grid in two sections: "In loadouts" (every item worn, carried or in the rune pouch of any registered
+  encounter's presets, variants included, and of the saved loadouts) then "Everything else", each in search order.
+  The grid is virtualised (only rows in view are in the DOM) and is the only part that scrolls. Under it: a status
+  line ("The inventory is full."), the Quantity row 1 / 5 / 10 / X / All with the X box (the choice lasts the
+  session), and "N of M shown." (plus "Search or pick a tab to narrow." above 200).
+- Withdraw (click, or right-click Withdraw-1 / 5 / 10 / X / All): an item that does not stack takes one free
+  inventory slot each, All filling every free slot; a stackable (runes, ammo) takes one slot or joins its stack,
+  with the amount as its quantity (All = 10,000, the bank here holds no counts).
+- Shift-click a bank item or an inventory item, or right-click Wear: worn by the game's wear rule (`wornOff` in
+  `src/shared/equip.ts`, the same function the engine's Wield / Wear uses): a two-handed weapon takes the shield off,
+  a shield a two-handed weapon, the same ammo stacks. What comes off goes to the inventory, the worn item's own
+  slot first, and to the bank when there is no room.
+- Right column: the inventory (click: back to the bank; drag onto another slot: swap, same helper as the setup;
+  right-click a rune pouch: the setup's pouch editor, its runes in the slot's tooltip), "Deposit inventory", Done.
+  A deposited pouch keeps its runes on the loadout, as a banked pouch does.
+- Fit: `bankFit` in `bank.ts` is the layout model (modal `min(100vw - 32px, 1360px)` x the setup's height, side
+  columns 236 px, cells 40x36 + 4); `bank.test.ts` checks both side columns fit whole and the grid keeps at least 8
+  rows at 1280x720, 1600x900 and 1920x1080, and that only the grid narrows down to 1000 px wide.

@@ -2,7 +2,7 @@
 // The content module's export: moonsEncounter.
 
 import { SETUP_OPTIONS, type AssetManifest, type Encounter, type EncounterOptions } from '../../shared';
-import { BLOOD_SIGILS, LOC, MOONS, MOON_OPTION, NPC, SEQ, SPOT } from './data';
+import { BLOOD_SIGILS, LOC, MOONS, MOON_OPTION, NPC, SEQ, SOUND_IDS, SPOT } from './data';
 import { createFight, readMoon } from './fight';
 import { PRESETS } from './presets';
 
@@ -18,7 +18,7 @@ export const moonsEncounter: Encounter = {
     name: 'Moons of Peril',
     subtitle: 'Neypotzli - Blood Moon, Blue Moon and Eclipse Moon',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Moons_of_Peril',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.bloodMoon,
     // 13011's def has no stand seq and size 1: stand her as the fight does, on the wire id 13016's size and stand.
     lobbyStand: { size: 5, standSeq: SEQ.blood.stand },
@@ -45,10 +45,11 @@ export const moonsEncounter: Encounter = {
   assets: (o: EncounterOptions): AssetManifest => {
     const m = MOONS[readMoon(o)];
     return {
-      npcs: [NPC.bloodMoon, m.npcId, NPC.glyph, NPC.jaguar, NPC.frozenWeapons, NPC.crackedIce, NPC.storm, NPC.shield, NPC.eclipseMoon],
+      npcs: [NPC.bloodMoon, m.npcId, NPC.glyph, NPC.jaguar, NPC.frozenWeapons, NPC.crackedIce, NPC.storm, NPC.shield, NPC.eclipseMoon, NPC.tracker],
       seqs: ALL_SEQS,
       spotAnims: Object.values(SPOT),
       locs: [...Object.values(LOC), ...BLOOD_SIGILS.map(([id]) => id)],
+      sounds: [...SOUND_IDS],
       regions: [m.region],
     };
   },

@@ -8,7 +8,7 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
   ATTACK_FIRST, ATTACK_SPEED, BLOOD_HEAL_DELAY, BLOOD_THIRD_HEAL_BASE, BLUE_CURSE, CHAIN_MAX, CLONES, FREEZE, GLYPH, GLYPHS_BEFORE_FULL, GLYPHS_BEFORE_NEW,
-  ICE_BLOCKS, JAGUAR, MOONS, RAIN, RAYS, SEQ, STORM, at, cycleLength, type MoonId,
+  ICE_BLOCKS, ICE_SHAPES, ICE_WAVES, JAGUAR, KILL, LOC, MESSAGES, MOONS, NPC, RAIN, RAYS, SEQ, SHOVE, SOUND, SPOT, STORM, at, cycleLength, type MoonId,
 } from './data';
 import { schedule, type MoonsInstance } from './fight';
 import { behindShield, jaguarFront, jaguarPoolTiles } from './specials';
@@ -18,7 +18,7 @@ import { moonsEncounter } from '.';
 const NAME: Record<MoonId, string> = { blood: 'Blood Moon', blue: 'Blue Moon', eclipse: 'Eclipse Moon' };
 const one = (id: number) => ({ id, qty: 1 });
 
-interface Emitted { npcs: Set<number>; seqs: Set<number>; spots: Set<number>; locs: Set<number> }
+interface Emitted { npcs: Set<number>; seqs: Set<number>; spots: Set<number>; locs: Set<number>; sounds: Set<number>; calls: { tick: number; key: string; args: unknown[] }[] }
 
 function spyCtx(c: EncounterContext, out: Emitted): EncounterContext {
   return new Proxy(c, {
@@ -37,6 +37,11 @@ function spyCtx(c: EncounterContext, out: Emitted): EncounterContext {
         if (key === 'mapAnim') out.spots.add(a[1] as number);
         if (key === 'projectile' || key === 'projectileToTile') out.spots.add((a[0] as { spotAnimId: number }).spotAnimId);
         if (key === 'addLoc') out.locs.add((a[0] as { id: number }).id);
+        if (key === 'sound') out.sounds.add(a[0] as number);
+        if (key === 'soundAt') out.sounds.add(a[1] as number);
+        if (['sound', 'soundAt', 'damageNpc', 'forceMovePlayer', 'takeWorn', 'giveWorn', 'setPlayerRun', 'spawnNpc', 'spotAnim', 'mapAnim', 'playSeq'].includes(String(key))) {
+          out.calls.push({ tick: target.now, key: String(key), args: a });
+        }
         return f.apply(target, a);
       };
     },
@@ -49,6 +54,7 @@ function spied(out: Emitted, keep: (i: MoonsInstance, c: EncounterContext) => vo
     tick: (n, c) => ctl.tick(n, spyCtx(c, out)),
     ...(ctl.onHit ? { onHit: (n, d, h, c, s) => ctl.onHit!(n, d, h, spyCtx(c, out), s) } : {}),
     ...(ctl.modifyIncoming ? { modifyIncoming: (n, h, c) => ctl.modifyIncoming!(n, h, spyCtx(c, out)) } : {}),
+    ...(ctl.refuseAttack ? { refuseAttack: (n, a, c) => ctl.refuseAttack!(n, a, spyCtx(c, out)) } : {}),
     ...(ctl.onDeath ? { onDeath: (n, c) => ctl.onDeath!(n, spyCtx(c, out)) } : {}),
   };
   return {
@@ -64,6 +70,8 @@ function spied(out: Emitted, keep: (i: MoonsInstance, c: EncounterContext) => vo
         onPlayerHit: (d, l, c1, h) => inst.onPlayerHit!(d, l, spyCtx(c1, out), h),
         onPacket: (p, c1) => inst.onPacket!(p, spyCtx(c1, out)),
         practice: (id, c1) => inst.practice!(id, spyCtx(c1, out)),
+        onPlayerAttack: (t, c1, sp, l) => inst.onPlayerAttack!(t, spyCtx(c1, out), sp, l),
+        onLocOp: (l, op, c1) => inst.onLocOp!(l, op, spyCtx(c1, out)),
       };
       return Object.assign(w, { state: inst.state, core: inst.core });
     },
@@ -75,7 +83,7 @@ const ARMOUR = { head: one(26382), body: one(26384), legs: one(26386), hands: on
 
 function start(moon: MoonId, options: EncounterOptions = {}, seed = 1, weapon = 22325, armour = false) {
   const m = MOONS[moon];
-  const out: Emitted = { npcs: new Set(), seqs: new Set(), spots: new Set(), locs: new Set() };
+  const out: Emitted = { npcs: new Set(), seqs: new Set(), spots: new Set(), locs: new Set(), sounds: new Set(), calls: [] };
   let inst!: MoonsInstance;
   let ctx!: EncounterContext;
   const engine = createEngine();
@@ -136,6 +144,19 @@ describe('Moons of Peril', () => {
       }
     });
   }
+
+  it('the curse goes up by a landed hit\'s damage x 1 / 2 / 5 (A t1499-1501: 4, 6, 2 -> +4, +12, +10)', () => {
+    let seen = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const r = start('eclipse', {}, seed);
+      const reps = runFor(r, ATTACK_FIRST + 4);
+      const t = r.s().log.find((l) => l.what === 'attack')!.tick;
+      const d = [1, 2, 3].map((i) => playerHits(reps.find((x) => x.tick === t + i)!).find((e) => e.label.startsWith('Eclipse Moon (hit'))!.damage);
+      expect(r.s().stacks).toBe(d[0]! * 1 + d[1]! * 2 + d[2]! * 5);
+      if (d[2]! > 0) seen++;
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
 
   it('a missed link makes the rest of the chain 0 (wiki Standard attacks)', () => {
     let broken = 0;
@@ -267,16 +288,52 @@ describe('Moons of Peril', () => {
     runFor(r, 70, () => []);
     const heals = r.s().log.filter((l) => l.what.startsWith('storm heal')).map((l) => l.what);
     expect(heals).toEqual(Array(STORM.heals).fill('storm heal 20'));
+    // Light each from beside it once they are out: seq 811 the tick after arriving, lit the tick after that (A t161-163).
     const r2 = start('blue');
     r2.inst().practice!('newMoon', r2.ctx());
-    // Beside each brazier from the tick they go out.
-    let i = 0;
-    runFor(r2, 70, (x) => {
-      i++;
-      x.ctx().placePlayer(i < 14 ? at(x.m, [-10, 2]) : at(x.m, [14, 2]));
-      return [];
-    });
+    const [left, right] = r2.inst().core.braziers;
+    const beside = [at(r2.m, [-10, 2]), at(r2.m, [16, 0])];
+    let lightSeq = -1, litAt = -1, clickAt = -1;
+    for (let i = 0; i < 70; i++) {
+      const b = !left!.lit ? left! : !right!.lit ? right! : null;
+      const k = b === left ? 0 : 1;
+      let packets: InputPacket[] = [];
+      if (b && !b.lighting) {
+        r2.ctx().placePlayer(beside[k]!);
+        packets = [{ t: i, frameId: 0, kind: 'oploc', id: LOC.brazierUnlit, x: b.sw.x, y: b.sw.y, op: 1 }];
+        if (k === 0 && clickAt < 0) clickAt = r2.engine.world.tick + 1;
+      }
+      const wasLit = left!.lit;
+      tick(r2, packets);
+      if (lightSeq < 0 && r2.out.calls.some((c) => c.key === 'playSeq' && c.args[1] === SEQ.playerLight)) lightSeq = r2.engine.world.tick;
+      if (!wasLit && left!.lit) litAt = r2.engine.world.tick;
+    }
     expect(r2.s().log.filter((l) => l.what.startsWith('storm heal')).map((l) => l.what).slice(-2)).toEqual(['storm heal 0', 'storm heal 0']);
+    expect(litAt - lightSeq).toBe(1);
+    expect(litAt - clickAt).toBe(STORM.lightAfter);
+    expect(r2.out.sounds.has(SOUND.brazierLight)).toBe(true);
+    expect(r2.out.locs.has(LOC.brazierLit)).toBe(true);
+  });
+
+  it('blue: a storm on the player hurts a tick on and turns run off until turned back on (Grid Master t30430-30438)', () => {
+    const r = start('blue');
+    r.inst().practice!('newMoon', r.ctx());
+    r.ctx().setPlayerRun(true);
+    let hit = -1;
+    const running: boolean[] = [];
+    for (let i = 0; i < 20; i++) {
+      const storm = r.engine.world.npcs.find((n) => n.spawn.npcId === NPC.storm && !n.dead);
+      // Stand on the tile the first storm steps onto next.
+      if (storm && hit < 0) r.ctx().placePlayer({ ...storm.tile, y: storm.tile.y + (storm.tile.y < r.m.sw.y ? 1 : -1) });
+      const rep = tick(r, []);
+      if (hit < 0 && playerHits(rep).some((e) => e.label === 'Winter storm')) hit = rep.tick;
+      if (hit >= 0) running.push(r.engine.world.player.running);
+    }
+    expect(hit).toBeGreaterThan(0);
+    // Off from the hit on; the player turns it back on.
+    expect(running.slice(0, 5)).toEqual([false, false, false, false, false]);
+    expect(r.out.calls.some((c) => c.key === 'spotAnim' && c.args[1] === SPOT.stormHit && c.tick === hit)).toBe(true);
+    expect(r.out.sounds.has(SOUND.stormHit)).toBe(true);
   });
 
   it('blue: nine punches crack the target block; an unbroken block hurts when they explode (B t24219-24235, wiki 28)', () => {
@@ -298,7 +355,60 @@ describe('Moons of Peril', () => {
       expect(r.s().log.some((l) => l.what === 'ice broken')).toBe(punch);
       expect(fail.length).toBe(punch ? 0 : 1);
       expect(FREEZE.punch * 9).toBe(FREEZE.blockHp);
+      // The weapon is back either way.
+      expect(r.engine.world.player.equipment.weapon?.id).toBe(22325);
     }
+  });
+
+  it('blue: the freeze takes the weapon with its line and gives it back when the block cracks (A t250 -> 276)', () => {
+    const r = start('blue', {}, 3);
+    r.inst().practice!('fullMoon', r.ctx());
+    let taken = -1;
+    for (let i = 0; i < 10 && taken < 0; i++) {
+      tick(r);
+      if (!r.engine.world.player.equipment.weapon) taken = r.engine.world.tick;
+    }
+    const f = r.s().log.find((l) => l.what === 'freeze')!.tick;
+    expect(taken).toBe(f);
+    // Wielding another weapon is refused while it is in the ice (an obj def with the weapon slot and Wield).
+    const withObj = { assets: { obj: () => ({ wearPos1: 3, iops: [null, 'Wield', null, null, null] }) } } as unknown as EncounterContext;
+    expect(r.inst().onPacket!(pk.inv(0, 4151, 1), withObj)).toBe(true);
+    expect(r.inst().onPacket!(pk.inv(0, 4151, 0), withObj)).toBe(false);
+    const target = r.engine.world.npcs.find((n) => n.spawn.npcId === NPC.frozenWeapons && n.spawn.attackable !== false)!;
+    const ctl = r.inst().controller(target)!;
+    for (let i = 0; i < FREEZE.blockHp / FREEZE.punch; i++) ctl.modifyIncoming!(target, { source: { kind: 'player', pid: 0 }, style: 'melee', damage: 1 }, r.ctx());
+    expect(r.engine.world.player.equipment.weapon?.id).toBe(22325);
+    expect(r.out.sounds.has(SOUND.icePunch)).toBe(true);
+    // Bare hands: 3-15 instead and the block still matters.
+    const r2 = start('blue', {}, 3);
+    r2.engine.world.player.equipment.weapon && r2.ctx().takeWorn('weapon', 'away');
+    r2.inst().practice!('fullMoon', r2.ctx());
+    const hits = runFor(r2, 6, () => []).flatMap(playerHits).filter((e) => e.label === 'Frozen hands');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.damage).toBeGreaterThanOrEqual(FREEZE.bareMin);
+    expect(hits[0]!.damage).toBeLessThanOrEqual(FREEZE.bareMax);
+  });
+
+  it('blue: each ice wave is a cross or a ring per block; the recorded waves decompose so (B t24222, t24230)', () => {
+    const block = (k: number, shape: number): string[] => ICE_SHAPES[shape]!.map(([dx, dy]) => `${ICE_BLOCKS[k]![0] + dx},${ICE_BLOCKS[k]![1] + dy}`);
+    const union = (shapes: number[]): string[] => [...new Set(shapes.flatMap((sh, k) => block(k, sh)))].sort();
+    const key = (w: readonly (readonly [number, number])[]): string[] => [...new Set(w.map(([x, y]) => `${x},${y}`))].sort();
+    expect(union([1, 0, 0])).toEqual(key(ICE_WAVES[0]!));
+    expect(union([0, 0, 0])).toEqual(key(ICE_WAVES[1]!));
+    // In a fight: every wave's tiles are such a union, six waves 8 ticks apart.
+    const r = start('blue', {}, 5);
+    r.inst().practice!('fullMoon', r.ctx());
+    runFor(r, 50, () => []);
+    const byTick = new Map<number, string[]>();
+    for (const c of r.out.calls) {
+      if (c.key !== 'mapAnim' || c.args[1] !== SPOT.iceSpawn) continue;
+      const t = c.args[0] as Tile;
+      byTick.set(c.tick, [...(byTick.get(c.tick) ?? []), `${t.x - r.m.sw.x},${t.y - r.m.sw.y}`]);
+    }
+    const ticks = [...byTick.keys()];
+    expect(ticks.map((t) => t - ticks[0]!)).toEqual(Array.from({ length: FREEZE.waves }, (_, k) => k * FREEZE.waveEvery));
+    const combos = Array.from({ length: 8 }, (_, b) => union([b & 1, (b >> 1) & 1, (b >> 2) & 1]).join(' '));
+    for (const tiles of byTick.values()) expect(combos).toContain([...new Set(tiles)].sort().join(' '));
   });
 
   it('blue: at 18 stacks the next attack is cancelled and 18 come off (wiki Blue Moon)', () => {
@@ -306,8 +416,10 @@ describe('Moons of Peril', () => {
     tick(r);
     r.s().stacks = BLUE_CURSE.lock + 2;
     const ctl = r.inst().controller(r.s().boss)!;
-    expect(ctl.modifyIncoming!(r.s().boss, { source: { kind: 'player', pid: 0 }, style: 'melee', damage: 30 }, r.ctx())).toBe(0);
+    const swing = { style: 'melee' as const, category: 'scythe', special: false };
+    expect(ctl.refuseAttack!(r.s().boss, swing, r.ctx())).toBe(MESSAGES.blueLock);
     expect(r.s().stacks).toBe(2);
+    expect(ctl.refuseAttack!(r.s().boss, swing, r.ctx())).toBeNull();
     // Flat armour -5 adds 5 to a damaging hit.
     expect(ctl.modifyIncoming!(r.s().boss, { source: { kind: 'player', pid: 0 }, style: 'melee', damage: 30 }, r.ctx())).toBe(35);
     expect(ctl.modifyIncoming!(r.s().boss, { source: { kind: 'player', pid: 0 }, style: 'melee', damage: 0 }, r.ctx())).toBe(0);
@@ -368,6 +480,81 @@ describe('Moons of Peril', () => {
     }
   });
 
+  it('eclipse: a parry hits her with the weapon\'s own max, 100% accurate, less 4; a ranged weapon does nothing (wiki Eclipse Moon)', () => {
+    const parryHits = (style: 'melee' | 'ranged', maxHit: number): number[] => {
+      const r = start('eclipse', {}, 7);
+      tick(r);
+      r.inst().onPlayerAttack!(r.s().boss, r.ctx(), undefined, { style, maxHit, damage: 0, accuracy: 'hit', applyTick: 0 });
+      r.inst().practice!('fullMoon', r.ctx());
+      for (let i = 0; i < 70; i++) {
+        const clone = r.engine.world.npcs.filter((n) => n.spawn.npcId === 13012 && n.index !== r.s().boss.index).at(-1);
+        tick(r, clone ? [pk.walk(clone.tile.x + 2, clone.tile.y + 2)] : []);
+      }
+      return r.out.calls.filter((c) => c.key === 'damageNpc' && (c.args[2] as { kind: string }).kind === 'player').map((c) => c.args[1] as number);
+    };
+    const melee = parryHits('melee', 60);
+    expect(melee).toHaveLength(CLONES.cycles * CLONES.perCycle);
+    for (const d of melee) expect(d).toBeLessThanOrEqual(60 - CLONES.flatArmour);
+    expect(Math.max(...melee)).toBeGreaterThan(30);
+    expect(parryHits('ranged', 60).every((d) => d === 0)).toBe(true);
+  });
+
+  it('every shove is an exact move with seq 9799 and sound 3201 (A t74, t727, t961)', () => {
+    for (const [moon, id] of [['blood', 'fullMoon'], ['blue', 'newMoon'], ['eclipse', 'newMoon'], ['eclipse', 'fullMoon']] as const) {
+      const r = start(moon);
+      r.inst().practice!(id, r.ctx());
+      runFor(r, 12, () => []);
+      const moves = r.out.calls.filter((c) => c.key === 'forceMovePlayer');
+      expect(moves.length, `${moon} ${id}`).toBe(1);
+      expect(moves[0]!.args.slice(1, 3)).toEqual([0, SHOVE.cycles]);
+      expect((moves[0]!.args[3] as { seq: number }).seq).toBe(SEQ.shoved);
+      expect(r.out.calls.some((c) => c.key === 'sound' && c.args[0] === SHOVE.sound && c.tick === moves[0]!.tick)).toBe(true);
+      expect(r.engine.world.player.tile).toEqual(moves[0]!.args[0]);
+    }
+  });
+
+  it('her attack sounds come the tick before the seq (A t1196 / 1197)', () => {
+    for (const moon of ['blood', 'blue', 'eclipse'] as const) {
+      const r = start(moon);
+      runFor(r, 40);
+      const attacks = r.s().log.filter((l) => l.what === 'attack').map((l) => l.tick);
+      const first = SOUND.combo[moon][0]!;
+      const at0 = r.out.calls.filter((c) => c.key === 'sound' && c.args[0] === first[0]).map((c) => [c.tick, c.args[1]]);
+      expect(at0).toEqual(attacks.filter((t) => t <= r.engine.world.tick).map((t) => [t - 1, first[1]]));
+    }
+  });
+
+  it('she hurts herself with no splat: max(1, floor((hp - 1) / 100)) on T..T + 2 of an attack, floor(hp / 60) a tick after each ray (A t38-40, t1443)', () => {
+    const r = start('blood');
+    runFor(r, 20);
+    const t = r.s().log.find((l) => l.what === 'attack')!.tick;
+    const self = r.out.calls.filter((c) => c.key === 'damageNpc' && (c.args[2] as { kind: string }).kind === 'npc');
+    expect(self.slice(0, 4).map((c) => [c.tick - t, c.args[1], (c.args[3] as { splat: boolean }).splat])).toEqual([[0, 4, false], [1, 4, false], [2, 4, false], [ATTACK_SPEED, 4, false]]);
+    const e = start('eclipse');
+    e.inst().practice!('newMoon', e.ctx());
+    runFor(e, RAYS.first + 3, () => []);
+    const y = e.s().log.find((l) => l.what === 'rays')!.tick;
+    const ray = e.out.calls.filter((c) => c.key === 'damageNpc' && (c.args[2] as { kind: string }).kind === 'npc');
+    expect(ray.map((c) => [c.tick - y, c.args[1]])).toEqual([[RAYS.first + 1, Math.floor(500 / 60)]]);
+  });
+
+  it('the kill: she is hidden, the tracker plays her fake death and the fight ends 6 ticks on (A t112 -> 118)', () => {
+    for (const [moon, spot] of [['blood', SPOT.deathBlood], ['blue', SPOT.deathBlue], ['eclipse', SPOT.deathEclipse]] as const) {
+      const r = start(moon);
+      runFor(r, ATTACK_FIRST + 2);
+      r.ctx().damageNpc(r.s().boss, 500, { kind: 'player', pid: 0 });
+      const k = r.s().deathTick;
+      expect(k).toBeGreaterThan(0);
+      const tracker = r.out.calls.find((c) => c.key === 'spawnNpc' && (c.args[0] as { npcId: number }).npcId === NPC.tracker)!;
+      expect(tracker.tick).toBe(k);
+      expect(r.out.spots.has(spot)).toBe(true);
+      const status: string[] = [];
+      for (let i = 0; i < KILL.end + 1; i++) status.push(tick(r).status);
+      expect(status.indexOf('won') + 1 + r.engine.world.tick - status.length - k).toBe(KILL.end);
+      expect(r.engine.world.npcs.some((n) => n.spawn.npcId === NPC.tracker && !n.dead)).toBe(false);
+    }
+  });
+
   for (const moon of ['blood', 'blue', 'eclipse'] as const) {
     it(`${moon}: a preset-style fight runs to the kill`, () => {
       const weapon = moon === 'blue' ? 24417 : 22325;
@@ -406,6 +593,7 @@ describe('Moons of Peril', () => {
       for (const id of r.out.seqs) expect(m.seqs, `seq ${id}`).toContain(id);
       for (const id of r.out.spots) expect(m.spotAnims, `spot ${id}`).toContain(id);
       for (const id of r.out.locs) expect(m.locs, `loc ${id}`).toContain(id);
+      for (const id of r.out.sounds) expect(m.sounds, `sound ${id}`).toContain(id);
       expect(m.npcs).toContain(moonsEncounter.info.lobbyNpcId);
       expect(m.regions).toEqual(moonsEncounter.regions({ moon: NAME[moon] }));
       expect(r.out.seqs.size).toBeGreaterThan(5);
@@ -413,7 +601,9 @@ describe('Moons of Peril', () => {
     expect(at(MOONS.blood, GLYPH.full)).toEqual({ x: 1390, y: 9635, plane: 0 });
   });
 
-  it('presets have 28 slots and every variant lists its own', () => {
+  it('presets have 28 slots and every variant lists its own; the encounter is finished', () => {
+    expect(moonsEncounter.info.tags).toContain('Available');
+    expect(moonsEncounter.info.tags).not.toContain('Unfinished');
     for (const p of moonsEncounter.info.presets) expect(p.inventory).toHaveLength(28);
     for (const v of moonsEncounter.info.variants!.list) for (const p of v.presets) expect(moonsEncounter.info.presets).toContain(p);
   });

@@ -32,6 +32,8 @@ export const NPC = {
   frozenWeapons: 13025, crackedIce: 13026,
   /** Winter storm, 1x1, stand / walk 10971. */
   storm: 13027,
+  /** Tracking npc (size 5) the fake-death spotanim plays on at the kill (A t112). */
+  tracker: 13009,
 } as const;
 
 /** Boss seqs per moon (A runclientscript 1846 preload list; every id seen on its boss except melee). */
@@ -45,6 +47,8 @@ export const SEQ = {
   iceStand: 11030, iceCracking: 11032, iceCrackedStand: 11034, iceExplode: 11035,
   shieldIdle: 10974, shieldSpawn: 10973, shieldDespawn: 10975,
   bloodPool: 10966,
+  /** Player: shoved by a special (A t74 / 727 / 1166 exactmove), lighting a brazier (A t162). */
+  shoved: 9799, playerLight: 811,
 } as const;
 
 /** Spotanims and projectiles (A / B, ids with the cache's names in moons.md). */
@@ -60,14 +64,75 @@ export const SPOT = {
   rayProj: 2781,
   /** Ice floor: spawn, idle (delay 30), shatter (delay 90) (B t24222). */
   iceSpawn: 2769, iceIdle: 2770, iceShatter: 2771,
+  /** Fake deaths on the tracking npc on the lethal tick (A t112 blood, t305 blue, t439 eclipse). */
+  deathBlood: 2789, deathBlue: 2790, deathEclipse: 2788,
+  /** A winter storm's hit on the player (replays/community/minigames/OSRS-FightCaves-3276-rev234-GridMaster t30431). */
+  stormHit: 502,
 } as const;
+
+/** Every shove is an exact move over 60 cycles with seq 9799 and synth 3201 (A t74, t727, t961, t1166, B t25409). */
+export const SHOVE = { cycles: 60, sound: 3201 } as const;
+
+/**
+ * Server sounds (A; "T" = a standard attack's seq tick). Synths go to the player only; area sounds carry a range.
+ * Seq frame sounds are the client's (engine) and are not listed.
+ */
+export const SOUND = {
+  /** The tick before each standard attack's seq, [id, delay cycles] (A: 26 of 26 / 21 of 21 / 16 of 16). */
+  combo: {
+    blood: [[8847, 27], [8887, 39], [8889, 40], [8862, 51], [8694, 75], [8702, 76], [8716, 86], [8752, 103], [8725, 104], [8762, 110]],
+    blue: [[8922, 50], [8923, 85], [8927, 115]],
+    eclipse: [[8655, 48], [8667, 80], [8624, 103]],
+  } as Readonly<Record<MoonId, readonly (readonly [number, number])[]>>,
+  /** Jaguars: J - 1 spawn 8842; pools 8729 + 8783, and 7878 + 8819 four ticks on (A t609-653, 7 of 7); death 8756. */
+  jaguarSpawn: 8842, pool: [8729, 8783], poolLate: [7878, 8819], jaguarDeath: 8756,
+  /**
+   * Rain (shove tick H): area 8880 (delay 25, range 20) on H; area 8737, 8737 (delay 255), 8738, 8777, 8840 on H + 3;
+   * 8738, 8777, 8840 on H + 17; synth 8683 every tick H + 6..H + 23 (A t74-99, t1166-1189).
+   */
+  rainStart: 8880, rainOpen: [8737, 8738, 8777, 8840], rainClose: [8738, 8777, 8840], rainTick: 8683,
+  /** Storm: area 8926 (range 10) at the room centre the tick before the moonfire, 8900 (range 10) per storm spawn, synth 8903 as the braziers go out (A t724 / 727 / 731). */
+  moonfire: 8926, stormSpawn: 8900, braziersOut: 8903, brazierLight: 8913, stormHit: 520,
+  /**
+   * Freeze: synth 8918 with the freeze line; 8919 per punch on the target block (A t252-276, every 4 ticks); area 8914
+   * (range 10) per block on spawn; per wave 8925 and 8909 (delay 70) at each block, range 8; 8921 the block cracks,
+   * 8924 they explode (A t248-297, t824-873).
+   */
+  freeze: 8918, icePunch: 8919, iceSpawn: 8914, wave: 8925, waveShatter: 8909, iceCrack: 8921, iceExplode: 8924,
+  /** Rays: synth 8645 per ray (A t1439-1475); area 8678 (range 15) as the shield spawns, 8630 as it goes (A t1429, t1479). */
+  ray: 8645, shieldSpawn: 8678, shieldGone: 8630,
+  /** Clones: synth 1316 on a clone's melee seq, 8681 a tick later (A t411-424, 33 of 34). */
+  cloneSwing: 1316, cloneLand: 8681,
+} as const;
+
+/** Every server sound id above (the manifest). */
+export const SOUND_IDS: readonly number[] = [...new Set([
+  ...Object.values(SOUND.combo).flat().map(([id]) => id), SOUND.jaguarSpawn, ...SOUND.pool, ...SOUND.poolLate, SOUND.jaguarDeath,
+  SOUND.rainStart, ...SOUND.rainOpen, ...SOUND.rainClose, SOUND.rainTick, SOUND.moonfire, SOUND.stormSpawn, SOUND.braziersOut, SOUND.brazierLight, SOUND.stormHit,
+  SOUND.freeze, SOUND.icePunch, SOUND.iceSpawn, SOUND.wave, SOUND.waveShatter, SOUND.iceCrack, SOUND.iceExplode,
+  SOUND.ray, SOUND.shieldSpawn, SOUND.shieldGone, SOUND.cloneSwing, SOUND.cloneLand, SHOVE.sound,
+])];
+
+/**
+ * The moon hurts herself with no hitsplat (wiki Strategies "small amounts of damage to itself"); amounts fit every
+ * recorded drop of her hp varbit with no splat (A, B):
+ * - each standard attack, on T, T + 1, T + 2: max(1, floor((hp - 1) / 100)) (A t38-70 438 -> 4 ... 132 -> 1, t213-245);
+ * - each searing ray, a tick on: floor(hp / 60) (A t1443-1473: 500 -> 8, 476 -> 7);
+ * - blood rain, every 4 ticks from the shove + 2, five times: floor(hp / 60) (A t76-92 132 -> 2, t1168-1184 426 -> 7);
+ * - each ice wave as it shatters: max(1, floor(hp / 30)) (B t24225-24265 287 -> 9, t26721-26761 155 -> 5, A t257 15 -> 1);
+ * - each clone's swing: 1 (A t972-1000, 15 of 15).
+ * Never below 1 hp (UNVERIFIED: no recorded drop at 1 hp). Jaguars and the frost storm show none.
+ */
+export const SELF_DAMAGE = { attackDiv: 100, rayDiv: 60, rainDiv: 60, rainEvery: 4, rainFirst: 2, rainTimes: 5, waveDiv: 30, clone: 1 } as const;
 
 export const LOC = {
   bloodPool: 51046,
   /** Moonfire around the room during Blood Rain and the Frost Storm. */
   bloodFire: 51054, blueFire: 51053,
-  /** Braziers, 3x3 map locs (cache size 3, A oploc at 1425,9679 and 1453,9679). */
+  /** Braziers, 3x3 map locs (cache size 3, A oploc at 1425,9679 and 1453,9679): model-less parents, shape 10. */
   brazierLeft: 52992, brazierRight: 52993,
+  /** What the parents show: "Brazier" (op Light) and "Burning brazier" (cache 51051 / 51052). */
+  brazierUnlit: 51051, brazierLit: 51052,
 } as const;
 
 /** Sigils round the Blood Moon, 2x2 locs shape 11 added on entry (A t10): [id, offset]. */
@@ -124,7 +189,11 @@ export function cycleLength(m: MoonId): number {
  * maxes 4 / 8 / 20 rolled against slash defence (wiki); a miss makes the rest show 0 (A t1198-1200: 4, 6, 0).
  */
 export const CHAIN_MAX = [4, 8, 20] as const;
-/** Curse stacks per landed chain hit; cap; decay 2 every 5 ticks (wiki Standard attacks). */
+/**
+ * Curse stacks per point of damage of a landed chain hit, on its roll tick (curse varbit 9853 in A: t1499-1501 hits
+ * 4 / 6 / 2 -> +4 / +12 / +10, t389, t395, t1493-1494; the wiki's "1, 2 and 5 stacks" are these multipliers); cap;
+ * decay 2 every 5 ticks (A t1498-1528, every 5).
+ */
 export const CHAIN_STACKS = [1, 2, 5] as const;
 export const STACK_MAX = 127;
 export const STACK_DECAY = { amount: 2, every: 5 } as const;
@@ -162,6 +231,7 @@ export const MESSAGES = {
   noBlood: "This jaguar doesn't possess any of your blood!",
   freeze: "Your weapon freezes over. You're forced to let go!",
   retrieve: 'You retrieve your weapon from within the cracked ice.',
+  bareHands: 'With no weapon in hand, your hands begin to freeze over!',
   brazier: "You dispel the blue moon's shroud over the brazier causing it to re-ignite!",
   braziers: 'Lighting the final brazier fills you with warmth, removing all of your cold buildup.',
   unprepared: "The Eclipse Moon attacks you from a direction you weren't prepared for!",
@@ -222,8 +292,23 @@ export const FREEZE = {
   explode: 49, failMax: 28,
   /** Appear seq on F + 49 = the glyph + 3 (B t24269). */
   appearAfterGlyph: 3,
+  /** No weapon worn when it freezes: 3-15 damage and a line (wiki Strategies); the block must still break. */
+  bareMin: 3, bareMax: 15,
 } as const;
-/** Two recorded ice floor waves (B t24222, t24230), offsets from the boss; the waves alternate between them. */
+/**
+ * Ice floor: each wave, each block plants one of two shapes round its 2x2 (offsets from the block's south-west tile),
+ * picked per block: all 31 recorded waves (A t254-294, t830-870; B t24222-24262, t26718-26758, t26918-26950,
+ * t27110-27118) are a cross or a square ring per block (84 = three crosses, 100 = one ring, 116 = two rings). The
+ * sim picks a ring 34 / 93 of the time, as recorded (59 crosses, 34 rings; per-block or per-wave rules UNVERIFIED).
+ */
+export const ICE_SHAPES: readonly (readonly Offset[])[] = [
+  // Cross, 28 tiles.
+  [[-3, 0], [-3, 1], [-2, 0], [-2, 1], [-1, -1], [-1, 0], [-1, 1], [-1, 2], [0, -3], [0, -2], [0, -1], [0, 2], [0, 3], [0, 4], [1, -3], [1, -2], [1, -1], [1, 2], [1, 3], [1, 4], [2, -1], [2, 0], [2, 1], [2, 2], [3, 0], [3, 1], [4, 0], [4, 1]],
+  // Square ring, 44 tiles (picked ICE_RING_ODDS[0] in ICE_RING_ODDS[1]).
+  [[-3, -3], [-3, -2], [-3, -1], [-3, 2], [-3, 3], [-3, 4], [-2, -3], [-2, -2], [-2, -1], [-2, 2], [-2, 3], [-2, 4], [-1, -3], [-1, -2], [-1, -1], [-1, 0], [-1, 1], [-1, 2], [-1, 3], [-1, 4], [0, -1], [0, 2], [1, -1], [1, 2], [2, -3], [2, -2], [2, -1], [2, 0], [2, 1], [2, 2], [2, 3], [2, 4], [3, -3], [3, -2], [3, -1], [3, 2], [3, 3], [3, 4], [4, -3], [4, -2], [4, -1], [4, 2], [4, 3], [4, 4]],
+];
+export const ICE_RING_ODDS = [34, 93] as const;
+/** Two recorded ice floor waves (B t24222, t24230), offsets from the boss: what ICE_SHAPES gives for ring / cross picks. */
 export const ICE_WAVES: readonly (readonly Offset[])[] = [
   [[5, 2], [6, 2], [3, 9], [4, 9], [3, 6], [4, 6], [3, 5], [4, 5], [3, 4], [4, 4], [2, 8], [2, 7], [5, 8], [6, 8], [7, 8], [5, 7], [6, 7], [7, 7], [2, 9], [2, 6], [5, 6], [5, 9], [3, 11], [4, 11], [3, 10], [4, 10], [-6, 4], [-5, 4], [-6, 3], [-5, 3], [-6, 2], [-5, 2], [-2, 4], [-1, 4], [0, 4], [-2, 3], [-1, 3], [0, 3], [-2, 2], [-1, 2], [0, 2], [-4, 2], [-3, 2], [0, 8], [1, 8], [0, 7], [1, 7], [-6, -1], [-5, -1], [-6, -2], [-5, -2], [-6, -3], [-5, -3], [-2, -1], [-1, -1], [0, -1], [-2, -2], [-1, -2], [0, -2], [-2, -3], [-1, -3], [0, -3], [-5, 0], [-5, 1], [-2, 0], [-2, 1], [-4, -1], [-3, -1], [5, 1], [6, 1], [5, 0], [6, 0], [5, -3], [6, -3], [5, -4], [6, -4], [5, -5], [6, -5], [2, -1], [3, -1], [4, -1], [2, -2], [3, -2], [4, -2], [7, -1], [8, -1], [9, -1], [7, -2], [8, -2], [9, -2], [4, 0], [4, -3], [7, -3], [7, 0], [-7, 4], [-7, 3], [-7, 2], [-7, -1], [-7, -2], [-7, -3]],
   [[5, 2], [6, 2], [3, 9], [4, 9], [3, 6], [4, 6], [3, 5], [4, 5], [3, 4], [4, 4], [2, 8], [2, 7], [5, 8], [6, 8], [7, 8], [5, 7], [6, 7], [7, 7], [2, 9], [2, 6], [5, 6], [5, 9], [3, 11], [4, 11], [3, 10], [4, 10], [-4, 4], [-3, 4], [-4, 3], [-3, 3], [-4, 2], [-3, 2], [-5, 2], [-2, 2], [0, 8], [1, 8], [0, 7], [1, 7], [-4, -1], [-3, -1], [-4, -2], [-3, -2], [-4, -3], [-3, -3], [-6, 1], [-5, 1], [-6, 0], [-5, 0], [-2, 1], [-1, 1], [0, 1], [-2, 0], [-1, 0], [0, 0], [-5, -1], [-2, -1], [5, 1], [6, 1], [5, 0], [6, 0], [5, -3], [6, -3], [5, -4], [6, -4], [5, -5], [6, -5], [2, -1], [3, -1], [4, -1], [2, -2], [3, -2], [4, -2], [7, -1], [8, -1], [9, -1], [7, -2], [8, -2], [9, -2], [4, 0], [4, -3], [7, -3], [7, 0], [-7, 1], [-7, 0]],
@@ -238,13 +323,25 @@ export const STORM = {
   fireBefore: 2, fireLife: 64, fireRows: [-6, 10], fireMin: -5, fireMax: 9,
   /** Braziers go out on S + 4 (A t731); heals at S + 7 + 10k, five, 10 per unlit brazier (A t734 20, t744 10, t754 10). */
   unlit: 4, healFirst: 7, healEvery: 10, heals: 5, healPer: 10,
-  /** Lit after 2 ticks beside one (A t736 -> 738, t753 -> 755). UNVERIFIED: the game's is a click on the brazier. */
-  lightTicks: 2,
+  /**
+   * Light (op 1) on a brazier: the player walks beside it; seq 811 and synth 8913 the tick after arriving, lit the
+   * tick after that (A t160 click, t161 beside, t162 seq, t163 lit; t181 -> 183; B t27010 seq).
+   */
+  lightAfter: 2,
   /** Storms walk 1 tile a tick north / south across the room (A t727-785); they stop at y -7 / 11. */
   southEnd: -7, northEnd: 11,
+  /**
+   * A storm that walks onto the player's tile: a tick later a hit, spotanim 502 (height 60), synth 520 (delay 20) and
+   * run turned off, which stays off until the player clicks the run orb (replays/community/minigames/
+   * OSRS-FightCaves-3276-rev234-GridMaster t30430 -> 30431, run back by the orb at t30438; t30446 -> 30447, orb
+   * t30453). Hits there 5 and 6 (a Grid Master fight: damage can be boosted, max UNVERIFIED); no touch in A or B
+   * (a storm came within a tile 16 times). The wiki's "walk for two ticks" is not seen: one touch per storm pass.
+   */
+  hitMax: 6, walkTicks: 2,
 } as const;
-/** Braziers' south-west tiles (3x3 map locs, A oploc 1425,9679 / 1453,9679). */
+/** Braziers' south-west tiles and map rotations (3x3 map locs 52992 rot 3 / 52993 rot 1, region 5783). */
 export const BRAZIERS: readonly Offset[] = [[-13, 1], [15, 1]];
+export const BRAZIER_ROT: readonly number[] = [3, 1];
 /** Storm spawns of A t727-768 (S = 727): [ticks after S, dx, dy, step dy]. */
 export const STORMS: readonly (readonly [number, number, number, number])[] = [
   [0, 7, -6, 1], [0, 12, 9, -1], [0, -10, 6, -1], [1, -5, 10, -1], [4, -7, -5, 1], [7, -2, -6, 1], [7, 9, 10, -1], [8, -10, 6, -1], [8, 5, 10, -1],
@@ -265,8 +362,8 @@ export const RAYS = {
   first: 10, every: 3, count: 13, hitAfter: 3,
   /** Ray damage, UNVERIFIED max (recorded 1, 3, 7, 10, 11). */
   max: 11,
-  /** Curse stacks a ray adds, UNVERIFIED (wiki: "a large increase"). */
-  stacks: 20,
+  /** Curse stacks a ray that hits adds, a tick after the ray with the defence line (B t25517: +6, the one recorded hit; wiki "a large increase"). */
+  stacks: 6,
   /** Shield despawn seq Y + 46, gone Y + 48. */
   shieldEnd: 46,
 } as const;
@@ -277,8 +374,10 @@ export const CLONES = {
   first: 6, cycleEvery: 9, perCycle: 3, between: 2, cycles: 5,
   /** Melee seq 3 ticks after the spawn (parry read), hit or parry 4 after, disappear seq 5, gone 7 (B t25417 -> 20 / 21 / 22 / 24). */
   melee: 3, land: 4, vanish: 5, despawn: 7,
-  /** Unparried hit, UNVERIFIED max (recorded 9, 13); parry hit on the boss, UNVERIFIED 0..16 (recorded 0-16). */
-  max: 15, parryMax: 16,
+  /** Unparried hit, UNVERIFIED max (recorded 9, 13). */
+  max: 15,
+  /** Her flat armour and the glance cut during the clones (wiki Eclipse Moon / Strategies: 4 and 8). */
+  flatArmour: 4, glanceCut: 8,
 } as const;
 /** Clone places: centre offsets from the player (B / A clone south-west tiles + 2 relative to the player). */
 export const CLONE_DIRS: readonly Offset[] = [[0, 3], [3, 3], [3, 0], [3, -3], [0, -3], [-3, -3], [-3, 0], [-3, 3]];
@@ -354,6 +453,14 @@ export function stormSpawn(tile: Tile): NpcSpawn {
 
 export function shieldSpawn(tile: Tile): NpcSpawn {
   return { npcId: NPC.shield, name: 'Moon Shield', combatLevel: 0, tile, size: 2, standSeq: SEQ.shieldIdle, walkSeq: SEQ.shieldIdle, orientation: 0, combat: NO_COMBAT, attackable: false, blocksNpcs: false };
+}
+
+/** The kill: the tracking npc goes and the fight ends 6 ticks after the lethal tick (A t112 -> 118, t305 -> 311, t439 -> 445). */
+export const KILL = { end: 6 } as const;
+
+/** The tracking npc of the kill (cache 13009: size 5, model 32530). */
+export function trackerSpawn(tile: Tile): NpcSpawn {
+  return { npcId: NPC.tracker, name: 'Moon', combatLevel: 0, tile, size: 5, standSeq: -1, walkSeq: -1, orientation: 0, combat: NO_COMBAT, attackable: false, blocksNpcs: false };
 }
 
 /** An Eclipse clone, drawn as the boss's visible form. */

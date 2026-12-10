@@ -3,6 +3,8 @@
 Spider boss in the Forthos Dungeon's burial crypt, 5x5, 400 hitpoints. Module `src/content/sarachnis/` (`data.ts`
 holds every number with its source). Sources: **R1** `replays/bosses/OSRS-Sarachnis.bin` (12 kills), **R2**
 `replays/community/bosses/OSRS-Sarachnis-3932-rev236.bin` (64 kills; ticks counted from each recording's start),
+**R3** `replays/community/skills/construction/OSRS-Construction-1702-rev226.bin` (the lair seen from outside it, another
+player inside without Aranea boots),
 **C** the cache (npc and seq defs, region 7322 collision), **W** the OSRS wiki (Sarachnis oldid 15398565,
 Sarachnis/Strategies 15394183, Spawn_of_Sarachnis 15200138). **UNVERIFIED** = no source of ours confirms it.
 
@@ -17,6 +19,7 @@ Sarachnis/Strategies 15394183, Spawn_of_Sarachnis 15200138). **UNVERIFIED** = no
 | Her ranged, her web, the magic spawn's cast | seq 4410 |
 | Death (all three) | seq 8318, 210 cycles = 7 ticks |
 | Projectiles | 1686 her barbs, 1687 her web, 1682 the spawn's bolt |
+| Web loc on a bound player | loc 34895, shape 10 (R3) |
 | Bolt result on the player | spotanim 1683 (hit) / 85 (splash), height 124 |
 | Server sounds | 541 her melee, 555 her barbs, 543 a hitsplat on her, 542 her death, 537 the spawn's bite, 539 a hitsplat on a spawn, 538 a spawn's death, 227 a bolt's splash |
 
@@ -62,8 +65,11 @@ ends at the kill.
 - Seq 4410 with "Hsss!" overhead, projectile 1687: start 39, end 46 + 5 per tile (same d), slope 16, progress 16,
   heights 32 -> 64. It lands 2 ticks later up to 5 tiles, 3 from 6 (R1/R2: all but 3 of 312 Aranea boots messages).
   It follows the player: a player who moves still gets the boots message (R2 t27-29).
-- Where it lands the player is bound 6 ticks (W; no recording has a player without Aranea boots, so the bind itself is
+- Where it lands the player is bound 6 ticks (W; the recorders all wore Aranea boots, so the bind itself is
   unrecorded). Aranea boots negate it with "Your Aranea boots let you avoid the spider-based attack." (R1/R2).
+- Without the boots the web loc 34895 (shape 10, non-blocking in the cache) appears on the player's tile on the landing
+  tick (R3 t5945 web, loc t5947; t5968 web, loc t5970). It went 4 and 6 ticks later (t5951, t5976); the sim keeps it
+  for the 6-tick bind. R3 sent rotations 0 and 2; the sim uses 0.
 - She then runs 2 tiles a tick, from the next tick, to one of the three corners other than the one nearest her
   (SW tiles (1835, 9895), (1844, 9895), (1835, 9904), (1844, 9904); R2: 262 of 268 webs ended there, each other corner
   picked 11-22 times of 44-55 per start corner, and from the middle never the nearest north-east one, 0 of 50). The
@@ -105,7 +111,8 @@ The sim's run is won when she is removed.
 ## 7. UNVERIFIED
 
 - Her melee defence type (stab).
-- The bind's 6 ticks are the wiki's: no recorded player went without Aranea boots.
+- The bind's 6 ticks are the wiki's: no recorder went without Aranea boots. The web loc's rotation rule and its
+  lifetime (R3: 4 and 6 ticks) are open.
 - Whether 264 and 132 themselves trigger the spawns (or 265 / 133).
 - Her and the melee spawn's step off the player under them (random cardinal here).
 - The magic spawn's prayer read at the cast.

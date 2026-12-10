@@ -4,7 +4,8 @@ import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, N
 import {
   ARANEA_BOOTS, ARANEA_MESSAGE, ATTACK_SPEED, BOLT_GFX, CORNERS, DESPAWN_AFTER_DEATH, FIRST_ATTACK, FLIGHT, HEAL, HEAL_DELAY, LEECH_MESSAGE,
   MAGE_FIRST_CAST, MAGE_RANGE, MAX_HIT, MELEE_TYPE, PLAYER_START, PROJ, RUN_TILES, SEQ, SOUND, SPAWN_AREA, SPAWN_AT, SPAWN_DEATH_LAG,
-  SPAWN_DEATH_RANGE, SPAWN_SPEED, SPOT, UNDER_STEPS, WEB_BIND_TICKS, WEB_CHANCE, WEB_MIN_GAP, WEB_SAY, flightEnd, landTicks, sarachnisSpawn,
+  SPAWN_DEATH_RANGE, SPAWN_SPEED, SPOT, UNDER_STEPS, WEB_BIND_TICKS, WEB_CHANCE, WEB_LOC, WEB_MIN_GAP, WEB_SAY, flightEnd, landTicks,
+  sarachnisSpawn,
   spawnOf, type StartMode,
 } from './data';
 
@@ -52,6 +53,8 @@ export interface SarachnisState {
   heals: { tick: number; amount: number }[];
   /** Heals due next tick. */
   pendingHeals: { tick: number; amount: number }[];
+  /** The web loc on a bound player's tile and the tick it goes (unset until the first bind). */
+  webLoc?: { tile: Tile; until: number } | undefined;
 }
 
 export interface SarachnisInstance extends EncounterInstance { readonly state: SarachnisState }
@@ -320,6 +323,10 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
         s.heals.push(h);
       }
       s.pendingHeals = s.pendingHeals.filter((x) => x.tick > c.now);
+      if (s.webLoc && c.now >= s.webLoc.until) {
+        c.removeLoc(s.webLoc.tile, WEB_LOC.shape);
+        s.webLoc = undefined;
+      }
       if (s.webLands !== c.now) return;
       s.webLands = -1;
       if (c.world.player.dead) return;
@@ -329,6 +336,9 @@ export function createFight(ctx: EncounterContext): SarachnisInstance {
       }
       c.holdPlayer(c.now + WEB_BIND_TICKS - 1, false);
       s.binds.push(c.now);
+      const tile = c.world.player.tile;
+      c.addLoc({ id: WEB_LOC.id, tile, shape: WEB_LOC.shape, rotation: WEB_LOC.rotation });
+      s.webLoc = { tile, until: c.now + WEB_BIND_TICKS };
     },
     onPlayerHit(_damage, label, c, hit) {
       // A successful roll heals her, a 0 included; a prayed or missed one does not.

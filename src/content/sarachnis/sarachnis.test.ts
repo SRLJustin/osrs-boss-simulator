@@ -8,7 +8,8 @@ import { createItemTables } from '../../engine';
 import { loadout } from '../../engine/enginetest';
 import {
   ARANEA_BOOTS, ARANEA_MESSAGE, ATTACK_SPEED, BOLT_GFX, CORNERS, DESPAWN_AFTER_DEATH, FLIGHT, HEAL, LEECH_MESSAGE, MAGE_RANGE, MAX_HIT, NPC,
-  PLAYER_START, ROOM, SARACHNIS_TILE, SEQ, SOUND, SPAWN_AREA, SPAWN_DEATH_LAG, SPAWN_SPEED, SPOT, WEB_BIND_TICKS, WEB_MIN_GAP, flightEnd, landTicks,
+  PLAYER_START, ROOM, SARACHNIS_TILE, SEQ, SOUND, SPAWN_AREA, SPAWN_DEATH_LAG, SPAWN_SPEED, SPOT, WEB_BIND_TICKS, WEB_LOC, WEB_MIN_GAP, flightEnd,
+  landTicks,
 } from './data';
 import { LABEL, SPAWNS_OPTION, START_OPTION } from './fight';
 import { noWeb, runN, start, type Run } from './testutil';
@@ -252,6 +253,30 @@ describe('Sarachnis: sticky web (R1/R2, 312 webs)', () => {
     expect(next.tick).toBe(arrived + 1);
   });
 
+  it('the web loc stands on the bound player tile from the landing tick for the bind (R3 t5947, t5970)', () => {
+    const r = start({ [START_OPTION]: 'Beside her' });
+    noWeb(r);
+    runN(r, 2);
+    r.inst().practice!('web', r.ctx());
+    runN(r, 1);
+    const w = r.s().attacks.at(-1)!;
+    const webAt = () => (r.engine.snapshot().locs ?? []).filter((l) => l.id === WEB_LOC.id);
+    const seen: number[] = [];
+    for (let t = r.engine.world.tick + 1; t <= w.lands + WEB_BIND_TICKS + 1; t++) {
+      runN(r, 1);
+      const p = r.engine.world.player.tile;
+      const here = webAt();
+      if (here.length) {
+        expect(here).toHaveLength(1);
+        expect([here[0]!.tile.x, here[0]!.tile.y, here[0]!.shape]).toEqual([p.x, p.y, WEB_LOC.shape]);
+        seen.push(t);
+      }
+    }
+    expect(seen[0]).toBe(w.lands);
+    expect(seen).toHaveLength(WEB_BIND_TICKS);
+    expect(sarachnisEncounter.assets({}).locs).toContain(WEB_LOC.id);
+  });
+
   it('from one corner to another she runs 5 ticks and attacks on web + 6 (191 of 199 in R2)', () => {
     const r = start({ [START_OPTION]: 'Beside her' });
     noWeb(r);
@@ -272,6 +297,7 @@ describe('Sarachnis: sticky web (R1/R2, 312 webs)', () => {
     r.inst().practice!('web', r.ctx());
     runN(r, 6);
     expect(r.s().binds).toEqual([]);
+    expect((r.engine.snapshot().locs ?? []).some((l) => l.id === WEB_LOC.id)).toBe(false);
     const lines: string[] = [];
     const r2 = start({ [START_OPTION]: 'Beside her' }, loadout({ equipment: { feet: { id: ARANEA_BOOTS, qty: 1 } } }));
     noWeb(r2);

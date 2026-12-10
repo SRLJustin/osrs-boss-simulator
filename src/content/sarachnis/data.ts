@@ -1,7 +1,9 @@
 // Sarachnis numbers (docs/bosses/sarachnis.md). Sources: [CACHE] = cache dump (npc defs, seq lengths, region 7322
 // collision); [W page oldid] = the wiki as fetched 2026-12-10 (Sarachnis 15398565, Sarachnis/Strategies 15394183,
 // Spawn_of_Sarachnis 15200138); [R1] = replays/bosses/OSRS-Sarachnis.bin (12 kills), [R2] =
-// replays/community/bosses/OSRS-Sarachnis-3932-rev236.bin (64 kills), ticks counted from each recording's start.
+// replays/community/bosses/OSRS-Sarachnis-3932-rev236.bin (64 kills), ticks counted from each recording's start;
+// [R3] = replays/community/skills/construction/OSRS-Construction-1702-rev226.bin (the lair seen from outside, another
+// player inside without Aranea boots).
 // UNVERIFIED = neither a recording nor the wiki gives the number.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
@@ -121,6 +123,12 @@ export const WEB_CHANCE = { num: 1, den: 3 } as const;
 export const WEB_SAY = 'Hsss!';
 /** The web binds for 6 ticks [W Sarachnis/Strategies]; Aranea boots negate it, with this message [R1/R2]. */
 export const WEB_BIND_TICKS = 6;
+/**
+ * A player without the boots gets the web loc on their tile on the landing tick [R3: loc 34895, shape 10, on the
+ * webbed player's tile at web + 2, t5947 and t5970; non-blocking, interactType 0 CACHE]. It went 4 and 6 ticks
+ * later (t5951, t5976); the sim keeps it for the bind. Rotation 0 (R3 sent 0 and 2; the rule is UNVERIFIED).
+ */
+export const WEB_LOC = { id: 34895, shape: 10, rotation: 0 } as const;
 export const ARANEA_BOOTS = 29806;
 export const ARANEA_MESSAGE = 'Your Aranea boots let you avoid the spider-based attack.';
 

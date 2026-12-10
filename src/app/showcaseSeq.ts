@@ -7,8 +7,8 @@ import { CYCLE_MS } from '../shared';
 import type { SeqDef } from '../shared';
 
 export const SHOWCASE_SEQ = {
-  /** From the boss's arrival at the front to its first seq, ms. Own value. */
-  leadMs: 1000,
+  /** From the boss being selected to its first seq, ms: none, it performs at once. */
+  leadMs: 0,
   /** Idle time between two seqs, ms. Own value. */
   gapMs: 2400,
 } as const;

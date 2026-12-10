@@ -63,7 +63,7 @@ code).
   previous / next buttons at the stage's left and right edges (vertically centred on the boss) the previous /
   next boss, Up / Down the first boss of the previous / next group. A turn of more than three bosses fades the
   ring out, cuts most of the way and fades back in for the last part. All of it is time-based.
-- The front boss performs: about a second after the ring comes to rest on it, it plays its showcase seqs
+- The selected boss performs: as soon as it is selected, while the ring still turns to it, it plays its showcase seqs
   (`EncounterInfo.showcase.seqs`, its own attack animations from its data module) one after another with idle
   between, silently; the others idle. Its seqs load the first time it comes to the front.
 - Clicking the front boss opens `Set up fight`; clicking another visible boss turns the ring to it.

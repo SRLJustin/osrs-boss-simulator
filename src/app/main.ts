@@ -118,8 +118,7 @@ async function boot(): Promise<void> {
   const lobbyMap = createCollisionMap(LOBBY_BASE.x, LOBBY_BASE.y, LOBBY_SIZE, LOBBY_SIZE);
   const lobbySpec = showcaseScene(lobbyModels);
   const indexOf = (id: string): number => Math.max(0, lobbyModels.findIndex((m) => m.info.id === id));
-  // Showcase seqs load when a boss first comes to the front (not at boot): until then it idles. Each loaded boss
-  // gets its camera fit over the stand pose and those seqs.
+  // Showcase seqs load in the background after boot, a selected boss's first: until they are in, it idles.
   const readySeqs = new Set<number>();
   const swingExtent = new Map<string, LobbyExtent>();
   const warming = new Map<string, Promise<void>>();
@@ -431,8 +430,8 @@ async function boot(): Promise<void> {
       front = f;
       selectView.setFront(lobbyModels[f]!.info.id);
     }
-    // The front boss performs once the ring rests on it.
-    const rest = turn.settled && !holdShow ? front : -1;
+    // The selected boss performs at once, while the ring is still turning to it.
+    const rest = holdShow ? -1 : turn.target;
     if (rest !== performer) {
       performer = rest;
       if (rest >= 0) {
@@ -905,6 +904,13 @@ async function boot(): Promise<void> {
   // Portraits before the page hook appears, so a headless check waiting for it finds the dock drawn.
   startLobby();
   await drawPortraits();
+  // Every other boss's showcase seqs in the background, one at a time, so a boss performs the moment it is selected.
+  void (async () => {
+    for (const m of lobbyModels) {
+      await warm(m);
+      await new Promise((r) => setTimeout(r, 60));
+    }
+  })();
 
   // Read-only hook for the headless checks (docs/screens).
   (window as unknown as { __sim: unknown }).__sim = {

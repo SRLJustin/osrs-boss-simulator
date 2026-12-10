@@ -75,14 +75,16 @@ scale as in the fight; the lobby scales nothing) in a ring of wedges round the s
 table order with the second (Chambers of Xeric) due north (`lobbyRing`). Each boss gets a room twice the reach of
 its posed model across (`standingExtent` in `src/render/bounds.ts`: up to 40 frames of its stand seq plus any
 lobby loc over it, drawn faces only; at least its size), taken as a circle. Every front row's inner edge is the
-same radius r0, the smallest whole number of tiles (at least `NEAR`, 8) at which every wedge fits in the turn with
-`WEDGE_GAP` (5) free tiles between neighbours; a back row stands `ROW_GAP` (4) behind its deepest front room, rooms
-of a row `GAP` (1) apart along the arc. Each wedge's name is drawn on the ground on its bisector, two tiles inside
-r0 (`lobbyLabels`). A new boss needs its group place and, in `lobby.test.ts`, its lobby npc's size and posed
-extent (`EXTENT`: reach and top, measured with a scratch SIM_NET vitest calling `standingExtent`); the test checks
-the ring, the floor, that every boss stays on the disc, and that the three north wedges' bosses (feet and top) and
-labels are clear of the HUD from the start camera at 1280x720 and 1920x1080. A boss added to a north wedge may need
-the camera retuned.
+same radius r0, the smallest whole number of tiles (at least `NEAR`) at which the wedges fit in the turn, each
+neighbour turned just far enough that its rooms stay `WEDGE_GAP` clear; a back row stands `ROW_GAP` behind its
+deepest front room, rooms of a row `GAP` apart along the arc (all on the exact layout, before rooms snap to whole
+tiles). Put the taller bosses of a group in its back row: from the start pitch a back boss must show its top over
+the front row. Each wedge's name is drawn on the ground on its bisector, just inside r0 (`lobbyLabels`). A new boss
+needs its group place and, in `lobby.test.ts`, its lobby npc's size and posed extent (`EXTENT`: reach and top,
+measured with a scratch SIM_NET vitest calling `standingExtent`); the test checks the ring, the floor, that every
+boss stays on the disc, and that from the start camera at 1280x720 and 1920x1080 the three north wedges' bosses
+(feet and top) and labels are clear of the HUD with each back boss's top 20 px (at 720 high) above its front
+row's tops. A boss added to a north wedge may need the camera retuned.
 
 ## 6. Tests
 

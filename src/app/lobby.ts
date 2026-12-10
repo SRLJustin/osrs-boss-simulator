@@ -1,11 +1,11 @@
 // The lobby (docs/ux.md 2): a dark room - one round floor of a cache floor texture in a black void, the player
 // spawning on its centre and the bosses in a ring of themed wedges round them (LOBBY_GROUPS, clockwise, the
-// Chambers of Xeric due north), each wedge a front row and an optional back row behind it, a name on the ground
-// in front of it (lobbyLabels), each boss under a soft spotlight. The floor is four map squares built here and
-// drawn, collided and shown on the minimap by the normal region pipeline; the renderer's black floor mask cuts its
-// tiles to a round edge (LobbyDecor.disc). Clicking a boss opens its encounter modal at once (no walk); the bosses
-// face the spawn and keep that orientation. Each boss is its npc def as in the fight (size, and the renderer's def
-// scale): the lobby scales nothing.
+// Chambers of Xeric due north), each wedge a front row and an optional back row behind it (the taller bosses,
+// showing over the front from the start pitch), a name on the ground in front of it (lobbyLabels), each boss under
+// a soft spotlight. The floor is four map squares built here and drawn, collided and shown on the minimap by the
+// normal region pipeline; the renderer's black floor mask cuts its tiles to a round edge (LobbyDecor.disc).
+// Clicking a boss opens its encounter modal at once (no walk); the bosses face the spawn and keep that orientation.
+// Each boss is its npc def as in the fight (size, and the renderer's def scale): the lobby scales nothing.
 
 import {
   Collision, INVENTORY_SIZE, REGION_SIZE, TILE_UNITS, angleTo, regionIdOf, tileIndex,
@@ -35,17 +35,12 @@ export const FLOOR_RADIUS = 62;
 export const LOBBY_START: Tile = { x: FLOOR_TILE.x, y: FLOOR_TILE.y, plane: 0 };
 /** Least free tiles from the spawn tile's centre to the front rows' rooms (each as wide as its posed model). */
 export const NEAR = 8;
-/** Least free tiles between two rooms of a row. */
-export const GAP = 1;
+/** Free tiles between neighbouring rooms of a row (exact layout, before snapping to whole tiles). */
+export const GAP = 1.5;
 /** Free tiles between a wedge's deepest front room and its back row's rooms. */
 export const ROW_GAP = 4;
-/** Least free tiles between two wedges, at the front rows' inner edge: what makes a group read as one. */
-export const WEDGE_GAP = 5;
-/**
- * Slack on every gap the ring is packed with: snapping a room to whole tiles moves its centre up to half a tile
- * on each axis, so two rooms by up to sqrt(2) tiles; with it the snapped rooms keep GAP / WEDGE_GAP.
- */
-const SNAP = Math.SQRT2;
+/** Least free tiles between rooms of two neighbouring wedges (exact layout): what makes a group read as one. */
+export const WEDGE_GAP = 3.5;
 /** Group labels stand this many tiles inside the front rows' inner edge, on the wedge's bisector. */
 const LABEL_IN = 2;
 /** A tile is walkable when its centre is this far inside the edge, so the player stays on the floor. */
@@ -69,8 +64,8 @@ export const LOBBY_GROUPS: readonly LobbyGroup[] = [
   { name: 'Tombs of Amascut', rows: [['wardens'], ['zebak']] },
   { name: 'The Fractured Archive', rows: [['ezekiel', 'ocellus'], ['archive-guardian']] },
   { name: 'Desert Treasure II', rows: [['whisperer', 'vardorvis'], ['duke', 'leviathan']] },
-  { name: 'Endgame bosses', rows: [['doom', 'phosani'], ['yama', 'hunllef']] },
-  { name: 'Slayer bosses', rows: [['hydra'], ['araxxor']] },
+  { name: 'Endgame bosses', rows: [['doom', 'hunllef'], ['phosani', 'yama']] },
+  { name: 'Slayer bosses', rows: [['araxxor'], ['hydra']] },
   { name: 'Other bosses', rows: [['sandbox', 'scurrius', 'mad-angel'], ['maggot-king']] },
   { name: 'Classic bosses', rows: [['graardor', 'zulrah'], ['vorkath']] },
   { name: 'Fortis Colosseum', rows: [['colosseum'], ['sol']] },
@@ -85,7 +80,7 @@ export const LOBBY_ORDER: readonly string[] = LOBBY_GROUPS.flatMap((g) => g.rows
  * north wedges (ToB, CoX, ToA) and their labels whole, clear of the HUD (lobby.test.ts projects them); the other
  * wedges need a camera turn.
  */
-export const LOBBY_CAMERA = { zoom: 256, pitch: 1280 } as const;
+export const LOBBY_CAMERA = { zoom: 240, pitch: 1792 } as const;
 /** Light colour (rgb 0..1, warm) and cone height in tiles. */
 const LIGHT_COLOR: readonly [number, number, number] = [210 / 255, 170 / 255, 120 / 255];
 const LIGHT_HEIGHT = 14;
@@ -204,17 +199,41 @@ const chord = (c: number, r: number): number => 2 * Math.asin(c / (2 * r));
 /** A row of rooms (spans, left to right) at radius r: each room's offset from the row's centre bearing, and its width. */
 function rowAngles(spans: readonly number[], r: number): { at: number[]; width: number } {
   const at = [0];
-  for (let i = 1; i < spans.length; i++) at.push(at[i - 1]! + chord((spans[i - 1]! + spans[i]!) / 2 + GAP + SNAP, r));
+  for (let i = 1; i < spans.length; i++) at.push(at[i - 1]! + chord((spans[i - 1]! + spans[i]!) / 2 + GAP, r));
   const lo = -chord(spans[0]!, r) / 2, hi = at[at.length - 1]! + chord(spans[spans.length - 1]!, r) / 2;
   return { at: at.map((a) => a - (lo + hi) / 2), width: hi - lo };
 }
 
+/** A room on the ring: radius, bearing off its wedge's bisector, span. */
+interface Seat {
+  readonly r: number;
+  readonly off: number;
+  readonly span: number;
+}
+
+/**
+ * Least turn from wedge a's bisector to the next wedge b's that keeps every room of b WEDGE_GAP clear of every
+ * room of a (circles, exact) and no centre of b anticlockwise of one of a.
+ */
+function wedgeStep(a: readonly Seat[], b: readonly Seat[]): number {
+  let need = 0;
+  for (const p of a) {
+    for (const q of b) {
+      const d = (p.span + q.span) / 2 + WEDGE_GAP;
+      const cos = (p.r * p.r + q.r * q.r - d * d) / (2 * p.r * q.r);
+      need = Math.max(need, (cos >= 1 ? 0 : Math.acos(Math.max(-1, cos))) + p.off - q.off);
+    }
+  }
+  return need;
+}
+
 /**
  * The ring for these bosses (`ids[i]` stands in a room `looks[i].span` tiles across, a circle): r0 is the
- * smallest whole number of tiles, at least NEAR, at which every wedge (as wide as its widest row) plus a gap of
- * WEDGE_GAP at r0 between neighbours fits in a turn; the leftover angle is spread evenly over the gaps. A front
- * row's centre radius is r0 + its deepest span / 2, its back row ROW_GAP behind its deepest front room; rooms of a
- * row stand GAP apart along the arc, the row centred on the wedge's bisector. Wedge index 1 is centred on north.
+ * smallest whole number of tiles, at least NEAR, at which the wedges fit in a turn, each neighbour turned just far
+ * enough that its rooms stay WEDGE_GAP clear (wedgeStep); the leftover angle is spread evenly over the steps. A
+ * front row's centre radius is r0 + its deepest span / 2, its back row ROW_GAP behind its deepest front room; rooms
+ * of a row stand GAP apart along the arc, the row centred on the wedge's bisector. Wedge index 1 is centred on
+ * north.
  */
 export function lobbyRing(ids: readonly string[], looks: readonly LobbyLook[]): LobbyRing {
   const span = (id: string): number => looks[ids.indexOf(id)]!.span;
@@ -230,15 +249,17 @@ export function lobbyRing(ids: readonly string[], looks: readonly LobbyLook[]): 
       const radii = [r0 + deep[0]! / 2];
       if (deep[1] !== undefined) radii.push(radii[0]! + deep[0]! / 2 + ROW_GAP + deep[1] / 2);
       const rows = g.rows.map((row, k) => rowAngles(row.map(span), radii[k]!));
-      return { radii, rows, width: Math.max(...rows.map((r) => r.width)) };
+      const seats = g.rows.flatMap((row, k) => row.map((id, i): Seat => ({ r: radii[k]!, off: rows[k]!.at[i]!, span: span(id) })));
+      return { radii, rows, seats, width: Math.max(...rows.map((r) => r.width)) };
     });
-    const minGap = n > 1 ? chord(WEDGE_GAP + SNAP, r0) : 0;
-    const used = shapes.reduce((a, s) => a + s.width, 0) + n * minGap;
-    if (Number.isNaN(used) || used > 2 * Math.PI) continue;
-    const gap = n > 1 ? minGap + (2 * Math.PI - used) / n : 0;
+    if (shapes.some((s) => Number.isNaN(s.width))) continue;
+    const steps = n > 1 ? shapes.map((s, k) => wedgeStep(s.seats, shapes[(k + 1) % n]!.seats)) : [];
+    const used = steps.reduce((a, s) => a + s, 0);
+    if (used > 2 * Math.PI) continue;
+    const spare = n > 1 ? (2 * Math.PI - used) / n : 0;
     // Bisectors clockwise, then turned so wedge 1 (or the only one) faces north.
     const mids: number[] = [];
-    shapes.forEach((s, k) => mids.push(k ? mids[k - 1]! + shapes[k - 1]!.width / 2 + gap + s.width / 2 : 0));
+    shapes.forEach((_, k) => mids.push(k ? mids[k - 1]! + steps[k - 1]! + spare : 0));
     const turn = mids[Math.min(1, n - 1)] ?? 0;
     return {
       r0,

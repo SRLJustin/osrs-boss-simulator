@@ -57,13 +57,9 @@ const centreOf = (m: LobbyModel) => {
 };
 /** The spawn tile's centre: the ring's centre. */
 const SPAWN = { x: LOBBY_START.x + 0.5, y: LOBBY_START.y + 0.5 };
-/** Tiles from the spawn's centre to a room's centre. */
-const radiusOf = (m: LobbyModel): number => Math.hypot(centreOf(m).x - SPAWN.x, centreOf(m).y - SPAWN.y);
-/** Free tiles between two rooms taken as circles (diameter = span). */
+/** Free tiles between two snapped rooms taken as circles (diameter = span). */
 const between = (a: LobbyModel, b: LobbyModel): number =>
   Math.hypot(centreOf(a).x - centreOf(b).x, centreOf(a).y - centreOf(b).y) - (a.look.span + b.look.span) / 2;
-/** Snapping a room to whole tiles moves its centre this far at most. */
-const SNAPPED = Math.SQRT1_2;
 /** Bearing clockwise from north, in [0, 2 pi). */
 const bearingOf = (x: number, y: number): number => (Math.atan2(x - SPAWN.x, y - SPAWN.y) + 2 * Math.PI) % (2 * Math.PI);
 const norm = (a: number): number => ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
@@ -88,40 +84,55 @@ const screenAt = (w: number, h: number, s: Foot, height: number) => {
   return p!;
 };
 
+/** Exact (unsnapped) room centres of a ring, by id, with the wedge index. */
+function exactRooms(ring: LobbyRing): Map<string, { x: number; y: number; wedge: number }> {
+  const out = new Map<string, { x: number; y: number; wedge: number }>();
+  ring.wedges.forEach((w, k) => w.rows.forEach((row, r) => row.forEach((id, i) => {
+    const b = w.bearings[r]![i]!;
+    out.set(id, { x: SPAWN.x + w.radii[r]! * Math.sin(b), y: SPAWN.y + w.radii[r]! * Math.cos(b), wedge: k });
+  })));
+  return out;
+}
+/** Snapped groups stay at least this many free tiles apart. */
+const SNAPPED_WEDGE_GAP = 2;
+const EPS = 1e-9;
+
 /**
- * The checks every layout passes: footprints on the floor, each boss facing the spawn, rooms (as circles) never
- * closer than GAP, rooms of neighbouring wedges at least WEDGE_GAP apart, every room within half a tile of its
- * place on the ring.
+ * The checks every layout passes: footprints on the floor, each boss facing the spawn; exact layout: rooms (as
+ * circles) of a wedge at least GAP apart, neighbours in a row exactly GAP, rooms of two wedges at least WEDGE_GAP;
+ * snapped: no two rooms overlap, groups at least SNAPPED_WEDGE_GAP apart, every room within half a tile of its
+ * exact place.
  */
 function checkRing(models: readonly LobbyModel[], what: string): LobbyRing {
   const ring = ringOf(models);
   const byId = new Map(models.map((m) => [m.info.id, m]));
+  const exact = exactRooms(ring);
   for (const m of models) {
     const s = m.spawn;
     // Footprint and spotlight pool on the floor.
     for (const [x, y] of corners(s)) expect(fromCentre(x, y), `${what}: ${m.info.id} on the floor`).toBeLessThanOrEqual(FLOOR_RADIUS - BOSS_INSET);
     expect(s.orientation, `${what}: ${m.info.id} faces the spawn`)
       .toBe(angleTo(s.tile.x * 128 + s.size * 64, s.tile.y * 128 + s.size * 64, LOBBY_START.x * 128 + 64, LOBBY_START.y * 128 + 64));
+    const c = centreOf(m), e = exact.get(m.info.id)!;
+    expect(Math.max(Math.abs(c.x - e.x), Math.abs(c.y - e.y)), `${what}: ${m.info.id} on the ring`).toBeLessThanOrEqual(0.5);
   }
   for (let i = 0; i < models.length; i++) {
     for (let j = i + 1; j < models.length; j++) {
-      expect(between(models[i]!, models[j]!), `${what}: ${models[i]!.info.id} / ${models[j]!.info.id}`).toBeGreaterThanOrEqual(GAP);
+      const a = models[i]!, b = models[j]!, ea = exact.get(a.info.id)!, eb = exact.get(b.info.id)!;
+      const free = Math.hypot(ea.x - eb.x, ea.y - eb.y) - (a.look.span + b.look.span) / 2;
+      const pair = `${what}: ${a.info.id} / ${b.info.id}`;
+      const same = ea.wedge === eb.wedge;
+      expect(free, `${pair} exact`).toBeGreaterThanOrEqual((same ? GAP : WEDGE_GAP) - EPS);
+      expect(between(a, b), `${pair} snapped`).toBeGreaterThanOrEqual(same ? 0 : SNAPPED_WEDGE_GAP);
     }
   }
-  // Each room where the ring puts it, snapped to whole tiles.
+  // Neighbours in a row: exactly GAP apart along the arc.
   for (const w of ring.wedges) {
-    w.rows.forEach((row, k) => row.forEach((id, i) => {
-      const r = w.radii[k]!, b = w.bearings[k]![i]!, c = centreOf(byId.get(id)!);
-      const want = { x: SPAWN.x + r * Math.sin(b), y: SPAWN.y + r * Math.cos(b) };
-      expect(Math.max(Math.abs(c.x - want.x), Math.abs(c.y - want.y)), `${what}: ${id} on the ring`).toBeLessThanOrEqual(0.5);
-    }));
-  }
-  const n = ring.wedges.length;
-  for (let k = 0; n > 1 && k < n; k++) {
-    const a = ring.wedges[k]!, b = ring.wedges[(k + 1) % n]!;
-    for (const x of a.rows.flat()) {
-      for (const y of b.rows.flat()) {
-        expect(between(byId.get(x)!, byId.get(y)!), `${what}: ${a.name} / ${b.name} (${x} / ${y})`).toBeGreaterThanOrEqual(WEDGE_GAP);
+    for (const row of w.rows) {
+      for (let i = 1; i < row.length; i++) {
+        const a = exact.get(row[i - 1]!)!, b = exact.get(row[i]!)!;
+        const free = Math.hypot(a.x - b.x, a.y - b.y) - (byId.get(row[i - 1]!)!.look.span + byId.get(row[i]!)!.look.span) / 2;
+        expect(free, `${what}: ${row[i - 1]} / ${row[i]} in a row`).toBeCloseTo(GAP, 9);
       }
     }
   }
@@ -203,7 +214,7 @@ describe('lobbyLayout', () => {
     const ring = checkRing(models, 'one');
     expect(ring.r0).toBe(NEAR);
     expect(ring.wedges[0]!.bearing).toBe(0);
-    expect(Math.abs(radiusOf(m) - m.look.span / 2 - NEAR)).toBeLessThanOrEqual(SNAPPED);
+    expect(ring.wedges[0]!.radii[0]! - m.look.span / 2).toBe(NEAR);
   });
 
   it('groups every registered encounter into the themed wedges', () => {
@@ -218,8 +229,8 @@ describe('lobbyLayout', () => {
       { name: 'Tombs of Amascut', rows: [['wardens'], ['zebak']] },
       { name: 'The Fractured Archive', rows: [['ezekiel', 'ocellus'], ['archive-guardian']] },
       { name: 'Desert Treasure II', rows: [['whisperer', 'vardorvis'], ['duke', 'leviathan']] },
-      { name: 'Endgame bosses', rows: [['doom', 'phosani'], ['yama', 'hunllef']] },
-      { name: 'Slayer bosses', rows: [['hydra'], ['araxxor']] },
+      { name: 'Endgame bosses', rows: [['doom', 'hunllef'], ['phosani', 'yama']] },
+      { name: 'Slayer bosses', rows: [['araxxor'], ['hydra']] },
       { name: 'Other bosses', rows: [['sandbox', 'scurrius', 'mad-angel'], ['maggot-king']] },
       { name: 'Classic bosses', rows: [['graardor', 'zulrah'], ['vorkath']] },
       { name: 'Fortis Colosseum', rows: [['colosseum'], ['sol']] },
@@ -268,32 +279,20 @@ describe('lobbyLayout', () => {
     expect(ring.wedges.map((w) => w.name)).toEqual(LOBBY_GROUPS.map((g) => g.name));
     expect(ring.r0).toBeGreaterThanOrEqual(NEAR);
     // Clearly wider between groups than within one.
-    expect(WEDGE_GAP).toBeGreaterThanOrEqual(GAP + 3);
+    expect(WEDGE_GAP).toBeGreaterThanOrEqual(2 * GAP);
     // CoX due north; the rest clockwise, each bisector a little further round, the whole ring one turn.
     expect(ring.wedges[1]!.name).toBe('Chambers of Xeric');
     expect(ring.wedges[1]!.bearing).toBe(0);
     const steps = ring.wedges.map((w, k) => norm(ring.wedges[(k + 1) % ring.wedges.length]!.bearing - w.bearing));
     for (const s of steps) expect(s).toBeGreaterThan(0);
     expect(steps.reduce((a, b) => a + b)).toBeCloseTo(2 * Math.PI, 9);
-    // The leftover angle is spread evenly: every gap between neighbouring wedges' edges is the same.
-    const gaps = ring.wedges.map((w, k) => {
-      const next = ring.wedges[(k + 1) % ring.wedges.length]!;
-      return norm(next.bearing - next.width / 2 - (w.bearing + w.width / 2));
-    });
-    for (const g of gaps) expect(g).toBeCloseTo(gaps[0]!, 9);
     for (const w of ring.wedges) {
       const [front, back] = w.rows;
       const deep = w.rows.map((row) => Math.max(...row.map(span)));
       // Every front row's inner edge r0 out; the back row ROW_GAP behind the deepest front room.
       expect(w.radii[0]! - deep[0]! / 2, `${w.name} front edge`).toBe(ring.r0);
       if (back) expect(w.radii[1]! - deep[1]! / 2 - (w.radii[0]! + deep[0]! / 2), `${w.name} back row`).toBe(ROW_GAP);
-      // Snapped: the nearest room edge is r0 out, the rooms of a row at one radius, the back row behind the front.
-      const edge = Math.min(...front!.map((id) => radiusOf(byId.get(id)!) - span(id) / 2));
-      expect(Math.abs(edge - ring.r0), `${w.name} nearest edge`).toBeLessThanOrEqual(SNAPPED);
-      for (const [k, row] of w.rows.entries()) {
-        for (const id of row) expect(Math.abs(radiusOf(byId.get(id)!) - w.radii[k]!), `${id} on its row`).toBeLessThanOrEqual(SNAPPED);
-      }
-      for (const b of back ?? []) for (const f of front!) expect(between(byId.get(b)!, byId.get(f)!), `${b} behind ${f}`).toBeGreaterThanOrEqual(ROW_GAP - 2 * SNAPPED);
+      expect(front!.length).toBeGreaterThan(0);
       // Left to right as seen from the spawn = clockwise, centred on the bisector, inside the wedge's width.
       w.bearings.forEach((row, k) => {
         for (let i = 1; i < row.length; i++) expect(turn(row[i]!, row[i - 1]!)).toBeGreaterThan(0);
@@ -302,8 +301,6 @@ describe('lobbyLayout', () => {
         expect(turn((lo + hi) / 2, w.bearing)).toBeCloseTo(0, 9);
         expect(hi - lo).toBeLessThanOrEqual(w.width + 1e-9);
       });
-      // The room's bearing as placed, close to the ring's.
-      for (const id of w.rows.flat()) expect(Math.abs(turn(bearingOf(centreOf(byId.get(id)!).x, centreOf(byId.get(id)!).y), w.bearing))).toBeLessThan(w.width / 2);
     }
     // The start camera is inside the vanilla limits, so it holds with the Camera plugin off.
     expect(LOBBY_CAMERA.zoom).toBeGreaterThanOrEqual(ZOOM_MIN);
@@ -312,13 +309,23 @@ describe('lobbyLayout', () => {
     expect(LOBBY_CAMERA.pitch).toBeLessThanOrEqual(PITCH_MAX);
   });
 
-  it('shows the three north wedges whole from the start camera, clear of the HUD, with their labels', () => {
+  it('shows the three north wedges whole from the start camera, clear of the HUD, back rows above front, with labels', () => {
     const models = registered();
     const ring = ringOf(models);
     expect(ring.wedges.slice(0, 3).map((w) => w.name)).toEqual(['Theatre of Blood', 'Chambers of Xeric', 'Tombs of Amascut']);
     const labels = lobbyLabels(models).slice(0, 3);
+    const top = (w: number, h: number, id: string): number => {
+      const m = models.find((x) => x.info.id === id)!;
+      return screenAt(w, h, m.spawn, m.look.height).y;
+    };
     for (const [w, h] of LOBBY_VIEWS) {
       const ok = freeView(w, h);
+      // Each back boss's top at least 20 px (at 720 high) above its front row's tops, so it shows over them.
+      for (const g of ring.wedges.slice(0, 3)) {
+        const [front, back] = g.rows;
+        const frontTop = Math.min(...front!.map((id) => top(w, h, id)));
+        for (const id of back ?? []) expect(top(w, h, id), `${id} above ${front} at ${w}x${h}`).toBeLessThanOrEqual(frontTop - (20 * h) / 720);
+      }
       for (const id of north(ring)) {
         const m = models.find((x) => x.info.id === id)!;
         for (const height of [0, m.look.height]) {

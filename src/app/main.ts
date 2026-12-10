@@ -19,7 +19,7 @@ import { ACHIEVEMENTS } from '../content/achievements';
 import { achievementStore, createTracker } from '../achievements';
 import type { AchievementOutcome } from '../shared/achievements';
 import { createLoadingScreen } from './loading';
-import { LOBBY_CAMERA, LOBBY_LOADOUT, lobbyCollision, lobbyEncounter, lobbyLayout, lobbyScene, lobbySquares } from './lobby';
+import { LOBBY_CAMERA, LOBBY_LOADOUT, lobbyCollision, lobbyEncounter, lobbyLabels, lobbyLayout, lobbyScene, lobbySquares } from './lobby';
 import { createOverlayLayer, type GroundMark } from './overlayLayer';
 import { argbOf, cssOf, groundMarkerStore, visibleMarkers } from '../ui/settings/groundMarkers';
 import { bootManifest, fightManifest } from './manifest';
@@ -86,14 +86,15 @@ async function boot(): Promise<void> {
   }
 
   // Lobby: a round floor on its own code-built map squares (its floor config and texture load here; a failure
-  // leaves the floor untextured, the lobby still starts); one boss per encounter's lobbyNpcId, in rows ahead.
+  // leaves the floor untextured, the lobby still starts); one boss per encounter's lobbyNpcId, in a ring round the spawn.
   const lobbyFloor = lobbySquares();
   await assets.require({ squares: lobbyFloor }, (p) => loading.progress('Loading the lobby', p)).catch((e) => console.warn('[sim] lobby', e));
-  // Rows by how big each boss looks posed (its stand seq, and the lobby loc drawn over it).
+  // Rooms by how big each boss looks posed (its stand seq, and the lobby loc drawn over it); a name per wedge.
   const lobbyModels = lobbyLayout(ENCOUNTERS.map((e) => e.info), (id) => assets.npc(id), (info) => standingExtent(assets, info.lobbyNpcId, info.lobbyLocId));
   const lobby = lobbyEncounter(lobbyModels);
   const lobbyMap = lobbyCollision(buildCollision(lobbyFloor, (id) => assets.loc(id)), lobbyModels);
   const lobbySpec = lobbyScene(lobbyModels);
+  const lobbyNames = lobbyLabels(lobbyModels);
 
   // Arenas by region list and planes: the scene spec (base = SW corner of the regions) and collision, built
   // once. The collision is shared by every run of the arena; the engine layers each run's changes over it.
@@ -587,7 +588,7 @@ async function boot(): Promise<void> {
       const focus = phase === 'replay' ? watching?.free ?? undefined : undefined;
       const res = renderer.render({ snapshot, now, cycle, alpha, focus });
       if (fitBoss && phase !== 'lobby') fitBossStep(sized.w / sized.dpr, sized.h / sized.dpr);
-      overlayLayer.draw(snapshot, res.anchors, groundMarks(snapshot), phase !== 'lobby');
+      overlayLayer.draw(snapshot, res.anchors, groundMarks(snapshot), phase !== 'lobby', phase === 'lobby' ? lobbyNames : []);
       ui.update({ snapshot, frame: res, now, cycle, fps: limiter.fps });
     }
     requestAnimationFrame(frame);

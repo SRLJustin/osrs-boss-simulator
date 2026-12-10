@@ -66,24 +66,23 @@ engine records them into the snapshot the renderer draws. Never reach into engin
 
 ## 5. Register it
 
-Add the import and the export to `ENCOUNTERS` in `src/content/index.ts`; give its id a place in `LOBBY_GROUPS` in
-`src/app/lobby.ts` or `LOBBY_FAR` (unlisted ids stand at the east end of the front row). The lobby is a round floor
-(four code-built map squares, `FLOOR_RADIUS` 62 tiles) in a black void with the player spawning 22 tiles south and
-3 east of its centre and the
-start camera (`LOBBY_CAMERA`, zoom 128 pitch 2200) facing north. The bosses stand at their def size and scale (the
-renderer applies the npc def's scale as in the fight; the lobby scales nothing) in three 2x2 blocks left to right:
-raids, DT2, the rest, each `[back pair, front pair]` (`gridLayout`). Each boss gets a room twice the reach of its
-posed model across (`standingExtent` in `src/render/bounds.ts`: up to 40 frames of its stand seq plus any lobby loc
-over it, drawn faces only; at least its size); the two rooms of a pair are `GAP` (1) apart, blocks `BLOCK_GAP` (4)
-apart, the front row `NEAR` (3) free tiles north of the spawn and the back row `ROW_GAP` (4) behind it. Each front
-pair is centred on the line from the camera's eye to its block's centre, so on screen it stands in front of its
-back pair. Behind the blocks two far rows (`LOBBY_FAR`, `FAR_GAP` 2 deep) spread their rooms with equal gaps
-across the start view's width at their depth; a `null` there keeps `FAR_SKIP` tiles empty behind the Duke's ice
-sheet, and the tallest (Phosani, the Archive Guardian) stand in the first far row. A new boss needs its place in `LOBBY_GROUPS` or
-`LOBBY_FAR` and, in `lobby.test.ts`, its lobby npc's size and posed
+Add the import and the export to `ENCOUNTERS` in `src/content/index.ts`; give its id a place in one of the named
+groups of `LOBBY_GROUPS` in `src/app/lobby.ts`, in its front or back row (rows run left to right as seen from the
+spawn; an id in no group gets a wedge of its own after the last). The lobby is a round floor (four code-built map
+squares, `FLOOR_RADIUS` 62 tiles) in a black void with the player spawning on its centre and the start camera
+(`LOBBY_CAMERA`) facing north. The bosses stand at their def size and scale (the renderer applies the npc def's
+scale as in the fight; the lobby scales nothing) in a ring of wedges round the spawn, one per group, clockwise in
+table order with the second (Chambers of Xeric) due north (`lobbyRing`). Each boss gets a room twice the reach of
+its posed model across (`standingExtent` in `src/render/bounds.ts`: up to 40 frames of its stand seq plus any
+lobby loc over it, drawn faces only; at least its size), taken as a circle. Every front row's inner edge is the
+same radius r0, the smallest whole number of tiles (at least `NEAR`, 8) at which every wedge fits in the turn with
+`WEDGE_GAP` (5) free tiles between neighbours; a back row stands `ROW_GAP` (4) behind its deepest front room, rooms
+of a row `GAP` (1) apart along the arc. Each wedge's name is drawn on the ground on its bisector, two tiles inside
+r0 (`lobbyLabels`). A new boss needs its group place and, in `lobby.test.ts`, its lobby npc's size and posed
 extent (`EXTENT`: reach and top, measured with a scratch SIM_NET vitest calling `standingExtent`); the test checks
-the blocks, the floor, and that every boss's feet and top are clear of the HUD at 1280x720 and 1920x1080 with the
-back row's tops above the front row's. A 13th boss may need the spawn or camera retuned.
+the ring, the floor, that every boss stays on the disc, and that the three north wedges' bosses (feet and top) and
+labels are clear of the HUD from the start camera at 1280x720 and 1920x1080. A boss added to a north wedge may need
+the camera retuned.
 
 ## 6. Tests
 

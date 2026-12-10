@@ -18,10 +18,12 @@ Defaults below are `DEFAULT_SETTINGS` in `src/shared/settings.ts`; the rows are 
 
 ## 2. Lobby
 
-- The game loads into a 3D lobby: a dark round floor in a black void. The player stands at the spawn. The bosses
-  stand ahead in three 2x2 blocks, left to right: raids (Olm, Verzik, Wardens, Xarpus, Ocellus), DT2 (Duke,
-  Leviathan, Whisperer, Vardorvis) and the rest (Zuk, Yama, Jad, Sol). Behind them two far rows across the whole
-  view hold every other boss. Each stands under a soft spotlight and faces the spawn.
+- The game loads into a 3D lobby: a dark round floor in a black void. The player spawns on its centre, and the
+  bosses stand in a ring of themed wedges round them, each with its name on the ground in front of it. Clockwise
+  from just west of north: Theatre of Blood, Chambers of Xeric (due north), Tombs of Amascut, The Fractured
+  Archive, Desert Treasure II, Endgame bosses, Slayer bosses, Other bosses, Classic bosses, Fortis Colosseum
+  (the waves, Sol behind), Inferno and Fight Caves (Jad, Zuk behind). The start camera faces north onto the three
+  raids; turn it to see the rest. Each boss stands under a soft spotlight and faces the spawn.
 - Hovering a boss shows the game's mouse-over text and a right-click opens the game's "Choose Option" menu:
   `Attack <boss> (level-N)` / `Walk here` / `Examine <boss> (level-N)` / `Cancel`. White verb, yellow NPC name,
   `(level-N)` in the level-difference colour.

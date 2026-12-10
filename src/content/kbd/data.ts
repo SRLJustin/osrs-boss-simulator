@@ -29,10 +29,22 @@ export const SPOT = { fire: 393, toxic: 394, ice: 395, shock: 396 } as const;
 /** Synths on the attack tick (R: every one of 51 fire, 16 toxic, 14 shock, 17 ice, 51 melee, 12 deaths). */
 export const SOUND = { fire: 585, toxic: 587, shock: 584, ice: 586, melee: 408, death: 409 } as const;
 
+/** Effect lines on the landing tick (R t311 frozen, t142 shocked). */
 export const MESSAGES = {
   frozen: "You've been frozen!",
-  toxic: "You're badly scalded by the dragon's toxic breath!",
   shock: "You're shocked and weakened!",
+} as const;
+
+/**
+ * A breath that harms a player with no dragonfire protection at all (W Trivia). R t137: the toxic line with an
+ * unprotected toxic breath (45 at t138), no poison after it (the player was venom-immune). UNVERIFIED: R sent it
+ * on the breath tick, the sim on landing; the one unprotected shocking breath (t141, 27 at t142) sent none.
+ */
+export const UNPROTECTED = {
+  fire: "You're horribly burnt by the dragon's fiery breath!",
+  toxic: "You're badly scalded by the dragon's toxic breath!",
+  shock: "You're zapped by the dragon's shocking breath!",
+  ice: "You're chilled to the bone by the dragon's icy breath!",
 } as const;
 
 // ---- stats (W infobox; C def 239 levels att 240, def 240, str 240, hp 240, ranged 1, magic 240) ----
@@ -64,6 +76,14 @@ export const FIRE_CHANCE = [1, 2] as const;
 export const ATTACK_RANGE = 10;
 /** First attack the tick after he is up with the player in range (R t223 -> t224, t309 -> t310). */
 export const FIRST_ATTACK = 1;
+/**
+ * With the player under him he does not attack: he steps one tile a tick in a cardinal direction until the player
+ * is out (R 13 steps: t390, t470, t620, t690, t750, t774-775, t817, t887, t953-954; west, east and south seen,
+ * north never - the even odds are UNVERIFIED). His next attack comes no sooner than 4 ticks after the last step
+ * (R 7 of 9: 390 -> 394, 470 -> 474, 620 -> 624, 750 -> 754, 817 -> 821, 887 -> 891, 954 -> 958; 690 -> 691 and
+ * 775 -> 777 came sooner).
+ */
+export const STEP_OFF_DELAY = 4;
 
 // ---- breaths ----
 
@@ -103,7 +123,7 @@ export const WYVERN_SHIELDS: ReadonlySet<number> = new Set([21633, 21634]);
 /** Antifire option: the potion running (the sim has no antifire potions to drink). */
 export const ANTIFIRE_OPTION = 'antifire';
 export const ANTIFIRE_CHOICES = ['Super antifire', 'Antifire', 'None'] as const;
-/** Antipoison option: an antipoison running keeps the toxic breath's poison off (R t137: scalded, no poison while immune). */
+/** Antipoison option: an antipoison running keeps the toxic breath's poison off (R: the player sipped extended antivenom+, no poison splat after any of the 16 toxic breaths). */
 export const ANTIPOISON_OPTION = 'antipoison';
 
 /**

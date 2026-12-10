@@ -1,7 +1,7 @@
 # King Black Dragon, measured
 
-Scope: the fight in his lair as `src/content/kbd/` runs it: his approach, the 4-tick attack cycle, melee, the
-four breaths and their effects, and the dragonfire protection rules.
+Scope: the fight in his lair as `src/content/kbd/` runs it: his approach, stepping off a player under him, the
+4-tick attack cycle, melee, the four breaths and their effects, and the dragonfire protection rules.
 Tags: [REC] measured from `replays/bosses/OSRS-KBD.bin` (12 kills in the shared lair, transcript
 `replays/_transcripts/poh/bosses_OSRS-KBD.txt`; ticks `tN` are its tick headers); [WIKI] OSRS wiki
 `King Black Dragon` (oldid 15385987), `King Black Dragon/Strategies` (oldid 15430501), `Poison` (oldid 15421204);
@@ -40,6 +40,12 @@ Map square 35,73 (region 9033), plane 0 [CACHE]; the floor runs x 2256-2288, y 4
   breath, plain fire half the time (REC 50 of 94 breaths), else toxic, shocking or icy with equal odds (REC 15 / 13
   / 16). Out of melee reach only breaths. Melee comes only from a side tile, never a corner (REC all 51 swings).
 - Two melee seqs: 80 and the headbutt 91 (REC 40 / 11); the wiki lists one melee attack, so both use it.
+- A player under him is not attacked: he steps one tile a tick in a cardinal direction until the player is out
+  [REC 13 steps on 9 occasions: t390, t470, t620, t690, t750, t774-775, t817, t887, t953-954 - mostly right after a
+  respawn onto a player standing on his spawn]. West, east and south were seen, north never; the sim picks among
+  the open directions evenly (UNVERIFIED). His next attack comes 4 ticks after the last step [REC 7 of 9: 390 ->
+  394, 470 -> 474, 620 -> 624, 750 -> 754, 817 -> 821, 887 -> 891, 954 -> 958; 690 -> 691 and 775 -> 777 came
+  sooner]. This is the wiki Strategies "walk-under method".
 
 ## 4. Melee
 
@@ -84,10 +90,18 @@ Protect from Melee blocks it.
   10th tick after it (t190-200, t311-321, t904-914). The player can still attack (REC: fang swings at t321 and a
   special at t200 while frozen). The sim roots with `holdPlayer(now + 10, false)`.
 - Toxic: poison starting at 8 [WIKI] = severity 40; damage floor((severity + 4) / 5) every 30 ticks, severity down 1
-  a hit [WIKI Poison]. Message "You're badly scalded by the dragon's toxic breath!" [REC t137, while the player was
-  poison-immune: no poison followed]. The Antipoison option (default on) keeps the poison off.
+  a hit [WIKI Poison]. No message of its own. The Antipoison option (default on) keeps the poison off (REC: the
+  player sipped extended antivenom+; no poison splat after any of the 16 toxic breaths).
 - Shocking: every stat drained by 2 [WIKI]; message "You're shocked and weakened!" [REC t142, the same tick every
   skill level is re-sent, the unboosted ones at 97]. The sim shows the message only (see 9).
+
+- Unprotected lines [WIKI Trivia]: a breath that harms a player with no dragonfire protection at all (no shield, no
+  Protect from Magic, no antifire) sends "You're horribly burnt by the dragon's fiery breath!", "You're badly
+  scalded by the dragon's toxic breath!", "You're zapped by the dragon's shocking breath!" or "You're chilled to
+  the bone by the dragon's icy breath!". REC t137: the toxic line with an unprotected toxic breath (45 at t138).
+  The sim sends it on the landing tick.
+- Frozen walk refusals: "You're frozen and can't move!" every tick a walk is pending while frozen [REC 27 lines,
+  t192-200, t313-321, t906-914]; not sent by the sim (see 9).
 
 ## 7. Death
 
@@ -101,10 +115,17 @@ Respawn (16 ticks [WIKI]) is not simulated: the run is won.
 - The headbutt (91) share 11 of 51 is recorded; that it hits like the plain swing is the wiki's single melee entry.
 - Attack range 10 comes from one approach in the recording; the walk-in rule (step straight toward the player) is
   the engine's naive step.
+- The unprotected lines: REC sent the toxic one on the breath tick (t137, before the t138 splat), the sim sends
+  them on landing; the one unprotected shocking breath (t141, 27 at t142, antifire drunk on t142) sent none.
+- Antifire potion on the fiery breath: the wiki Dragonfire page subtracts its protection after the roll (65 - 15,
+  so 0 a quarter of the time); the sim rolls 0..50 instead (same max; see 9). No recording with a plain antifire.
 - Sounds 2549, 410 and 509 / 510 recorded near blocks and player hits are not emitted (left to seq frame sounds
   and the engine's hit sounds; their owner is not confirmed).
 
 ## 9. Needs from the engine
 
-- A command to drain the player's stats (shocking breath: every stat -2). Without it the breath shows its message
-  and no drain.
+- A command to drain the player's stats (shocking breath: every stat but Hitpoints -2, REC t142). Without it the
+  breath shows its message and no drain.
+- A post-roll damage reduction on a HitSpec (the antifire potion's -15 after the fiery breath's roll).
+- The "You're frozen and can't move!" line on each tick a walk is refused under a root (`holdPlayer`
+  drops the route instead).

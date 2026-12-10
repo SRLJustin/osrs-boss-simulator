@@ -1,13 +1,13 @@
 // The King Black Dragon fight (docs/bosses/kbd.md): he walks in until the player is within 10 tiles, then every
 // 4 ticks either swings (a third of the time, beside him only) or breathes: plain fire half the time, else one
 // of the toxic, shocking or icy breaths, which hit through full dragonfire protection and may poison, drain or
-// freeze.
+// freeze. A player under him is not attacked: he steps off first.
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState } from '../../shared';
 import {
   ANTIFIRE_CHOICES, ANTIFIRE_OPTION, ANTIPOISON_OPTION, ANTI_DRAGON_SHIELDS, ATTACK_RANGE, ATTACK_SPEED, BREATH_FLIGHT, DEATH_TICKS,
   EFFECT_CHANCE, FIRE_CHANCE, FIRST_ATTACK, FREEZE_TICKS, HEADBUTT_SHARE, LAND, MELEE_CHANCE, MELEE_MAX, MESSAGES, PLAYER_START, POISON_INTERVAL,
-  POISON_SEVERITY, SEQ, SOUND, SPOT, WYVERN_SHIELDS, besideSide, bossSpawn, breathEnd, breathMax, chebyshev, edgeDistance, headTile,
+  POISON_SEVERITY, SEQ, SOUND, SPOT, STEP_OFF_DELAY, UNPROTECTED, WYVERN_SHIELDS, BOSS_SIZE, besideSide, bossSpawn, breathEnd, breathMax, chebyshev, edgeDistance, headTile,
   poisonDamage, type Antifire, type ShieldKind,
 } from './data';
 
@@ -122,7 +122,6 @@ export function createFight(ctx: EncounterContext): KbdInstance {
       c.holdPlayer(c.now + FREEZE_TICKS, false);
       c.message(MESSAGES.frozen);
     } else if (kind === 'toxic') {
-      c.message(MESSAGES.toxic);
       if (!opts.antipoison && !s.poison) s.poison = { severity: POISON_SEVERITY, next: c.now + POISON_INTERVAL };
     } else if (kind === 'shock') {
       // The two-level drain of every stat needs an engine command (kbd.md "Needs from the engine").
@@ -131,12 +130,29 @@ export function createFight(ctx: EncounterContext): KbdInstance {
     note(c, `${kind}Effect`);
   };
 
+  /** One cardinal step in a random order of directions, the first that is open; a target just past one side. */
+  const stepOff = (n: NpcState, c: EncounterContext): boolean => {
+    const { x, y, plane } = n.tile;
+    const dirs = [
+      { x: x - 1, y, plane }, { x: x + BOSS_SIZE, y, plane }, { x, y: y - 1, plane }, { x, y: y + BOSS_SIZE, plane },
+    ];
+    for (let i = dirs.length - 1; i > 0; i--) {
+      const j = c.world.rng.int(i);
+      [dirs[i], dirs[j]] = [dirs[j]!, dirs[i]!];
+    }
+    return dirs.some((d) => c.stepToward(n, d));
+  };
+
   const bossController: NpcController = {
     tick(n, c) {
       if (n.dead) return;
       const p = c.world.player;
       if (p.dead) return;
       c.face(n, PLAYER);
+      if (edgeDistance(n.tile, p.tile) === 0) {
+        if (stepOff(n, c)) s.nextAt = Math.max(s.nextAt, c.now + STEP_OFF_DELAY);
+        return;
+      }
       if (edgeDistance(n.tile, p.tile) > ATTACK_RANGE) {
         c.stepToward(n, p.tile);
         return;
@@ -174,8 +190,10 @@ export function createFight(ctx: EncounterContext): KbdInstance {
     controller: (n) => (n.index === boss.index ? bossController : undefined),
     onPlayerHit(damage, label, c, hit) {
       const kind = breathOf(label);
-      if (!kind || kind === 'fire' || damage <= 0 || c.world.player.dead) return;
+      if (!kind || damage <= 0 || c.world.player.dead) return;
       const prot = shield(c) !== 'none' || hit?.prayed === 'protect_from_magic';
+      if (!prot && opts.antifire === 'none') c.message(UNPROTECTED[kind]);
+      if (kind === 'fire') return;
       if (chance(c, prot ? EFFECT_CHANCE.protected : EFFECT_CHANCE.open)) effect(c, kind);
     },
     status: (c) => (c.world.player.dead ? 'lost' : s.deathTick >= 0 && c.now >= s.deathTick + DEATH_TICKS ? 'won' : 'running'),

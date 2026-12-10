@@ -10,7 +10,7 @@ import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  ATTACK_RANGE, ATTACK_SPEED, BOSS_TILE, DEATH_TICKS, FREEZE_TICKS, NPC_ID, PLAYER_START, POISON_INTERVAL, SEQ, SOUND, SPOT,
+  ATTACK_RANGE, ATTACK_SPEED, BOSS_TILE, DEATH_TICKS, FREEZE_TICKS, NPC_ID, PLAYER_START, POISON_INTERVAL, SEQ, SOUND, SPOT, UNPROTECTED,
   breathEnd, breathMax, edgeDistance, headTile,
 } from './data';
 import { shieldKind, type KbdInstance } from './fight';
@@ -64,7 +64,7 @@ const MASK = [
 ];
 
 /** Ids the fight emits, collected through every ctx it is handed. */
-interface Emitted { seqs: Set<number>; spots: Set<number>; sounds: Set<number>; npcs: Set<number> }
+interface Emitted { seqs: Set<number>; spots: Set<number>; sounds: Set<number>; npcs: Set<number>; messages: { tick: number; text: string }[] }
 
 function wrapCtx(c: EncounterContext, e: Emitted): EncounterContext {
   return new Proxy(c, {
@@ -78,6 +78,7 @@ function wrapCtx(c: EncounterContext, e: Emitted): EncounterContext {
         if (key === 'projectile' || key === 'projectileToTile') e.spots.add((a[0] as { spotAnimId: number }).spotAnimId);
         if (key === 'sound' || key === 'soundAt') e.sounds.add(a[key === 'sound' ? 0 : 1] as number);
         if (key === 'spawnNpc') e.npcs.add((a[0] as { npcId: number }).npcId);
+        if (key === 'message') e.messages.push({ tick: target.now, text: a[0] as string });
         return f.apply(target, a);
       };
     },
@@ -98,7 +99,7 @@ const PFM: Prayer[] = ['protect_from_magic'];
 function start(options: EncounterOptions = {}, seed = 1, l: Loadout = loadout()) {
   let ctx!: EncounterContext;
   let inst!: KbdInstance;
-  const emitted: Emitted = { seqs: new Set(), spots: new Set(), sounds: new Set(), npcs: new Set() };
+  const emitted: Emitted = { seqs: new Set(), spots: new Set(), sounds: new Set(), npcs: new Set(), messages: [] };
   const enc: Encounter = {
     ...kbdEncounter,
     create: (c) => {
@@ -313,6 +314,43 @@ describe('King Black Dragon', () => {
       }
     }
     expect(poisonTicks).toEqual([at + POISON_INTERVAL, at + 2 * POISON_INTERVAL]);
+  });
+
+  it('steps off a player under him one cardinal tile a tick, no attack until 4 ticks after (R t390 -> t394, 7 of 9)', () => {
+    for (let seed = 1; seed <= 8; seed++) {
+      const r = start({}, seed);
+      // R t389: he is up on (2269,4697) with the player on (2271,4699), under him.
+      r.ctx().placePlayer(T(2271, 4699));
+      let lastStep = -1;
+      // The player stands still; he steps each tick while the player is under him.
+      for (let i = 0; i < 20 && !attacks(r).length; i++) {
+        const from = r.boss.tile;
+        const under = edgeDistance(from, r.engine.world.player.tile) === 0;
+        const rep = tick(r);
+        const moved = Math.abs(r.boss.tile.x - from.x) + Math.abs(r.boss.tile.y - from.y);
+        if (under) {
+          expect(moved, `seed ${seed} t${rep.tick}`).toBe(1);
+          lastStep = rep.tick;
+        }
+      }
+      expect(lastStep).toBeGreaterThan(0);
+      expect(edgeDistance(r.boss.tile, r.engine.world.player.tile)).toBeGreaterThan(0);
+      expect(attacks(r)[0]!.tick - lastStep).toBe(ATTACK_SPEED);
+    }
+  });
+
+  it('a breath that harms an unprotected player sends its line; with Protect from Magic none (W Trivia; R t137)', () => {
+    const open = start({}, 9);
+    beside(open, T(2271, 4696));
+    for (let i = 0; i < 200; i++) tick(open);
+    const lines = new Set(open.emitted.messages.map((m) => m.text));
+    expect(lines.has(UNPROTECTED.fire)).toBe(true);
+    expect([UNPROTECTED.toxic, UNPROTECTED.shock, UNPROTECTED.ice].some((l) => lines.has(l))).toBe(true);
+    const prayed = start({ quickPrayersOn: true }, 9, loadout({ quickPrayers: PFM }));
+    beside(prayed, T(2271, 4696));
+    for (let i = 0; i < 200; i++) tick(prayed);
+    const quiet = prayed.emitted.messages.map((m) => m.text);
+    for (const l of Object.values(UNPROTECTED)) expect(quiet).not.toContain(l);
   });
 
   it('dies with seq 92 and is removed 6 ticks later; the run is won (R t202 -> t208)', () => {

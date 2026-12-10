@@ -79,6 +79,7 @@ export function spellbookEntries(env: HudEnv, c: Rect, x: number, y: number, hud
       select: () => {
         if (hud && hud.skills.magic.current < r.level) return env.clientMessage('Your Magic level is not high enough for this spell.');
         if (env.spellTarget) env.spellTarget.selected = env.spellTarget.selected === r.id ? null : r.id;
+        if (env.useTarget) env.useTarget.selected = null;
       },
     },
     CANCEL,

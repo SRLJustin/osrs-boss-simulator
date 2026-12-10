@@ -26,6 +26,7 @@ import {
   type InputPacket,
   type ItemTables,
   type LocView,
+  type OpLocView,
   type NpcCombat,
   type NpcState,
   type OverlayItem,
@@ -59,7 +60,7 @@ import {
   type CombatSpell,
   wornOff,
 } from '../shared';
-import { addLoc as addLocCollision, areaDistance, createCollisionMap, inMeleeDistance, layeredCollision, meleeReach, withNpcBlocks, type LayeredCollisionMap, type MutableCollisionMap } from './collision';
+import { addLoc as addLocCollision, areaDistance, createCollisionMap, inMeleeDistance, layeredCollision, meleeReach, rectReach, withNpcBlocks, type LayeredCollisionMap, type MutableCollisionMap } from './collision';
 import {
   clawExpected,
   clawHits,
@@ -109,6 +110,7 @@ import {
   voidSet,
   weaponOf,
   wornBonuses,
+  type Approach,
   type NpcHit,
   type NpcInternal,
   type PlayerHit,
@@ -300,12 +302,21 @@ export const createEngine: CreateEngine = (opts = {}) => {
       const a = presentationOf(actor);
       if (a) a.actionSeq = { seqId, startCycle: cycleBase() + delayCycles };
     },
-    spotAnim(actor, spotAnimId, height, delayCycles = 0) {
+    spotAnim(actor, spotAnimId, height, delayCycles = 0, loopCycles) {
       const a = presentationOf(actor);
-      if (a) a.spotAnims.push({ spotAnimId, height, startCycle: cycleBase() + delayCycles });
+      const start = cycleBase() + delayCycles;
+      if (a) a.spotAnims.push({ spotAnimId, height, startCycle: start, ...(loopCycles !== undefined ? { endCycle: start + loopCycles } : {}) });
     },
-    mapAnim(tile, spotAnimId, height, delayCycles = 0) {
-      log.mapAnims.push({ id: log.nextId++, spotAnimId, tile, height, startCycle: cycleBase() + delayCycles });
+    mapAnim(tile, spotAnimId, height, delayCycles = 0, loopCycles) {
+      const start = cycleBase() + delayCycles;
+      log.mapAnims.push({ id: log.nextId++, spotAnimId, tile, height, startCycle: start, ...(loopCycles !== undefined ? { endCycle: start + loopCycles } : {}) });
+    },
+    stopSpotAnim(on, spotAnimId) {
+      const ends = (s: { spotAnimId: number; endCycle?: number }): boolean => s.spotAnimId === spotAnimId && s.endCycle !== undefined;
+      if ('kind' in on) {
+        const a = presentationOf(on);
+        if (a) a.spotAnims = a.spotAnims.filter((s) => !ends(s));
+      } else log.mapAnims = log.mapAnims.filter((m) => !(ends(m) && m.tile.x === on.x && m.tile.y === on.y && m.tile.plane === on.plane));
     },
     projectile(p) {
       const target = presentationOf(p.target);
@@ -326,13 +337,41 @@ export const createEngine: CreateEngine = (opts = {}) => {
     queueHitIf(hit, cancelIf) {
       queueHit(hit, cancelIf);
     },
-    damageNpc(npc, amount, source) {
+    damageNpc(npc, amount, source, opts) {
       const n = findNpc(npc.index);
-      if (n && !n.dead) landOnNpc(n, amount, source, 'typeless', 'fixed', undefined, false);
+      if (n && !n.dead) landOnNpc(n, amount, source, 'typeless', 'fixed', undefined, false, opts?.splat === false ? 'none' : 'damage');
     },
     setNpcHp(npc, hp) {
       const n = findNpc(npc.index);
       if (n && !n.dead) n.hp = Math.max(0, Math.min(n.maxHp, Math.round(hp)));
+    },
+    setNpcMaxHp(npc, maxHp) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      n.maxHp = Math.max(1, Math.round(maxHp));
+      n.hp = Math.min(n.hp, n.maxHp);
+    },
+    setNpcDefence(npc, level) {
+      const n = findNpc(npc.index);
+      if (n) n.defence = Math.max(0, Math.floor(level));
+    },
+    poisonNpc(npc, damage) {
+      const n = findNpc(npc.index);
+      if (n && !n.dead && damage >= 1) poisonNpc(n, 5 * Math.floor(damage));
+    },
+    venomNpc(npc) {
+      const n = findNpc(npc.index);
+      if (!n || n.dead || n.venomDamage !== undefined) return;
+      const row = npcStats(n.spawn.npcId);
+      if (row?.immuneVenom) {
+        poisonNpc(n, VENOM_AS_POISON);
+        return;
+      }
+      if (poisonImmune(n)) return;
+      // Venom takes over the one poison timer [W Venom "Notes"]; a running poison's next proc tick is kept (UNVERIFIED).
+      if (n.poisonSeverity <= 0) n.poisonNextTick = tick + POISON_INTERVAL;
+      n.poisonSeverity = 0;
+      n.venomDamage = VENOM_FIRST;
     },
     moveNpc(npc, tile, mode) {
       const n = findNpc(npc.index);
@@ -532,6 +571,46 @@ export const createEngine: CreateEngine = (opts = {}) => {
         if (l.tile.x === tile.x && l.tile.y === tile.y && l.tile.plane === tile.plane) dynLocs.set(k, { ...l, seq: { seqId, startCycle: cycleBase() + delayCycles } });
       }
     },
+    setLocClickable(loc, clickable) {
+      const k = opLocKey(loc.id, loc.tile);
+      if (!clickable) {
+        opLocs.delete(k);
+        return;
+      }
+      // Footprint from the def, x / y swapped on a quarter turn (LocDef sizes); no def (unit tests) = 1x1.
+      const def = run?.assets.loc(loc.id);
+      const odd = ((loc.rotation ?? 0) & 1) === 1;
+      const sx = def?.sizeX ?? 1, sy = def?.sizeY ?? 1;
+      opLocs.set(k, { id: loc.id, tile: loc.tile, sizeX: odd ? sy : sx, sizeY: odd ? sx : sy });
+    },
+    giveItem(objId, qty = 1) {
+      const inv = player.inventory;
+      const n = Math.max(0, Math.floor(qty));
+      if (n === 0) return true;
+      if (run?.assets.obj(objId)?.stackable) {
+        const at = inv.findIndex((s) => s?.id === objId);
+        const slot = at >= 0 ? at : inv.findIndex((s) => s === null);
+        if (slot < 0) return false;
+        inv[slot] = { id: objId, qty: (inv[slot]?.qty ?? 0) + n };
+        return true;
+      }
+      const free = inv.flatMap((s, i) => (s === null ? [i] : []));
+      if (free.length < n) return false;
+      for (const i of free.slice(0, n)) inv[i] = { id: objId, qty: 1 };
+      return true;
+    },
+    takeItem(objId, qty = 1) {
+      const inv = player.inventory;
+      let left = Math.max(0, Math.floor(qty));
+      for (let i = 0; i < inv.length && left > 0; i++) {
+        const s = inv[i];
+        if (s?.id !== objId) continue;
+        const take = Math.min(left, s.qty);
+        left -= take;
+        inv[i] = s.qty > take ? { id: objId, qty: s.qty - take } : null;
+      }
+      return Math.max(0, Math.floor(qty)) - left;
+    },
     setVarbit(id, value) {
       varbits.set(id, value);
     },
@@ -607,6 +686,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
   // ---- run-scoped encounter state (reset in start) ----
   let dynLocs = new Map<string, LocView>();
   let removedLocs = new Set<string>();
+  /** Clickable locs (setLocClickable) by id and tile. */
+  let opLocs = new Map<string, OpLocView>();
   let disabledPrayers = new Map<Prayer, { until: number; message: string }>();
   let boostUntil = -1;
   /** Which hand the ascension crossbows fired last. */
@@ -664,7 +745,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     return meanRoll(styles, (st) => npcAttackRoll(combat, st));
   }
   function defenceRollOf(spec: HitSpec): number {
-    const styles = spec.accuracyStyles?.length ? spec.accuracyStyles : [spec.style];
+    const styles = spec.defenceStyle ? [spec.defenceStyle] : spec.accuracyStyles?.length ? spec.accuracyStyles : [spec.style];
     return meanRoll(styles, (st) => defenceRollVs({ style: st, ...(spec.meleeType ? { meleeType: spec.meleeType } : {}) }));
   }
 
@@ -730,7 +811,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
     // Seq frame sounds the client plays itself; tick 1 also covers tick 0's cycles (create() is never heard alone).
     const from = tick === 1 ? s.cycleBase - CYCLES_PER_TICK : s.cycleBase;
     const sounds = run ? [...s.sounds, ...frameSounds(s, run.assets, from)] : s.sounds;
-    return { ...s, bossBar, sounds, overlay: overlayNow(), locs: [...dynLocs.values()], removedLocs: [...removedLocs] };
+    const clickable = opLocs.size > 0 ? { opLocs: [...opLocs.values()] } : {};
+    return { ...s, bossBar, sounds, overlay: overlayNow(), locs: [...dynLocs.values()], removedLocs: [...removedLocs], ...clickable };
   }
 
   // ---- player helpers ----
@@ -739,6 +821,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     // Keep facing where the target stood (docs/facing.md 5: the server sends that angle as a face angle).
     if (player.facing) player.orientation = angleToRef(player.tile, 1, player.facing, player.orientation);
     player.interaction = null;
+    if (player.approach) delete player.approach;
     player.chaseTile = null;
     player.facing = null;
     player.cantReachSaid = false;
@@ -1494,8 +1577,9 @@ export const createEngine: CreateEngine = (opts = {}) => {
 
   function applyPacket(p: InputPacket, isLastMove: boolean): string | null {
     if (player.dead) return 'player is dead';
-    if ((p.kind === 'walk' || p.kind === 'opnpc' || p.kind === 'cast') && player.stunned && tick <= player.heldUntil) return 'stunned';
-    if ((p.kind === 'walk' || p.kind === 'opnpc' || p.kind === 'cast') && locked()) return 'forced movement';
+    const move = isMovePacket(p);
+    if (move && player.stunned && tick <= player.heldUntil) return 'stunned';
+    if (move && locked()) return 'forced movement';
     switch (p.kind) {
       case 'spell':
         return castSelf(p.spell);
@@ -1526,6 +1610,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         if (!isLastMove) return 'superseded by a later move or attack click this tick';
         const npc = findNpc(p.index);
         if (!npc || npc.dead) return 'no such npc';
+        if (run?.instance.controller(npc)?.onOp && p.op !== attackOp(npc)) return approach({ kind: 'npc', npcIndex: npc.index, op: p.op });
         if (npc.spawn.attackable === false) return 'npc cannot be attacked';
         cancelHomeTele();
         // Re-clicking the npc being attacked keeps the timer and the path (engine.md 3.3).
@@ -1534,6 +1619,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
           player.route = [];
         }
         player.interaction = { npcIndex: npc.index, op: p.op };
+        if (player.approach) delete player.approach;
         player.castSpell = null;
         player.destination = null;
         player.facing = refOf(npc);
@@ -1552,10 +1638,24 @@ export const createEngine: CreateEngine = (opts = {}) => {
           player.route = [];
         }
         player.interaction = { npcIndex: npc.index, op: 2 };
+        if (player.approach) delete player.approach;
         player.castSpell = p.spell;
         player.destination = null;
         player.facing = refOf(npc);
         return null;
+      }
+      case 'useonnpc': {
+        if (!isLastMove) return 'superseded by a later move or attack click this tick';
+        const npc = findNpc(p.index);
+        if (!npc || npc.dead) return 'no such npc';
+        if (player.inventory[p.slot]?.id !== p.obj) return 'item no longer in that slot';
+        return approach({ kind: 'npc', npcIndex: npc.index, op: 0, item: { slot: p.slot, id: p.obj } });
+      }
+      case 'oploc': {
+        if (!isLastMove) return 'superseded by a later move or attack click this tick';
+        const loc = opLocs.get(opLocKey(p.id, { x: p.x, y: p.y, plane: player.tile.plane }));
+        if (!loc) return 'no such clickable loc';
+        return approach({ kind: 'loc', id: loc.id, tile: loc.tile, sizeX: loc.sizeX, sizeY: loc.sizeY, op: p.op });
       }
       case 'autocast': {
         if (p.spell === null) {
@@ -1766,6 +1866,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       h.resolved = true;
       const prot = protectionFor(h.spec.style);
       let range = { min: h.spec.minHit ?? 0, max: h.spec.maxHit };
+      let attMul = 1;
       if (h.spec.blockedByPrayer && prot && player.prayers.has(prot)) {
         h.prayed = prot;
         if (!h.spec.prayed) {
@@ -1774,10 +1875,13 @@ export const createEngine: CreateEngine = (opts = {}) => {
           continue;
         }
         range = { min: h.spec.prayed.minHit, max: h.spec.prayed.maxHit };
+        attMul = h.spec.prayedAccuracy ?? 1;
       }
       let hit = true;
-      if (h.spec.accuracy === 'roll' && h.combat) hit = rollAccuracy(rng, attackRollOf(h.combat, h.spec), defenceRollOf(h.spec));
+      if (h.spec.accuracy === 'roll' && h.combat) hit = rollAccuracy(rng, Math.floor(attackRollOf(h.combat, h.spec) * attMul), defenceRollOf(h.spec));
       let dmg = hit ? rollRange(range.min, range.max) : 0;
+      // A protection prayer on, but not this hit's (rounding UNVERIFIED: floor).
+      if (h.spec.wrongPrayer !== undefined && dmg > 0 && PROTECTIONS.some((p) => p !== prot && player.prayers.has(p))) dmg = Math.floor(dmg * h.spec.wrongPrayer);
       if (h.spec.capped) dmg = Math.min(dmg, player.skills.hitpoints.current);
       h.damage = dmg;
       h.accuracy = hit ? 'hit' : 'miss';
@@ -1801,7 +1905,9 @@ export const createEngine: CreateEngine = (opts = {}) => {
       }
       const dmg = Math.min(taken, hp.current);
       hp.current -= dmg;
-      log.hitsplats.push({ target: player.key, kind: dmg > 0 ? h.spec.splat ?? 'damage' : 'block', value: dmg, mine: true, startCycle: cycleBase() });
+      if (!(h.spec.hideMiss && h.accuracy === 'miss')) {
+        log.hitsplats.push({ target: player.key, kind: dmg > 0 ? h.spec.splat ?? 'damage' : 'block', value: dmg, mine: true, startCycle: cycleBase() + (h.spec.splatDelay ?? 0) });
+      }
       sound(dmg > 0 ? SOUNDS_HIT[cosmetic.int(SOUNDS_HIT.length - 1)]! : SOUND_BLOCKED, HIT_SOUND_DELAY);
       if (hp.current > 0) playBlock();
       player.healthUntil = cycleBase() + HEALTH_BAR_CYCLES;
@@ -1819,9 +1925,12 @@ export const createEngine: CreateEngine = (opts = {}) => {
     const due = npcHits.filter((h) => h.npcIndex === npc.index && h.applyTick <= tick);
     if (due.length === 0) return;
     npcHits = npcHits.filter((h) => !due.includes(h));
+    const armour = npc.spawn.combat.flatArmour ?? 0;
     for (const h of due) {
       if (npc.dead || npc.removed) return;
-      const dealt = landOnNpc(npc, h.damage, h.source, h.style, h.label, h.spot, true, 'damage', h);
+      // Flat armour: off each successful player melee / ranged splat, never below 0 [W Flat_armour 15428520].
+      const armoured = armour !== 0 && h.source.kind === 'player' && h.accuracy === 'hit' && (h.style === 'melee' || h.style === 'ranged');
+      const dealt = landOnNpc(npc, armoured ? Math.max(0, h.damage - armour) : h.damage, h.source, h.style, h.label, h.spot, true, 'damage', h);
       if (h.drainDefence && h.damage > 0) npc.defence = drainedDefence(npc.defence, h.drainDefence, npc.spawn.combat.defenceFloor);
       if (h.drainMagicDefence && dealt > 0) npc.magicDefenceDrain += dealt;
       const flat = h.damage > 0 ? (h.drainDefenceFlat ?? 0) + (h.drainByDamage ? h.damage : 0) : 0;
@@ -1848,13 +1957,21 @@ export const createEngine: CreateEngine = (opts = {}) => {
 
   /** Poison an npc: a weaker poison than the running one does nothing; a new poison procs 30 ticks on. */
   function poisonNpc(npc: NpcInternal, severity: number): void {
-    if (poisonImmune(npc) || poisonDamage(npc.poisonSeverity) > poisonDamage(severity)) return;
+    // Venom is not downgraded by a poison [W Venom "Changes", 24 April 2024].
+    if (npc.venomDamage !== undefined || poisonImmune(npc) || poisonDamage(npc.poisonSeverity) > poisonDamage(severity)) return;
     if (npc.poisonSeverity <= 0) npc.poisonNextTick = tick + POISON_INTERVAL;
     npc.poisonSeverity = severity;
   }
 
-  /** A due poison proc: a green splat of floor((s + 4) / 5), then one less severity [W Poison 15385381]. */
+  /** A due poison proc: a green splat of floor((s + 4) / 5), then one less severity [W Poison 15385381]; venom: its own splat, +2. */
   function tickPoison(npc: NpcInternal): void {
+    if (npc.venomDamage !== undefined && tick >= npc.poisonNextTick && !npc.dead) {
+      const d = npc.venomDamage;
+      npc.venomDamage = Math.min(VENOM_MAX, d + VENOM_STEP);
+      npc.poisonNextTick = tick + POISON_INTERVAL;
+      landOnNpc(npc, d, PLAYER_REF, 'typeless', 'venom', undefined, true, 'venom');
+      return;
+    }
     if (npc.poisonSeverity <= 0 || tick < npc.poisonNextTick || npc.dead) return;
     landOnNpc(npc, poisonDamage(npc.poisonSeverity), PLAYER_REF, 'typeless', 'poison', undefined, true, 'poison');
     npc.poisonSeverity--;
@@ -1864,7 +1981,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
   /** One hit landing on an npc now: modifyIncoming, hp, splat, onHit, death. */
   function landOnNpc(
     npc: NpcInternal, damage: number, source: ActorRef, style: HitSpec['style'], label: string, spot: number | undefined, modify: boolean,
-    splat: 'damage' | 'poison' = 'damage', from?: Pick<NpcHit, 'meleeType' | 'attackBonuses' | 'maxHit' | 'accuracy'>,
+    splat: 'damage' | 'poison' | 'venom' | 'none' = 'damage', from?: Pick<NpcHit, 'meleeType' | 'attackBonuses' | 'maxHit' | 'accuracy'>,
   ): number {
     const controller = run?.instance.controller(npc);
     const before = npc.hp;
@@ -1877,7 +1994,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     const dmg = Math.max(0, Math.min(raw, npc.hp));
     npc.hp -= dmg;
     const mine = source.kind === 'player';
-    log.hitsplats.push({ target: npc.key, kind: dmg > 0 ? splat : 'block', value: dmg, mine, startCycle: cycleBase() });
+    if (splat !== 'none') log.hitsplats.push({ target: npc.key, kind: dmg > 0 ? splat : 'block', value: dmg, mine, startCycle: cycleBase() });
     if (spot !== undefined) npc.spotAnims.push({ spotAnimId: spot, height: 0, startCycle: cycleBase() });
     npc.healthUntil = cycleBase() + HEALTH_BAR_CYCLES;
     events.push({ kind: 'hit', tick, source, target: refOf(npc), style, damage: dmg, prayed: null, label });
@@ -2008,6 +2125,53 @@ export const createEngine: CreateEngine = (opts = {}) => {
     }
   }
 
+  /** The npc's Attack op (1..5): its def's, else 2 as on most combat npcs. */
+  function attackOp(n: NpcInternal): number {
+    const i = run?.assets.npc(n.spawn.npcId)?.ops.indexOf('Attack') ?? -1;
+    return i >= 0 ? i + 1 : 2;
+  }
+
+  /** Start walking to a loc or npc for an op or item use (the encounter is told on arrival). */
+  function approach(a: Approach): string | null {
+    cancelHomeTele();
+    clearInteraction();
+    player.route = [];
+    player.destination = null;
+    if (a.kind === 'loc') {
+      const r = findPath(collision, player.tile, { kind: 'rect', rect: { ...a.tile, sizeX: a.sizeX, sizeY: a.sizeY } });
+      player.route = r.found ? r.checkpoints : [];
+      player.routeRun = player.running;
+      player.destination = player.route[player.route.length - 1] ?? null;
+    } else player.facing = { kind: 'npc', index: a.npcIndex };
+    player.approach = a;
+    return null;
+  }
+
+  function approachReached(a: Approach): boolean {
+    if (a.kind === 'loc') return rectReach(collision.flags, player.tile, { ...a.tile, sizeX: a.sizeX, sizeY: a.sizeY });
+    const n = findNpc(a.npcIndex);
+    return !!n && meleeReach(collision.flags, playerArea(), npcArea(n));
+  }
+
+  /** Arrived: the op or item use goes to the encounter once (docs/engine.md 19). */
+  function arrive(a: Approach): void {
+    delete player.approach;
+    player.route = [];
+    player.destination = null;
+    if (a.kind === 'loc') {
+      player.orientation = faceToward(player.tile, 1, a.tile, Math.min(a.sizeX, a.sizeY), player.orientation);
+      run?.instance.onLocOp?.({ id: a.id, tile: a.tile }, a.op, ctx);
+      return;
+    }
+    const n = findNpc(a.npcIndex);
+    const c = n ? run?.instance.controller(n) : undefined;
+    if (!n || n.dead) return;
+    if (!a.item) c?.onOp?.(n, a.op, ctx);
+    else if (player.inventory[a.item.slot]?.id !== a.item.id) return;
+    else if (c?.onItemUse) c.onItemUse(n, a.item, ctx);
+    else ctx.message('Nothing interesting happens.');
+  }
+
   function playerCombatAndMove(): void {
     let target = player.interaction ? findNpc(player.interaction.npcIndex) : undefined;
     if (player.interaction && (!target || target.dead)) {
@@ -2037,14 +2201,29 @@ export const createEngine: CreateEngine = (opts = {}) => {
         attacked = tryAttack(target);
       } else if (tick > player.heldUntil) chase(target);
     }
+    // An op or item use: told on arrival, before or after this tick's steps.
+    let ap = !target && !forced ? player.approach : undefined;
+    if (ap?.kind === 'npc') {
+      const n = findNpc(ap.npcIndex);
+      if (!n || n.dead) {
+        clearInteraction();
+        ap = undefined;
+      } else if (!approachReached(ap) && tick > player.heldUntil) chase(n);
+    }
+    if (ap && approachReached(ap)) {
+      arrive(ap);
+      ap = undefined;
+    }
     const running = forced ? player.lock!.run : target || runLocked() ? player.running : player.routeRun;
     const wantSteps = running && player.runEnergy > 0 ? 2 : 1;
     let steps = 0;
     while (steps < wantSteps && player.route.length > 0) {
       if (target && canAttackFrom(target)) break;
+      if (ap && approachReached(ap)) break;
       if (!stepPlayer()) break;
       steps++;
     }
+    if (ap && player.approach === ap && approachReached(ap)) arrive(ap);
     if (player.route.length === 0) player.destination = null;
     if (steps > 0) player.moveMode = steps === 2 ? 'run' : 'walk';
     if (target && !attacked && steps > 0 && canAttackFrom(target)) {
@@ -2124,12 +2303,12 @@ export const createEngine: CreateEngine = (opts = {}) => {
     const cb = cycleBase();
     // Keep projectiles until they land and anims for a few ticks; the renderer ends seqs by their length.
     log.projectiles = log.projectiles.filter((p) => p.endCycle >= cb);
-    log.mapAnims = log.mapAnims.filter((m) => m.startCycle >= cb - KEEP_CYCLES);
+    log.mapAnims = log.mapAnims.filter((m) => m.startCycle >= cb - KEEP_CYCLES || (m.endCycle ?? -1) >= cb);
     for (const a of [player, ...npcs]) {
       a.prevTile = a.tile;
       a.moveMode = 'none';
       a.steps = [];
-      a.spotAnims = a.spotAnims.filter((s) => s.startCycle >= cb - KEEP_CYCLES);
+      a.spotAnims = a.spotAnims.filter((s) => s.startCycle >= cb - KEEP_CYCLES || (s.endCycle ?? -1) >= cb);
     }
     player.activatedThisTick = new Set();
     player.xpDrops = {};
@@ -2153,7 +2332,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     // 3. player: packets in arrival order; only the last walk/opnpc sets the route or interaction.
     let lastMove = -1;
     packets.forEach((p, i) => {
-      if (p.kind === 'walk' || p.kind === 'opnpc' || p.kind === 'cast') lastMove = i;
+      if (isMovePacket(p)) lastMove = i;
     });
     const dropped = (p: InputPacket): boolean =>
       !!run && addon?.consumePacket?.({ encounterId: run.encounter.info.id, instance: run.instance, world, options: startOptions }, p) === true;
@@ -2199,6 +2378,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       collision = layeredCollision(s.collision);
       dynLocs = new Map();
       removedLocs = new Set();
+      opLocs = new Map();
       disabledPrayers = new Map();
       boostUntil = -1;
       startSeen = false;
@@ -2235,6 +2415,11 @@ export const createEngine: CreateEngine = (opts = {}) => {
   };
 };
 
+/** Packets that set the route or the interaction: only the last one of a tick counts. */
+const isMovePacket = (p: InputPacket): boolean => p.kind === 'walk' || p.kind === 'opnpc' || p.kind === 'cast' || p.kind === 'oploc' || p.kind === 'useonnpc';
+/** Key of a clickable loc: its id and SW tile. */
+const opLocKey = (id: number, t: Tile): string => `${id}@${t.x},${t.y},${t.plane}`;
+
 /** Overhead text shows for 150 client cycles (5 ticks): the game client's forced chat timer. UNVERIFIED for npc say. */
 const OVERHEAD_TEXT_CYCLES = 5 * CYCLES_PER_TICK;
 /** The local player's name in the snapshot and chat. */
@@ -2243,6 +2428,9 @@ const PLAYER_NAME = 'You';
 const VENOM_FIRST = 6;
 const VENOM_STEP = 2;
 const VENOM_MAX = 20;
+const PROTECTIONS: readonly Prayer[] = ['protect_from_melee', 'protect_from_missiles', 'protect_from_magic'];
+/** Venom on a venom-immune, poisonable npc is poison of severity 26 (6 a proc) [W Poison 15421204 "Venom converted to poison"]. */
+const VENOM_AS_POISON = 26;
 /** Burn: a hit every 4 ticks of the stacks held, a stack lasts 40 ticks, at most 5 [W Burn]. */
 const BURN_EVERY = 4;
 const BURN_TICKS = 40;

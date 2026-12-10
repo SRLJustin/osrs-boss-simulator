@@ -57,7 +57,7 @@ export interface NpcInternal extends Presentation {
   tile: Tile;
   prevTile: Tile;
   hp: number;
-  readonly maxHp: number;
+  maxHp: number;
   defence: number;
   dead: boolean;
   target: ActorRef | null;
@@ -84,12 +84,14 @@ export interface NpcInternal extends Presentation {
   attackDrained: boolean;
   /** Poison severity (damage floor((s + 4) / 5), one less per proc); 0 = not poisoned. */
   poisonSeverity: number;
-  /** Tick of the next poison proc (every 30 ticks from the poisoning). */
+  /** Tick of the next poison or venom proc (every 30 ticks from the poisoning; one timer for both). */
   poisonNextTick: number;
   /** Magic defence bonus lowered by Soul Rend (never below 0 from a positive bonus). */
   magicDefenceDrain: number;
   /** Last forced movement (forceMoveNpc); absent until one is given, so old replays hash the same. */
   forceMove?: ForceMove;
+  /** Envenomed (venomNpc): the next proc's damage; absent until used. */
+  venomDamage?: number;
 }
 
 /** A player hit on an npc, rolled at the attack, landing in the npc phase of applyTick. */
@@ -224,7 +226,14 @@ export interface PlayerInternal extends Presentation {
   /** Last exact move (forceMovePlayer) and the forced movement lock (PlayerState.lock). */
   forceMove?: ForceMove;
   lock?: { until: number; run: boolean };
+  /** Walking to a clickable loc or to an npc for a non-Attack op / an item use; absent until used. */
+  approach?: Approach;
 }
+
+/** What the player walks to before the encounter is told (onLocOp, onOp, onItemUse). */
+export type Approach =
+  | { readonly kind: 'loc'; readonly id: number; readonly tile: Tile; readonly sizeX: number; readonly sizeY: number; readonly op: number }
+  | { readonly kind: 'npc'; readonly npcIndex: number; readonly op: number; readonly item?: { readonly slot: number; readonly id: number } };
 
 export function createPlayer(loadout: Loadout, tile: Tile): PlayerInternal {
   const skills = Object.fromEntries(SKILLS.map((s) => [s, { base: loadout.stats[s], current: loadout.stats[s] }])) as MutableSkills;

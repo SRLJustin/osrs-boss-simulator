@@ -9,6 +9,7 @@ import type {
   EquipSlot,
   InputSink,
   ItemStack,
+  LocDef,
   MenuContext,
   MenuEntry,
   NpcDef,
@@ -25,6 +26,8 @@ export interface MenuDeps {
   readonly input: InputSink;
   npcDef(id: number): NpcDef | undefined;
   objDef(id: number): ObjDef | undefined;
+  /** Loc defs (clickable locs' names and ops); absent = no loc entries. */
+  locDef?(id: number): LocDef | undefined;
   /** Client-only chat line (examine). */
   message(text: string): void;
   /** Ctrl held at the selecting press (walk/run inversion). */
@@ -92,6 +95,29 @@ function npcEntries(actor: ActorView, deps: MenuDeps): { ops: MenuEntry[]; exami
   return { ops: out, examine: { ...base, option: 'Examine', select: () => deps.message(`${actor.name}${lvl}.`) } };
 }
 
+/**
+ * Ops of the clickable locs (snapshot opLocs) whose footprint holds the tile under the cursor. The client picks
+ * locs by model; the sim by the tile under the cursor (a tall loc is clicked on its base).
+ */
+function locEntries(ctx: MenuContext, deps: MenuDeps): { ops: MenuEntry[]; examines: MenuEntry[] } {
+  const ops: MenuEntry[] = [];
+  const examines: MenuEntry[] = [];
+  const t = ctx.tile;
+  if (!t) return { ops, examines };
+  for (const l of ctx.snapshot.opLocs ?? []) {
+    if (t.plane !== l.tile.plane || t.x < l.tile.x || t.y < l.tile.y || t.x >= l.tile.x + l.sizeX || t.y >= l.tile.y + l.sizeY) continue;
+    const def = deps.locDef?.(l.id);
+    if (!def) continue;
+    const base = { target: def.name, targetColor: 'loc' as const };
+    def.ops.forEach((op, i) => {
+      if (!op || op === 'Examine') return;
+      ops.push({ ...base, option: op, select: (tt) => deps.input.push({ kind: 'oploc', id: l.id, x: l.tile.x, y: l.tile.y, op: i + 1, t: tt, frameId: deps.frameId() }) });
+    });
+    examines.push({ ...base, option: 'Examine', select: () => deps.message(`${def.name}.`) });
+  }
+  return { ops, examines };
+}
+
 /** Right-click menu for the 3D view. */
 export function buildWorldMenu(ctx: MenuContext, deps: MenuDeps, attackOption: AttackOption = 'always'): MenuEntry[] {
   const byKey = new Map(ctx.snapshot.actors.map((a) => [a.key, a]));
@@ -113,6 +139,7 @@ export function buildWorldMenu(ctx: MenuContext, deps: MenuDeps, attackOption: A
     examines.push(e.examine);
   }
   deps.sortWorldMenu?.({ ctx, top, low, attackers, tile: ctx.tile, npcOps: (a) => npcEntries(a, deps)?.ops ?? [] });
+  const locs = locEntries(ctx, deps);
   const walk: MenuEntry[] = [];
   const tile = ctx.tile;
   if (tile) {
@@ -123,7 +150,37 @@ export function buildWorldMenu(ctx: MenuContext, deps: MenuDeps, attackOption: A
       select: (t) => deps.input.push({ kind: 'walk', x: tile.x, y: tile.y, ctrl: deps.ctrl(), t, frameId: deps.frameId() }),
     });
   }
-  return [...markerEntries(ctx, deps), ...top, ...walk, ...low, ...examines, CANCEL];
+  return [...markerEntries(ctx, deps), ...top, ...locs.ops, ...walk, ...low, ...examines, ...locs.examines, CANCEL];
+}
+
+/** An inventory item picked with Use, waiting for a target click (client state). */
+export interface UseTarget {
+  selected: { readonly slot: number; readonly obj: number } | null;
+}
+
+/**
+ * World menu with an item selected: "Use <item> -> <npc>" for each npc under the cursor, then Cancel; choosing
+ * any entry drops the selection (the client's item target mode; items on locs and players are not modelled).
+ */
+export function buildUseMenu(ctx: MenuContext, deps: MenuDeps, use: UseTarget): MenuEntry[] {
+  const sel = use.selected;
+  const name = sel ? deps.objDef(sel.obj)?.name ?? `Item ${sel.obj}` : 'Item';
+  const byKey = new Map(ctx.snapshot.actors.map((a) => [a.key, a]));
+  const out: MenuEntry[] = [];
+  for (const key of ctx.actors) {
+    const a = byKey.get(key);
+    const index = a && !a.dead && a.kind === 'npc' ? npcIndex(key) : null;
+    if (!a || index === null || !sel) continue;
+    out.push({
+      option: 'Use', target: `${name}${colTag('#ffffff')} -> ${colTag('#ffff00')}${a.name}`, targetColor: 'item',
+      level: a.combatLevel > 0 ? a.combatLevel : undefined,
+      select: (t) => {
+        use.selected = null;
+        deps.input.push({ kind: 'useonnpc', slot: sel.slot, obj: sel.obj, index, t, frameId: deps.frameId() });
+      },
+    });
+  }
+  return [...out, { ...CANCEL, select: () => (use.selected = null) }];
 }
 
 /**
@@ -238,6 +295,7 @@ export const TARGET_COLORS: Readonly<Record<MenuEntry['targetColor'], string>> =
   item: '#ff9040',
   player: '#ffffff',
   spell: '#00ff00',
+  loc: '#00ffff',
   none: '#ffffff',
 };
 

@@ -611,7 +611,9 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
           if (hulls.has(a.key)) hulls.set(a.key, emitter.hull());
         }
         for (const s of a.spotAnims) {
-          queueSpot(instances, s.spotAnimId, s.startCycle, frame.cycle, p[0], p[1] - s.height, p[2], 0, 0);
+          // A looping spotanim (endCycle) repeats its seq until it ends.
+          if (s.endCycle !== undefined && frame.cycle >= s.endCycle) continue;
+          queueSpot(instances, s.spotAnimId, s.startCycle, frame.cycle, p[0], p[1] - s.height, p[2], 0, 0, s.endCycle !== undefined);
         }
         const ground = projectPoint(view, p[0], p[1], p[2]);
         const head = projectPoint(view, p[0], p[1] + top, p[2]);
@@ -640,7 +642,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       for (const ma of snap.mapAnims) {
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
         const x = (ma.tile.x - bx) * TILE_UNITS + 64, z = (ma.tile.y - by) * TILE_UNITS + 64;
-        queueSpot(instances, ma.spotAnimId, ma.startCycle, frame.cycle, x, groundAt(x, z, ma.tile.plane) - ma.height, z, 0, 0);
+        if (ma.endCycle !== undefined && frame.cycle >= ma.endCycle) continue;
+        queueSpot(instances, ma.spotAnimId, ma.startCycle, frame.cycle, x, groundAt(x, z, ma.tile.plane) - ma.height, z, 0, 0, ma.endCycle !== undefined);
       }
 
       for (const pr of snap.projectiles) {

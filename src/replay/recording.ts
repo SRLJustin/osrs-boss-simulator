@@ -147,7 +147,7 @@ export function stateHash(world: World): number {
 
 // ---- file codec ----------------------------------------------------------------------------------------
 
-const KINDS: ReadonlySet<PacketKind> = new Set<PacketKind>(['hometele', 'walk', 'opnpc', 'prayer', 'quickprayer', 'inv', 'invswap', 'unequip', 'spec', 'run', 'combat']);
+const KINDS: ReadonlySet<PacketKind> = new Set<PacketKind>(['hometele', 'walk', 'opnpc', 'oploc', 'useonnpc', 'prayer', 'quickprayer', 'inv', 'invswap', 'unequip', 'spec', 'run', 'combat']);
 
 /** A recording as a small JSON file (one line). */
 export function encodeRecording(rec: Recording): string {

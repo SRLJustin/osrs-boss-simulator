@@ -174,8 +174,12 @@ export interface EncounterContext {
   placePlayer(tile: Tile): void;
   /** Action seq on an actor; delay in cycles. */
   playSeq(actor: ActorRef, seqId: number, delayCycles?: number): void;
-  spotAnim(actor: ActorRef, spotAnimId: number, height: number, delayCycles?: number): void;
-  mapAnim(tile: Tile, spotAnimId: number, height: number, delayCycles?: number): void;
+  /** Spotanim on an actor; `loopCycles` = its seq loops for that many cycles (a channel) instead of playing once. */
+  spotAnim(actor: ActorRef, spotAnimId: number, height: number, delayCycles?: number, loopCycles?: number): void;
+  /** Spotanim on a tile; `loopCycles` as spotAnim. */
+  mapAnim(tile: Tile, spotAnimId: number, height: number, delayCycles?: number, loopCycles?: number): void;
+  /** End every looping spotanim of this id on an actor or a tile now. */
+  stopSpotAnim(on: ActorRef | Tile, spotAnimId: number): void;
   projectile(p: Flight & { readonly target: ActorRef }): void;
   /** Projectile that lands on a tile (MejJak lava). */
   projectileToTile(p: Flight & { readonly targetTile: Tile }): void;
@@ -187,9 +191,23 @@ export interface EncounterContext {
   /** Like queueHit, but dropped when cancelIf() is true at prayerTick (after that tick's packets). */
   queueHitIf(hit: HitSpec, cancelIf: () => boolean): void;
   heal(npc: NpcState, amount: number, showSplat: boolean): void;
-  /** Fixed damage on an npc now (hitsplat, onHit, death), no roll. */
-  damageNpc(npc: NpcState, amount: number, source: ActorRef): void;
+  /** Fixed damage on an npc now (hitsplat, onHit, death), no roll; `splat: false` shows no hitsplat (a prune). */
+  damageNpc(npc: NpcState, amount: number, source: ActorRef, opts?: { readonly splat?: boolean }): void;
   setNpcHp(npc: NpcState, hp: number): void;
+  /** Set the npc's maximum hitpoints (a form with its own pool); hp stays, at most the new max. */
+  setNpcMaxHp(npc: NpcState, maxHp: number): void;
+  /** Set the npc's current Defence level (a reset to spawn.combat.defence on a form change, a raise), at least 0. */
+  setNpcDefence(npc: NpcState, level: number): void;
+  /**
+   * Poison an npc at `damage` a proc (severity 5 x damage; a proc 30 ticks on, then every 30, one severity less
+   * each [W Poison 15421204]). Nothing on a poison-immune npc, an envenomed one or one poisoned harder.
+   */
+  poisonNpc(npc: NpcState, damage: number): void;
+  /**
+   * Envenom an npc: 6 a proc 30 ticks on, 2 more each 30 ticks, at most 20 [W Venom 15403615]. A venom-immune npc
+   * that poison can hurt is poisoned at severity 26 instead (6 a proc) [W Poison "Venom converted to poison"].
+   */
+  venomNpc(npc: NpcState): void;
   /** Naive npc step toward a tile (docs/engine.md 4), respecting collision. Returns true if it moved. */
   stepToward(npc: NpcState, tile: Tile): boolean;
   /** Move an npc ignoring collision: 'walk' / 'run' lerp, 'teleport' snaps. */
@@ -282,6 +300,15 @@ export interface EncounterContext {
   removeLoc(tile: Tile, shape: number): void;
   /** Play a seq on the added loc at a tile (any shape). */
   locAnim(tile: Tile, seqId: number, delayCycles?: number): void;
+  /**
+   * Make a loc (map or added) clickable: its def's ops (Take-axe, Mine, Absorb) go in the world menu over its
+   * footprint; a click walks the player beside it, then EncounterInstance.onLocOp runs. False = not clickable.
+   */
+  setLocClickable(loc: { readonly id: number; readonly tile: Tile; readonly rotation?: number }, clickable: boolean): void;
+  /** Put `qty` of an item in the inventory (stacked when the obj def is stackable); false = no room, nothing given. */
+  giveItem(objId: number, qty?: number): boolean;
+  /** Take up to `qty` of an item out of the inventory; returns how many were taken. */
+  takeItem(objId: number, qty?: number): number;
   /** Client varbit (kept for the ui and debug). */
   setVarbit(id: number, value: number): void;
   /** Overhead prayer icon on an npc (headicon), null = none. Shown only; damage rules stay the controller's. */
@@ -309,6 +336,13 @@ export interface NpcController {
   refuseAttack?(npc: NpcState, attack: PlayerAttackInfo, ctx: EncounterContext): string | null | undefined;
   /** Change the player's attack on this npc as it fires, before the accuracy and damage rolls (PlayerAttackMod). */
   modifyPlayerAttack?(npc: NpcState, attack: PlayerAttackInfo, ctx: EncounterContext): PlayerAttackMod | null | undefined;
+  /**
+   * A non-Attack npc op (Mine, Chop; op 1..5): with this set the click walks the player into melee reach and this
+   * runs on arrival, once; without it every op attacks as before. The Attack op is the def's, else op 2.
+   */
+  onOp?(npc: NpcState, op: number, ctx: EncounterContext): void;
+  /** An inventory item used on this npc, on arrival in melee reach; absent = "Nothing interesting happens." */
+  onItemUse?(npc: NpcState, item: { readonly slot: number; readonly id: number }, ctx: EncounterContext): void;
   onDeath?(npc: NpcState, ctx: EncounterContext): void;
 }
 
@@ -341,6 +375,8 @@ export interface EncounterInstance {
   onPlayerAttack?(target: NpcState, ctx: EncounterContext, spell?: number, launch?: PlayerLaunch): void;
   /** After the player phase of every tick (clicks, attack, movement): `world.player.tile` is where the player ended it. */
   afterPlayer?(ctx: EncounterContext): void;
+  /** The player reached a clickable loc (setLocClickable) after choosing its op 1..5: beside its footprint, once. */
+  onLocOp?(loc: { readonly id: number; readonly tile: Tile }, op: number, ctx: EncounterContext): void;
   /**
    * Where the fight's start camera looks while no npc is up (a boss that rises later: the Great Olm); `height` =
    * units above the tile kept in view (default 96 per tile of size).

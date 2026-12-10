@@ -25,6 +25,23 @@ export interface OpNpcPacket extends PacketBase {
   readonly op: number;
 }
 
+/** A loc op (op 1..5 = the def's ops) on a loc the encounter made clickable; (x, y) = its SW tile. */
+export interface OpLocPacket extends PacketBase {
+  readonly kind: 'oploc';
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly op: number;
+}
+
+/** Use an inventory item on an npc (inventory Use, then the npc). */
+export interface UseOnNpcPacket extends PacketBase {
+  readonly kind: 'useonnpc';
+  readonly slot: number;
+  readonly obj: number;
+  readonly index: number;
+}
+
 /** Toggle one prayer. */
 export interface PrayerPacket extends PacketBase {
   readonly kind: 'prayer';
@@ -107,6 +124,8 @@ export type InputPacket =
   | HomeTeleportPacket
   | WalkPacket
   | OpNpcPacket
+  | OpLocPacket
+  | UseOnNpcPacket
   | PrayerPacket
   | QuickPrayerPacket
   | InvPacket

@@ -20,8 +20,8 @@ export type SideTab = (typeof SIDE_TABS)[number];
 export interface MenuEntry {
   readonly option: string;
   readonly target: string;
-  /** Target colour: npc yellow, item orange, player white, spell green, none. */
-  readonly targetColor: 'npc' | 'item' | 'player' | 'spell' | 'none';
+  /** Target colour: npc yellow, item orange, player white, spell green, loc cyan, none. */
+  readonly targetColor: 'npc' | 'item' | 'player' | 'spell' | 'loc' | 'none';
   readonly level?: number;
   /** Runs at the press that chose this entry (enqueues a packet or a client action). */
   select(t: number): void;

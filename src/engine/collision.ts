@@ -344,6 +344,30 @@ export function inMeleeDistance(a: Area, b: Area): boolean {
   return Math.abs(p.x - q.x) + Math.abs(p.y - q.y) === 1;
 }
 
+/** A loc footprint from its SW tile (sizes after rotation). */
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly plane: number;
+  readonly sizeX: number;
+  readonly sizeY: number;
+}
+
+/**
+ * A 1x1 tile beside a loc footprint (sharing a side, not a corner) with no wall on the tile toward it: where a
+ * loc op is done from. Centrepiece locs only; wall and wall-decoration reach is not modelled.
+ */
+export function rectReach(flagsAt: Flags, t: { readonly x: number; readonly y: number; readonly plane: number }, r: Rect): boolean {
+  if (t.plane !== r.plane) return false;
+  const inX = t.x >= r.x && t.x < r.x + r.sizeX, inY = t.y >= r.y && t.y < r.y + r.sizeY;
+  const open = (wall: number): boolean => (flagsAt(t.x, t.y, t.plane) & wall) === 0;
+  if (inX && t.y === r.y - 1) return open(C.WallNorth);
+  if (inX && t.y === r.y + r.sizeY) return open(C.WallSouth);
+  if (inY && t.x === r.x - 1) return open(C.WallEast);
+  if (inY && t.x === r.x + r.sizeX) return open(C.WallWest);
+  return false;
+}
+
 /**
  * Melee reach of `a` to the actor area `b`: the footprints share a side and a tile of `a` on it has no wall
  * toward `b`. Only walls count: `b`'s own tiles may be walk-blocked, as

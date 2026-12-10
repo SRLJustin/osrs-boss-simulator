@@ -23,8 +23,13 @@ export interface NpcStatRow {
   readonly defenceFloor?: number;
   /** Infobox Immunities, poison 100% resistance (fetched 2026-10-30, Ocellus 15385501); absent = 0%, poisonable. */
   readonly immunePoison?: boolean;
-  /** Infobox Immunities, venom 100% resistance; absent = venomable. Data only: the engine has no venom source yet. */
+  /**
+   * Infobox Immunities, venom "100% resistance" or "Converts to poison": venomNpc poisons it at severity 26 instead,
+   * unless it is poison immune too [W Poison 15421204 note 5]; absent = venomable.
+   */
   readonly immuneVenom?: boolean;
+  /** Infobox flat armour [W Flat_armour 15428520]: data for the encounter's NpcCombat.flatArmour (not filled in). */
+  readonly flatArmour?: number;
   /**
    * Infobox elemental weakness: standard elemental spells of this element get +percent% accuracy and
    * floor(base max x percent / 100) damage [W Elemental_weakness 15424726]; absent = none.
@@ -39,7 +44,7 @@ const NO_DEF = { stab: 0, slash: 0, crush: 0, magic: 0, ranged: 0 } as const;
 const TZTOK_JAD: NpcStatRow = {
   name: 'TzTok-Jad', hitpoints: 250, attack: 640, strength: 960, defence: 480, ranged: 960, magic: 480,
   attackBonuses: { melee: 0, ranged: 0, magic: 60 }, defenceBonus: NO_DEF,
-  maxHit: { melee: 97, ranged: 97, magic: 95 }, attackSpeed: 8,
+  maxHit: { melee: 97, ranged: 97, magic: 95 }, attackSpeed: 8, immuneVenom: true,
 };
 /** [W JalTok-Jad 15316953]: magic +100, ranged +80 (magic strength +75 does not change the listed max). */
 const JALTOK_JAD: NpcStatRow = {
@@ -141,7 +146,7 @@ export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
   /** [W Sarachnis 15398565]. */
   8713: { ...IMMUNE('Sarachnis', 400, 200, 240, 150, 300, 150, { melee: 31, ranged: 31 }, 4), ...WEAK('fire', 40, true) },
   /** [W Amoxliatl 15401516] (the unstable ice 13688 has no immunity listed). */
-  13685: { ...IMMUNE('Amoxliatl', 520, 0, 0, 80, 0, 170, { magic: 22, typeless: 34 }, 8), ...WEAK('fire', 30, true) },
+  13685: { ...IMMUNE('Amoxliatl', 520, 0, 0, 80, 0, 170, { magic: 22, typeless: 34 }, 8), ...WEAK('fire', 30, true), flatArmour: -2 },
   /** [W The_Hueycoatl 15383996]: head, shielded head, tail and body share levels; max hit 14 (infobox). */
   14009: { ...IMMUNE('The Hueycoatl', 2500, 150, 50, 125, 50, 50, { typeless: 14 }), ...WEAK('earth', 60, true) },
   14011: { ...IMMUNE('The Hueycoatl', 2500, 150, 50, 125, 50, 50, { typeless: 14 }), ...WEAK('earth', 60, true) },
@@ -164,7 +169,7 @@ export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
   7568: cacheRow('Glowing crystal', [1, 1, 1, 1, 1, 1], IMM),
   ...cacheRows([7525, 7526, 7527, 7528, 7529], 'Vanguard', [1, 1, 1, 1, 1, 1], IMM),
   ...cacheRows([7562, 7563], 'Muttadile', [1, 1, 1, 1, 1, 1], IMM),
-  ...cacheRows([7530, 7531, 7532], 'Vespula', [1, 1, 1, 1, 1, 1], IMM),
+  ...cacheRows([7530, 7531, 7532], 'Vespula', [1, 1, 1, 1, 1, 1], { ...IMM, ...WEAK('fire', 50, true) }),
   7533: cacheRow('Abyssal portal', [1, 1, 1, 1, 1, 1], IMM),
   ...cacheRows([7538, 7539], 'Vespine soldier', [1, 1, 1, 1, 1, 1], IMM),
   ...cacheRows([7573, 7574], 'Lizardman shaman', [1, 1, 1, 1, 1, 1], IMM),
@@ -195,16 +200,18 @@ export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
   3164: cacheRow('Flockleader Geerin', [80, 175, 80, 132, 150, 50], WEAK('air', 30, false)),
   3165: cacheRow('Flight Kilisa', [124, 175, 118, 133, 169, 50], WEAK('air', 30, false)),
   // Other bosses.
-  2265: cacheRow('Dagannoth Supreme', [255, 128, 255, 255, 254, 255], WEAK('earth', 35, false)),
-  2266: cacheRow('Dagannoth Prime', [255, 255, 255, 255, 0, 254], WEAK('earth', 35, false)),
-  2267: cacheRow('Dagannoth Rex', [255, 255, 255, 255, 255, 0], WEAK('earth', 35, false)),
-  5779: cacheRow('Giant Mole', [200, 200, 200, 200, 1, 200], WEAK('earth', 50, false)),
+  // Venom "Converts to poison" (immuneVenom) for the DKs, the Mole, the gorillas, the Kalphite Queen, the Chaos
+  // Elemental, Jad, Kraken and Moia: [W Venom 15403615 "non-raid bosses immune to venom but susceptible to poison"].
+  2265: cacheRow('Dagannoth Supreme', [255, 128, 255, 255, 254, 255], WEAK('earth', 35, true)),
+  2266: cacheRow('Dagannoth Prime', [255, 255, 255, 255, 0, 254], WEAK('earth', 35, true)),
+  2267: cacheRow('Dagannoth Rex', [255, 255, 255, 255, 255, 0], WEAK('earth', 35, true)),
+  5779: cacheRow('Giant Mole', [200, 200, 200, 200, 1, 200], WEAK('earth', 50, true)),
   7286: cacheRow('Skotizo', [240, 200, 250, 450, 1, 280], { ...IMM, ...WEAK('water', 40, true) }),
   7287: cacheRow('Reanimated demon spawn', [80, 71, 70, 85, 1, 1], IMM),
   7296: cacheRow('Dark Ankou', [100, 100, 70, 60, 1, 1], IMM),
   ...cacheRows([7288, 7290, 7292, 7294], 'Awakened Altar', [1, 1, 1, 100, 1, 1], IMM),
   ...cacheRows([7289, 7291, 7293, 7295], 'Altar', [1, 1, 1, 1, 1, 1], IMM),
-  ...cacheRows([7144, 7145, 7146], 'Demonic gorilla', [205, 200, 195, 380, 195, 195], WEAK('water', 35, false)),
+  ...cacheRows([7144, 7145, 7146], 'Demonic gorilla', [205, 200, 195, 380, 195, 195], WEAK('water', 35, true)),
   1672: cacheRow('Ahrim the Blighted', [1, 100, 1, 100, 1, 100], WEAK('air', 50, false)),
   1673: cacheRow('Dharok the Wretched', [100, 100, 100, 100, 1, 1], WEAK('air', 50, false)),
   1674: cacheRow('Guthan the Infested', [100, 100, 100, 100, 1, 1], WEAK('air', 50, false)),
@@ -218,10 +225,10 @@ export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
   14860: cacheRow('Shellbane gryphon', [160, 120, 210, 400, 150, 100], { ...IMM, ...WEAK('air', 50, true) }),
   15626: cacheRow('Brutus', [12, 10, 25, 58, 1, 8], WEAK('earth', 25, false)),
   15627: cacheRow('Brutus', [15, 10, 30, 60, 1, 1], WEAK('earth', 25, false)),
-  ...cacheRows([963, 965], 'Kalphite Queen', [300, 300, 300, 255, 1, 150], WEAK('fire', 40, false)),
+  ...cacheRows([963, 965], 'Kalphite Queen', [300, 300, 300, 255, 1, 150], WEAK('fire', 40, true)),
   // Rows each boss doc asks for: Immunities from its own wiki read, weaknesses from Elemental_weakness 15424726
   // (fetched 2026-12-11; percent and element per npc there).
-  2054: cacheRow('Chaos Elemental', [270, 270, 270, 250, 270, 270], WEAK('air', 50, false)),
+  2054: cacheRow('Chaos Elemental', [270, 270, 270, 250, 270, 270], WEAK('air', 50, true)),
   499: cacheRow('Thermonuclear smoke devil', [230, 360, 220, 240, 310, 1], { ...IMM, ...WEAK('air', 20, true) }),
   ...cacheRows([13599, 13600], 'Tormented Demon', [255, 150, 255, 600, 255, 255], WEAK('water', 30, false)),
   319: cacheRow('Corporeal Beast', [320, 310, 320, 2000, 150, 350], { ...IMM, ...WEAK('earth', 10, true) }),
@@ -236,7 +243,7 @@ export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
   7858: cacheRow('Justiciar Zachariah', [500, 100, 250, 320, 1, 180], IMM),
   7859: cacheRow('Derwen', [250, 100, 150, 320, 1, 180], IMM),
   7860: cacheRow('Porazdir', [250, 100, 150, 320, 1, 180], IMM),
-  16667: cacheRow('Moia', [1, 195, 1, 1900, 200, 350], WEAK('air', 80, false)),
+  16667: cacheRow('Moia', [1, 195, 1, 1900, 200, 350], WEAK('air', 80, true)), // [W Moia 15419410] venom converts
   16670: cacheRow('Undead binder', [1, 225, 170, 95, 1, 50], WEAK('fire', 80, false)),
   ...cacheRows([16643, 16645, 16647], "Dagon'hai", [1, 100, 1, 640, 260, 290], IMM),
   ...cacheRows([16644, 16646, 16648], "Dagon'hai (weakened)", [1, 100, 1, 7, 260, 290], IMM),
@@ -245,6 +252,13 @@ export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
   8633: cacheRow('The Mimic', [185, 120, 120, 230, 1, 60], IMM),
   14779: cacheRow('Gemstone Crab', [1, 1, 1, 300, 1, 1], IMM),
   16212: cacheRow('Wyrd', [250, 180, 250, 1100, 250, 250], IMM),
+  // Wiki levels (the infobox, not the cache): [W Archive_Guardian 15429633] flying / grounded, [W Inert_Guardian
+  // 15429564] the batteries (flat armour -4), [W Kraken 15429704] (venom converts); weaknesses per Elemental_weakness
+  // 15424726 (fire 80%, earth 100%, earth 50%).
+  16659: cacheRow('Archive Guardian', [250, 260, 240, 550, 280, 250], { ...IMM, ...WEAK('fire', 80, true) }),
+  16660: cacheRow('Archive Guardian', [250, 260, 240, 1100, 280, 250], { ...IMM, ...WEAK('fire', 80, true) }),
+  16662: cacheRow('Inert Guardian', [1, 50, 1, 150, 1, 50], { ...IMM, ...WEAK('earth', 100, true), flatArmour: -4 }),
+  494: cacheRow('Kraken', [1, 1, 1, 255, 1, 1], WEAK('earth', 50, true)),
 };
 
 /** A row of cache levels, in the cache's order (attack, defence, strength, hitpoints, ranged, magic). */
@@ -257,7 +271,7 @@ function cacheRows(ids: readonly number[], name: string, s: readonly [number, nu
   return Object.fromEntries(ids.map((id) => [id, cacheRow(name, s, flags)]));
 }
 
-/** An elemental weakness, and venom immunity when the infobox says 100% resistance. */
+/** An elemental weakness, and venom immunity when the infobox says 100% resistance or "Converts to poison". */
 function WEAK(element: NonNullable<NpcStatRow['weakness']>['element'], percent: number, immuneVenom: boolean): Pick<NpcStatRow, 'weakness' | 'immuneVenom'> {
   return { weakness: { element, percent }, ...(immuneVenom ? { immuneVenom } : {}) };
 }

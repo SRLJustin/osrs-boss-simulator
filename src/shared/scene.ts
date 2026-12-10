@@ -36,6 +36,8 @@ export interface ActorSpotAnim {
   /** Height above the actor's ground, local units. */
   readonly height: number;
   readonly startCycle: Cycle;
+  /** Loops its seq until this cycle (a channel, a burning ground); absent = plays once. */
+  readonly endCycle?: Cycle;
 }
 
 /**
@@ -170,6 +172,8 @@ export interface MapAnimView {
   readonly tile: Tile;
   readonly height: number;
   readonly startCycle: Cycle;
+  /** Loops its seq until this cycle; absent = plays once. */
+  readonly endCycle?: Cycle;
 }
 
 /** A synth sound to play. */
@@ -295,6 +299,16 @@ export interface WorldSnapshot {
   readonly locs?: readonly LocView[];
   /** Static map locs removed at runtime, as locKey(tile, shape); absent = none. */
   readonly removedLocs?: readonly string[];
+  /** Locs the encounter made clickable (EncounterContext.setLocClickable): their def ops go in the world menu. */
+  readonly opLocs?: readonly OpLocView[];
+}
+
+/** A clickable loc: its footprint from its SW tile (sizes after rotation). */
+export interface OpLocView {
+  readonly id: number;
+  readonly tile: Tile;
+  readonly sizeX: number;
+  readonly sizeY: number;
 }
 
 /** Key of a map loc slot: one loc per (tile, shape). */

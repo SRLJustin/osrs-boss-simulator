@@ -554,6 +554,55 @@ same; with none of these hooks set no extra rng is drawn.
   shield slot empty) or else puts it in a free inventory slot ('worn' / 'inventory' / null). With no weapon the
   player fights unarmed.
 
+## 19. Npcs, locs and items from an encounter
+
+Encounter API (`src/shared/encounter.ts`, types in `src/shared/engine.ts` / `scene.ts` / `input.ts`; tests
+`src/engine/npcworld.test.ts`, menus in `src/ui/menu/entries.test.ts`). New state is optional and unset until used
+(`NpcInternal.venomDamage`, the player's `approach`, `ActorSpotAnim.endCycle`), so old replays hash the same and
+no extra rng is drawn.
+
+- Npc poison and venom: `ctx.poisonNpc(npc, damage)` (severity 5 x damage, a proc 30 ticks on, one severity less
+  each [W Poison 15421204]) and `ctx.venomNpc(npc)` (6, +2 a proc every 30 ticks, at most 20, venom splat
+  [W Venom 15403615]); one timer for both, a poison never downgrades venom (24 April 2024 update). A venom-immune npc
+  (`NPC_STATS` `immuneVenom`: infobox "100% resistance" or "Converts to poison") is poisoned at severity 26 instead
+  unless it is poison immune [W Poison, note "venom converts to poison"]. Encounters read `NpcState.poisonSeverity`
+  / `venomDamage` (a core slowed while poisoned). No weapon envenoms yet (the blowpipe / serpentine helm rolls are
+  not modelled).
+- `NpcCombat.flatArmour`: taken off every successful player melee / ranged splat at landing, negative adds, never
+  below 0; magic, poison and fixed damage ignore it [W Flat_armour 15428520]. The encounter sets it (the
+  `NPC_STATS` row holds the wiki value; `withNpcStats` does not fill it in). Secondary effects still read the
+  rolled damage.
+- `ctx.setNpcDefence(npc, level)` (a form change's reset: `spawn.combat.defence`; drain floors apply to drains
+  only), `ctx.setNpcMaxHp(npc, maxHp)` (a form with its own pool; hp kept up to it), `ctx.damageNpc(..., { splat:
+  false })` (hp, onHit and death with no hitsplat). A per-npc damage immunity is `modifyIncoming` returning 0
+  (poison procs go through it; `damageNpc` does not).
+- `HitSpec.defenceStyle` (magical ranged: the attack roll on `style`, the player's defence roll on this style),
+  `prayedAccuracy` (the attack roll times this under the matching prayer, with `prayed`), `wrongPrayer` (damage
+  times this, floored, while another protection prayer is on; the Nightmare's 1.2 [W The_Nightmare 15429050]),
+  `hideMiss` (a missed roll draws no splat; the hit event and `onPlayerHit` still come), `splatDelay` (the splat
+  starts that many cycles into the landing tick; hp drops at applyTick).
+- Looping spotanims: `ctx.spotAnim(actor, id, height, delay, loopCycles)` / `ctx.mapAnim(tile, ..., loopCycles)`
+  loop the spotanim's seq until start + loopCycles (`endCycle`, drawn by the renderer's loop path);
+  `ctx.stopSpotAnim(actorOrTile, id)` ends them now.
+- Clickable locs: `ctx.setLocClickable({ id, tile, rotation? }, true)` lists the loc in `WorldSnapshot.opLocs`
+  (footprint from the loc def, sizes swapped on an odd rotation; no def = 1x1). The world menu shows its def ops
+  (loc colour cyan) when the tile under the cursor is in the footprint - the client picks locs by model, the sim
+  by tile. A choice sends `oploc`; the player paths to a tile sharing a side with the footprint (no wall between;
+  wall-shape reach is not modelled) and on arrival `EncounterInstance.onLocOp(loc, op, ctx)` runs once.
+- Npc ops: with `NpcController.onOp` set, an op other than the def's Attack op (else op 2) walks into melee reach
+  and calls it once on arrival (also on an npc with no Attack op); without it every op attacks as before.
+  `NpcController.onItemUse(npc, { slot, id }, ctx)`: inventory Use, then the npc ("Use X -> Y", the item outlined in
+  white) sends `useonnpc`; on arrival the hook runs, else "Nothing interesting happens.". Items on locs, players
+  or other items are not modelled; a click on the inventory drops the selection.
+- `ctx.giveItem(objId, qty)` (stacks when the obj def is stackable; false and nothing given without room) and
+  `ctx.takeItem(objId, qty)` (returns how many). An item with no item row is fine in the inventory: the encounter
+  handles its ops (`onPacket` on `inv`) and lists it in `assets().objs` for its name and icon.
+- Not added: ground items (the fight renderer draws no objs), camera shake and screen darkening (no hook in the
+  fight renderer), custom hitsplat kinds (the hitsplat sprites cover damage, block, heal, poison, venom, burn,
+  bleed only), demonbane weapon bonuses (no demonbane weapon is modelled), attacking a loc (stand an attackable
+  npc on it, as the Great Olm does), per-npc special attack drain rules (`modifyPlayerAttack` sees the spec and
+  `setNpcDefence` sets the result).
+
 RuneLite files read for this spec (credit in THIRD-PARTY-NOTICES.md when the maths is used):
 `runelite-api/src/main/java/net/runelite/api/coords/WorldArea.java` (canTravelInDirection,
 hasLineOfSightTo, isInMeleeDistance, distanceTo2D), `runelite-api/src/main/java/net/runelite/api/CollisionDataFlag.java`.

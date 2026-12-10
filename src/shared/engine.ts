@@ -69,6 +69,11 @@ export interface NpcCombat {
   readonly attackSpeed: number;
   /** Lowest Defence level drains reach (Ocellus: 60% of base); absent = 0. Filled from NPC_STATS. */
   readonly defenceFloor?: number;
+  /**
+   * Flat armour: taken off every successful player melee or ranged hitsplat (negative adds), never magic, poison or
+   * fixed damage [W Flat_armour 15428520]. Set by the encounter (NPC_STATS rows carry the wiki value); absent = 0.
+   */
+  readonly flatArmour?: number;
 }
 
 /** Ammo class a ranged attack rolls against (wiki Ranged): light darts/knives/thrown, standard arrows, heavy bolts. */
@@ -196,8 +201,12 @@ export interface NpcState {
   readonly prevTile: Tile;
   readonly hp: number;
   readonly maxHp: number;
-  /** Current Defence level (lowered by specs, never below combat.defenceFloor). */
+  /** Current Defence level (lowered by specs, never below combat.defenceFloor; setNpcDefence sets it). */
   readonly defence: number;
+  /** Poison severity (a proc hits floor((s + 4) / 5)); 0 = not poisoned. */
+  readonly poisonSeverity: number;
+  /** Envenomed: the next venom proc's damage (6, +2 a proc, at most 20); absent = not envenomed. */
+  readonly venomDamage?: number;
   readonly dead: boolean;
   readonly target: ActorRef | null;
   readonly spawnTick: TickNo;
@@ -309,6 +318,22 @@ export interface HitSpec {
   readonly splat?: PlayerSplat;
   /** Called at prayerTick right after the prayer read and the roll (an impact or splash gfx sent at the cast). */
   readonly onRoll?: (roll: HitRoll) => void;
+  /**
+   * The player's defence roll is this style's, the attack roll stays `style`'s (magical ranged: style 'ranged',
+   * defenceStyle 'magic', the Thermonuclear smoke devil's infobox style). Replaces accuracyStyles on the defence side.
+   */
+  readonly defenceStyle?: CombatStyle;
+  /** Multiplier on the npc's attack roll while the matching protection prayer is on (with `prayed`); absent = 1. */
+  readonly prayedAccuracy?: number;
+  /**
+   * Damage multiplier (floored) while a protection prayer other than the matching one is on (the Nightmare's melee:
+   * 1.2, "120% of her base damage if using the incorrect protection prayer" [W The_Nightmare 15429050]).
+   */
+  readonly wrongPrayer?: number;
+  /** A missed roll shows no hitsplat (an npc spell's splash); the hit event and onPlayerHit still come. */
+  readonly hideMiss?: boolean;
+  /** The hitsplat shows this many client cycles after applyTick starts (a splat at the projectile's end); damage lands at applyTick. */
+  readonly splatDelay?: number;
 }
 
 /** Something that happened this tick (death screen table, stats, practice panel). */

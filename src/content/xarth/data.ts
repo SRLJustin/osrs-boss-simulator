@@ -1,0 +1,222 @@
+// Xarth, the Fractured Archive's tormented demon (docs/bosses/xarth.md). Every id, tile, stat and timing with its source:
+// C = the cache (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim / loc defs, map square 65,86 = region 16726), W = the OSRS
+// wiki ("Xarth" oldid 15424371, "Corpse (Xarth)" oldid 15429575, "The Fractured Archive/Strategies" oldid 15430133),
+// S = the solo recording replays/bosses/tfa/OSRS-TFA-Played-Xarth-Practice.bin (one practice run, P1 and 9 phase 2
+// cycles, transcript ticks), R = the team raids replays/bosses/tfa/OSRS-TFA-Played-Guardian-Bork-Dreadnoth-Xarth-01..03
+// and -Xarth-Ocellus-01..06 (same raid seen from several clients counted once; ticks of the -03 / -Ocellus-01 / -05
+// transcripts). Numbers none of them give are marked UNVERIFIED.
+
+import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
+
+export const PLANE = 0;
+/** Map square 65,86 (C); the raid room is an instance of it copied unrotated, so the transcripts' tiles are its own (R build_area). */
+export const REGION = (65 << 8) | 86;
+export const tile = (x: number, y: number): Tile => ({ x, y, plane: PLANE });
+
+export const NPC = { boss: 16684, rubbleFalling: 16686, corpse: 16687 } as const;
+/** C: Xarth 3x3 (scale 165), the falling rubble 2x2, the corpse 1x1. */
+export const SIZE = { boss: 3, rubble: 2, corpse: 1 } as const;
+
+/** Seqs: stand / walk from the npc defs (C), the rest as R and S show them. */
+export const SEQ = {
+  stand: 14979, walk: 14980, melee: 14983, magic: 14984, ranged: 14985, blast: 14989, bind: 14992, death: 14995,
+  rubbleCollapse: 14997, corpseStand: 14999, corpseWalk: 15000, corpseDeath: 15003, corpseAbsorbed: 15005,
+} as const;
+
+/** Spotanims and map anims (R): fireball 4034 + impact 2854, melee 2851, ranged spot / projectile / hit 4373-4375. */
+export const SPOT = {
+  fireball: 4034, fireballHit: 2854, melee: 2851, rangedCast: 4373, ranged: 4374, rangedHit: 4375,
+  /** The bind: 4377 on every player, 4378 flies to each target tile, 1446 shadow (30 cycles) and 4379 impact (120 cycles) on it. */
+  bindStun: 4377, bindProjectile: 4378, bindShadow: 1446, bindImpact: 4379,
+  /** The blast's charge on him (slot 5, 30 cycles), the explosion over each tile it reaches (R: delay = ring - 1 cycles). */
+  blastCharge: 4380, explosion: 3310,
+  rubbleCollapse: 4382, corpseFire: 4383, corpseDeath: 4385, corpseAbsorbed: 4386, absorb: 4387,
+} as const;
+
+/** R: synth 9229 90 cycles after a fireball at the player, 12687 120 cycles after a ranged shot; area sounds [id, range, delay]. */
+export const SOUND = {
+  fireball: 9229, ranged: 12687,
+  bind: [[9221, 15, 33], [9335, 15, 3], [9215, 15, 36]],
+  blast: [[9224, 15, 30], [9210, 15, 3], [9215, 15, 36], [9259, 15, 39]],
+  bindImpact: 9240,
+  /** R: at the pillar's collapse and at each phase 2 blast, range 15 from his middle. */
+  explode: 10579,
+} as const;
+
+// ---- the room (C collision and map locs) ----
+
+/** C: open floor x 4183..4199, y 5527..5543 (walls loc 85 on its outer edge). */
+export const ARENA = { minX: 4183, maxX: 4199, minY: 5527, maxY: 5543 } as const;
+/** R: Xarth stands on (4190,5534) and never moves; his middle (4191,5535). */
+export const BOSS_TILE = tile(4190, 5534);
+export const CENTRE = tile(4191, 5535);
+/** R 3 of 3 raids: the player walks in from the west and stops on (4184,5535) as the challenge starts. */
+export const PLAYER_START = tile(4184, 5535);
+/** R: he spawns facing west (spawnangle west), JAU11. */
+export const BOSS_FACING = 512;
+
+/** The three pillars of rubble (C map locs, shape 10; R pillar npc 16685 on the same south-west tiles), 2x2 each. */
+export const PILLARS: readonly { readonly name: string; readonly tile: Tile; readonly loc: number }[] = [
+  { name: 'east', tile: tile(4196, 5536), loc: 62711 },
+  { name: 'north', tile: tile(4193, 5540), loc: 62712 },
+  { name: 'south', tile: tile(4193, 5530), loc: 62712 },
+];
+export const LOC_SHAPE = 10;
+
+/** Fire on the floor (C loc 62713 "Fire", walkable) and the burning corpse piles round the room (R: the same 8 tiles in -03 and -Ocellus-01). */
+export const FIRE_LOC = 62713;
+export const CORPSE_PILES: readonly { readonly loc: number; readonly tile: Tile }[] = [
+  { loc: 62748, tile: tile(4191, 5546) }, { loc: 62750, tile: tile(4200, 5536) }, { loc: 62752, tile: tile(4191, 5525) },
+  { loc: 62754, tile: tile(4180, 5536) }, { loc: 62756, tile: tile(4180, 5543) }, { loc: 62758, tile: tile(4200, 5543) },
+  { loc: 62760, tile: tile(4200, 5523) }, { loc: 62762, tile: tile(4179, 5524) },
+];
+
+/** R + S: every corpse throw lands on the arena's edge ring, Chebyshev 8 from his middle, never a corner (185 throws). */
+export const THROW_RING = 8;
+
+// ---- stats ----
+
+/**
+ * W infobox: 2,450 hitpoints (team of 1 or 2; 2,600 before 11 Nov 2026, the cache still has 2,600), levels 250 attack /
+ * 225 strength / 170 defence / 350 magic / 220 ranged, attack +150 melee / +250 magic / +250 ranged, defence +60 stab /
+ * +105 slash / +20 crush / +205 magic, ranged +125 light / +230 standard / +155 heavy, speed 4, combat 912.
+ * S: an absorbed corpse healed 124 (5% of 2,450 on his health bar).
+ */
+export const BOSS_COMBAT: NpcCombat = {
+  hitpoints: 2450,
+  attack: 250,
+  strength: 225,
+  defence: 170,
+  ranged: 220,
+  magic: 350,
+  defenceBonus: { stab: 60, slash: 105, crush: 20, magic: 205, ranged: 230 },
+  rangedDefence: { light: 125, standard: 230, heavy: 155 },
+  attackBonus: 150,
+  attackBonuses: { melee: 150, ranged: 250, magic: 250 },
+  attackSpeed: 4,
+  /** W: a 60% cap on Defence reduction (hotfix 21 Oct 2026): 170 x 0.6. */
+  defenceFloor: 102,
+};
+/** W Xarth "Hitpoints": by team size 1..8 (the sim fights solo). */
+export const HP_BY_TEAM = [2450, 2450, 3550, 4580, 5610, 6640, 7670, 8700] as const;
+
+/** W Corpse: 62 hitpoints, levels 50 / 40 / 100 / 100 magic / 1 ranged, +100 melee defence, ranged -20 light / +80 / +80, combat 89. */
+export const CORPSE_COMBAT: NpcCombat = {
+  hitpoints: 62, attack: 50, strength: 40, defence: 100, ranged: 1, magic: 100,
+  defenceBonus: { stab: 100, slash: 100, crush: 100, magic: 0, ranged: 80 },
+  rangedDefence: { light: -20, standard: 80, heavy: 80 },
+  attackBonus: 0, attackSpeed: 4,
+};
+
+// ---- timings (ticks) ----
+
+/** R 6 transcripts of 3 raids, S: his first magic 6 ticks after the challenge starts. */
+export const FIRST_ATTACK = 6;
+/** W, R, S: 4 ticks between attacks. */
+export const ATTACK_SPEED = 4;
+/** R (18 cycles), S (3): five magic attacks, the bind 4 after the fifth, the blast 3 after the bind. */
+export const MAGIC_PER_BIND = 5;
+export const BIND_TO_BLAST = 3;
+/** R, S: the next magic 8 ticks after a blast while a pillar stands; 10 after the third, then ranged (2379 -> 2387, 2441 -> 2451). */
+export const AFTER_BLAST = 8;
+export const AFTER_LAST_PILLAR = 10;
+/** R, S: the blast hits 3 ticks after its animation, by the tile the player stood on the tick before (every exposed recorder hit, 113 of 113 sheltered missed, 31 recordings). */
+export const BLAST_HIT = 3;
+/** R, S: the sheltering pillar collapses as the blast hits; the falling rubble is gone 3 ticks later. */
+export const RUBBLE_GONE = 3;
+/** R 3 of 3: rooted from the bind's tick, the first step on bind + 3; its projectiles land on bind + 4 on the tile stood on at bind + 3. */
+export const BIND_ROOT = 2;
+export const BIND_LAND = 4;
+/** W: two projectiles a player, one on his tile, one on a random tile of the 3x3 round him. */
+export const BIND_TILES = 2;
+
+/** S (solo): one throw a cycle; R: 2 in the -03 raid, 3 in -Ocellus-05 (5 players) (W Corpse binding: 1 / 2 / 3 / 4 by team size). */
+export const THROWS_SOLO = 1;
+/** R: throws 2 apart, ranged 3 after the last throw, then every 4; four ranged a cycle (S 9 cycles, R 23 cycles in 3 raids). */
+export const THROW_GAP = 2;
+export const THROW_TO_RANGED = 3;
+export const RANGED_PER_CYCLE = 4;
+/** R, S: phase 2 opens with two ranged before the first throw. */
+export const OPENING_RANGED = 2;
+/** S 6 of 6, R 6 of 6: the blast replaces his next attack after a second corpse was absorbed since the last blast; his next attack 10 after it. */
+export const ABSORBS_FOR_BLAST = 2;
+export const AFTER_P2_BLAST = 10;
+
+/** S (17 corpses, 12 absorbed), R (12 absorbed in -03): a corpse rises 3 ticks after its throw, walks a tile a tick from the next, is absorbed 2 ticks after it first stands beside him and is gone 2 later. */
+export const CORPSE_RISE = 3;
+export const ABSORB_AFTER = 2;
+export const CORPSE_GONE = 2;
+/**
+ * Freezes the fight tracks on a corpse (spell obj id -> ticks): W Ice Rush 8 / Burst 16 / Blitz 24 / Barrage 32; W Corpse:
+ * the Ice ancient sceptre 28262 makes the barrage 35 (+10%, floored). Undead Grasp and water binds are not modelled.
+ */
+export const FREEZE_TICKS: ReadonlyMap<number, number> = new Map([[4633, 8], [4639, 16], [4645, 24], [4651, 32]]);
+export const ICE_SCEPTRE = 28262;
+/** R: a killed corpse's death seq, gone 4 ticks later (3060 -> 3064). */
+export const CORPSE_DEATH_TICKS = 4;
+/** W Corpse, S (124 from a full 62): an absorbed corpse heals him twice its hitpoints. */
+export const HEAL_PER_HP = 2;
+/** R: "Challenge complete" 6 ticks after his death seq. */
+export const DEATH_TICKS = 6;
+
+// ---- damage ----
+
+/** W max hits: magic 36, ranged 34, melee 34. */
+export const MAGIC_MAX = 36;
+export const RANGED_MAX = 34;
+export const MELEE_MAX = 34;
+/** S (15 fireballs at a player praying Protect from Magic): 0 to 8. W: "pierce prayers, though the damage is moderately reduced". */
+export const MAGIC_PRAYED_MAX = 8;
+/** UNVERIFIED: melee through Protect from Melee, taken as the magic's (W: both pierce prayer); never recorded on a recorder. */
+export const MELEE_PRAYED_MAX = 8;
+/** R, S: a fireball lands 3 ticks on (projectile 30-90 cycles), a ranged shot 4 (60-120); melee on its own tick (UNVERIFIED). */
+export const MAGIC_DELAY = 3;
+export const RANGED_DELAY = 4;
+/** R, S (17 hits on recorders, mostly praying Protect from Magic): 14 to 19; W: "up to 20 damage each". Unprayed UNVERIFIED (taken as the same). */
+export const BIND_DAMAGE = { min: 14, max: 20 } as const;
+/** S (4 blasts at 0-1 stacks): 42 to 48, R: 42 to 50; W: 45. The phase 1 blast on an exposed player is the same blast (W). */
+export const BLAST_DAMAGE = { min: 42, max: 50 } as const;
+
+// ---- burn (W: 8% more damage taken a stack, at most 8; S for the rest) ----
+
+export const BURN_AMP = 0.08;
+export const BURN_CAP = 8;
+/** S: a fireball that deals damage adds a stack (154 -> burn 1, 162 -> 2, 166 -> 3), never past 5 (189 -> 5 and stays). */
+export const ATTACK_BURN_CAP = 5;
+/** W: an exposed phase 1 blast adds 3; S: the phase 2 blast leaves 3 (burn 3 x5 after 291, 339, 387, 473). */
+export const BLAST_BURN = 3;
+/** S: a burn hit every 4 ticks, its damage the stacks held; the first 1 tick after a fireball, 4 after a blast (R 2479 -> 2483). */
+export const BURN_EVERY = 4;
+export const BURN_FIRST = { fireball: 1, blast: 4 } as const;
+/** S: stacks from attacks last 20 ticks from the last one added (232 -> gone by 255); each fire stack 20 ticks of its own (241-243 -> 1 left at 263). */
+export const BURN_TICKS = 20;
+
+// ---- fire (phase 2) ----
+
+/** S 7, R 7 and 7: fires light on the tick the last pillar collapses, 3 to 6 tiles from his middle. */
+export const START_FIRES = 7;
+export const START_FIRE_RANGE = { min: 3, max: 6 } as const;
+/** S 13 of 13 cycles: 3 fires spread beside burning ones 6 to 8 ticks after the cycle's corpse rose; one more as a phase 2 blast hits. */
+export const SPREAD_FIRES = 3;
+export const SPREAD_AFTER = { min: 6, max: 8 } as const;
+
+export function bossSpawn(): NpcSpawn {
+  return {
+    npcId: NPC.boss, name: 'Xarth', combatLevel: 912, tile: BOSS_TILE, size: SIZE.boss, standSeq: SEQ.stand, walkSeq: SEQ.walk,
+    orientation: BOSS_FACING, combat: BOSS_COMBAT, boss: true, freezable: false,
+  };
+}
+
+export function corpseSpawn(at: Tile): NpcSpawn {
+  return {
+    npcId: NPC.corpse, name: 'Corpse', combatLevel: 89, tile: at, size: SIZE.corpse, standSeq: SEQ.corpseStand, walkSeq: SEQ.corpseWalk,
+    orientation: 0, combat: CORPSE_COMBAT,
+  };
+}
+
+export function rubbleSpawn(at: Tile): NpcSpawn {
+  return {
+    npcId: NPC.rubbleFalling, name: '', combatLevel: 0, tile: at, size: SIZE.rubble, standSeq: SEQ.rubbleCollapse, walkSeq: SEQ.rubbleCollapse,
+    orientation: 0, combat: { ...CORPSE_COMBAT, hitpoints: 1 }, attackable: false, blocksNpcs: false, freezable: false,
+  };
+}

@@ -3,7 +3,7 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, IncomingHit, NpcController, NpcState, Tile, World } from '../../shared';
 import {
-  CENTRE, DEMONBANE_WEAPONS, EXPLODE_HP, EXPLOSION_MINIONS, EXPLOSION_RADIUS, LUNG_CAP, LUNGS, MAX_HIT, MAX_SPAWNS, MINION_RANGE,
+  CENTRE, DEMONBANE_SPELLS, DEMONBANE_WEAPONS, EXPLODE_HP, MSG_DISORIENTED, P2_POOL_SHARE, POOL_POISON, lungFloor, EXPLOSION_MINIONS, EXPLOSION_RADIUS, LUNG_CAP, LUNGS, MAX_HIT, MAX_SPAWNS, MINION_RANGE,
   MINION_SEQ, NPC, P2_FLOOR, P2_MELEE_RANGE, P2_ROLL, P2_SPOT, P3_FLOOR, P3_HP, P4_MINION_CAP, POOL_CENTRE, POOL_RING, ROCK_FLIGHT,
   ROCK_PROGRESS, SCION_COMBAT, SHADOW_STUN, SIRE_APOCALYPSE_COMBAT, SIRE_SEQ, SIRE_STAND, SIZE, SOUND, SOUND_DELAY, SOUND_RANGE,
   SPAWN_LAND_RADIUS, SPOT, START, STUN_DAMAGE, TENTACLES, TENTACLE_PRAYED_MAX, TENTACLE_SEQ, TENTACLE_STAND, THROW_FLIGHT,
@@ -212,17 +212,13 @@ export function createFight(ctx: EncounterContext): SireInstance {
   function p2Attack(c: EncounterContext) {
     const w = c.world;
     const d = w.distance(area(boss), playerArea(w));
-    let roll = w.rng.int(99);
-    if (d <= P2_MELEE_RANGE) {
-      if (roll >= P2_ROLL.doubleFlick && roll < P2_ROLL.grab) roll = P2_ROLL.flick;
-    } else if (roll < P2_ROLL.doubleFlick || roll >= P2_ROLL.summon) {
-      // Out of reach it summons, or grabs a player attacking it from there [W].
-      roll = w.player.interaction?.npcIndex === boss.index ? P2_ROLL.doubleFlick : P2_ROLL.grab;
-    }
+    if (d > P2_MELEE_RANGE && w.player.interaction?.npcIndex === boss.index) { grab(c); return; }
+    // Out of reach and not attacking it: spawn or pool [W].
+    const roll = d > P2_MELEE_RANGE ? P2_ROLL.flick : w.rng.int(99);
     if (roll < P2_ROLL.doubleFlick) melee(c, SIRE_SEQ.doubleFlick, MAX_HIT.doubleFlick, 'slash', 'doubleFlick', 'Abyssal Sire double flick');
-    else if (roll < P2_ROLL.grab) grab(c);
+    else if (roll < P2_ROLL.flick) melee(c, SIRE_SEQ.flick, MAX_HIT.flick, 'slash', 'flick', 'Abyssal Sire flick');
     else if (roll < P2_ROLL.summon) {
-      if (alive().length < MAX_SPAWNS && w.rng.next() < 0.5) {
+      if (alive().length < MAX_SPAWNS && w.rng.next() >= P2_POOL_SHARE) {
         c.playSeq(refOf(boss), SIRE_SEQ.spawnThrow);
         throwSpawn(c);
         s.attacks.push({ tick: c.now, kind: 'spawn' });
@@ -230,8 +226,7 @@ export function createFight(ctx: EncounterContext): SireInstance {
         c.playSeq(refOf(boss), SIRE_SEQ.miasma);
         pool(c);
       }
-    } else if (roll < P2_ROLL.flick) melee(c, SIRE_SEQ.flick, MAX_HIT.flick, 'slash', 'flick', 'Abyssal Sire flick');
-    else melee(c, SIRE_SEQ.jab, MAX_HIT.jab, 'crush', 'jab', 'Abyssal Sire jab');
+    } else melee(c, SIRE_SEQ.jab, MAX_HIT.jab, 'crush', 'jab', 'Abyssal Sire jab');
   }
   function toCentre(c: EncounterContext) {
     s.phase = 'toCentre';
@@ -304,6 +299,7 @@ export function createFight(ctx: EncounterContext): SireInstance {
           source: refOf(boss), target: PLAYER, style: 'typeless', minHit: lo, maxHit: hi, prayerTick: cc.now, applyTick: cc.now,
           accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Miasma pool', splat: 'poison',
         });
+        cc.poisonPlayer(POOL_POISON);
       });
     }
   }
@@ -453,12 +449,12 @@ export function createFight(ctx: EncounterContext): SireInstance {
         }
       }
     },
-    modifyIncoming(n, hit: IncomingHit, c) {
+    refuseAttack(_n, a) {
+      // A shadow spell still lands on the disoriented Sire and renews the stun [REC t60: a second stun line on 5888].
+      return s.phase === 'stunned' && (a.spell === undefined || SHADOW_STUN[a.spell] === undefined) ? MSG_DISORIENTED : null;
+    },
+    modifyIncoming(n, hit: IncomingHit) {
       let d = hit.damage;
-      if (s.phase === 'awake' && hit.style !== 'melee') {
-        s.disorient += d;
-        if (s.disorient >= STUN_DAMAGE) stun(c);
-      }
       if (s.phase === 'asleep' || s.phase === 'awake' || s.phase === 'stunned') return Math.min(d, n.hp - 1);
       if (s.halve) d = Math.floor(d / 2);
       if (s.floor > 0) d = Math.min(d, Math.max(0, n.hp - s.floor));
@@ -483,14 +479,21 @@ export function createFight(ctx: EncounterContext): SireInstance {
     s.tentacleForm.set(n.index, id);
     controllers.set(n.index, tentacleController);
   });
+  /** System npc index -> the landing tick of a demonbane spell cast on it. */
+  const lungBane = new Map<number, number>();
   const lungController: NpcController = {
     tick(n, c) {
       if (!n.dead && n.hp < n.maxHp && (c.now - n.spawnTick) % TIMING.lungRegen === 0) c.heal(n, 1, false);
     },
+    refuseAttack(n, a) {
+      return a.style === 'melee' && a.category === 'salamander' ? `The ${n.spawn.name} is flying too high for you to attack using melee.` : null;
+    },
     modifyIncoming(n, hit, c) {
       if (s.phase === 'awake') return Math.min(hit.damage, LUNG_CAP);
+      if (hit.accuracy !== 'hit') return hit.damage;
       const weapon = c.world.player.equipment.weapon?.id ?? -1;
-      return DEMONBANE_WEAPONS.includes(weapon) ? n.hp : hit.damage;
+      const bane = lungBane.get(n.index) === c.now || (hit.style !== 'magic' && DEMONBANE_WEAPONS.includes(weapon));
+      return bane ? n.hp : Math.max(hit.damage, lungFloor(hit.maxHit ?? 0));
     },
     onDeath(n, c) { lungDied(n, c); },
   };
@@ -520,7 +523,8 @@ export function createFight(ctx: EncounterContext): SireInstance {
       tasks = tasks.filter((x) => x.tick > c.now);
       for (const x of due) x.fn(c);
     },
-    onPlayerAttack(target, c, spell) {
+    onPlayerAttack(target, c, spell, launch) {
+      if (spell !== undefined && DEMONBANE_SPELLS.includes(spell) && launch && s.lungs.includes(target)) lungBane.set(target.index, launch.applyTick);
       if (target.index !== boss.index) return;
       const chance = spell === undefined ? undefined : SHADOW_STUN[spell];
       if (s.phase === 'asleep') {
@@ -528,7 +532,12 @@ export function createFight(ctx: EncounterContext): SireInstance {
         if (chance !== undefined) at(c.now + TIMING.stunAsleep, (cc) => { if (cc.world.rng.next() < chance) stun(cc); });
         return;
       }
-      // A shadow spell on the disoriented Sire renews the stun (recorded casts at stun +27..33, never an un-stun) [REC].
+      // Ranged and magic damage counts toward the stun when the attack is launched [W Strategies 75].
+      if (s.phase === 'awake' && launch && launch.style !== 'melee') {
+        s.disorient += launch.damage;
+        if (s.disorient >= STUN_DAMAGE) { stun(c); return; }
+      }
+      // A shadow spell on the disoriented Sire renews the stun [REC t60: a second stun line on 5888].
       if (chance !== undefined && (s.phase === 'awake' || s.phase === 'stunned') && c.world.rng.next() < chance) stun(c);
     },
     status(c) {

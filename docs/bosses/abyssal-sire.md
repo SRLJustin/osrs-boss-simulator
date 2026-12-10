@@ -1,11 +1,16 @@
 # Abyssal Sire
 
-Slayer boss in the Abyssal Nexus (`src/content/abyssal-sire/`, id `abyssal-sire`). Tagged Unfinished: the open
-items below change how phase 1 plays.
+Slayer boss in the Abyssal Nexus (`src/content/abyssal-sire/`, id `abyssal-sire`). Available: every mechanic a
+player meets is in, the open points in section 6 are small numbers.
 
 Sources: [REC] `replays/community/agility/Other/OSRS-Agility-Other-20260420T2024-rev237-Leagues` (4 kills, ticks
 12-600, a Leagues VI world: the player's damage and defences are boosted, so no max hit or accuracy comes from it),
-[REC2] `replays/community/_short/OSRS-Short-1153-rev237-LeaguesVI` (one wake and stun), [W] the wiki as fetched
+[REC2] `replays/community/_short/OSRS-Short-1153-rev237-LeaguesVI` (one wake and stun), [OLD] the rev 227 / 228
+Leagues V recordings `replays/community/bosses/OSRS-AbyssalSire-{2123,2124,2126}-rev227-LeaguesV`,
+`bosses/OSRS-AbyssalSire-2188-rev228-LeaguesV`, `bosses/OSRS-Muspah-1762-rev227-LeaguesV` (49 kills),
+`quests/OSRS-ShadowoftheStorm-572-rev227-LeaguesV` (100 kills), `misc/OSRS-Session-{240,2122,2125,2129}-rev227-LeaguesV`,
+`combat/OSRS-Spawn-241-rev227-LeaguesV`, `bosses/dt2/OSRS-Leviathan-100-rev227-LeaguesV`, `_short/OSRS-Short-{2121,2127,2131}-rev227-LeaguesV`
+(74 throne casts, 54 spawn throws, 11 grabs, over 150 phase 2 kills), [W] the wiki as fetched
 2026-12-11 (Abyssal_Sire oldid 15392068, Abyssal_Sire/Strategies, Abyssal_spawn 15353539, Scion 15199802,
 Respiratory_system 15360664, Tentacle_(Abyssal_Sire) 15200349), [CACHE] npc / seq / spotanim defs and the region 12362
 collision.
@@ -42,14 +47,24 @@ the centre (3107, 4773). Several spawns share a tile [REC t274: two on (3110, 47
   temporarily." [REC2 t27]. The tentacles flop 7112 +2..+4 after it (4, 3, 2, 4, 3: +3 in the sim), the two upright
   ones a tick after the others (5 of 5).
 - Rush / Burst / Blitz / Barrage stun 25 / 50 / 75 / 100%; 75 ranged or magic damage stuns; a shadow spell on the
-  sleeping Sire stuns 10 ticks after the cast [W Strategies].
-- A shadow spell on the disoriented Sire lands (impact gfx on 5888 at stun +27..33 in 4 of 4 kills, no refusal message)
-  and the Sire never recovered before the step-out, 45..58 ticks after the first stun: the sim renews the stun.
-- Systems: 0-3 a hit while the Sire is awake; a demonbane weapon destroys one [W]. Magic, ranged or a halberd only:
-  the engine's flying rule (it also lets a salamander through).
+  sleeping Sire stuns 10 ticks after the cast [W Strategies]. The 75 is counted from the damage rolled when each
+  attack is launched (onPlayerAttack), so the stun comes on the launch tick; melee never counts.
+- Disoriented for 46 ticks: 5888 -> 5887 46 ticks after the stun in every stun that was not renewed [OLD 2123 t45 -> t91,
+  2126 t341 -> t387, three in 1762]; it comes back with full hp, 4528, and the tentacles 7114. The wiki's "27 seconds".
+- Any attack on the disoriented Sire but a shadow spell is refused with "The Sire is disoriented. Maybe you can do
+  something useful while it's unable to control the tentacles." [OLD: 17 lines, mostly the tick after the stun]. A
+  shadow spell still lands and renews the stun [REC t60: a second "disorientated temporarily" line on 5888, stun +33].
+- Throne casts [OLD]: 4530 (spawn) or 4531 (miasma) 7 ticks apart (32 of 74 gaps, none shorter; the rest 8-11), the
+  first 9 after 4528 (4 of 5, 10 once); 33 spawns to 41 pools: 50/50.
+- The spawn throw [OLD 54 of 54]: 1274 from the Sire's centre, start 108, end 120 + 30 per 2 tiles (150 at 1 tile ..
+  300 at 12), heights 91 -> 0, angle 5; the spawn is added on its landing tile on cast + floor(end / 30), 1-3 tiles
+  from the player's cast-tick tile, never on it (15 of 15, `misc/OSRS-Session-240`).
+- Systems: 0-3 a hit while the Sire is awake [W]; otherwise a landed hit is at least half the attack's max hit
+  [W Respiratory_system], and a demonbane weapon or spell destroys one on a hit (a miss does nothing) [W Strategies].
+  Magic, ranged or a halberd only: the engine's flying rule, with a salamander's melee refused by the fight.
 - A system leaves 1 tick after its death, the vent (5915, seq 7102) stands on its tile the next tick for 7 (16 of 16).
-- First step off the throne 13 ticks after the last system leaves (4 of 4). The Sire is out of view then, so the flip
-  to 5889 + 4532 is put a tick after the system leaves.
+- First step off the throne 13 ticks after the last system leaves (4 of 4). The flip to 5889 + 4532 is out of view in
+  REC; it comes 11 ticks before the first step [OLD 1762: 14 of 14], so 2 after the system leaves.
 - Phase 1 damage cannot kill and is restored [W].
 
 ## 4. Phases 2 and 3
@@ -57,13 +72,23 @@ the centre (3107, 4773). Several spawns share a tile [REC t274: two on (3110, 47
 - The walk: 2 tiles south a tick ([teleport] lines of 2 tiles), 5 ticks to the phase 2 spot (4 of 4); 5890 two ticks
   after the last step; the first attack on the 5890 tick (3 of 4); attacks 7 apart (10 of 10 gaps); the melee splat a
   tick after the seq (6 of 6). Damage halved and floored at 40% while it walks [W].
-- Protect from Melee keeps 40% of the melee (15 -> 6, 66 -> 26) [W Strategies]. Out of reach (more than 2 tiles) it
-  summons or pools, and grabs a player attacking it from there [W].
+- The walk off the throne in the rev 227 recordings is one tile a tick (10 steps, 5890 a tick after the last) [OLD
+  2124 t61-71]; the newer REC shows 2 tiles a tick: the sim follows REC.
+- Protect from Melee keeps 40% of the melee (15 -> 6, 66 -> 26) [W Strategies].
+- Attacks within 2 tiles [OLD 330: jab 207, double flick 42, flick 37, pool 39, spawn 12, grab 1]: jab 60%, double
+  flick 13%, flick 11%, spawn or pool 16% (a pool 3 in 4; 65 pools to 22 spawns in all phase 2 casts). Phase 2 spawns
+  use 7095, not the throne's 4530. Out of reach it pools or spawns, and grabs a player attacking it from there [W;
+  10 of 11 grabs from out of reach].
+- The grab [OLD 11 of 11: 1762, 2126, 2188, Leviathan-100]: 5889 + 5368, the player moved under its mouth (2 east,
+  1 south of its SW tile) and back to 5890 at +3, 5751 at +6 with the hit a tick later; the next attack 7 after the
+  5368 (2188 t5937 -> t5944).
 - Below 210: 5889, steps from the next tick (4 of 4), 4 steps of 2 tiles to the centre, 7096 a tick after the last
   step (4 of 4), 5891 six ticks after the panic (4 of 4) with 4 spawns that tick (4 of 4) under or around it (4 of 4
   inside its 6x6), the tentacles back up (7114) that tick or the next (4 of 4).
 - Pools: gfx 1275 a tick after the cast (5367 t243 -> t244), splats (hitsplat 65) on the gfx +2, +3, +4 to a player on
-  it [REC t246-248, t277-279, t581-583]. Phase 3 pools: 5891 +2 (2 of 2). After the explosion: 5908 +1 (3 of 4, +2
+  it [REC t246-248, t277-279, t581-583]. Centre splats 8-26 / 6-17 / 1-14 per pulse (the recorded extremes of 155 /
+  107 / 83 splats [OLD]), ring 1-8 [W 2-8]. A splat poisons, starting at 8 [W]; the poison varp reads 36 on the first
+  splat (7 of 7 [OLD]), the engine's poison starts at 40 (same 8 first hit). Phase 3 pools: 5891 +2 (2 of 2). After the explosion: 5908 +1 (3 of 4, +2
   once) then every 6 (10 of 10 gaps).
 - Below 140: 7098 (seq delay 30 cycles), the player on the pull tile 3 ticks later (3 of 4, 2 once; the transcript's
   own tile lags), 5908 and the blast 6 after (4 of 4). Pull tile (3109, 4772) = 2 east and 1 south of its SW tile
@@ -78,31 +103,32 @@ the centre (3107, 4773). Several spawns share a tile [REC t274: two on (3110, 47
 
 - Minions attack on their add tick (36 of 73) then every 4 (8 of 12 gaps). The rock: start 20, end 60 at every
   distance, heights 25 -> 65, angle 10, progress 64 (85 of 85), sound 2693; the splat 2 ticks later. Max hits spawn 9
-  ranged / 4 melee, scion 16 / 10 [W]. Stats [W = CACHE].
+  ranged / 4 melee, scion 16 / 10 [W]. Stats [W = CACHE]. A spawn matures (5918 + 7123 on the same tick) 20 ticks
+  after its add (51 of 51 [OLD 2123, 240, 2126]; the wiki's "15 seconds" is 25).
 - Tentacle swing 7109 every 4 (t285, t289) at a player inside its 9x9; max 31 typeless [W]; the splat a tick later.
 
 ## 6. UNVERIFIED
 
-- Throne casts (4530 / 4531): 7 apart, the first 9 after the wake, 50/50 spawn or pool, at most 8 spawns; the spawn
-  throw 1274 (start 108, end 120 + 30 per 2 tiles, heights 91 -> 0, angle 5) and its landing 1-3 tiles from the
-  player. No recording has a throne cast or a thrown spawn.
-- Disorient length 46 ticks (the wiki says the tentacles wake at 27 seconds); the un-stun (full hp, 4528, 7114) and the
-  next cast 9 after it.
-- The flip to 5889 a tick after the last system leaves.
-- The phase 2 attack weights (double flick 10%, grab 15%, spawn or pool 15%, flick 20%, jab 40%) and the grab (player
-  moved at +3, 5751 at +6): no grab recorded.
-- Pool splat ranges: centre 8-28 / 6-17 / 2-14 per pulse (recorded 16, 14, 25, 28, 22 / 10, 7, 11 / 9, 2, 10), ring
-  1-8 (the wiki says 10-30 centre, 2-8 ring); distance read at the tick start; no poison.
-- Explosion damage 96 x (1 - d / 8), half to full; the Sire held at 1 hp until the explosion.
-- Spawn maturing at +20 (the wiki says 15 seconds; no recorded spawn lived that long); scion rock progress 128; minion
-  throw range 6; half the touching attacks melee.
-- Tentacle Protect from Melee halving (ceil, 16); the prayer read on the splat tick for every hit.
-- System regen 1 hp every 8 ticks.
+Every recording found of the Sire is a Leagues world. Searched: the replay index for the Sire's seqs 4528 / 4530 /
+4531 / 5366 / 5368 / 5369 / 5755 / 7098 across every indexed file (17 files, all Leagues V / VI), and a name grep
+("abyssal sire" / "abyssalsire") over all of `replays/_transcripts/poh`, which hits 2213 transcripts (mostly
+achievement varbit names); the second pass over those for a Sire npc line did not finish, so a newer official-world
+transcript may still hold a kill. Leagues boosts the player, so player damage and accuracy against the Sire never come
+from them; the npc side (timings, choices, pool splats) does.
 
-## 7. Needs from the engine
+- The longer throne gaps (8-11 ticks, 42 of 74) are not explained; the sim casts every 7. At most 8 cast spawns alive.
+  Settle: a phase 1 recording with the player standing still in view of the throne.
+- Explosion damage 96 x (1 - d / 8), half to full (recorded 54 at 2 tiles in REC); the Sire held at 1 hp until the
+  explosion. Settle: an official-world kill that takes the blast.
+- The rounding of the half-max floor on a system (down here). Settle: an official-world hit on an open system.
+- Scion rock progress 128; minion throw range 6; half the touching attacks melee. Settle: an official-world kill with
+  scions alive.
+- Tentacle Protect from Melee halving (ceil, 16); the prayer read on the splat tick for every hit. Settle: an
+  official-world tentacle swing under Protect from Melee.
+- System regen 1 hp every 8 ticks. Settle: a system's headbar between two hits a long time apart.
+- The salamander's refusal line (the flying line is used). Settle: a salamander melee attack on a system.
 
-- The player's max hit in `IncomingHit`: a landed hit on an open system is at least half the attack's max hit [W].
-- Hit vs miss in `modifyIncoming`: a demonbane miss should not destroy a system.
-- Launch-time damage: the game counts the 75 for the stun when the attack is launched; the sim counts it on landing.
-- Poison from the pools (8 at the first splat) [W].
-- Demonbane spells (not only worn weapons) and the halberd-only rule without the salamander.
+## 7. Needs from the shared tables
+
+- `npcstats` demon rows for the Sire forms, the respiratory system (5914) and the minions: without them the engine
+  refuses demonbane spells on the systems before the fight's one-hit rule can run.

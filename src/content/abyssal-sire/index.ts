@@ -43,7 +43,7 @@ export const abyssalSireEncounter: Encounter = {
     name: 'Abyssal Sire',
     subtitle: 'Abyssal Nexus',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Abyssal_Sire',
-    tags: ['Boss', 'Slayer', 'Unfinished'],
+    tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC.wandering,
     showcase: { seqs: [SIRE_SEQ.jab, SIRE_SEQ.flick, SIRE_SEQ.doubleFlick] },
     options: [...SETUP_OPTIONS],

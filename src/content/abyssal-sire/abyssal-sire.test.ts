@@ -10,8 +10,9 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  CENTRE, EXPLODE_HP, LUNGS, MAX_HIT, MINION_SEQ, NPC, P2_SPOT, P3_HP, PLANE, ROCK_FLIGHT, SIRE_SEQ, SOUND, SPOT, START, TENTACLES,
-  TENTACLE_PRAYED_MAX, TENTACLE_SEQ, THRONE, TIMING, explosionMax, prayedMax, pullTile, throwEnd,
+  CENTRE, DEMONBANE_SPELLS, EXPLODE_HP, LUNGS, MAX_HIT, MINION_SEQ, MSG_DISORIENTED, NPC, P2_POOL_SHARE, P2_ROLL, P2_SPOT, P3_HP, PLANE,
+  POOL_CENTRE, POOL_POISON, ROCK_FLIGHT, SIRE_SEQ, SOUND, SPOT, START, TENTACLES, TENTACLE_PRAYED_MAX, TENTACLE_SEQ, THRONE, TIMING,
+  explosionMax, lungFloor, prayedMax, pullTile, throwEnd,
 } from './data';
 import { createFight, type SireInstance } from './fight';
 import { abyssalSireEncounter } from '.';
@@ -187,31 +188,60 @@ describe('Abyssal Sire: phase 1 (REC)', () => {
     expect(r.s().phase).toBe('stunned');
   });
 
-  it('75 ranged or magic damage stuns it; phase 1 damage never kills', () => {
+  it('75 ranged or magic damage counted at launch stuns it, melee does not count; phase 1 damage never kills', () => {
+    const r = start();
+    wakeUp(r);
+    runN(r, 2);
+    const m = r.s().boss;
+    const launch = (style: 'magic' | 'ranged' | 'melee', damage: number) =>
+      r.inst().onPlayerAttack!(m, r.ctx(), undefined, { style, maxHit: 50, damage, accuracy: damage > 0 ? 'hit' : 'miss', applyTick: r.engine.world.tick + 2 });
+    launch('magic', 40);
+    launch('melee', 60);
+    expect(r.s().phase).toBe('awake');
+    launch('ranged', 35);
+    expect(r.s().phase).toBe('stunned');
+    const ctl = r.inst().controller(m)!;
+    expect(ctl.modifyIncoming!(m, { source: { kind: 'player', pid: 0 }, style: 'magic', damage: 999 }, r.ctx())).toBe(m.hp - 1);
+  });
+
+  it('the disoriented Sire refuses every attack but a shadow spell, with the recorded line', () => {
     const r = start();
     wakeUp(r);
     runN(r, 2);
     const m = r.s().boss;
     const ctl = r.inst().controller(m)!;
-    expect(ctl.modifyIncoming!(m, { source: { kind: 'player', pid: 0 }, style: 'magic', damage: 40 }, r.ctx())).toBe(40);
-    expect(r.s().phase).toBe('awake');
-    expect(ctl.modifyIncoming!(m, { source: { kind: 'player', pid: 0 }, style: 'ranged', damage: 35 }, r.ctx())).toBe(35);
+    const ask = (spell?: number) => ctl.refuseAttack!(m, { style: 'magic', category: 'staff', special: false, ...(spell ? { spell } : {}) }, r.ctx());
+    expect(ask()).toBeNull();
+    r.next((c) => r.inst().onPlayerAttack!(m, c, 4648));
+    runN(r, 1);
     expect(r.s().phase).toBe('stunned');
-    expect(ctl.modifyIncoming!(m, { source: { kind: 'player', pid: 0 }, style: 'magic', damage: 999 }, r.ctx())).toBe(m.hp - 1);
+    expect(ask()).toBe(MSG_DISORIENTED);
+    expect(ask(4648)).toBeNull();
   });
 
-  it('systems: hits 0-3 while the Sire is awake, full when it sleeps or is stunned, a demonbane weapon destroys one', () => {
+  it('systems: hits 0-3 while the Sire is awake; else a landed hit is at least half its max, a miss stays 0, demonbane destroys one on a hit', () => {
     const r = start();
     const l = r.s().lungs[0]!;
     const ctl = r.inst().controller(l)!;
-    const hit = (d: number) => ctl.modifyIncoming!(l, { source: { kind: 'player', pid: 0 }, style: 'ranged', damage: d }, r.ctx());
-    expect(hit(30)).toBe(30);
+    const P = { kind: 'player', pid: 0 } as const;
+    const hit = (d: number, accuracy: 'hit' | 'miss' = 'hit', maxHit = 40) => ctl.modifyIncoming!(l, { source: P, style: 'ranged', damage: d, accuracy, maxHit }, r.ctx());
+    expect([hit(30), hit(5), hit(0, 'miss')]).toEqual([30, lungFloor(40), 0]);
     wakeUp(r);
     runN(r, 1);
     expect(hit(30)).toBe(3);
     const e = start({}, 1, loadout({ equipment: { weapon: { id: 29589, qty: 1 } } }));
     const el = e.s().lungs[0]!;
-    expect(e.inst().controller(el)!.modifyIncoming!(el, { source: { kind: 'player', pid: 0 }, style: 'melee', damage: 5 }, e.ctx())).toBe(50);
+    const ec = e.inst().controller(el)!;
+    expect(ec.modifyIncoming!(el, { source: P, style: 'melee', damage: 5, accuracy: 'hit', maxHit: 30 }, e.ctx())).toBe(50);
+    expect(ec.modifyIncoming!(el, { source: P, style: 'melee', damage: 0, accuracy: 'miss', maxHit: 30 }, e.ctx())).toBe(0);
+    // A demonbane spell: the hit landing on the cast's applyTick destroys it.
+    const t = e.engine.world.tick + 1;
+    e.next((c) => e.inst().onPlayerAttack!(el, c, DEMONBANE_SPELLS[2], { style: 'magic', maxHit: 30, damage: 7, accuracy: 'hit', applyTick: t + 2 }));
+    runN(e, 3);
+    expect(ec.modifyIncoming!(el, { source: P, style: 'magic', damage: 7, accuracy: 'hit', maxHit: 30 }, e.ctx())).toBe(el.hp);
+    // Salamanders' melee does not reach them; halberds do (the flying rule).
+    expect(ec.refuseAttack!(el, { style: 'melee', category: 'salamander', special: false }, e.ctx())).toMatch(/flying too high/);
+    expect(ec.refuseAttack!(el, { style: 'ranged', category: 'salamander', special: false }, e.ctx())).toBeNull();
   });
 
   it('a dead system leaves a tick later and a vent (5915, 7102) stands there the next tick for 7', () => {
@@ -308,12 +338,62 @@ describe('Abyssal Sire: phases 2 and 3 (REC)', () => {
     const poolHits = rs.flatMap((x) => x.events.filter((e) => e.kind === 'hit' && e.label === 'Miasma pool').map(() => x.tick));
     const g = t0 + TIMING.poolGfx;
     expect(poolHits).toEqual([g + 2, g + 3, g + 4]);
+    const dmg = rs.flatMap((x) => x.events.filter((e): e is Extract<CombatEvent, { kind: 'hit' }> => e.kind === 'hit' && e.label === 'Miasma pool').map((e) => e.damage));
+    dmg.forEach((d, k) => { expect(d).toBeGreaterThanOrEqual(POOL_CENTRE[k]![0]); expect(d).toBeLessThanOrEqual(POOL_CENTRE[k]![1]); });
+    // The first splat poisons for 8 (severity 5 x 8).
+    expect(r.engine.world.player.effects?.poison?.severity).toBeGreaterThanOrEqual(5 * POOL_POISON - 1);
     const a = start();
     a.next((c) => a.inst().practice!('pool', c));
     runN(a, 2);
     a.next((c) => c.placePlayer({ x: START.x + 2, y: START.y, plane: PLANE }));
     const rs2 = runN(a, 6);
     expect(rs2.flatMap((x) => x.events).some((e) => e.kind === 'hit' && e.label === 'Miasma pool')).toBe(false);
+    expect(a.engine.world.player.effects?.poison).toBeUndefined();
+  });
+
+  it('phase 2 within reach: jab ~60%, double flick 13%, flick 11%, spawn or pool 16% (a pool 3 in 4); no grab', () => {
+    expect([P2_ROLL.doubleFlick, P2_ROLL.flick - P2_ROLL.doubleFlick, P2_ROLL.summon - P2_ROLL.flick, P2_POOL_SHARE]).toEqual([13, 11, 16, 0.75]);
+    const r = start({}, 21);
+    r.next((c) => r.inst().practice!('p2', c));
+    runN(r, 1);
+    const p = pullTile(r.s().boss.tile);
+    const kinds: Record<string, number> = {};
+    for (let i = 0; i < 400; i++) {
+      r.next((c) => { c.placePlayer({ x: p.x, y: p.y - 1, plane: PLANE }); for (const m of r.s().minions) if (!m.npc.dead) c.damageNpc(m.npc, m.npc.hp, { kind: 'player', pid: 0 }); });
+      runN(r, 1);
+    }
+    for (const a of r.s().attacks) kinds[a.kind] = (kinds[a.kind] ?? 0) + 1;
+    const n = r.s().attacks.length;
+    expect(n).toBeGreaterThan(50);
+    expect(kinds.grab ?? 0).toBe(0);
+    expect((kinds.jab ?? 0) / n).toBeGreaterThan(0.4);
+    expect((kinds.pool ?? 0)).toBeGreaterThan(kinds.spawn ?? 0);
+  });
+
+  it('the grab on a player attacking from out of reach: 5368 on 5889, pulled under its mouth at +3, 5751 at +6, next attack +7', () => {
+    const r = start({}, 22);
+    r.next((c) => r.inst().practice!('p2', c));
+    runN(r, 1);
+    const boss = r.s().boss;
+    const far = T(boss.tile.x + 2, boss.tile.y - 6);
+    r.next((c) => c.placePlayer(far));
+    runN(r, 1);
+    // Attacking it from there (the interaction set at each tick start, before the npc phase).
+    const snaps: Snapshot[] = [];
+    for (let i = 0; i < 20 && !r.s().attacks.some((a) => a.kind === 'grab'); i++) {
+      r.next((c) => { c.placePlayer(far); (r.engine.world.player as { interaction: unknown }).interaction = { npcIndex: boss.index, op: 2 }; });
+      runN(r, 1, true, snaps);
+    }
+    const g = r.s().attacks.find((a) => a.kind === 'grab')!.tick;
+    const view = (t: number) => npcView(snaps.find((x) => x.tick === t)!, boss.index)!;
+    expect([view(g).npcId, view(g).actionSeq?.seqId]).toEqual([NPC.puppet, SIRE_SEQ.grab]);
+    runN(r, TIMING.grabMove, true, snaps);
+    expect(r.engine.world.player.tile).toEqual(pullTile(boss.tile));
+    expect(view(g + TIMING.grabMove).npcId).toBe(NPC.wandering);
+    runN(r, TIMING.grabFollow - TIMING.grabMove, true, snaps);
+    expect(newSeqs(snaps.find((x) => x.tick === g + TIMING.grabFollow)!, SIRE_IDS)).toEqual([SIRE_SEQ.grabFollow]);
+    runN(r, 1, true, snaps);
+    expect(r.s().attacks.find((a) => a.tick > g + TIMING.grabFollow)?.tick).toBe(g + TIMING.p2Speed);
   });
 
   it('below 140: 7098, the player pulled next to it at +3, 5908 and the blast at +6, minions topped up to 10', () => {
@@ -384,8 +464,26 @@ describe('Abyssal Sire: minions and tentacles', () => {
     expect(Math.max(...th.map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT.tentacle);
   });
 
-  it('the spawn throw flies 120 + 30 per 2 tiles from its centre', () => {
-    expect([1, 2, 3, 4].map(throwEnd)).toEqual([150, 150, 180, 180]);
+  it('the spawn throw flies 120 + 30 per 2 tiles from its centre (recorded 150..300 for 1..12 tiles)', () => {
+    expect([1, 2, 3, 4, 5, 7, 9, 11, 12].map(throwEnd)).toEqual([150, 150, 180, 180, 210, 240, 270, 300, 300]);
+  });
+
+  it('a throne spawn lands 1-3 tiles from the player on the tick its flight ends', () => {
+    const r = start({}, 23);
+    wakeUp(r);
+    const snaps: Snapshot[] = [];
+    until(r, () => r.s().attacks.some((a) => a.kind === 'spawn'), 400, snaps);
+    const cast = r.s().attacks.find((a) => a.kind === 'spawn')!.tick;
+    const throw1 = snaps.find((x) => x.tick === cast)!.projectiles.find((p) => p.spotAnimId === SPOT.spawnThrow)!;
+    const p = r.engine.world.player.tile;
+    const end = throw1.endCycle - cast * CYCLES_PER_TICK;
+    expect(throw1.startCycle - cast * CYCLES_PER_TICK).toBe(108);
+    runN(r, Math.floor(end / CYCLES_PER_TICK) + 1);
+    const m = r.s().minions[0]!;
+    expect(m.npc.spawnTick).toBe(cast + Math.floor(end / CYCLES_PER_TICK));
+    const d = Math.max(Math.abs(m.npc.spawn.tile.x - p.x), Math.abs(m.npc.spawn.tile.y - p.y));
+    expect(d).toBeGreaterThanOrEqual(1);
+    expect(d).toBeLessThanOrEqual(3);
   });
 });
 

@@ -1,6 +1,9 @@
 // Abyssal Sire numbers (docs/bosses/abyssal-sire.md). Sources: [REC] = replays/community/agility/Other/
 // OSRS-Agility-Other-20260420T2024-rev237-Leagues (4 kills, ticks 12-600; a Leagues VI world), [REC2] =
-// replays/community/_short/OSRS-Short-1153-rev237-LeaguesVI (one wake and stun), [CACHE] = cache dumps
+// replays/community/_short/OSRS-Short-1153-rev237-LeaguesVI (one wake and stun), [OLD] = the rev 227 / 228 Leagues V
+// recordings replays/community/bosses/OSRS-AbyssalSire-{2123,2124,2126}-rev227-LeaguesV, -2188-rev228-LeaguesV,
+// bosses/OSRS-Muspah-1762-rev227-LeaguesV, quests/OSRS-ShadowoftheStorm-572-rev227-LeaguesV,
+// misc/OSRS-Session-{240,2125,2129}-rev227-LeaguesV (over 150 kills, 74 throne casts), [CACHE] = cache dumps
 // (DEFAULT_CACHE_ID), [W page oldid] = the wiki as fetched 2026-12-11 (Abyssal_Sire 15392068, Abyssal_Sire/Strategies,
 // Abyssal_spawn 15353539, Scion 15199802, Respiratory_system 15360664, Tentacle_(Abyssal_Sire) 15200349), [MAP] =
 // collision built from the cache's region 12362 plane 0. UNVERIFIED = neither recording nor wiki gives the number.
@@ -132,9 +135,9 @@ export const TIMING = {
   wake: 1,
   /** Tentacles wake (5912 + wake seq) 0..2 ticks after the Sire's 4528 (2, 1, 0, 2, 1 in 5 wakes): 1. */
   tentacleWake: 1,
-  /** Throne casts 7 apart, the first 9 after the wake (UNVERIFIED: no throne cast in the recordings). */
+  /** Throne casts 7 apart (32 of 74 gaps, none shorter; the rest 8-11), the first 9 after the wake (4 of 5, 10 once) [OLD]. */
   throneSpeed: 7, throneFirst: 9,
-  /** Disoriented for 46 ticks (UNVERIFIED: every recorded stun was renewed or ran into the step-out). */
+  /** Disoriented for 46 ticks: 5888 -> 5887 in 46 in 5 of 5 stuns that were not renewed [OLD 2123 t91, 2126 t387, 1762]. */
   stun: 46,
   /** Tentacles flop (7112) after the Sire's stun form: +4, +3, +2, +4, +3 in 5 stuns; the two upright ones a tick later. */
   tentacleStun: 3,
@@ -142,13 +145,15 @@ export const TIMING = {
   stunAsleep: 10,
   /** A respiratory system leaves 1 tick after its death; the vent (5915, seq 7102) comes the next tick and stays 7 [REC 16 of 16]. */
   lungGone: 1, ventAfter: 1, ventLife: 7,
-  /** First step off the throne 13 ticks after the last system leaves (4 of 4); the flip to 5889 + 4532 is out of view: +1 UNVERIFIED. */
-  firstStep: 13, flip: 1,
+  /** First step off the throne 13 ticks after the last system leaves (4 of 4); the flip to 5889 + 4532 is 11 before the first step
+   * [OLD 1762: 14 of 14], so 2 after the system leaves. */
+  firstStep: 13, flip: 2,
   /** The walk: 2 tiles south a tick, 5 ticks to the phase 2 spot (4 of 4); 5890 two ticks after the last step (4 of 4). */
   stepTiles: 2, p2Form: 2,
   /** Phase 2 attacks 7 apart (10 of 10 gaps), the first on the 5890 tick (3 of 4); the melee splat a tick later. */
   p2Speed: 7, meleeDelay: 1,
-  /** Teleport grab: player moved at +3 and back to 5890, follow-up 5751 at +6 (UNVERIFIED: no grab recorded). */
+  /** Teleport grab: 5889 + 5368, player moved at +3 and back to 5890, follow-up 5751 at +6 (11 of 11 grabs [OLD 1762, 2126, 2188,
+   * dt2/OSRS-Leviathan-100-rev227-LeaguesV]); the next attack 7 after the 5368 (2188 t5937 -> t5944). */
   grabMove: 3, grabFollow: 6,
   /** Phase 2 -> 3: first step a tick after the flip to 5889 (4 of 4), 4 ticks of 2 tiles to the centre, panic a tick after the
    * last step (4 of 4), 5891 six ticks after the panic (4 of 4), with 4 spawns that tick (4 of 4). */
@@ -163,8 +168,8 @@ export const TIMING = {
   poolGfx: 1, poolFirstHit: 2, poolPulses: 3,
   /** Death 7100 -> despawn 2 (4 of 4); minion death -> despawn 2. */
   despawn: 2, minionDespawn: 2,
-  /** Minions: attack on their add tick (36 of 73), then every 4 (8 of 12 gaps); rock lands +2. Mature at +20 (UNVERIFIED: the
-   * wiki says 15 seconds, no recorded spawn lived that long). */
+  /** Minions: attack on their add tick (36 of 73), then every 4 (8 of 12 gaps); rock lands +2. Mature (5918 + 7123) 20 ticks after
+   * the add in 51 of 51 [OLD 2123, 240, 2126]. */
   minionSpeed: 4, rockDelay: 2, mature: 20,
   /** A system regains 1 hp every 8 ticks (UNVERIFIED). */
   lungRegen: 8,
@@ -172,10 +177,16 @@ export const TIMING = {
 
 /** Shadow spell obj ids (src/shared/spells.ts) -> stun chance [W Strategies: 25 / 50 / 75 / 100%]. */
 export const SHADOW_STUN: { readonly [spell: number]: number } = { 4630: 0.25, 4636: 0.5, 4642: 0.75, 4648: 1 };
-/** 75 ranged or magic damage on the awake Sire disorients it [W Strategies]. */
+/** 75 ranged or magic damage on the awake Sire disorients it [W Strategies], counted when the attack is launched. */
 export const STUN_DAMAGE = 75;
-/** While the Sire is awake (5887) every hit on a system is 0-3 [W Strategies]. */
+/** An attack on the disoriented Sire other than a shadow spell is refused with this line [OLD: 17 lines, 1762 and 572]. */
+export const MSG_DISORIENTED = "The Sire is disoriented. Maybe you can do something useful while it's unable to control the tentacles.";
+/** Demonbane spells (src/shared/spells.ts): Inferior, Superior, Dark Demonbane; they destroy a system on a hit [W Strategies]. */
+export const DEMONBANE_SPELLS: readonly number[] = [20398, 20399, 20400];
+/** While the Sire is awake (5887) every hit on a system is 0-3 [W Strategies]; otherwise a landed hit deals at least half the
+ * attack's max hit [W Respiratory_system 15360664] (rounding down UNVERIFIED). */
 export const LUNG_CAP = 3;
+export const lungFloor = (maxHit: number): number => Math.floor(maxHit / 2);
 /** Demonbane weapons (not holy water) destroy a system in one hit [W Strategies]: Silverlight, Darklight, Arclight, Emberlight, Scorching bow. */
 export const DEMONBANE_WEAPONS: readonly number[] = [2402, 6746, 19675, 29589, 29591];
 
@@ -187,15 +198,20 @@ export const P3_FLOOR = Math.floor(SIRE_COMBAT.hitpoints * 0.2);
 
 /** Phase 2: melee within 2 tiles of its footprint [W: "standing more than two tiles away ... spawns or fumes"]. */
 export const P2_MELEE_RANGE = 2;
-/** Phase 2 attack weights, rolled 0..99 (UNVERIFIED): double flick < 10, grab < 25, spawn / pool < 40, flick < 60, else jab. */
-export const P2_ROLL = { doubleFlick: 10, grab: 25, summon: 40, flick: 60 } as const;
+/**
+ * Phase 2 attacks within reach, rolled 0..99 [OLD: 330 attacks within 2 tiles - jab 207, double flick 42, flick 37, pool 39,
+ * spawn 12, grab 1]: double flick < 13, flick < 24, spawn / pool < 40, else jab. Out of reach: the grab on a player attacking it
+ * from there, else spawn / pool [W; OLD: 10 of 11 grabs from out of reach]. A spawn / pool roll is a pool 3 in 4 [OLD 65 : 22].
+ */
+export const P2_ROLL = { doubleFlick: 13, flick: 24, summon: 40 } as const;
+export const P2_POOL_SHARE = 0.75;
 
-/** Spawns: at most 8 from casts (UNVERIFIED); the explosion tops the minions up to 10 (4 of 4: 6 adds with 4 alive, 10 with none);
- * after it the Sire stops while 15 are alive [W Strategies]. */
+/** Spawns: at most 8 from casts (UNVERIFIED); throne casts are spawn or pool alike (33 : 41 [OLD]); the explosion tops the minions
+ * up to 10 (4 of 4: 6 adds with 4 alive, 10 with none); after it the Sire stops while 15 are alive [W Strategies]. */
 export const MAX_SPAWNS = 8;
 export const EXPLOSION_MINIONS = 10;
 export const P4_MINION_CAP = 15;
-/** A cast spawn lands 1-3 tiles from the player's tile, never on it (UNVERIFIED). */
+/** A cast spawn lands 1-3 tiles from the player's cast-tick tile, never on it [OLD 240: 15 of 15]. */
 export const SPAWN_LAND_RADIUS = 3;
 
 /** Explosion: hits within 2 tiles of the footprint (recorded 54 at 2 tiles; escapes at 4 and 5); damage 96 x (1 - d / 8), half to full
@@ -204,13 +220,15 @@ export const EXPLOSION_RADIUS = 2;
 export const explosionMax = (d: number): number => Math.floor(MAX_HIT.explosion * (1 - d / 8));
 export const pullTile = (sire: Tile): Tile => t(sire.x + 2, sire.y - 1);
 
-/** Pool splats per pulse on the centre tile [REC 16, 14, 25, 28, 22 / 10, 7, 11 / 9, 2, 10; UNVERIFIED lower bounds] and 1-8 on the ring
- * [W "2-8 per tick on the outer tiles"; UNVERIFIED low]. */
-export const POOL_CENTRE: readonly (readonly [number, number])[] = [[8, 28], [6, 17], [2, 14]];
+/** Pool splats per pulse on the centre tile, the recorded extremes [OLD: 155 / 107 / 83 splats: 8-26, 6-17, 1-14] and 1-8 on the
+ * ring [W "2-8 per tick on the outer tiles"; OLD 1-9, the player's recorded tile lags]. */
+export const POOL_CENTRE: readonly (readonly [number, number])[] = [[8, 26], [6, 17], [1, 14]];
 export const POOL_RING: readonly [number, number] = [1, 8];
+/** A pool splat poisons, starting at 8 [W Strategies]; recorded poison varp 36 on the first splat [OLD 7 of 7]. */
+export const POOL_POISON = 8;
 
 /** Spawn throw (1274) from the Sire's centre to the landing tile: start 108, end 120 + 30 x ceil(d / 2), heights 91 -> 0, angle 5
- * (UNVERIFIED: no throw recorded). The spawn appears on the tick the flight ends. */
+ * [OLD 54 of 54 throws]. The spawn is added on the tick the flight ends (cast + floor(end / 30), 15 of 15 [OLD 240]). */
 export const THROW_FLIGHT = { start: 108, base: 120, startHeight: 91, endHeight: 0, slope: 5, progress: 0 } as const;
 export const throwEnd = (d: number): number => THROW_FLIGHT.base + 30 * Math.ceil(d / 2);
 /** Minion rock (32) [REC 85 of 85]: start 20, end 60 at every distance, heights 25 -> 65, angle 10, progress 64 (spawn; scion 128 UNVERIFIED). */
@@ -234,7 +252,7 @@ export function tentacleSpawn(tile: Tile, id: number): NpcSpawn {
   };
 }
 
-/** A system takes only magic, ranged or a halberd [W]: the engine's flying rule gives that (it also lets a salamander through). */
+/** A system takes only magic, ranged or a halberd [W]: the engine's flying rule, plus a salamander's melee refused by the fight. */
 export function lungSpawn(tile: Tile): NpcSpawn {
   return {
     npcId: NPC.lung, name: 'Respiratory system', combatLevel: 0, tile, size: SIZE.lung, standSeq: -1, walkSeq: -1,

@@ -58,7 +58,7 @@ export const demonicGorillasEncounter: Encounter = {
     name: 'Demonic gorilla',
     subtitle: 'Crash Site Cavern',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Demonic_gorilla',
-    tags: ['Slayer', 'Unfinished'],
+    tags: ['Slayer'],
     lobbyNpcId: LOBBY_NPC,
     showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.chest] },
     options: OPTIONS,

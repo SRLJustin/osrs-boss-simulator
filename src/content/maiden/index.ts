@@ -45,7 +45,7 @@ export const maidenEncounter: Encounter = {
     name: 'The Maiden of Sugadinti',
     subtitle: 'Theatre of Blood - Room 1',
     wikiUrl: 'https://oldschool.runescape.wiki/w/The_Maiden_of_Sugadinti',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.Normal.f100,
     showcase: { seqs: [SEQ.attack, SEQ.blood] },
     options: [

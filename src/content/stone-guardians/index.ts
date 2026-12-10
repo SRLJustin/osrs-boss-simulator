@@ -35,7 +35,7 @@ export const stoneGuardiansEncounter: Encounter = {
     name: 'Guardians',
     subtitle: 'Chambers of Xeric - Solo',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Guardian_(Chambers_of_Xeric)',
-    tags: ['Raid', 'Unfinished'],
+    tags: ['Raid'],
     lobbyNpcId: NPC.left,
     showcase: { seqs: [SEQ.cleave, SEQ.stomp] },
     options: [

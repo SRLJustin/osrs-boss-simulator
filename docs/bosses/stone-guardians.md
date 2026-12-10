@@ -1,7 +1,7 @@
 # Guardians (Chambers of Xeric) - solo
 
 Code: `src/content/stone-guardians/` (export `stoneGuardiansEncounter`). Numbers live in `data.ts` with their source.
-Status: tagged `Unfinished` (section 6).
+Status: open points in section 6.
 
 ## 0. Sources
 

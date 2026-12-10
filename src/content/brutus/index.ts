@@ -48,7 +48,7 @@ export const brutusEncounter: Encounter = {
     name: 'Brutus',
     subtitle: 'The bull of the Lumbridge cow field',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Brutus',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss'],
     lobbyNpcId: NPC.brutus,
     showcase: { seqs: [SEQ.attack, SEQ.stomp, SEQ.charge] },
     options: [

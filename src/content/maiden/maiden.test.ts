@@ -462,7 +462,7 @@ describe('Maiden: the encounter module', () => {
       expect(p.spellbook).toBe('ancient');
     }
     expect(maidenEncounter.info.showcase!.seqs).toEqual([SEQ.attack, SEQ.blood]);
-    expect(maidenEncounter.info.tags).toContain('Unfinished');
+    expect(maidenEncounter.info.tags).not.toContain('Unfinished');
   });
 
   it('the manifest holds every id the fight emits', () => {

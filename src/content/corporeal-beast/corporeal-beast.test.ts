@@ -427,9 +427,9 @@ describe('Corporeal Beast: whole fights', () => {
     expect(seen.seqs).toContain(SEQ.stomp);
   });
 
-  it('info: tagged Unfinished, showcase seqs from data.ts, presets of 28 slots with corpbane weapons on stab', () => {
+  it('info: showcase seqs from data.ts, presets of 28 slots with corpbane weapons on stab', () => {
     const i = corporealBeastEncounter.info;
-    expect(i.tags).toContain('Unfinished');
+    expect(i.tags).not.toContain('Unfinished');
     expect(i.showcase!.seqs).toEqual([SEQ.high, SEQ.aoe, SEQ.claw1, SEQ.stomp]);
     for (const p of i.presets) expect([p.inventory.length, p.styleIndex]).toEqual([28, 0]);
     expect(corporealBeastEncounter.regions({})).toEqual([11842]);

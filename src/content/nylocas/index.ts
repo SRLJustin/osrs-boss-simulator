@@ -36,7 +36,7 @@ export const nylocasEncounter: Encounter = {
     name: 'Nylocas Vasilias',
     subtitle: 'Theatre of Blood - Room 3',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Nylocas_Vasilias',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid'],
     lobbyNpcId: BOSS.melee,
     showcase: { seqs: [ATTACK_SEQ.melee, SPAWN_SEQ] },
     options: [

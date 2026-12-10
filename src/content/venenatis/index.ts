@@ -45,7 +45,7 @@ export const venenatisEncounter: Encounter = {
     name: 'Venenatis',
     subtitle: 'Silk Chasm',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Venenatis',
-    tags: ['Boss', 'Wilderness', 'Unfinished'],
+    tags: ['Boss', 'Wilderness'],
     lobbyNpcId: BOSS.Venenatis.npc,
     showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.melee] },
     options: OPTIONS,

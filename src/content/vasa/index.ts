@@ -32,7 +32,7 @@ export const vasaEncounter: Encounter = {
     name: 'Vasa Nistirio',
     subtitle: 'Chambers of Xeric - Solo',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Vasa_Nistirio',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.walking,
     showcase: { seqs: [SEQ.cast, SEQ.blast, SEQ.siphon] },
     options: [

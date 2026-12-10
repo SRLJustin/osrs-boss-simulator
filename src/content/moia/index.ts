@@ -44,7 +44,7 @@ export const moiaEncounter: Encounter = {
     name: 'Moia',
     subtitle: 'The Fractured Archive',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Moia',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.moia,
     showcase: { seqs: [SEQ.attack, SEQ.teleport, SEQ.infect, SEQ.chant] },
     options: [...SETUP_OPTIONS],

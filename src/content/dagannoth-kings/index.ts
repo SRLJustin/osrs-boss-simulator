@@ -56,7 +56,7 @@ export const dagannothKingsEncounter: Encounter = {
     name: 'Dagannoth Kings',
     subtitle: 'Waterbirth Island Dungeon',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Dagannoth_Kings',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss'],
     lobbyNpcId: NPC.rex,
     showcase: { seqs: [SEQ.rex, SEQ.prime, SEQ.supreme] },
     options: OPTIONS,

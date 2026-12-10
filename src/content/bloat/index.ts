@@ -33,7 +33,7 @@ export const bloatEncounter: Encounter = {
     name: 'Pestilent Bloat',
     subtitle: 'Theatre of Blood - Room 2',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Pestilent_Bloat',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.Normal,
     showcase: { seqs: [SEQ.walk, SEQ.sleep] },
     options: [

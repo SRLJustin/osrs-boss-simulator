@@ -2,7 +2,7 @@
 
 The Fractured Archive, third boss on the raid's left-hand path (after Ezekiel or Bork and the Smorks, before Xarth or
 the Dagon'hai; the right path has Dreadnoth the Jellied there). Code: `src/content/moia/` (`data.ts` numbers,
-`fight.ts`, `index.ts`, `moia.test.ts`). Built as a solo fight; tagged Unfinished (no solo recording, see 9).
+`fight.ts`, `index.ts`, `moia.test.ts`). Built as a solo fight (no solo recording, see 9).
 
 Sources:
 - C: the cache (OpenRS2 `DEFAULT_CACHE_ID`): npcs 16667 / 16670, their seqs, spotanims 4213-4224, 2421, 1103, map

@@ -43,7 +43,7 @@ export const cerberusEncounter: Encounter = {
     name: 'Cerberus',
     subtitle: "Cerberus' Lair",
     wikiUrl: 'https://oldschool.runescape.wiki/w/Cerberus',
-    tags: ['Boss', 'Slayer', 'Unfinished'],
+    tags: ['Boss', 'Slayer'],
     lobbyNpcId: NPC.boss,
     showcase: { seqs: [SEQ.ranged, SEQ.bite, SEQ.howl, SEQ.lava] },
     options: [

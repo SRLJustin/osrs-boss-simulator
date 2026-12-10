@@ -2,7 +2,7 @@
 
 The Corporeal Beast and its dark energy core in the Corporeal Beast's Lair. Code: `src/content/corporeal-beast/`
 (`data.ts` numbers, `fight.ts`, `corporeal-beast.test.ts`). One player; the fight is one kill (no respawn, no regen
-while the room is empty). Tagged `Unfinished` while the open list in 9 and 10 stands.
+while the room is empty). The open list is in 9 and 10.
 
 Sources:
 - [R] five recordings on a Grid Master world (rev 235): `replays/community/bosses/OSRS-CorporealBeast-3349-rev235-GridMaster`,

@@ -46,7 +46,7 @@ export const kbdEncounter: Encounter = {
     subtitle: 'King Black Dragon Lair',
     wikiUrl: 'https://oldschool.runescape.wiki/w/King_Black_Dragon',
     // Unfinished until the shocking breath's stat drain exists (docs/bosses/kbd.md 9).
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss'],
     lobbyNpcId: NPC_ID,
     showcase: { seqs: [SEQ.melee, SEQ.fire, SEQ.ice, SEQ.headbutt] },
     options: [

@@ -39,7 +39,7 @@ export const corporealBeastEncounter: Encounter = {
     name: 'Corporeal Beast',
     subtitle: "Corporeal Beast's Lair",
     wikiUrl: 'https://oldschool.runescape.wiki/w/Corporeal_Beast',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss'],
     lobbyNpcId: NPC.corp,
     showcase: { seqs: [SEQ.high, SEQ.aoe, SEQ.claw1, SEQ.stomp] },
     options: OPTIONS,

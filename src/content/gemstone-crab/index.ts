@@ -51,7 +51,7 @@ export const gemstoneCrabEncounter: Encounter = {
     name: 'Gemstone Crab',
     subtitle: 'Tlati Rainforest',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Gemstone_Crab',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss'],
     lobbyNpcId: NPC_ID,
     showcase: { seqs: [SEQ.attack, SEQ.spawn] },
     options: OPTIONS,

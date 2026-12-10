@@ -54,7 +54,7 @@ export const skotizoEncounter: Encounter = {
     name: 'Skotizo',
     subtitle: 'Catacombs of Kourend',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Skotizo',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss'],
     lobbyNpcId: NPC.skotizo,
     showcase: { seqs: [SEQ.magic, SEQ.melee] },
     options: OPTIONS,

@@ -35,7 +35,7 @@ export const vanguardsEncounter: Encounter = {
     name: 'Vanguards',
     subtitle: 'Chambers of Xeric - Solo',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Vanguard',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.melee,
     showcase: { seqs: [SEQ.melee.attack, SEQ.heal] },
     options: [

@@ -39,7 +39,7 @@ export const muttadilesEncounter: Encounter = {
     name: 'Muttadiles',
     subtitle: 'Chambers of Xeric - Solo',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Muttadile',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.large,
     showcase: { seqs: [SEQ.bark, SEQ.lazor, SEQ.slam] },
     options: [

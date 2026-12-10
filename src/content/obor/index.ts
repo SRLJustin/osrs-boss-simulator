@@ -50,7 +50,7 @@ export const oborEncounter: Encounter = {
     name: 'Obor',
     subtitle: "Obor's lair, Edgeville Dungeon",
     wikiUrl: 'https://oldschool.runescape.wiki/w/Obor',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss'],
     lobbyNpcId: NPC_ID,
     showcase: { seqs: [SEQ.melee, SEQ.stamp] },
     options: OPTIONS,

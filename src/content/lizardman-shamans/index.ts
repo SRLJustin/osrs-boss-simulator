@@ -49,7 +49,7 @@ export const lizardmanShamansEncounter: Encounter = {
     name: 'Lizardman shamans',
     subtitle: 'Chambers of Xeric',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Lizardman_shaman_(Chambers_of_Xeric)',
-    tags: ['Raid', 'Unfinished'],
+    tags: ['Raid'],
     lobbyNpcId: NPC.shamanA,
     showcase: { seqs: [SEQ.spit, SEQ.summon, SEQ.melee] },
     options: OPTIONS,

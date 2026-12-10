@@ -2,7 +2,7 @@
 
 The superior revenant of the Revenant Caves (Wilderness), a rare spawn after revenant kills. Code:
 `src/content/revenant-maledictus/` (`data.ts` numbers, `fight.ts`, `index.ts`, `revenant-maledictus.test.ts`). Tagged
-Unfinished: the blood spell's threshold, damage and heal rest on two hits, prayer against the spells is unrecorded,
+Open: the blood spell's threshold, damage and heal rest on two hits, prayer against the spells is unrecorded,
 and its wandering is not modelled (section 7).
 
 Sources: seven recordings, cited R<n> = `replays/community/slayer/OSRS-WildCave<Dragon|Superior>-<n>-rev235-GridMaster.bin`

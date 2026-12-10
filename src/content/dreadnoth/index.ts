@@ -48,7 +48,7 @@ export const dreadnothEncounter: Encounter = {
     name: 'Dreadnoth the Jellied',
     subtitle: 'The Fractured Archive',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Dreadnoth_the_Jellied',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.boss,
     showcase: { seqs: [SEQ.melee, SEQ.slam, SEQ.hop] },
     options: [

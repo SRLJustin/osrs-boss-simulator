@@ -58,7 +58,7 @@ export const tormentedDemonsEncounter: Encounter = {
     name: 'Tormented Demon',
     subtitle: 'Ancient Guthixian Temple',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Tormented_Demon',
-    tags: ['Slayer', 'Unfinished'],
+    tags: ['Slayer'],
     lobbyNpcId: LOBBY_NPC,
     showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.explosion] },
     options: OPTIONS,

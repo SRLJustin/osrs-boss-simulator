@@ -54,7 +54,7 @@ export const revenantMaledictusEncounter: Encounter = {
     name: 'Revenant maledictus',
     subtitle: 'Revenant Caves - Wilderness',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Revenant_maledictus',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss'],
     lobbyNpcId: NPC.boss,
     showcase: { seqs: [SEQ.standard, SEQ.air, SEQ.ice, SEQ.blood] },
     options: OPTIONS,

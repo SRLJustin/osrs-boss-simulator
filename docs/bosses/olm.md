@@ -138,12 +138,6 @@ Code: `src/content/olm/` (export `olmEncounter`). Numbers live in `data.ts` with
   it (wiki).
 - Mapanim fields: the transcript's map_anim height= and delay= (the index stores them as a = height, b = delay).
 
-## 8. Helper overlays
-
-Each its own assist toggle, all on: prayer helper, head counter, clench counter, lightning trail, acid pools, burst
-crystals, swap portal, deep burn count with GAPs, acid drip, falling crystals, falling rocks, bombs (7x7 by
-distance), siphon pools, hide attack head, phase colour, last phase. Not drawn: the bomb heatmap, team pairings.
-
 ## 9. UNVERIFIED (open)
 
 No official normal-mode recording; no recorded regrow; clench window; the 4 right-claw deaths that shifted the

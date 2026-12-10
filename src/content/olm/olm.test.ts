@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type {
-  CombatEvent, Encounter, EncounterInstance, EncounterOptions, InputPacket, MapAnimView, NpcState, OverlayItem, ProjectileView, Tile, TickReport,
+  CombatEvent, Encounter, EncounterInstance, EncounterOptions, InputPacket, MapAnimView, NpcState, ProjectileView, Tile, TickReport,
 } from '../../shared';
 import { createEngine, createItemTables } from '../../engine';
 import { collisionFromMask } from '../../engine/collision';
@@ -13,7 +13,7 @@ import {
   POWER_MESSAGE, RAIN, RISE, RISES, SIPHON, SOUND, SOURCE, SPOT, SPOT_HEIGHT, START_HEIGHT, SWAP_MSG, cheb, fireSpreadSlope, splatDelay,
   zoneRange,
 } from './data';
-import { OV, type OlmState } from './fight';
+import type { OlmState } from './fight';
 import { olmEncounter } from '.';
 
 /** The chamber floor open, every other tile blocked (no los blocking: the npcs stand in the wall). */
@@ -254,36 +254,6 @@ describe('hazards', () => {
       f.until(() => f.engine.world.tick >= b.large);
       const hit = f.events().some((e) => e.kind === 'hit' && e.label === 'Great Olm crystal burst');
       expect(hit).toBe(stay);
-    }
-  });
-});
-
-describe('markers', () => {
-  it('no counted marker reads below 1 or outlives its 1 (every assist on)', () => {
-    const all = Object.fromEntries(Object.values(OV).map((id) => [id, true]));
-    for (const seed of [1, 2, 3]) {
-      const f = start({ ...all }, seed);
-      let rnd = seed * 9301 + 49297;
-      const next = (n: number): number => ((rnd = (rnd * 9301 + 49297) % 233280), Math.floor((rnd / 233280) * n));
-      let ones = new Set<string>();
-      const bad: string[] = [];
-      for (let t = 1; t <= 900; t++) {
-        if (t === 300) f.inst.practice!('last', f.ctx);
-        if (t === 500) f.inst.practice!('final', f.ctx);
-        const p = f.engine.world.player.tile;
-        f.run(1, (tt) => (tt % 2 === 0 ? [{ t: tt, frameId: 0, kind: 'walk', x: p.x + next(5) - 2, y: p.y + next(5) - 2, ctrl: false }] : []));
-        const items: readonly OverlayItem[] = f.engine.snapshot().overlay ?? [];
-        const now = new Set<string>();
-        for (const o of items) {
-          if (o.kind !== 'marker') continue;
-          const key = `${o.tile.x},${o.tile.y},${o.size},${o.color}`;
-          if (o.count !== null && o.count < 1) bad.push(`${t} ${key} ${o.count}`);
-          if (ones.has(key) && !(typeof o.count === 'number' && o.count >= 1)) bad.push(`${t} ${key} after 1`);
-          if (o.count === 1) now.add(key);
-        }
-        ones = now;
-      }
-      expect(bad).toEqual([]);
     }
   });
 });

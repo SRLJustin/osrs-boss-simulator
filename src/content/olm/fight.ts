@@ -1,9 +1,8 @@
 // The running Great Olm fight (docs/bosses/olm.md 9): rises, the 4-tick head clock with its turns and catch-up,
 // autos, spheres, phase specials, claw specials, the clench, crystal rain, the final stand and the kill.
 
-import {
-  PRAYER_HELPER_OPTION, type ActorRef, type CombatStyle, type EncounterContext, type EncounterInstance, type EncounterOptions,
-  type HitSpec, type InputPacket, type NpcController, type NpcState, type OverlayItem, type Prayer, type Tile, type World,
+import type {
+  ActorRef, CombatStyle, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, NpcController, NpcState, Prayer, Tile,
 } from '../../shared';
 import {
   ACID_DRIP, ACID_POOL, ACID_SPRAY, AUTO_PROJ, BOMB, BURN_MSG, BURST, BURST_MSG, CHAMBER, CHEST, CLAW_DEATH, CLAW_SEQ, CLENCH,
@@ -15,7 +14,6 @@ import {
   LAUNCH_SOUND_DELAY, cheb, dyingSpawn, fireSpawn, fireSpreadSlope,
   inChamber, partSpawn, splatDelay, zoneRange, type ClawSpecial, type Facing, type Part, type Power, type Side,
 } from './data';
-import { olmOverlay } from './overlay';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 /** Projectile source with no actor: the renderer draws it from sourceTile (the recorded launch tile). */
@@ -30,14 +28,6 @@ const POWER_SPECIALS: { readonly [P in Power]: readonly PhaseSpecial[] } = {
   acid: ['acidSpray', 'acidDrip'], flame: ['fireWall', 'deepBurn'], crystal: ['fallingCrystals', 'crystalBombs'],
 };
 
-/** Helper toggles (overlay.ts); absent = off so tests start plain, the setup defaults are on. */
-export const OV = {
-  prayer: PRAYER_HELPER_OPTION, cycle: 'ovOlmCycle', clench: 'ovOlmClench', lightning: 'ovOlmLightning', acid: 'ovOlmAcid',
-  crystals: 'ovOlmCrystals', portals: 'ovOlmPortals', burn: 'ovOlmBurn', drip: 'ovOlmDrip', falling: 'ovOlmFalling',
-  rain: 'ovOlmRain', bombs: 'ovOlmBombs', siphon: 'ovOlmSiphon', hideHead: 'ovOlmHideHead', phaseColour: 'ovOlmPhaseColour',
-  lastPhase: 'ovOlmLastPhase',
-} as const;
-
 export interface OlmOptions {
   readonly autos: boolean;
   readonly clawSpecials: boolean;
@@ -47,23 +37,21 @@ export interface OlmOptions {
   readonly clench: boolean;
   readonly firstSide: 'Random' | 'West' | 'East';
   readonly firstPower: 'Random' | 'Acid' | 'Flame' | 'Crystal';
-  readonly ov: { readonly [K in keyof typeof OV]: boolean };
 }
 
 export function readOptions(o: EncounterOptions): OlmOptions {
   const side = o.firstSide === 'Random' || o.firstSide === 'East' ? o.firstSide : 'West';
   const power = o.firstPower === 'Acid' || o.firstPower === 'Flame' || o.firstPower === 'Crystal' ? o.firstPower : 'Random';
-  const ov = Object.fromEntries(Object.entries(OV).map(([k, id]) => [k, id === PRAYER_HELPER_OPTION ? o[id] !== false : o[id] === true])) as unknown as OlmOptions['ov'];
   return {
     autos: o.olmAutos !== false, clawSpecials: o.clawSpecials !== false, phaseSpecials: o.phaseSpecials !== false,
-    spheres: o.spheres !== false, rain: o.crystalRain !== false, clench: o.clench !== false, firstSide: side, firstPower: power, ov,
+    spheres: o.spheres !== false, rain: o.crystalRain !== false, clench: o.clench !== false, firstSide: side, firstPower: power,
   };
 }
 
 export interface Bolt { readonly tiles: readonly Tile[]; readonly start: number; readonly first: number }
 export interface Timed { readonly tile: Tile; readonly at: number }
 
-/** Everything the overlay and tests read. */
+/** Everything the tests read. */
 export interface OlmState {
   /** 0-based rise; RISES - 1 = the last claw phase (then the final stand). */
   rise: number;
@@ -100,7 +88,7 @@ export interface OlmState {
   wonTick: number;
   forced: 'sphere' | 'phase' | null;
   lastAnim: { [P in Part]: number };
-  // hazards, for the overlay
+  // hazards
   pools: Map<string, { tile: Tile; from: number; until: number }>;
   bursts: { tile: Tile; large: number }[];
   bolts: Bolt[];
@@ -115,7 +103,7 @@ export interface OlmState {
   fires: NpcState[];
   /** Fire wall tiles blocked (from the wall tick to its end). */
   walls: Tile[];
-  /** Pending hits the prayer helper shows: the tick their prayer is read. */
+  /** Pending hits on the player: the tick their prayer is read. */
   prayers: { tick: number; prayer: Prayer }[];
   log: { tick: number; what: string }[];
 }
@@ -227,7 +215,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     });
     at(c.now + RISE.xform, (cc) => {
       for (const n of spawning) cc.despawnNpc(n);
-      s.head = spawn(cc, partSpawn('head', side, false, !opts.ov.hideHead));
+      s.head = spawn(cc, partSpawn('head', side, false, true));
       s.left = spawn(cc, partSpawn('left', side, false, true));
       s.right = spawn(cc, partSpawn('right', side, false, true));
       s.head.data.part = 'head';
@@ -248,13 +236,6 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     s.power = null;
     c.message(MSG.finalStand);
     log(c, 'final stand');
-    // The head turns attackable now ("Hide attack head" removed Attack until here); its npc draws nothing, so a swap is unseen.
-    if (live(s.head) && s.head.spawn.attackable === false) {
-      const hp = s.head.hp;
-      c.despawnNpc(s.head);
-      s.head = spawn(c, { ...partSpawn('head', s.side, false, true), hp });
-      s.head.data.part = 'head';
-    }
     if (live(s.head)) c.setNpcHp(s.head, s.head.hp + s.headPending);
     s.headPending = 0;
     if (opts.rain) rainLoop(c, c.now, () => s.stage === 'final');
@@ -987,7 +968,6 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
       }
       return false;
     },
-    overlay: (w: World): readonly OverlayItem[] => olmOverlay(s, w, opts),
     // The start camera faces the first rise's head before it rises (no npc yet); the head loc stands 669 units
     // tall (model 32523).
     cameraTarget: () => ({ tile: PARTS[firstSide].npc.head, size: partSpawn('head', firstSide, false, false).size, height: 680 }),

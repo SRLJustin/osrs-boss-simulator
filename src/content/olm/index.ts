@@ -1,8 +1,8 @@
 // The Great Olm, Chambers of Xeric's final boss, solo (docs/bosses/olm.md). The content module's export: olmEncounter.
 
-import { HINT_ARROW_SPRITE, INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { CHEST, CLAW_SEQ, ELECTROCUTED_SEQ, FIRE_SEQ, HEAD_SEQ, LOBBY, LOC, NPC, REGION, SOUND, SPOT } from './data';
-import { createFight, OV } from './fight';
+import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, prayer: 99, hitpoints: 99, agility: 99 };
@@ -27,8 +27,6 @@ const PRESETS: readonly Loadout[] = [
   setup('Scythe of Vitur (melee)', MELEE, [20997, 27235, 27238, 27241, 19547, 26235, 22323, 21018, 21021, 12002], ['piety'], 1),
 ];
 
-// Every helper is on by default, the two that start off included.
-const toggle = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
 const mech = (id: string, label: string, help?: string) => ({ kind: 'toggle', id, section: 'mechanics', label, ...(help ? { help } : {}), default: true }) as const;
 
 const seqsOf = (o: object): number[] => Object.values(o).flatMap((v) => (typeof v === 'number' ? [v] : seqsOf(v as object)));
@@ -52,22 +50,6 @@ export const olmEncounter: Encounter = {
       mech('clawSpecials', 'Claw specials', 'Crystal burst, lightning, swap and heal on every fourth slot.'),
       mech('clench', 'Left claw clench', 'A heavy hit on the left claw (1/20 of its hp) makes it clench for 44 ticks.'),
       mech('crystalRain', 'Falling crystals', 'Between phases and in the final stand.'),
-      { kind: 'toggle', id: OV.prayer, section: 'extra', label: 'Prayer helper', help: 'The protection prayer for the soonest auto or sphere, and Protect from Magic on each rise.', default: true },
-      toggle(OV.cycle, 'Head counter', 'The next action and its ticks over the head, red before a claw special.'),
-      toggle(OV.clench, 'Clench counter', 'Ticks until the left claw unclenches.'),
-      toggle(OV.lightning, 'Lightning trail', 'The tiles the lightning bolts are on.'),
-      toggle(OV.acid, 'Acid pools', 'Every acid pool tile.'),
-      toggle(OV.crystals, 'Olm crystals', 'The crystal burst tiles, counted to the burst.'),
-      toggle(OV.portals, 'Swap portals', 'The swap portal with a hint arrow, counted to the teleport.'),
-      toggle(OV.burn, 'Deep burn', 'You outlined while burning, with the burn count and its GAPs.'),
-      toggle(OV.drip, 'Acid drip', 'You outlined while dripping acid.'),
-      toggle(OV.falling, 'Falling crystals', 'Each falling crystal tile and you outlined while targeted.'),
-      toggle(OV.rain, 'Falling rocks', 'The 3x3 under each falling rock.'),
-      toggle(OV.bombs, 'Olm bombs', 'Each crystal bomb\'s blast area, coloured by your distance.'),
-      toggle(OV.siphon, 'Siphon pools', 'The safe pools of the life siphon, counted to the sap.'),
-      toggle(OV.hideHead, 'Hide attack head', 'No Attack option on the head until the final stand.'),
-      toggle(OV.phaseColour, 'Phase colour', 'The head outlined in its power\'s colour.'),
-      toggle(OV.lastPhase, 'Last phase', 'The head outlined in cyan in the last phase.'),
     ],
     presets: PRESETS,
     practice: [
@@ -89,7 +71,6 @@ export const olmEncounter: Encounter = {
     sounds: Object.values(SOUND),
     regions: [REGION],
     locs: [...seqsOf(LOC), CHEST.id],
-    sprites: [HINT_ARROW_SPRITE],
   }),
   create: (ctx) => createFight(ctx),
 };

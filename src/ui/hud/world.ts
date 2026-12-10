@@ -12,6 +12,11 @@ import { menuText } from '../menu/entries';
 export const HITSPLAT_CYCLES = 70;
 /** OSRS splat slots around the centre anchor: centre, up, lower left, lower right. */
 const SPLAT_SLOTS: readonly (readonly [number, number])[] = [[0, 0], [0, -20], [-15, -10], [15, -10]];
+/** Text badge while the headicon sprite is not loaded. */
+const OVERHEAD_LABEL: Readonly<Record<NonNullable<ActorView['overhead']>, string>> = {
+  melee: 'Me', ranged: 'Ra', magic: 'Ma', retribution: 'Re', smite: 'Sm', redemption: 'Rd',
+  ranged_magic: 'RM', ranged_melee: 'RMe', magic_melee: 'MMe', ranged_magic_melee: 'All',
+};
 
 export interface ClickCross {
   readonly x: number;
@@ -134,7 +139,7 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
       sprites.draw(ctx, HEADICONS_PRAYER, x - sprite.maxWidth / 2, top - sprite.maxHeight - 2, frame);
       return top - sprite.maxHeight - 2;
     }
-    const label = { melee: 'Me', ranged: 'Ra', magic: 'Ma', retribution: 'Re', smite: 'Sm', redemption: 'Rd' }[a.overhead];
+    const label = OVERHEAD_LABEL[a.overhead];
     ctx.fillStyle = 'rgba(220, 220, 220, 0.9)';
     ctx.beginPath();
     ctx.arc(x, top - 14, 11, 0, Math.PI * 2);

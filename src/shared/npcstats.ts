@@ -23,6 +23,13 @@ export interface NpcStatRow {
   readonly defenceFloor?: number;
   /** Infobox Immunities, poison 100% resistance (fetched 2026-10-30, Ocellus 15385501); absent = 0%, poisonable. */
   readonly immunePoison?: boolean;
+  /** Infobox Immunities, venom 100% resistance; absent = venomable. Data only: the engine has no venom source yet. */
+  readonly immuneVenom?: boolean;
+  /**
+   * Infobox elemental weakness: standard elemental spells of this element get +percent% accuracy and
+   * floor(base max x percent / 100) damage [W Elemental_weakness 15424726]; absent = none.
+   */
+  readonly weakness?: { readonly element: 'air' | 'water' | 'earth' | 'fire'; readonly percent: number };
 }
 
 /** Rows list rangedDefence only where the three differ; absent = defenceBonus.ranged for all three. */
@@ -122,27 +129,33 @@ export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
   10768: XARPUS(3400, 100, 80, 50, 100),
   10772: XARPUS(6000, 200, 220, 100, 160),
   // Rows below carry levels, max hits and poison immunity only (bonuses stay the encounter's data.ts); infobox
-  // Immunities "Poison 100% resistance", fetched 2026-12-10. Venom and elemental weakness have no column here.
+  // Immunities "Poison 100% resistance", fetched 2026-12-10. Venom resistance and the elemental weakness (its
+  // element from the page's update history or the Elemental_weakness 15424726 lists) are the same infoboxes.
   /** [W Cerberus 15419104]. */
-  5862: IMMUNE('Cerberus', 600, 220, 220, 100, 220, 220, { melee: 23, ranged: 23, magic: 23 }, 6),
+  5862: { ...IMMUNE('Cerberus', 600, 220, 220, 100, 220, 220, { melee: 23, ranged: 23, magic: 23 }, 6), ...WEAK('water', 40, true) },
   /** [W Kree'arra 15410457]. */
-  3162: IMMUNE("Kree'arra", 255, 300, 200, 260, 380, 200, { melee: 25, ranged: 69, magic: 21 }, 3),
+  3162: { ...IMMUNE("Kree'arra", 255, 300, 200, 260, 380, 200, { melee: 25, ranged: 69, magic: 21 }, 3), ...WEAK('air', 30, true) },
   /** [W Sarachnis 15398565]. */
-  8713: IMMUNE('Sarachnis', 400, 200, 240, 150, 300, 150, { melee: 31, ranged: 31 }, 4),
+  8713: { ...IMMUNE('Sarachnis', 400, 200, 240, 150, 300, 150, { melee: 31, ranged: 31 }, 4), ...WEAK('fire', 40, true) },
   /** [W Amoxliatl 15401516] (the unstable ice 13688 has no immunity listed). */
-  13685: IMMUNE('Amoxliatl', 520, 0, 0, 80, 0, 170, { magic: 22, typeless: 34 }, 8),
+  13685: { ...IMMUNE('Amoxliatl', 520, 0, 0, 80, 0, 170, { magic: 22, typeless: 34 }, 8), ...WEAK('fire', 30, true) },
   /** [W The_Hueycoatl 15383996]: head, shielded head, tail and body share levels; max hit 14 (infobox). */
-  14009: IMMUNE('The Hueycoatl', 2500, 150, 50, 125, 50, 50, { typeless: 14 }),
-  14011: IMMUNE('The Hueycoatl', 2500, 150, 50, 125, 50, 50, { typeless: 14 }),
-  14014: IMMUNE('Hueycoatl tail', 300, 150, 50, 125, 50, 50, { typeless: 14 }),
-  14017: IMMUNE('Hueycoatl body', 250, 150, 50, 125, 50, 50, { typeless: 14 }),
+  14009: { ...IMMUNE('The Hueycoatl', 2500, 150, 50, 125, 50, 50, { typeless: 14 }), ...WEAK('earth', 60, true) },
+  14011: { ...IMMUNE('The Hueycoatl', 2500, 150, 50, 125, 50, 50, { typeless: 14 }), ...WEAK('earth', 60, true) },
+  14014: { ...IMMUNE('Hueycoatl tail', 300, 150, 50, 125, 50, 50, { typeless: 14 }), ...WEAK('earth', 60, true) },
+  14017: { ...IMMUNE('Hueycoatl body', 250, 150, 50, 125, 50, 50, { typeless: 14 }), ...WEAK('earth', 60, true) },
   /** [W Bork 15419408]. */
-  16640: IMMUNE('Bork', 1650, 200, 200, 300, 200, 90, { melee: 52 }),
-  /** [W Dreadnoth_the_Jellied 15419411] (the Jelly's page lists no immunity). */
-  16665: IMMUNE('Dreadnoth the Jellied', 2100, 280, 285, 125, 250, 220, { melee: 45 }, 4),
+  16640: { ...IMMUNE('Bork', 1650, 200, 200, 300, 200, 90, { melee: 52 }), ...WEAK('earth', 40, true) },
+  /** [W Dreadnoth_the_Jellied 15419411] (venom "?" on the page; the Jelly's lists no immunity). */
+  16665: { ...IMMUNE('Dreadnoth the Jellied', 2100, 280, 285, 125, 250, 220, { melee: 45 }, 4), ...WEAK('fire', 85, false) },
   /** [W Xarth 15424371]. */
-  16684: IMMUNE('Xarth', 2450, 250, 225, 170, 220, 350, { melee: 34, ranged: 34, magic: 36 }, 4),
+  16684: { ...IMMUNE('Xarth', 2450, 250, 225, 170, 220, 350, { melee: 34, ranged: 34, magic: 36 }, 4), ...WEAK('water', 85, true) },
 };
+
+/** An elemental weakness, and venom immunity when the infobox says 100% resistance. */
+function WEAK(element: NonNullable<NpcStatRow['weakness']>['element'], percent: number, immuneVenom: boolean): Pick<NpcStatRow, 'weakness' | 'immuneVenom'> {
+  return { weakness: { element, percent }, ...(immuneVenom ? { immuneVenom } : {}) };
+}
 
 /** A poison-immune npc's levels and max hits (bonuses left to the encounter). */
 function IMMUNE(

@@ -56,6 +56,22 @@ export function transparencyAt(f: TransparencyFade, cycle: number): number {
   return Math.max(0, Math.min(255, Math.round(f.from + (f.to - f.from) * k)));
 }
 
+/**
+ * Forced movement (the game's exact move): the actor's SW tile slides in a straight line from `from` to its `tile`,
+ * standing at `from` until startCycle and arriving at endCycle; the engine's tile is already the end tile.
+ */
+export interface ForceMove {
+  readonly from: Tile;
+  readonly startCycle: Cycle;
+  readonly endCycle: Cycle;
+}
+
+/** Share of a forced movement done at a (fractional) cycle, 0..1. */
+export function forceMoveAt(f: ForceMove, cycle: number): number {
+  const span = f.endCycle - f.startCycle;
+  return span <= 0 ? (cycle >= f.endCycle ? 1 : 0) : Math.min(1, Math.max(0, (cycle - f.startCycle) / span));
+}
+
 /** One actor as the renderer and ui see it this tick. */
 export interface ActorView {
   readonly key: ActorKey;
@@ -107,6 +123,8 @@ export interface ActorView {
   readonly tint: { readonly h: number; readonly s: number; readonly l: number; readonly amount: number } | null;
   /** Model transparency fade (npc teleports), absent = opaque. */
   readonly transparency?: TransparencyFade;
+  /** Forced movement still running (forceMoveNpc), absent = none. */
+  readonly forceMove?: ForceMove;
   /** Overhead text (npc say), absent = none. */
   readonly overheadText?: string;
   /** False for npcs the player cannot attack (the glyph, some adds); absent = attackable. */

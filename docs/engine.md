@@ -457,6 +457,34 @@ Notes on the loop:
 - Combo eat in a recording (none indexed yet).
 - Magic defence mix for players and the hitsplat display duration from the cache.
 
+## 16. Npc form changes, Attack ops, forced movement, hit results, headicons
+
+Encounter API (`src/shared/encounter.ts`; tests `src/engine/encounterapi.test.ts`, `src/render/forcemove.test.ts`):
+
+- `ctx.transformNpc(npc, fields)` changes an npc's form (`NpcTransform`: npc id, name, level, size, stand / walk
+  seqs, combat, flags) and keeps the npc: index, hp and max hp, drained Defence and Attack, poison, freeze, the
+  player's interaction and the hits in flight on it all stay. Its action seq is dropped, because a seq of the old
+  form's skeleton tears the new model; play the new form's seq after the call. The renderer draws the new def from
+  that tick and never poses a movement seq of the old form (`ownMoveSeq` in `src/render/motion.ts`). Use it in place
+  of despawn + spawn, which loses the hits in flight and the interaction.
+- `ctx.setNpcAttackable(npc, attackable)` gives or takes the Attack op at runtime (`NpcSpawn.attackable`): taking it
+  ends the player's attack on that npc and refuses new attack clicks ("npc cannot be attacked"); hits already in
+  flight still land. Whether the game lets a swing already started finish is UNVERIFIED.
+- `ctx.forceMoveNpc(npc, tile, delayCycles, durationCycles)` is the game's exact move: the npc's tile is `tile` at
+  once (collision, distance and the next tick's AI see the end tile); the snapshot carries `ActorView.forceMove`
+  (start tile, start and end cycle) until the end cycle and the renderer draws the footprint on a straight line
+  between them (`forcedPoint`), standing at the start tile until the start cycle. Facing and seqs are the
+  encounter's (play the hop seq yourself).
+- Hit results on the player: `HitSpec.onRoll(roll)` is called at prayerTick right after the prayer read and the roll,
+  and `EncounterInstance.onPlayerHit(damage, label, ctx, hit)` at applyTick, for every npc hit including prayed and
+  0 ones (not for one a `queueHitIf` dropped). `accuracy` is 'hit' or 'miss' for a rolled hit ('always' reads
+  'hit'), 'none' when a protection prayer blocked it and no roll was made; no extra rng is drawn, so replays are
+  unchanged. A gfx the game sends at the cast (impact or splash) goes in `onRoll` with the flight as its delay
+  when prayerTick is the cast tick.
+- `ctx.setNpcOverhead` also takes the combined headicons `'ranged_magic'`, `'ranged_melee'`, `'magic_melee'` and
+  `'ranged_magic_melee'` (headicons_prayer sprite 440 frames 6-9, checked by eye on the live cache 2026-12-10); the
+  Kalphite Queen's grounded form shows `'ranged_magic'`. Display only, as before.
+
 RuneLite files read for this spec (credit in THIRD-PARTY-NOTICES.md when the maths is used):
 `runelite-api/src/main/java/net/runelite/api/coords/WorldArea.java` (canTravelInDirection,
 hasLineOfSightTo, isInMeleeDistance, distanceTo2D), `runelite-api/src/main/java/net/runelite/api/CollisionDataFlag.java`.

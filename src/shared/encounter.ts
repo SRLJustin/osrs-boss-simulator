@@ -2,7 +2,7 @@
 
 import type { AssetManifest, Assets } from './cache';
 import type { CombatStyle, Loadout, OverheadIcon, Prayer } from './game';
-import type { HitSpec, NpcSpawn, NpcState, World } from './engine';
+import type { HitRoll, HitSpec, IncomingHit, NpcSpawn, NpcState, NpcTransform, World } from './engine';
 import type { InputPacket } from './input';
 import type { ActorRef, Tile, TickNo } from './types';
 import type { SimAddon } from './addon';
@@ -152,6 +152,19 @@ export interface EncounterContext {
   readonly now: TickNo;
   spawnNpc(spawn: NpcSpawn): NpcState;
   despawnNpc(npc: NpcState): void;
+  /**
+   * Change an npc's form (npc id, stats, seqs, size, flags) and keep the npc: index, hp, drained stats, the
+   * player's interaction and hits in flight stay. The action seq is dropped (another skeleton would tear the
+   * new model): play the new form's seq after it (docs/engine.md 16).
+   */
+  transformNpc(npc: NpcState, fields: NpcTransform): void;
+  /** Give or take away the npc's Attack op; taking it ends the player's attack on it (hits in flight land). */
+  setNpcAttackable(npc: NpcState, attackable: boolean): void;
+  /**
+   * Forced movement (exact move): the npc's tile becomes `tile` now and the renderer slides it there in a
+   * straight line from delayCycles to delayCycles + durationCycles (docs/engine.md 16).
+   */
+  forceMoveNpc(npc: NpcState, tile: Tile, delayCycles: number, durationCycles: number): void;
   /** Teleport or place the player (fight start, phase jump). */
   placePlayer(tile: Tile): void;
   /** Action seq on an actor; delay in cycles. */
@@ -232,8 +245,14 @@ export interface NpcController {
   /** A hit landed on this npc (after hp changed); hpBefore for threshold rules, source for retaliation. */
   onHit?(npc: NpcState, damage: number, hpBefore: number, ctx: EncounterContext, source: ActorRef): void;
   /** Change an incoming hit before it lands (deflect, reduction); returns the damage to apply. */
-  modifyIncoming?(npc: NpcState, hit: { readonly source: ActorRef; readonly style: CombatStyle; readonly damage: number }, ctx: EncounterContext): number;
+  modifyIncoming?(npc: NpcState, hit: IncomingHit, ctx: EncounterContext): number;
   onDeath?(npc: NpcState, ctx: EncounterContext): void;
+}
+
+/** An npc hit that landed on the player (EncounterInstance.onPlayerHit). */
+export interface LandedHit extends HitRoll {
+  readonly source: ActorRef;
+  readonly style: CombatStyle;
 }
 
 /** One running fight. */
@@ -247,8 +266,11 @@ export interface EncounterInstance {
   practice?(actionId: string, ctx: EncounterContext): void;
   /** A packet before the engine applies it; true = consumed (not applied). */
   onPacket?(packet: InputPacket, ctx: EncounterContext): boolean;
-  /** A hit landed on the player (after hp changed). */
-  onPlayerHit?(damage: number, label: string, ctx: EncounterContext): void;
+  /**
+   * An npc hit landed on the player (after hp changed), every one: prayed and 0 too. `hit` = its source, style
+   * and roll (accuracy 'none' when a protection prayer blocked it); the engine always passes it.
+   */
+  onPlayerHit?(damage: number, label: string, ctx: EncounterContext, hit?: LandedHit): void;
   /** The player attacked an npc this tick (the tick of their attack animation); `spell` = a cast's spell obj id. */
   onPlayerAttack?(target: NpcState, ctx: EncounterContext, spell?: number): void;
   /**

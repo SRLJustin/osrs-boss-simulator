@@ -105,7 +105,10 @@ export const COMBAT_STYLE_ICONS: Readonly<Record<string, { readonly icons: reado
   return t;
 })();
 
-/** Overhead prayer icons: headicons_prayer frames 0-5, checked by eye on cache 2746. */
+/**
+ * Overhead prayer icons: headicons_prayer frames 0-5, checked by eye on cache 2746; the combined npc icons 6-9
+ * (ranged + magic, ranged + melee, magic + melee, all three) checked by eye on the 2026-12-10 live cache.
+ */
 export const HEADICONS_PRAYER = 440;
 export const OVERHEAD_FRAME: Readonly<Record<OverheadIcon, number>> = {
   melee: 0,
@@ -114,6 +117,10 @@ export const OVERHEAD_FRAME: Readonly<Record<OverheadIcon, number>> = {
   retribution: 3,
   smite: 4,
   redemption: 5,
+  ranged_magic: 6,
+  ranged_melee: 7,
+  magic_melee: 8,
+  ranged_magic_melee: 9,
 };
 
 /**

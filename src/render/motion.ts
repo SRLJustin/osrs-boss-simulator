@@ -2,7 +2,25 @@
 // orientation, walk the queued waypoints at the client's speeds, choose the movement seq, turn toward the
 // target. Behaviour is the game client's; the code is our own. Positions are fine local units of the footprint centre.
 
-import { TILE_UNITS, angleTo, type ActorKey, type ActorView, type Tile, type WorldSnapshot } from '../shared';
+import { TILE_UNITS, angleTo, forceMoveAt, type ActorKey, type ActorView, type Tile, type WorldSnapshot } from '../shared';
+
+/**
+ * Footprint centre (local units) of an actor under forced movement at a cycle: a straight line from its
+ * forceMove.from tile to its tile (the game's exact move). Null = no forced movement.
+ */
+export function forcedPoint(a: ActorView, cycle: number, baseX: number, baseY: number): [number, number] | null {
+  const f = a.forceMove;
+  if (!f) return null;
+  const k = forceMoveAt(f, cycle);
+  const x = f.from.x + (a.tile.x - f.from.x) * k, y = f.from.y + (a.tile.y - f.from.y) * k;
+  return [(x - baseX) * TILE_UNITS + a.size * 64, (y - baseY) * TILE_UNITS + a.size * 64];
+}
+
+/** A movement seq of the actor's own set (move or turn); a stale one from an older form must not pose its model. */
+export function ownMoveSeq(seq: number, s: MoveSeqs): boolean {
+  return seq !== -1 && (seq === s.stand || seq === s.walk || seq === s.back || seq === s.left || seq === s.right || seq === s.run
+    || seq === s.runBack || seq === s.runLeft || seq === s.runRight || seq === s.turnLeft || seq === s.turnRight);
+}
 
 /** Player turn speed per cycle (Actor constructor); npcs use their def's op 103 (default 32). */
 export const PLAYER_TURN = 32;

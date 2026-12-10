@@ -32,7 +32,7 @@ import { createCanvasTarget, createSceneTarget } from './target';
 import { acquireContext } from './context';
 import { SceneGrid, rayTile } from './terrain';
 import { CameraFollow } from './follow';
-import { Motion, PLAYER_TURN, type MoveSeqs, type MoverInfo } from './motion';
+import { forcedPoint, Motion, ownMoveSeq, PLAYER_TURN, type MoveSeqs, type MoverInfo } from './motion';
 import { VERTEX_BYTES, VertexWriter } from './vertices';
 
 const SOFTWARE_RE = /swiftshader|llvmpipe|software|basic render/i;
@@ -561,7 +561,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       const points = new Map<ActorKey, [number, number, number]>();
       for (const a of snap.actors) {
         const mv = motion.get(a.key);
-        const [x, z] = mv ? [mv.x, mv.y] : actorPoint(a, snap, frame.alpha);
+        const [x, z] = forcedPoint(a, frame.cycle, bx0, by0) ?? (mv ? [mv.x, mv.y] : actorPoint(a, snap, frame.alpha));
         points.set(a.key, [x, groundAt(x, z, a.tile.plane), z]);
       }
       const local = snap.actors.find((a) => a.key === snap.localPlayer);
@@ -595,7 +595,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         let top = -2 * TILE_UNITS;
         if (m) {
           const seqs = moveSeqs(a, def);
-          const base = mv && isMoveSeq(a.baseSeq, seqs) && mv.seq !== -1 ? mv.seq : a.baseSeq;
+          // ownMoveSeq: after transformNpc the mover can hold the old form's seq until its next cycle.
+          const base = mv && isMoveSeq(a.baseSeq, seqs) && ownMoveSeq(mv.seq, seqs) ? mv.seq : a.baseSeq;
           const pose = posed(m, a.actionSeq, base, frame.cycle, base !== seqs.stand, a.dead);
           const at: Placement = {
             x: p[0], y: p[1], z: p[2], orientation, pitch: 0,

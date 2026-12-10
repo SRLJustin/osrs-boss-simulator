@@ -163,6 +163,7 @@ export function buildSnapshot(
       dead: n.dead,
       tint: null,
       ...(n.transparency ? { transparency: n.transparency } : {}),
+      ...(n.forceMove && n.forceMove.endCycle >= cycleBase ? { forceMove: n.forceMove } : {}),
       ...(n.overheadText !== null && n.overheadUntil >= cycleBase ? { overheadText: n.overheadText } : {}),
       ...(n.spawn.attackable === false ? { attackable: false } : {}),
     }));

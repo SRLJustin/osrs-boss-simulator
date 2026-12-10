@@ -34,8 +34,13 @@ export function protectionFor(style: CombatStyle): Prayer | null {
   return null;
 }
 
-/** Overhead icon shown above a player (appearance values: 0 melee, 1 ranged, 2 magic). */
-export type OverheadIcon = 'melee' | 'ranged' | 'magic' | 'retribution' | 'smite' | 'redemption';
+/**
+ * Overhead icon shown above a player (appearance values: 0 melee, 1 ranged, 2 magic) or an npc; the combined
+ * ones are npc headicons only (the Kalphite Queen's grounded form: 'ranged_magic').
+ */
+export type OverheadIcon =
+  | 'melee' | 'ranged' | 'magic' | 'retribution' | 'smite' | 'redemption'
+  | 'ranged_magic' | 'ranged_melee' | 'magic_melee' | 'ranged_magic_melee';
 
 /** Equipment slots (ux.md 3 paper doll). */
 export const EQUIP_SLOTS = [

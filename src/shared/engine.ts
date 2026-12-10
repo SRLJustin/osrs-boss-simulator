@@ -101,6 +101,45 @@ export interface NpcSpawn {
   readonly blocksNpcs?: boolean;
   /** Ice spells can freeze it (stepToward stands still); absent = true, except a `boss` (false). */
   readonly freezable?: boolean;
+  /**
+   * Flying (wiki attribute): the player's melee is refused unless the weapon is a halberd or a salamander, magic
+   * specials of melee weapons included (docs/combat.md 13). Absent = not flying.
+   */
+  readonly flying?: boolean;
+}
+
+/** What transformNpc may change: everything but the npc's place, facing and hit points (docs/engine.md 16). */
+export type NpcTransform = Partial<Omit<NpcSpawn, 'tile' | 'orientation' | 'hp' | 'defence'>>;
+
+/** Attack bonuses of the player's worn gear. */
+export interface AttackBonuses {
+  readonly stab: number;
+  readonly slash: number;
+  readonly crush: number;
+  readonly magic: number;
+  readonly ranged: number;
+}
+
+/** A hit about to land on an npc (NpcController.modifyIncoming). */
+export interface IncomingHit {
+  readonly source: ActorRef;
+  readonly style: CombatStyle;
+  readonly damage: number;
+  /** Player melee hits: the attack type rolled (style button or special). */
+  readonly meleeType?: MeleeType;
+  /** Player weapon and spell hits: the worn attack bonuses when the attack fired. */
+  readonly attackBonuses?: AttackBonuses;
+}
+
+/**
+ * An npc hit's outcome on the player (HitSpec.onRoll at prayerTick, EncounterInstance.onPlayerHit at applyTick).
+ * accuracy 'none' = no roll was made (a protection prayer blocked it fully); an 'always' hit reads 'hit'.
+ */
+export interface HitRoll {
+  readonly prayed: Prayer | null;
+  readonly accuracy: 'hit' | 'miss' | 'none';
+  /** Damage rolled, after the cap at the player's hp (Power of Death and the bulwark cut it later, at landing). */
+  readonly damage: number;
 }
 
 /** Live npc state. Encounters read it and change it only through EncounterContext. */
@@ -197,6 +236,8 @@ export interface HitSpec {
   readonly label: string;
   /** Hitsplat a damaging hit shows on the player; absent = damage (Olm's acid pools: poison, hitsplat 65). */
   readonly splat?: 'damage' | 'poison';
+  /** Called at prayerTick right after the prayer read and the roll (an impact or splash gfx sent at the cast). */
+  readonly onRoll?: (roll: HitRoll) => void;
 }
 
 /** Something that happened this tick (death screen table, stats, practice panel). */

@@ -3,6 +3,8 @@
 import {
   EQUIP_SLOTS,
   SKILLS,
+  type AttackBonuses,
+  type MeleeType,
   type Autocast,
   type Spellbook,
   type ActorKey,
@@ -11,6 +13,8 @@ import {
   type Assets,
   type Bonuses,
   type EquipSlot,
+  type ForceMove,
+  type HitRoll,
   type HitSpec,
   type ItemStack,
   type ItemTables,
@@ -47,7 +51,8 @@ export interface Presentation {
 export interface NpcInternal extends Presentation {
   readonly index: number;
   readonly key: ActorKey;
-  readonly spawn: NpcSpawn;
+  /** Replaced whole by transformNpc / setNpcAttackable (the same npc in a new form). */
+  spawn: NpcSpawn;
   tile: Tile;
   prevTile: Tile;
   hp: number;
@@ -82,6 +87,8 @@ export interface NpcInternal extends Presentation {
   poisonNextTick: number;
   /** Magic defence bonus lowered by Soul Rend (never below 0 from a positive bonus). */
   magicDefenceDrain: number;
+  /** Last forced movement (forceMoveNpc); absent until one is given, so old replays hash the same. */
+  forceMove?: ForceMove;
 }
 
 /** A player hit on an npc, rolled at the attack, landing in the npc phase of applyTick. */
@@ -112,6 +119,10 @@ export interface NpcHit {
   readonly drainMagicDefence?: boolean;
   /** Share removed from the npc's highest offensive level when it lands for damage (Shield Bash). */
   readonly drainHighest?: number;
+  /** Player melee: the attack type rolled (IncomingHit.meleeType). */
+  readonly meleeType?: MeleeType;
+  /** Player attacks: worn attack bonuses when it fired (IncomingHit.attackBonuses). */
+  readonly attackBonuses?: AttackBonuses;
 }
 
 /** An npc hit on the player: prayer + roll at prayerTick, damage at applyTick. */
@@ -124,6 +135,8 @@ export interface PlayerHit {
   resolved: boolean;
   damage: number;
   prayed: Prayer | null;
+  /** The accuracy roll at prayerTick ('none' = blocked by prayer, no roll). */
+  accuracy: HitRoll['accuracy'];
 }
 
 export interface PlayerInternal extends Presentation {

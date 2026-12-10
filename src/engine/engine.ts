@@ -257,6 +257,33 @@ export const createEngine: CreateEngine = (opts = {}) => {
       npcs = npcs.filter((x) => x !== n);
       npcHits = npcHits.filter((h) => h.npcIndex !== n.index);
     },
+    transformNpc(npc, fields) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      const next = { ...n.spawn, ...fields };
+      n.spawn = { ...next, combat: withNpcStats(next.npcId, next.combat) };
+      // A seq of the old form's skeleton tears the new model (the skill's xform trap).
+      n.actionSeq = null;
+      if (n.spawn.attackable === false) endAttackOn(n);
+    },
+    setNpcAttackable(npc, attackable) {
+      const n = findNpc(npc.index);
+      if (!n || (n.spawn.attackable !== false) === attackable) return;
+      n.spawn = { ...n.spawn, attackable };
+      if (!attackable) endAttackOn(n);
+    },
+    forceMoveNpc(npc, tile, delayCycles, durationCycles) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      const start = cycleBase() + Math.max(0, delayCycles);
+      n.forceMove = { from: n.tile, startCycle: start, endCycle: start + Math.max(0, durationCycles) };
+      // The mover snaps to the end tile; the renderer draws the slide from forceMove.
+      n.tile = tile;
+      n.prevTile = tile;
+      n.steps = [];
+      n.moveMode = 'teleport';
+      if (n.faceCoord) n.orientation = coordAngle(n, n.faceCoord);
+    },
     placePlayer(tile) {
       player.tile = tile;
       player.prevTile = tile;
@@ -506,7 +533,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     if (spec.target.kind === 'player') {
       // Attack as drained by a Shadow spell.
       const combat = src ? offenceNow(src) : null;
-      playerHits.push({ spec, combat, resolved: false, damage: 0, prayed: null, ...(cancelIf ? { cancelIf } : {}) });
+      playerHits.push({ spec, combat, resolved: false, damage: 0, prayed: null, accuracy: 'none', ...(cancelIf ? { cancelIf } : {}) });
       const chance = combat && spec.accuracy === 'roll' ? hitChance(attackRollOf(combat, spec), defenceRollOf(spec)) : 1;
       const lo = spec.minHit ?? 0;
       events.push({ kind: 'attack', tick, source: spec.source, target: spec.target, style: spec.style, maxHit: spec.maxHit, expected: (chance * (spec.maxHit + lo)) / 2 });
@@ -603,6 +630,11 @@ export const createEngine: CreateEngine = (opts = {}) => {
     player.castSpell = null;
   }
 
+  /** The npc lost its Attack op: the player stops attacking it (UNVERIFIED: the game may let a started swing finish). */
+  function endAttackOn(n: NpcInternal): void {
+    if (player.interaction?.npcIndex === n.index) clearInteraction();
+  }
+
   /** The spell the next attack casts: a manual cast, else an autocast the weapon allows; null = the weapon's attack. */
   function activeSpell(): CombatSpell | null {
     if (player.castSpell !== null) return COMBAT_SPELLS.get(player.castSpell) ?? null;
@@ -625,6 +657,18 @@ export const createEngine: CreateEngine = (opts = {}) => {
     if (!ammo || ammo.qty <= 0) return 'There is no ammo left in your quiver.';
     if (ammoKind(ammo.id) !== w.extra.ammo) return `You can't use that ammo with your ${w.category === 'crossbow' ? 'crossbow' : 'bow'}.`;
     return ammoMismatch(w.extra, ammo.id);
+  }
+
+  /**
+   * A flying npc refuses melee but halberds and salamanders, magic specials of melee weapons included [W Kree'arra
+   * 15410457, Flying_(attribute) 15377914]. The line is the Aviansie's [W Aviansie] with the npc's name (UNVERIFIED for
+   * other npcs); refused on the click's tick, before any walking (UNVERIFIED).
+   */
+  function flyingRefusal(target: NpcInternal): string | null {
+    if (!target.spawn.flying || activeSpell()) return null;
+    const w = weaponOf(player, items());
+    if (currentStyle(player, w).style !== 'melee' || w.category === 'polearm' || w.category === 'salamander') return null;
+    return `The ${target.spawn.name} is flying too high for you to attack using melee.`;
   }
 
   /** Worn plus carried kg, floored to whole kg (rounding UNVERIFIED). */
@@ -814,14 +858,18 @@ export const createEngine: CreateEngine = (opts = {}) => {
     // A powered staff miss splashes like a spell: no hitsplat (see castOn).
     const splash = style.style === 'magic' && !hit;
     if (splash) splats = [];
-    splats.forEach(([x, extra], i) =>
+    const meleeType = spec?.meleeType ?? style.meleeType;
+    splats.forEach(([x, extra], i) => {
+      const hitStyle = special?.splats[i]?.style ?? spec?.hitStyle ?? style.style;
       npcHits.push({
         npcIndex: target.index,
         damage: x,
         applyTick: tick + delay + extra,
         source: PLAYER_REF,
-        style: special?.splats[i]?.style ?? spec?.hitStyle ?? style.style,
+        style: hitStyle,
         label: 'player',
+        attackBonuses: bonuses.attack,
+        ...(hitStyle === 'melee' && meleeType ? { meleeType } : {}),
         ...(i === 0 && bolt && proc ? { spot: bolt.spot } : {}),
         ...(i === 0 && spec?.drainDefence ? { drainDefence: spec.drainDefence } : {}),
         ...(i === 0 && spec?.drainMagicDefence ? { drainMagicDefence: true } : {}),
@@ -829,8 +877,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
         ...(i === 0 && landHeal > 0 ? { healPlayer: landHeal } : {}),
         ...(special?.splats[i]?.drainDefenceFlat ? { drainDefenceFlat: special.splats[i]!.drainDefenceFlat } : {}),
         ...(special?.splats[i]?.drainByDamage ? { drainByDamage: true } : {}),
-      }),
-    );
+      });
+    });
     // Shield Bash: one hit on the nearest others within 5 tiles, each rolled on its own crush defence. Every arena
     // counts as multicombat (UNVERIFIED: the sim has no single-combat rule).
     if (spec?.shieldBash) {
@@ -841,7 +889,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         .slice(0, SHIELD_BASH_OTHERS);
       for (const o of others) {
         const dmg = rollAccuracy(rng, att, npcDefenceRoll(combatNow(o), 'melee', 'crush')) ? playerHitDamage(rng, max) : 0;
-        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'melee', label: 'player', drainHighest: SHIELD_BASH_DRAIN });
+        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'melee', label: 'player', drainHighest: SHIELD_BASH_DRAIN, meleeType: 'crush', attackBonuses: bonuses.attack });
       }
     }
     // Chinchompas: every other npc in the 3x3 around the target rolls its own accuracy and damage.
@@ -850,7 +898,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       for (const o of multiTargets(target, live)) {
         const od = npcDefenceRoll({ ...o.spawn.combat, defence: o.defence }, 'ranged', undefined, rangedClass);
         const dmg = rollAccuracy(rng, att, od) ? playerHitDamage(rng, max) : 0;
-        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'ranged', label: 'player' });
+        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'ranged', label: 'player', attackBonuses: bonuses.attack });
       }
     }
     // Healing Blade: half the damage as hitpoints (min 10) and a quarter as prayer (min 5) on a hit, "rounded up
@@ -951,7 +999,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
     const baseMax = spellBaseMax(spell, player.skills.magic.current);
     const maxFor = (t: NpcInternal): number => {
       const s = gearStages(t);
-      return magicMaxHit(baseMax, worn.magicDamage, eliteVoid + magicDamagePercent(player.prayers) + s.magicDamagePercent, 1, s.damage);
+      const max = magicMaxHit(baseMax, worn.magicDamage, eliteVoid + magicDamagePercent(player.prayers) + s.magicDamagePercent, 1, s.damage);
+      return max + Math.floor((baseMax * weaknessOf(t, spell)) / 100);
     };
     const max = maxFor(target);
     const d = areaDistance(playerArea(), npcArea(target));
@@ -969,7 +1018,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
       const freezable = t.spawn.freezable ?? t.spawn.boss !== true;
       const frozen = tick <= t.frozenUntil;
       const baseAtt = playerAttackRoll({ ...attacker, accuracyStages: gearStages(t).accuracy });
-      const att = Math.floor(baseAtt * accuracyFactor(spell, w.id, freezable, frozen) * (spell.accuracy ?? 1));
+      const att0 = Math.floor(baseAtt * accuracyFactor(spell, w.id, freezable, frozen) * (spell.accuracy ?? 1));
+      const att = Math.floor((att0 * (100 + weaknessOf(t, spell))) / 100);
       const def = npcDefenceRoll(combatNow(t), 'magic');
       const hit = rollAccuracy(rng, att, def);
       const tMax = t === target ? max : maxFor(t);
@@ -987,13 +1037,13 @@ export const createEngine: CreateEngine = (opts = {}) => {
       // Smoke: no roll on a poison-immune npc [W Smoke_Barrage update history].
       const poisons = poison > 0 && dmg > 0 && !poisonImmune(t) && rng.int(SMOKE_POISON_CHANCE - 1) === 0;
       npcHits.push({
-        npcIndex: t.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'magic', label: 'player',
+        npcIndex: t.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'magic', label: 'player', attackBonuses: worn.attack,
         ...(heal > 0 ? { healShare: heal } : {}), ...(drain > 0 ? { drainAttack: drain } : {}), ...(poisons ? { poison } : {}),
       });
       // Twinflame staff: a second hit a tick later; no projectile, runes or xp of its own.
       const second = twinflameSecond(player.equipment, spell, itemName, dmg);
       if (second !== undefined) {
-        npcHits.push({ npcIndex: t.index, damage: second, applyTick: tick + delay + 1, source: PLAYER_REF, style: 'magic', label: 'player' });
+        npcHits.push({ npcIndex: t.index, damage: second, applyTick: tick + delay + 1, source: PLAYER_REF, style: 'magic', label: 'player', attackBonuses: worn.attack });
       }
       t.spotAnims.push({ spotAnimId: spell.impact.id, height: spell.impact.height, startCycle: at });
       if (spell.impactSound !== undefined) log.sounds.push({ soundId: spell.impactSound, startCycle: at, loops: 1, tile: t.tile, range: 10 });
@@ -1536,6 +1586,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         h.prayed = prot;
         if (!h.spec.prayed) {
           h.damage = 0;
+          h.spec.onRoll?.({ prayed: prot, accuracy: 'none', damage: 0 });
           continue;
         }
         range = { min: h.spec.prayed.minHit, max: h.spec.prayed.maxHit };
@@ -1545,6 +1596,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
       let dmg = hit ? rollRange(range.min, range.max) : 0;
       if (h.spec.capped) dmg = Math.min(dmg, player.skills.hitpoints.current);
       h.damage = dmg;
+      h.accuracy = hit ? 'hit' : 'miss';
+      h.spec.onRoll?.({ prayed: h.prayed, accuracy: h.accuracy, damage: dmg });
     }
     const due = playerHits.filter((h) => h.resolved && h.spec.applyTick <= tick);
     playerHits = playerHits.filter((h) => !(h.resolved && h.spec.applyTick <= tick));
@@ -1574,7 +1627,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         const src = findNpc(h.spec.source.index);
         if (src && !src.dead && src.spawn.attackable !== false) player.interaction = { npcIndex: src.index, op: 2 };
       }
-      run?.instance.onPlayerHit?.(dmg, h.spec.label, ctx);
+      run?.instance.onPlayerHit?.(dmg, h.spec.label, ctx, { source: h.spec.source, style: h.spec.style, prayed: h.prayed, accuracy: h.accuracy, damage: h.damage });
     }
   }
 
@@ -1584,7 +1637,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     npcHits = npcHits.filter((h) => !due.includes(h));
     for (const h of due) {
       if (npc.dead || npc.removed) return;
-      const dealt = landOnNpc(npc, h.damage, h.source, h.style, h.label, h.spot, true);
+      const dealt = landOnNpc(npc, h.damage, h.source, h.style, h.label, h.spot, true, 'damage', h);
       if (h.drainDefence && h.damage > 0) npc.defence = drainedDefence(npc.defence, h.drainDefence, npc.spawn.combat.defenceFloor);
       if (h.drainMagicDefence && dealt > 0) npc.magicDefenceDrain += dealt;
       const flat = h.damage > 0 ? (h.drainDefenceFlat ?? 0) + (h.drainByDamage ? h.damage : 0) : 0;
@@ -1603,6 +1656,12 @@ export const createEngine: CreateEngine = (opts = {}) => {
 
   const poisonImmune = (npc: NpcInternal): boolean => npcStats(npc.spawn.npcId)?.immunePoison === true;
 
+  /** Elemental weakness percent a standard elemental spell of the npc's element gets (docs/combat.md 13), else 0. */
+  function weaknessOf(npc: NpcInternal, spell: CombatSpell): number {
+    const w = npcStats(npc.spawn.npcId)?.weakness;
+    return w && spell.element === w.element ? w.percent : 0;
+  }
+
   /** Poison an npc: a weaker poison than the running one does nothing; a new poison procs 30 ticks on. */
   function poisonNpc(npc: NpcInternal, severity: number): void {
     if (poisonImmune(npc) || poisonDamage(npc.poisonSeverity) > poisonDamage(severity)) return;
@@ -1619,10 +1678,17 @@ export const createEngine: CreateEngine = (opts = {}) => {
   }
 
   /** One hit landing on an npc now: modifyIncoming, hp, splat, onHit, death. */
-  function landOnNpc(npc: NpcInternal, damage: number, source: ActorRef, style: HitSpec['style'], label: string, spot: number | undefined, modify: boolean, splat: 'damage' | 'poison' = 'damage'): number {
+  function landOnNpc(
+    npc: NpcInternal, damage: number, source: ActorRef, style: HitSpec['style'], label: string, spot: number | undefined, modify: boolean,
+    splat: 'damage' | 'poison' = 'damage', from?: Pick<NpcHit, 'meleeType' | 'attackBonuses'>,
+  ): number {
     const controller = run?.instance.controller(npc);
     const before = npc.hp;
-    const raw = modify && controller?.modifyIncoming ? controller.modifyIncoming(npc, { source, style, damage }, ctx) : damage;
+    const incoming = {
+      source, style, damage,
+      ...(from?.meleeType ? { meleeType: from.meleeType } : {}), ...(from?.attackBonuses ? { attackBonuses: from.attackBonuses } : {}),
+    };
+    const raw = modify && controller?.modifyIncoming ? controller.modifyIncoming(npc, incoming, ctx) : damage;
     const dmg = Math.max(0, Math.min(raw, npc.hp));
     npc.hp -= dmg;
     const mine = source.kind === 'player';
@@ -1692,7 +1758,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       if (player.stunned) target = undefined;
     }
     if (target) {
-      const why = ammoProblem();
+      const why = ammoProblem() ?? flyingRefusal(target);
       if (why) {
         ctx.message(why);
         clearInteraction();

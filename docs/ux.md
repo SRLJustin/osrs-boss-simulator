@@ -44,11 +44,9 @@ code).
   ring to nothing at the fourth; nothing farther round is drawn, mirror images included, so nothing shows as a
   dark shape.
 - The camera sits outside the ring looking in at the front boss, so every boss is seen from its front (never its
-  back): the view stays within 35 degrees of the front boss's facing. Each boss has its own fit: a pitch from its
-  shape (tall narrow bosses from lower down, wide flat ones from higher up; an encounter may set its own) and the
-  camera distance at which its cylinder fills half the stage, centred by a lens shift, with dark space round it
-  and its neighbours in view. The fit covers its stand pose and showcase seqs but never shrinks it below 75% of
-  its stand-only size. While the ring turns the camera blends between the two bosses either side.
+  back): the view stays within 35 degrees of the front boss's facing. The camera has one pitch and one
+  distance for every boss, fitted once to the cylinder that holds all of them, so stepping between bosses never
+  changes the zoom and bosses show at their true sizes next to each other. Portrait cards keep a fit per boss.
 - Turning: nothing drags the ring. The wheel turns one boss per notch, Left / Right and the two always-visible
   previous / next buttons at the stage's left and right edges (vertically centred on the boss) the previous /
   next boss, Up / Down the first boss of the previous / next group. A turn of more than three bosses fades the

@@ -264,6 +264,14 @@ export function createRingTurn(n: number, start = 0, now = 0, fadeIn = false): R
 export const RING_ZOOM = 520;
 /** Share of the stage's limiting side the front boss's cylinder fills. */
 export const RING_FILL = 0.5;
+/** The ring's one camera pitch (JAU14): stepping between bosses never tilts or zooms the view. */
+export const RING_PITCH = 1450;
+/** Share of the stage the envelope of every boss fills at the ring's one camera distance (the biggest boss's size). */
+export const RING_ENVELOPE_FILL = 0.8;
+/** The cylinder holding every boss's stand cylinder: the ring's camera is fitted to it once, not per boss. */
+export function ringEnvelope(extents: readonly LobbyExtent[]): LobbyExtent {
+  return { radius: Math.max(1, ...extents.map((e) => e.radius)), top: Math.max(1, ...extents.map((e) => e.top)) };
+}
 /** Least share of its stand-only screen size a boss keeps when its showcase seqs widen the fit. */
 export const SWING_MIN_SCALE = 0.75;
 /** Camera distance range (eye to focus), units: wide enough that every boss reaches RING_FILL (ring.test.ts). */

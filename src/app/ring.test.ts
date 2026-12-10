@@ -6,7 +6,7 @@ import { dockLayout, estimateLabel, stageLayout } from '../ui/screens/bossSelect
 import { LOBBY_BASE, LOBBY_ORDER, LOBBY_SIZE, RING_CENTRE, selectGroups, showcaseModels, type LobbyExtent } from './lobby';
 import { EXTENT, SIZE } from './lobbyExtents.fixture';
 import {
-  RING, RING_DISTANCE, RING_FILL, SWING_MIN_SCALE, blendView, cameraYaw, createRingTurn, cylinderBox, fitDistance, groupStep,
+  RING, RING_DISTANCE, RING_ENVELOPE_FILL, RING_FILL, RING_PITCH, ringEnvelope, SWING_MIN_SCALE, blendView, cameraYaw, createRingTurn, cylinderBox, fitDistance, groupStep,
   RING_REACH, RING_ZOOM, drawnSlots, ringFocus, ringLayout, ringPitch, ringPoint, ringView, slotDistance, slotOf, slotOpacity, yawAt, type RingView,
 } from './ring';
 
@@ -289,6 +289,27 @@ describe('ring turn', () => {
 
 describe('ring camera', () => {
   const { models } = registered();
+
+  it('fits one view on the envelope of every boss, so stepping between bosses never changes the zoom', () => {
+    const all = ringEnvelope(models.map((m) => m.extent));
+    for (const m of models) {
+      expect(all.radius).toBeGreaterThanOrEqual(m.extent.radius);
+      expect(all.top).toBeGreaterThanOrEqual(m.extent.top);
+    }
+    expect(models.some((m) => m.extent.radius === all.radius)).toBe(true);
+    expect(models.some((m) => m.extent.top === all.top)).toBe(true);
+    for (const [w, h] of [[1000, 720], [1280, 720], [1600, 900], [1920, 1080]] as const) {
+      const stage = stageAt(w, h);
+      const v = ringView(all, all, RING_PITCH, stage, w, h, RING_ENVELOPE_FILL);
+      expect(v.distance).toBeGreaterThan(RING_DISTANCE.min);
+      expect(v.distance).toBeLessThan(RING_DISTANCE.max);
+      // Every boss stands inside the stage at that one distance.
+      for (const m of models) {
+        const b = cylinderBox(m.extent, RING_PITCH, v.distance, w, h);
+        expect(Math.max(b.w / stage.w, b.h / stage.h), `${m.info.id} at ${w}x${h}`).toBeLessThanOrEqual(RING_ENVELOPE_FILL + 0.01);
+      }
+    }
+  });
 
   it('picks a lower pitch for tall narrow bosses than for wide flat ones, inside the vanilla limits', () => {
     const tall = ringPitch({ radius: 100, top: 600 }), flat = ringPitch({ radius: 600, top: 300 }), mid = ringPitch({ radius: 300, top: 400 });

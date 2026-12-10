@@ -25,7 +25,7 @@ import {
   type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
 } from './lobby';
 import {
-  RING_ZOOM, blendView, cameraYaw, createRingTurn, groupStep, drawnSlots, ringFocus, ringView, slotOf, type RingView,
+  RING_ENVELOPE_FILL, RING_PITCH, RING_ZOOM, blendView, ringEnvelope, cameraYaw, createRingTurn, groupStep, drawnSlots, ringFocus, ringView, slotOf, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
 import { ORBIT_DISTANCE } from '../render/camera';
@@ -150,7 +150,7 @@ async function boot(): Promise<void> {
     },
     cue: (t) => (performer < 0 ? CUE_NONE : seqr.step(t, seqDuration)),
   };
-  // Each boss's camera at the current window size (ringView), redone when the size or a swing extent changes.
+  // The camera per slot at the current window size (the same view for every boss), redone when the size changes.
   let views: RingView[] = [];
   let viewsKey = '', sizeKey = '';
 
@@ -408,16 +408,18 @@ async function boot(): Promise<void> {
   let camSnap = true;
   let lastFrame = performance.now();
   /**
-   * Boss select camera for a viewport (CSS px): each boss's fit (ringView: pitch, distance, lens shift) worked out
-   * when the size or a swing extent changes, blended between the two slots either side of the ring's position;
-   * the yaw looks straight in at the ring there.
+   * Boss select camera for a viewport (CSS px): one fit for every boss (ringView on their envelope: pitch,
+   * distance, lens shift), worked out when the size changes; the yaw looks straight in at the ring's position.
    */
   const ringCamera = (w: number, h: number, now: number): void => {
     const key = `${w}x${h}`;
     if (key !== viewsKey) {
       viewsKey = key;
       stage = selectView.layout(w, h);
-      views = lobbyModels.map((m) => ringView(m.extent, swingExtent.get(m.info.id) ?? m.extent, m.pitch, stage, w, h));
+      // One view for every boss (the envelope of their stand cylinders): stepping never changes the zoom.
+      const all = ringEnvelope(lobbyModels.map((m) => m.extent));
+      const view = ringView(all, all, RING_PITCH, stage, w, h, RING_ENVELOPE_FILL);
+      views = lobbyModels.map(() => view);
       if (key !== sizeKey) camSnap = true;
       sizeKey = key;
     }

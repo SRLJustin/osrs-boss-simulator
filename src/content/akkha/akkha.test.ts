@@ -7,7 +7,7 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  BASE_X, BASE_Y, BOSS_START, FINAL, INWARD, MEMORY, NPC, ORB_SPAWNS, OUTWARD, PLAYER_START, PROJECTILE, SEQ, SHADOW_CHARGE, SHADOW_TILES, SOUND,
+  BASE_X, BASE_Y, BOSS_START, FINAL, ICE, INWARD, LIGHTNING_TICKS, MEMORY, NPC, ORB_SPAWNS, OUTWARD, PLAYER_START, PROJECTILE, SEQ, SHADOW_CHARGE, SHADOW_TILES, SOUND, SPOT,
   THRESHOLDS, TRAIL, flightCycles, flightTicks, hitpoints, inArena, inOrbOctagon, maxHit, orbDirections, quadrantOf, quadrantTile, quadrantTiles,
   readSettings, unstableHit, type Quadrant,
 } from './data';
@@ -26,6 +26,8 @@ type Hit = Extract<CombatEvent, { kind: 'hit' }>;
 
 interface Emits {
   npcs: Set<number>; seqs: Set<number>; spots: Set<number>; sounds: Set<number>; locs: Set<number>; messages: string[];
+  /** Ticked calls: messages, forced chat, player modifiers, sounds. */
+  log: { tick: number; prop: string; arg: unknown }[];
 }
 
 /** Records every id the fight emits, through each ctx the engine hands the instance and its controllers. */
@@ -44,6 +46,7 @@ function wrapCtx(c: EncounterContext, e: Emits): EncounterContext {
         if (prop === 'soundAt') e.sounds.add(args[1] as number);
         if (prop === 'addLoc') e.locs.add(a0.id as number);
         if (prop === 'message') e.messages.push(args[0] as string);
+        if (prop === 'message' || prop === 'sayPlayer' || prop === 'modifyPlayer' || prop === 'sound' || prop === 'spotAnim') e.log.push({ tick: target.now, prop, arg: args[prop === 'spotAnim' ? 1 : 0] });
         return (v as (...x: unknown[]) => unknown).apply(target, args);
       };
     },
@@ -62,7 +65,7 @@ function wrapController(k: NpcController, e: Emits): NpcController {
 function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loadout = loadout()) {
   let inst!: AkkhaInstance;
   let ctx!: EncounterContext;
-  const emits: Emits = { npcs: new Set(), seqs: new Set(), spots: new Set(), sounds: new Set(), locs: new Set(), messages: [] };
+  const emits: Emits = { npcs: new Set(), seqs: new Set(), spots: new Set(), sounds: new Set(), locs: new Set(), messages: [], log: [] };
   const enc: Encounter = {
     ...akkhaEncounter,
     create: (c) => {
@@ -385,6 +388,162 @@ describe('memory blast', () => {
     const m = r.inst.state.memory!;
     const lastGlow = m.cast + MEMORY.firstGlow + 2 * 3;
     expect(m.blasts).toEqual([lastGlow, lastGlow + 2, lastGlow + 4, lastGlow + 6]);
+  });
+});
+
+/**
+ * Runs one memory blast: the player ends the first blast tick whose safe quadrant is not `q` in q, and every other blast
+ * tick in its safe quadrant. A placement before tick t is the tile held at the end of t - 1, so it is made before the
+ * blast tick and the tick after. Returns the reports and the tick the hit is read.
+ */
+function blastIn(r: Run, q: Quadrant): { rs: TickReport[]; hitTick: number } {
+  r.ctx.setNpcHp(r.inst.boss!, Math.floor(r.inst.boss!.maxHp * 0.9));
+  practice(r, 'memory');
+  until(r, () => r.inst.state.memory !== null, 5);
+  const m = r.inst.state.memory!;
+  const i = m.glows.findIndex((g) => g !== q);
+  const rs: TickReport[] = [];
+  while (r.engine.world.tick < m.reappear) {
+    const now = r.engine.world.tick + 1;
+    const j = m.blasts.findIndex((b) => now <= b + 1);
+    if (j === i && now >= m.blasts[i]!) r.ctx.placePlayer(quadrantTile(q, 1, 1));
+    else if (j >= 0) r.ctx.placePlayer(quadrantTile(m.glows[j === i ? j + 1 : j] ?? m.glows[j]!, 1, 1));
+    rs.push(tick(r));
+  }
+  return { rs, hitTick: m.blasts[i]! + 1 };
+}
+
+describe('hazards and their elements', () => {
+  it('reads a blast the tick after it from the quadrant held at the end of the blast tick', () => {
+    // ZebakLVL4-1: blast t2246 with the player ending it in the south-east, hit t2247 after stepping on.
+    const r = start();
+    const { rs, hitTick } = blastIn(r, 1);
+    const h = hitsOn(rs, 'Akkha memory blast');
+    expect(h.map((x) => x.tick)).toEqual([hitTick]);
+    expect(r.emits.messages).toContain("You have been struck by lightning and can't use protection prayers!");
+  });
+
+  it('rolls the blast inside the recorded 30-41 at raid 380 path 5, and 9-14 unscaled', () => {
+    const lo = (raid: string, path: string) => {
+      const r = start({ other: raid, path, invincible: true }, 7);
+      const { rs } = blastIn(r, 1);
+      return hitsOn(rs, 'Akkha memory blast')[0]!.hit;
+    };
+    const a = lo('380', '5');
+    expect(a.damage).toBeGreaterThanOrEqual(28);
+    expect(a.damage).toBeLessThanOrEqual(44);
+    const b = lo('0', '0');
+    expect(b.damage).toBeGreaterThanOrEqual(9);
+    expect(b.damage).toBeLessThanOrEqual(14);
+  });
+
+  it('drains every combat stat by 3 with a darkness hit, then 5 and 1 more a tick for four ticks', () => {
+    const r = start();
+    const { rs, hitTick } = blastIn(r, 3);
+    const d = hitsOn(rs, 'Akkha darkness');
+    expect(d.map((x) => [x.tick, x.hit.damage])).toEqual([1, 2, 3, 4].map((k) => [hitTick + k, 5]));
+    const sk = r.engine.world.player.skills;
+    for (const k of ['attack', 'strength', 'defence', 'ranged', 'magic'] as const) expect(sk[k].current).toBe(sk[k].base - 3 - 4);
+    expect(r.emits.messages).toContain('You have been consumed by darkness!');
+    expect(r.emits.log.filter((l) => l.prop === 'sound' && l.arg === SOUND.darkness).map((l) => l.tick)).toEqual([0, 1, 2, 3, 4].map((k) => hitTick + k));
+  });
+
+  it('sets the player alight: a 5 every 3 ticks from 2 after the hit, five times, out on the fifteenth', () => {
+    const r = start();
+    const { rs, hitTick } = blastIn(r, 2);
+    const more = run(r, 20);
+    const b = hitsOn([...rs, ...more], 'Akkha burn');
+    expect(b.map((x) => [x.tick, x.hit.damage])).toEqual([0, 1, 2, 3, 4].map((k) => [hitTick + 2 + 3 * k, 5]));
+    expect(r.emits.log.filter((l) => l.prop === 'spotAnim' && l.arg === SPOT.burning).map((l) => l.tick)).toEqual([0, 1, 2, 3, 4].map((k) => hitTick + 1 + 3 * k));
+    expect(r.emits.log.find((l) => l.prop === 'sayPlayer')).toEqual({ tick: hitTick, prop: 'sayPlayer', arg: 'Argh! It burns!' });
+    expect(r.emits.log.find((l) => l.prop === 'message' && l.arg === 'The fire around you goes out.')?.tick).toBe(hitTick + 15);
+  });
+
+  it('turns protection prayers off for 8 ticks with lightning', () => {
+    const r = start();
+    const { hitTick } = blastIn(r, 1);
+    run(r, Math.max(0, hitTick + 1 - r.engine.world.tick - 1));
+    while (r.engine.world.tick < hitTick + LIGHTNING_TICKS) {
+      tick(r, [prayer('protect_from_magic')]);
+      expect(r.engine.world.player.prayers.has('protect_from_magic')).toBe(false);
+    }
+    tick(r, [prayer('protect_from_magic')]);
+    expect(r.engine.world.player.prayers.has('protect_from_magic')).toBe(true);
+  });
+
+  it('slows the player\'s attacks by a tick with ice until it melts', () => {
+    const r = start();
+    const { hitTick } = blastIn(r, 0);
+    run(r, ICE.ticks + 2);
+    const mods = r.emits.log.filter((l) => l.prop === 'modifyPlayer');
+    expect(mods).toEqual([
+      { tick: hitTick, prop: 'modifyPlayer', arg: { attackSpeedDelta: 1 } },
+      { tick: hitTick + ICE.ticks, prop: 'modifyPlayer', arg: { attackSpeedDelta: 0 } },
+    ]);
+    expect(r.emits.messages).toContain('Your attacks have been slowed by some ice!');
+    expect(r.emits.messages).toContain('The ice around you melts away.');
+  });
+});
+
+describe('a recorded memory blast', () => {
+  // replays/bosses/toa/OSRS-ZebakLVL4-1, official world, raid 380, Het path 5, Feeling Special (blasts 2 apart): cast
+  // t2560, symbols SE NE NW SW SE NE (t2564 ... t2574), blasts t2574 ... t2584. The recorder's tile at the end of each
+  // tick from the cast, and their hits: blast 41 (lightning) t2577, blast 38 (darkness) t2579, then 5 a tick t2580-2583.
+  const END_TILES: readonly (readonly [number, number])[] = [
+    ...Array(5).fill([3689, 5408]), [3687, 5408], [3685, 5408], [3683, 5408], ...Array(9).fill([3681, 5407]),
+    [3681, 5408], [3681, 5408], [3680, 5408], [3680, 5407], [3680, 5407], [3681, 5407], [3681, 5408], [3681, 5408],
+  ];
+
+  it('hits on the recorded ticks, in the recorded quadrants, inside the recorded damage', () => {
+    const r = start({ other: '360', path: '5', special: true, invincible: true }, 11);
+    expect(r.inst.settings.raid).toBe(380);
+    r.ctx.setNpcHp(r.inst.boss!, Math.floor(r.inst.boss!.maxHp * 0.9));
+    r.inst.state.glowOrder = [1, 3, 2, 0, 1, 3];
+    practice(r, 'memory');
+    until(r, () => r.inst.state.memory !== null, 5);
+    const cast = r.inst.state.memory!.cast;
+    expect(r.inst.state.memory!.blasts).toEqual([14, 16, 18, 20, 22, 24].map((k) => cast + k));
+    const rs: TickReport[] = [];
+    for (let k = r.engine.world.tick - cast + 1; k < END_TILES.length; k++) {
+      const [x, y] = END_TILES[k - 1]!;
+      r.ctx.placePlayer({ x, y, plane: 1 });
+      rs.push(tick(r));
+    }
+    const blasts = hitsOn(rs, 'Akkha memory blast');
+    expect(blasts.map((h) => h.tick - cast)).toEqual([17, 19]);
+    for (const h of blasts) {
+      expect(h.hit.damage).toBeGreaterThanOrEqual(28);
+      expect(h.hit.damage).toBeLessThanOrEqual(44);
+    }
+    expect(hitsOn(rs, 'Akkha darkness').map((h) => h.tick - cast)).toEqual([20, 21, 22, 23]);
+    const msg = r.emits.log.filter((l) => l.prop === 'message');
+    expect(msg.find((l) => l.arg === "You have been struck by lightning and can't use protection prayers!")?.tick).toBe(cast + 17);
+    expect(msg.find((l) => l.arg === 'You have been consumed by darkness!')?.tick).toBe(cast + 19);
+  });
+});
+
+describe('invocations', () => {
+  it('casts the memory blast and the trailing orbs together with Double Trouble', () => {
+    const r = start({ doubleTrouble: true });
+    expect(r.inst.settings.raid).toBe(20);
+    practice(r, 'trail');
+    until(r, () => r.inst.state.memory !== null, 5);
+    expect(r.inst.state.trailUntil).toBeGreaterThan(r.engine.world.tick);
+  });
+
+  it('leaves a second trail orb ahead of each step with Feeling Special', () => {
+    const r = start({ special: true });
+    practice(r, 'trail');
+    until(r, () => r.inst.state.trailUntil > 0, 5);
+    const cast = r.inst.state.trailUntil - TRAIL.until;
+    until(r, () => r.engine.world.tick >= cast + TRAIL.from, 5);
+    r.ctx.placePlayer(quadrantTile(1, 4, 4));
+    tick(r);
+    r.ctx.placePlayer(quadrantTile(1, 5, 4));
+    run(r, 2);
+    const at = (t: { x: number; y: number }) => r.inst.state.orbs.some((o) => o.npc.tile.x === t.x && o.npc.tile.y === t.y);
+    expect(at(quadrantTile(1, 4, 4))).toBe(true);
+    expect(at(quadrantTile(1, 6, 4))).toBe(true);
   });
 });
 

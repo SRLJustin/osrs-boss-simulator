@@ -41,7 +41,7 @@ export const akkhaEncounter: Encounter = {
     name: 'Akkha',
     subtitle: 'Tombs of Amascut - Path of Het',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Akkha',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.melee,
     showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.memory] },
     options: [
@@ -50,7 +50,8 @@ export const akkhaEncounter: Encounter = {
       { kind: 'choice', id: 'other', section: 'mechanics', label: 'Raid level', help: 'Raid level from the invocations not listed below: +0.4% hitpoints, defence, accuracy and damage per level.', choices: RAIDS, default: '0' },
       { kind: 'toggle', id: 'keepBack', section: 'mechanics', label: 'Keep Back (+10)', help: 'His ranged and magic attacks also hit you with melee when you stand next to him.', default: false },
       { kind: 'toggle', id: 'vigilant', section: 'mechanics', label: 'Stay Vigilant (+15)', help: 'A special attack every 6 attacks instead of 7.', default: false },
-      { kind: 'toggle', id: 'special', section: 'mechanics', label: 'Feeling Special? (+20)', help: 'The memory blasts go off two ticks apart instead of four.', default: false },
+      { kind: 'toggle', id: 'special', section: 'mechanics', label: 'Feeling Special? (+20)', help: 'The memory blasts go off two ticks apart instead of four, and each step also leaves an orb ahead of you.', default: false },
+      { kind: 'toggle', id: 'doubleTrouble', section: 'mechanics', label: 'Double Trouble (+20)', help: 'Every special is the memory blast and the trailing orbs at once.', default: false },
     ],
     presets: PRESETS,
     practice: [

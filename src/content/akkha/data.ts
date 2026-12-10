@@ -3,7 +3,9 @@
 //   [W]      OSRS wiki: Akkha (oldid 15414317), Akkha's Shadow (oldid 15258628), Unstable Orb (oldid 15323844),
 //            Tombs of Amascut/Strategies "Akkha, Guardian of Het" (oldid 15427250)
 //   [REC]    replays/community/bosses/toa/OSRS-ToA-3431-rev235-GridMaster, -3429-rev235-GridMaster, -844-rev234-GridMaster
-//            (solo), replays/bosses/toa/OSRS-TOA-LEFT-JUSTIN, -RIGHT-JUSTIN, OSRS-toa-left-alex, -right-alex (team)
+//            (solo), replays/bosses/toa/OSRS-TOA-LEFT-JUSTIN, -RIGHT-JUSTIN, OSRS-toa-left-alex, -right-alex (team),
+//            replays/bosses/toa/OSRS-ZebakLVL4-1 (official world, raid 380, Het path 5: the only hazard hits recorded),
+//            replays/community/bosses/toa/OSRS-ToA-581-rev227-LeaguesV (team, burn timings)
 //   UNVERIFIED = neither the wiki nor a recording at hand confirms it.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
@@ -115,6 +117,8 @@ export const SPOT = {
   burn: 2258,
   freeze: 2259,
   orbImpact: 2260,
+  /** On a burning player each burn tick: delay 30, height 124 [REC 581 t5208 ... t5220, ZebakLVL4-1 t2252 / t2255]. */
+  burning: 128,
 } as const;
 export const ELEMENT_SPOT: Readonly<Record<Element, number>> = { freeze: SPOT.freeze, lightning: SPOT.lightning, burn: SPOT.burn, darkness: SPOT.darkness };
 
@@ -127,7 +131,11 @@ export const GLOW_SHAPE = 10;
  * Server sounds [REC: special cast area sound 5585 range 14, symbol glow 5667, blast 5727, trail orb spawn area 5722
  * range 4; with each ranged / magic projectile a synth 5640 / 5774 delayed by its flight, 3431 t713 ... t755].
  */
-export const SOUND = { special: 5585, glow: 5667, blast: 5727, trailOrb: 5722, rangedImpact: 5640, magicImpact: 5774 } as const;
+export const SOUND = {
+  special: 5585, glow: 5667, blast: 5727, trailOrb: 5722, rangedImpact: 5640, magicImpact: 5774,
+  // Burn tick synth (delay 30) [REC 581 t5208 ... t5220]; darkness synth on its hit and each rapid hit [REC ZebakLVL4-1 t2579 ... t2583].
+  burn: 4827, darkness: 5675,
+} as const;
 export const SOUND_RANGE = { special: 14, trailOrb: 4 } as const;
 
 // ---- stats ----
@@ -178,6 +186,8 @@ export interface Settings {
   readonly keepBack: boolean;
   readonly vigilant: boolean;
   readonly special: boolean;
+  /** Double Trouble: two specials at once, in solos always the memory blast with the trailing orbs [W]. */
+  readonly doubleTrouble: boolean;
   /** Autos between specials [W: a special every 7 attacks, every 6 with Stay Vigilant; REC 5 autos at the GridMaster solos]. */
   readonly autos: number;
   /** Memory blast symbols [W: one more every two path levels; REC 4 symbols at path 0, 6 at path 5]. */
@@ -187,7 +197,7 @@ export interface Settings {
 }
 
 /** Invocation points [W Tombs of Amascut/Strategies, Akkha's invocations]. */
-export const INVOCATION_POINTS = { keepBack: 10, vigilant: 15, special: 20 } as const;
+export const INVOCATION_POINTS = { keepBack: 10, vigilant: 15, special: 20, doubleTrouble: 20 } as const;
 
 export function readSettings(o: Readonly<Record<string, boolean | string>>): Settings {
   const path = Math.max(0, Math.min(6, Number(o.path ?? 0) || 0));
@@ -195,8 +205,10 @@ export function readSettings(o: Readonly<Record<string, boolean | string>>): Set
   const keepBack = o.keepBack === true;
   const vigilant = o.vigilant === true;
   const special = o.special === true;
-  const raid = other + (keepBack ? INVOCATION_POINTS.keepBack : 0) + (vigilant ? INVOCATION_POINTS.vigilant : 0) + (special ? INVOCATION_POINTS.special : 0);
-  return { raid, path, keepBack, vigilant, special, autos: vigilant ? 5 : 6, symbols: 4 + Math.min(2, Math.floor(path / 2)), blastGap: special ? 2 : 4 };
+  const doubleTrouble = o.doubleTrouble === true;
+  const P = INVOCATION_POINTS;
+  const raid = other + (keepBack ? P.keepBack : 0) + (vigilant ? P.vigilant : 0) + (special ? P.special : 0) + (doubleTrouble ? P.doubleTrouble : 0);
+  return { raid, path, keepBack, vigilant, special, doubleTrouble, autos: vigilant ? 5 : 6, symbols: 4 + Math.min(2, Math.floor(path / 2)), blastGap: special ? 2 : 4 };
 }
 
 const DEFENCE_BONUS = { stab: 60, slash: 120, crush: 120, magic: 10, ranged: 60 } as const;
@@ -279,23 +291,55 @@ export const firstBlastAfterGlow = (s: Settings): number => (s.special ? 0 : MEM
 /** Blast graphics per tile: delay 30 + 3 cycles per tile out from the centre [REC map_anim delays]; a shadow's slam runs inward: 66 - 3 per tile. */
 export const blastDelay = (d: number): number => 30 + 3 * d;
 export const slamDelay = (d: number): number => 66 - 3 * d;
-/** A tile's blast hurts a player on it on the tick its graphic lands [UNVERIFIED: no blast hit recorded]. */
-export const landTick = (delayCycles: number): number => Math.floor(delayCycles / 30);
+/**
+ * A blast hurts on the tick after it, reading the quadrant the player ended the blast tick on, whatever the tile's
+ * graphic delay [REC ZebakLVL4-1: blasts t2246 / 2248 / 2250 / 2576 / 2578, hits t2247 / 2249 / 2251 / 2577 / 2579, each
+ * in the quadrant of the tile held at the end of the blast tick, the player having stepped on since; the blasts on
+ * the ticks they stood in the safe quadrant hit nothing]. Slams are read the same way (UNVERIFIED: no slam hit recorded).
+ */
+export const BLAST_READ = 1;
 
 /** Trailing orbs [REC 844: cast 973, message 975, first orb 977 for a step on 976, end message 995]. */
 export const TRAIL = { message: 2, from: 3, until: 22, life: 7 } as const;
 
 /**
- * Hazard hits before scaling (memory blast, slam, trail orb): "heavy damage" [W Strategies, no numbers]. All UNVERIFIED:
- * no recording has a player hit by one.
+ * Memory blast hit before scaling, no prayer: base 9..14 under the raid and path scaling [REC ZebakLVL4-1, official
+ * world, raid 380 Het path 5 (x3.2): 33, 36, 30, 41, 38 (t2247 ... t2579); 9..14 is the narrowest whole base range
+ * holding all five (28..44 there). The true spread is UNVERIFIED]. Slams and trail orbs use it too: "heavy damage" [W],
+ * no hit of either recorded (UNVERIFIED).
  */
-export const BLAST_HIT = { min: 15, max: 25 } as const;
-export const ORB_HIT = { min: 10, max: 20 } as const;
-/** Element effects [W Strategies]: burn 5 a hit "for several hits" (5 hits, 4 apart UNVERIFIED); lightning disables protection prayers (8 ticks UNVERIFIED). */
-export const BURN = { damage: 5, hits: 5, every: 4 } as const;
+export const BLAST_HIT = { min: 9, max: 14 } as const;
+export const ORB_HIT = BLAST_HIT;
+/**
+ * Burn [REC ZebakLVL4-1 t2251: "You have been set alight!" and "Argh! It burns!" with the hit; 581 t5207 ... t5222: spot
+ * 128 and synth 4827 (delay 30) on T+1 and every 3 ticks, a 5 the tick after each, five burns, "The fire around you
+ * goes out." on T+15; W "5 damage for several hits"]. A second 581 burn went out after two (t5142 ... t5149, one spread
+ * from a teammate): the count in solos is UNVERIFIED.
+ */
+export const BURN = { damage: 5, hits: 5, every: 3, first: 1, out: 15 } as const;
+/** Lightning: protection prayers off [W; REC ZebakLVL4-1 t2247 / t2577 message]; the 8 ticks are UNVERIFIED. */
 export const LIGHTNING_TICKS = 8;
-/** Skull: "low, but rapid damage" (3 hits of 1-3 a tick apart UNVERIFIED); its stat drain and ice's slower attacks are not modelled. */
-export const DARKNESS = { hits: 3, min: 1, max: 3 } as const;
+/**
+ * Darkness: every combat stat drained by 3 with the hit [W; REC ZebakLVL4-1 t2579: 99 -> 96], then a 5 and 1 more off
+ * each stat on each of the next ticks [REC t2580 ... t2583, four ticks; the player died on the fourth, so a longer run
+ * is not ruled out (UNVERIFIED)].
+ */
+export const DARKNESS = { drain: 3, hits: 4, damage: 5, drainEach: 1 } as const;
+export const COMBAT_SKILLS = ['attack', 'strength', 'defence', 'ranged', 'magic'] as const;
+/**
+ * Ice: every player attack 1 tick slower until "The ice around you melts away." [W; REC ZebakLVL4-1 t2249 message];
+ * the length is UNVERIFIED (no thaw recorded).
+ */
+export const ICE = { slow: 1, ticks: 25 } as const;
+export const ELEMENT_MESSAGE = {
+  burn: 'You have been set alight!',
+  burnOut: 'The fire around you goes out.',
+  lightning: "You have been struck by lightning and can't use protection prayers!",
+  darkness: 'You have been consumed by darkness!',
+  freeze: 'Your attacks have been slowed by some ice!',
+  thaw: 'The ice around you melts away.',
+} as const;
+export const BURN_SAY = 'Argh! It burns!';
 
 // ---- shadows ----
 
@@ -363,7 +407,11 @@ export const ORB_SPAWNS: readonly Tile[] = (() => {
     for (let y = ORB_BOX.minY; y <= ORB_BOX.maxY; y++) if (inOrbOctagon(x, y, ORB_BOX.rimCut) && rimEdges(x, y).length > 0) out.push(tile(x, y));
   return out;
 })();
-/** Unstable orb damage before scaling, capped at 25; Protect from Magic takes 25% off before the cap [W]. Base 15 UNVERIFIED (fits "PfM helps below raid 300"). */
+/**
+ * Unstable orb damage before scaling, capped at 25; Protect from Magic takes 25% off before the cap [W]. A fixed hit,
+ * no roll [REC every recorded orb hit is exactly the cap: 3431 t769 (raid 500), RIGHT-JUSTIN t1722 (raid 340), 581
+ * t2343 / t2348 / t5247 / t5307]. Base 15 UNVERIFIED (it fits "PfM helps below raid 300").
+ */
 export const UNSTABLE = { base: 15, cap: 25, prayed: 0.75 } as const;
 export function unstableHit(raid: number, path: number, prayed: boolean): number {
   const full = Math.floor((scaleDamage(UNSTABLE.base, raid) * pathPercent(path)) / 100);

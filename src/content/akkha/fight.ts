@@ -4,10 +4,10 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, NpcController, NpcState, Tile } from '../../shared';
 import {
-  BLAST_HIT, BURN, DARKNESS, DESPAWN_DELAY, ELEMENT, ELEMENT_SPOT, FINAL, FORM_DELAY, GLOW_LOCS, GLOW_SHAPE, GLOW_TILES, INWARD, LIGHTNING_TICKS,
-  MELEE_DELAY, MEMORY, NPC, ORB_BOX, ORB_HIT, ORB_SPAWNS, PLAYER_START, PRAYED_SHARE, PROJECTILE, RETURN_TILES, SEQ, SHADOW_CHARGE, SHADOW_SPAWN_DELAY,
-  SHADOW_TILES, SLAM_DELAY, SOUND, SOUND_RANGE, SPOT, STALL_TICKS, STYLES, THRESHOLDS, TRAIL,
-  blastDelay, bossSpawn, firstBlastAfterGlow, flightCycles, flightTicks, inArena, inOrbOctagon, key, landTick, maxHit, orbDirections, orbSpawn,
+  BLAST_HIT, BLAST_READ, BURN, BURN_SAY, COMBAT_SKILLS, DARKNESS, DESPAWN_DELAY, ELEMENT, ELEMENT_MESSAGE, ELEMENT_SPOT, FINAL, FORM_DELAY, GLOW_LOCS,
+  GLOW_SHAPE, GLOW_TILES, ICE, INWARD, LIGHTNING_TICKS, MELEE_DELAY, MEMORY, NPC, ORB_BOX, ORB_HIT, ORB_SPAWNS, PLAYER_START, PRAYED_SHARE, PROJECTILE,
+  RETURN_TILES, SEQ, SHADOW_CHARGE, SHADOW_SPAWN_DELAY, SHADOW_TILES, SLAM_DELAY, SOUND, SOUND_RANGE, SPOT, STALL_TICKS, STYLES, THRESHOLDS, TRAIL,
+  blastDelay, bossSpawn, firstBlastAfterGlow, flightCycles, flightTicks, inArena, inOrbOctagon, maxHit, orbDirections, orbSpawn,
   quadrantOf, quadrantTiles, readSettings, scaleDamage, pathPercent, shadowSpawn, slamDelay, unstableHit,
   type Element, type Quadrant, type Settings, type Style,
 } from './data';
@@ -75,6 +75,8 @@ export interface AkkhaInstance extends EncounterInstance {
     readonly finalShadows: readonly NpcState[];
     finalHits: number;
     deathTick: number;
+    /** The next memory blast's symbol order instead of a random one (recorded-fight checks). */
+    glowOrder: readonly Quadrant[] | null;
   };
 }
 
@@ -117,6 +119,9 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
     lastTile: PLAYER_START as Tile,
     savedHp: 0,
     backTick: -1,
+    burnUntil: -1,
+    iceUntil: -1,
+    glowOrder: null as readonly Quadrant[] | null,
   };
 
   // ---- scheduler ----
@@ -146,40 +151,68 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
     });
   }
 
-  /** The quadrant element's after-effect of a blast, slam or trail orb. */
+  function drainCombat(c: EncounterContext, by: number): void {
+    for (const k of COMBAT_SKILLS) c.setPlayerSkill(k, c.world.player.skills[k].current - by);
+  }
+
+  /** The quadrant element's after-effect of a blast, slam or trail orb (data.ts BURN / DARKNESS / ICE). */
   function elementEffect(c: EncounterContext, element: Element): void {
+    const t = c.now;
     if (element === 'burn') {
-      for (let i = 1; i <= BURN.hits; i++) at(c.now + i * BURN.every, () => hazard(current, 'Akkha burn', BURN.damage, BURN.damage));
+      // A burn already running is left to finish (UNVERIFIED: no recorded re-ignite in a solo).
+      if (t <= s.burnUntil) return;
+      s.burnUntil = t + BURN.out;
+      c.message(ELEMENT_MESSAGE.burn);
+      c.sayPlayer(BURN_SAY);
+      for (let i = 0; i < BURN.hits; i++)
+        at(t + BURN.first + i * BURN.every, () => {
+          if (player().dead) return;
+          current.spotAnim(PLAYER, SPOT.burning, 124, 30);
+          current.sound(SOUND.burn, 30);
+          hazard(current, 'Akkha burn', BURN.damage, BURN.damage, 1);
+        });
+      at(t + BURN.out, () => current.message(ELEMENT_MESSAGE.burnOut));
     } else if (element === 'lightning') {
-      for (const p of Object.values(PROTECT)) c.disablePrayer(p, c.now + LIGHTNING_TICKS, 'Your protection prayers have been disabled!');
+      c.message(ELEMENT_MESSAGE.lightning);
+      for (const p of Object.values(PROTECT)) c.disablePrayer(p, t + LIGHTNING_TICKS, ELEMENT_MESSAGE.lightning);
     } else if (element === 'darkness') {
-      for (let i = 1; i <= DARKNESS.hits; i++) at(c.now + i, () => hazard(current, 'Akkha darkness', DARKNESS.min, DARKNESS.max));
+      c.message(ELEMENT_MESSAGE.darkness);
+      c.sound(SOUND.darkness);
+      drainCombat(c, DARKNESS.drain);
+      for (let i = 1; i <= DARKNESS.hits; i++)
+        at(t + i, () => {
+          if (player().dead) return;
+          current.sound(SOUND.darkness);
+          hazard(current, 'Akkha darkness', DARKNESS.damage, DARKNESS.damage);
+          drainCombat(current, DARKNESS.drainEach);
+        });
+    } else {
+      c.message(ELEMENT_MESSAGE.freeze);
+      c.modifyPlayer({ attackSpeedDelta: ICE.slow });
+      s.iceUntil = t + ICE.ticks;
+      const until = s.iceUntil;
+      at(until, () => {
+        if (s.iceUntil !== until) return;
+        current.modifyPlayer({ attackSpeedDelta: 0 });
+        current.message(ELEMENT_MESSAGE.thaw);
+      });
     }
   }
 
   /**
-   * One quadrant's blast or slam: graphics per tile, and a hit on the tick a tile's graphic lands if the player stands
-   * on it then. `delay` gives a tile's graphic delay from its distance to the centre.
+   * A blast or slam over some quadrants: graphics per tile (`delay` from a tile's distance to the centre), then one hit
+   * BLAST_READ ticks on if the player ended this tick in one of them (data.ts BLAST_READ).
    */
-  function sweep(c: EncounterContext, q: Quadrant, delay: (d: number) => number, label: string): void {
-    const element = ELEMENT[q]!;
-    const byTick = new Map<number, Set<string>>();
-    for (const { tile, d } of quadrantTiles(q)) {
-      const cycles = delay(d);
-      c.mapAnim(tile, ELEMENT_SPOT[element], 0, cycles);
-      const t = c.now + landTick(cycles);
-      const set = byTick.get(t) ?? new Set<string>();
-      set.add(key(tile));
-      byTick.set(t, set);
-    }
-    let hit = false;
-    for (const [t, tiles] of byTick)
-      at(t, () => {
-        if (hit || !tiles.has(key(player().tile))) return;
-        hit = true;
-        hazard(current, label, scaled(BLAST_HIT.min), scaled(BLAST_HIT.max));
-        elementEffect(current, element);
-      });
+  function sweep(c: EncounterContext, quads: readonly Quadrant[], delay: (d: number) => number, label: string): void {
+    for (const q of quads) for (const { tile, d } of quadrantTiles(q)) c.mapAnim(tile, ELEMENT_SPOT[ELEMENT[q]!], 0, delay(d));
+    at(c.now + BLAST_READ, () => {
+      const p = player();
+      if (p.dead || !inArena(p.tile)) return;
+      const q = quadrantOf(p.tile);
+      if (!quads.includes(q)) return;
+      hazard(current, label, scaled(BLAST_HIT.min), scaled(BLAST_HIT.max));
+      elementEffect(current, ELEMENT[q]!);
+    });
   }
 
   // ---- the boss ----
@@ -247,21 +280,27 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
     s.attackTick = c.now + n.spawn.combat.attackSpeed;
     c.soundAt(centreOf(n), SOUND.special, SOUND_RANGE.special);
     at(c.now + FORM_DELAY, () => switchStyle(current));
-    if (kind === 'trail') {
+    // Double Trouble in a solo: the memory blast and the trailing orbs together [W]; which seq plays then is UNVERIFIED.
+    if (kind === 'trail' || settings.doubleTrouble) beginTrail(c);
+    if (kind === 'trail' && !settings.doubleTrouble) {
       c.playSeq(refOf(n), SEQ.trail);
-      s.trailFrom = c.now + TRAIL.from;
-      s.trailUntil = c.now + TRAIL.until;
-      at(c.now + TRAIL.message, () => current.message(MESSAGES.trailStart));
-      at(s.trailUntil, () => current.message(MESSAGES.trailEnd));
       return;
     }
     c.playSeq(refOf(n), SEQ.memory);
     beginMemory(c);
   }
 
+  function beginTrail(c: EncounterContext): void {
+    s.trailFrom = c.now + TRAIL.from;
+    s.trailUntil = c.now + TRAIL.until;
+    at(c.now + TRAIL.message, () => current.message(MESSAGES.trailStart));
+    at(s.trailUntil, () => current.message(MESSAGES.trailEnd));
+  }
+
   function beginMemory(c: EncounterContext): void {
     const cast = c.now;
-    const glows: Quadrant[] = [QUADRANTS[roll(4)]!];
+    const glows: Quadrant[] = s.glowOrder ? [...s.glowOrder] : [QUADRANTS[roll(4)]!];
+    s.glowOrder = null;
     // Each next symbol is a neighbouring quadrant, never the one across [W Strategies; REC 5 of 5 sequences].
     while (glows.length < settings.symbols) glows.push((glows[glows.length - 1]! ^ (R() < 0.5 ? 1 : 2)) as Quadrant);
     const firstGlow = cast + MEMORY.firstGlow;
@@ -289,7 +328,7 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
     blasts.forEach((t, i) =>
       at(t, () => {
         current.sound(SOUND.blast);
-        for (const q of QUADRANTS) if (q !== glows[i]) sweep(current, q, blastDelay, 'Akkha memory blast');
+        sweep(current, QUADRANTS.filter((q) => q !== glows[i]), blastDelay, 'Akkha memory blast');
       }),
     );
     at(reappear, () => {
@@ -397,9 +436,7 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
   function slam(c: EncounterContext): void {
     const live = [...s.shadows].filter(([, sh]) => !sh.dead);
     for (const [, sh] of live) c.playSeq(refOf(sh), SEQ.memory);
-    at(c.now + SLAM_DELAY, () => {
-      for (const [q] of live) sweep(current, q, slamDelay, 'Akkha shadow slam');
-    });
+    at(c.now + SLAM_DELAY, () => sweep(current, live.map(([q]) => q), slamDelay, 'Akkha shadow slam'));
   }
 
   const shadowController: NpcController = {
@@ -430,15 +467,25 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
 
   // ---- trailing orbs ----
 
+  function dropOrb(c: EncounterContext, at0: Tile): void {
+    if (!inArena(at0) || s.orbs.some((o) => same(o.npc.tile, at0))) return;
+    const q = quadrantOf(at0);
+    const npc = c.spawnNpc(orbSpawn(NPC.trailOrbs[q]!, at0));
+    c.soundAt(at0, SOUND.trailOrb, SOUND_RANGE.trailOrb);
+    s.orbs.push({ npc, element: ELEMENT[q]!, until: c.now + TRAIL.life });
+  }
+
   function trailTick(c: EncounterContext): void {
     const p = c.world.player;
     const moved = !same(p.tile, s.lastTile);
     // A step on tick m drops an orb on the tile left, the tick after [REC 844 976 / 977, 979 / 980].
-    if (moved && c.now - 1 >= s.trailFrom && c.now - 1 < s.trailUntil && inArena(s.lastTile) && !s.orbs.some((o) => same(o.npc.tile, s.lastTile))) {
-      const q = quadrantOf(s.lastTile);
-      const npc = c.spawnNpc(orbSpawn(NPC.trailOrbs[q]!, s.lastTile));
-      c.soundAt(s.lastTile, SOUND.trailOrb, SOUND_RANGE.trailOrb);
-      s.orbs.push({ npc, element: ELEMENT[q]!, until: c.now + TRAIL.life });
+    if (moved && c.now - 1 >= s.trailFrom && c.now - 1 < s.trailUntil) {
+      dropOrb(c, s.lastTile);
+      // Feeling Special: one more on the tile ahead of the step [W]; "ahead" as one more step the same way is UNVERIFIED.
+      if (settings.special) {
+        const ahead = { x: p.tile.x + Math.sign(p.tile.x - s.lastTile.x), y: p.tile.y + Math.sign(p.tile.y - s.lastTile.y), plane: p.tile.plane };
+        dropOrb(c, ahead);
+      }
     }
     s.lastTile = p.tile;
     for (const o of [...s.orbs]) {
@@ -525,7 +572,7 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
       if (!gone && same(n.tile, p.tile)) {
         const prayed = p.prayers.has('protect_from_magic');
         const dmg = unstableHit(raid, path, prayed);
-        hazard(c, 'Akkha unstable orb', Math.ceil(dmg / 2), dmg);
+        hazard(c, 'Akkha unstable orb', dmg, dmg);
         c.spotAnim(PLAYER, SPOT.orbImpact, 0);
         gone = true;
       }
@@ -613,6 +660,8 @@ export function createFight(c0: EncounterContext): AkkhaInstance {
       get finalHits() { return s.finalHits; },
       set finalHits(v) { s.finalHits = v; },
       get deathTick() { return s.deathTick; },
+      get glowOrder() { return s.glowOrder; },
+      set glowOrder(v) { s.glowOrder = v; },
       set deathTick(v) { s.deathTick = v; },
     },
     onTickStart(c) {

@@ -7,7 +7,7 @@ import { Collision, type ActorRef, type CombatEvent, type Encounter, type Encoun
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
-import { INVOCATIONS, NPC, PLANE, SEQ, SIPHON_LAYOUTS, SLAM_CADENCE, SLAM_ORIGIN, baseHp, floorTiles, onFloor, siphonTiles, slamCadence, slamHitOffset, slamTiles } from './data';
+import { INVOCATIONS, NPC, PLANE, SEQ, SIPHON_LAYOUTS, SLAM_CADENCE, SLAM_ORIGIN, akkhaSplat, baseHp, floorTiles, onFloor, siphonTiles, slamCadence, slamHitOffset, slamTiles } from './data';
 import { createFight, INVOCATION_OPTION, readOptions, type WardensInstance } from './fight';
 import { wardensEncounter } from '.';
 
@@ -22,7 +22,7 @@ function room() {
 }
 
 interface Call { readonly tick: number; readonly fn: string; readonly args: unknown[] }
-const LOGGED = new Set(['playSeq', 'mapAnim', 'projectile', 'projectileToTile', 'heal', 'queueHit', 'addLoc', 'spawnNpc', 'despawnNpc', 'message', 'damageNpc']);
+const LOGGED = new Set(['playSeq', 'mapAnim', 'projectile', 'projectileToTile', 'heal', 'queueHit', 'addLoc', 'spawnNpc', 'despawnNpc', 'message', 'damageNpc', 'spotAnim', 'soundAt']);
 
 function recording(c: EncounterContext, log: Call[]): EncounterContext {
   return new Proxy(c, {
@@ -226,9 +226,45 @@ describe('Wardens P3: siphons (wardens.md 5)', () => {
     runUntil(r, () => r.s().phase === 'p3', 30);
     expect(seqTicks(r, [SEQ.release])).toEqual([C + 6 + 14]);
     expect(r.s().nextSlot).toBe(C + 20 + 9);
+    // Charging form until release + 5 (replays/bosses/toa/OSRS-TOA-RIGHT-JUSTIN t2840 -> t2845).
+    expect(warden(r).spawn.npcId).toBe(NPC.Tumeken.charging);
+    runN(r, 4);
+    expect(warden(r).spawn.npcId).toBe(NPC.Tumeken.charging);
+    runN(r, 1);
     expect(warden(r).spawn.npcId).toBe(NPC.Tumeken.warden);
-    runN(r, 10);
+    runN(r, 5);
     expect(logOf(r, 'slam').map((l) => l.what)).toEqual(['slam west']);
+  });
+
+  it('sends the release floor wave over every floor tile without a siphon, delay 30 + 6 * Chebyshev from (3936,5161)', () => {
+    const r = start();
+    runN(r, 1);
+    hitWarden(r, 200);
+    runUntil(r, () => r.s().phase === 'wave', 20);
+    runUntil(r, () => r.s().log.some((l) => l.what === 'release'), 40);
+    const R = r.engine.world.tick;
+    const wave = of(r, 'mapAnim').filter((c) => c.tick === R && [2220, 2221, 2222, 2223].includes(c.args[1] as number));
+    expect(wave).toHaveLength(floorTiles().length - 4);
+    for (const c of wave) {
+      const p = c.args[0] as Tile;
+      expect(siphonTiles(0).some((q) => q.x === p.x && q.y === p.y)).toBe(false);
+      expect(c.args[3]).toBe(30 + 6 * Math.max(Math.abs(p.x - 3936), Math.abs(p.y - 5161)));
+    }
+  });
+
+  it('beams and sounds every siphon, blue or reversed, every 2 ticks', () => {
+    const r = start();
+    runN(r, 1);
+    hitWarden(r, 200);
+    runUntil(r, () => r.s().phase === 'wave', 20);
+    runN(r, 6);
+    const S = r.engine.world.tick;
+    r.ctx().damageNpc(r.s().wave!.siphons[0]!.npc, 1, PLAYER);
+    runN(r, 4);
+    const beams = of(r, 'projectileToTile').filter((c) => (c.args[0] as { spotAnimId: number }).spotAnimId === 2227).map((c) => c.tick - S);
+    const loops = of(r, 'soundAt').filter((c) => c.args[1] === 6230).map((c) => c.tick - S);
+    expect(beams).toEqual([2, 2, 2, 2, 4, 4, 4, 4]);
+    expect(loops).toEqual(beams);
   });
 
   it('staggers two ticks after the last siphon is reversed and takes 5% of base hp a tick later', () => {
@@ -342,6 +378,26 @@ describe('Wardens P4: the enrage (wardens.md 6)', () => {
     }
   });
 
+  it("Amascut: 2229 every 2 ticks from E+9, 2230 at E+16 and every 12, no 2229 the tick after a 2230", () => {
+    const r = start();
+    runN(r, 1);
+    hitWarden(r, 840);
+    const E = r.s().enrageTick;
+    runN(r, 45);
+    const spots = (id: number) => of(r, 'spotAnim').filter((c) => c.args[1] === id && (c.args[0] as { index: number }).index === r.s().amascut!.index).map((c) => c.tick - E);
+    // replays/bosses/toa/OSRS-TOA-LEFT-JUSTIN enrage t3002: 2229 at +9, 11, 13, 15, 19 ...; 2230 at +16, 28, 40.
+    expect(spots(2230)).toEqual([16, 28, 40]);
+    expect(spots(2229).slice(0, 8)).toEqual([9, 11, 13, 15, 19, 21, 23, 25]);
+    expect(spots(2229)).not.toContain(29);
+  });
+
+  it('the warden shows spotanim 2219 every 3 ticks from S+1', () => {
+    const r = start();
+    runN(r, 20);
+    const ticks = of(r, 'spotAnim').filter((c) => c.args[1] === 2219).map((c) => c.tick);
+    expect(ticks).toEqual([1, 4, 7, 10, 13, 16, 19]);
+  });
+
   it('dies only in P4: death npcs, the message, then won once the phantoms leave', () => {
     const r = start();
     runN(r, 1);
@@ -451,6 +507,26 @@ describe('Wardens: phantoms (wardens.md 6.4, 7)', () => {
     };
     // Same seed both ways: the difference is the hit's drain alone.
     expect(drained(true) - drained(false)).toBe(10);
+  });
+
+  it('Akkha fires at most 3 of a style, then a switch slot; the splat lands floor((flight + 19) / 30) after launch', () => {
+    expect([30, 36, 48, 66, 70, 72, 80, 100, 120, 150].map(akkhaSplat)).toEqual([1, 1, 2, 2, 2, 3, 3, 3, 4, 5]);
+    for (const seed of [1, 2, 3, 4]) {
+      const r = start({ stage: 'Phase 4', warden: 'Elidinis' }, seed);
+      runN(r, 150);
+      const seqs = of(r, 'playSeq').map((c) => c.args[1] as number).filter((id) => id === SEQ.akkhaRanged || id === SEQ.akkhaMagic || id === SEQ.akkhaSwitch);
+      let run = 0;
+      for (let i = 0; i < seqs.length; i++) {
+        if (seqs[i] === SEQ.akkhaSwitch) {
+          expect(run).toBeGreaterThan(0);
+          if (i + 1 < seqs.length) expect(seqs[i + 1]).not.toBe(seqs[i - 1]);
+          run = 0;
+        } else {
+          run++;
+          expect(run).toBeLessThanOrEqual(3);
+        }
+      }
+    }
   });
 
   it("Akkha opens ranged and fires at A+2, read at launch", () => {

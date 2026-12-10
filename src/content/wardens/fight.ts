@@ -9,8 +9,8 @@ import {
   ENRAGE_HEAL_SHARE, ENRAGE_SHARE, ENTRY, FLOOR_Y1, KEPHRI, LIGHTNING, LOC, LOC_SHAPE, MESSAGES, MIN_SHARE, NPC, PHANTOM_NAME, PHANTOM_SIZE,
   RAID_LEVELS, RELEASE_N, REVERSE_HIT_SHARE, ROTATION, SEQ, SHOCKWAVE, SIDES, SIPHONS_AT, SIPHON_BOMB, SIPHON_COMBAT, SIPHON_LOOP_EVERY,
   SIPHON_SOURCE, SLAM_AFTER_WAVE, SLAM_CADENCE, SLAM_MAX, INVOCATIONS, SOUND, SPOT, STAGES, STAND, THRESHOLDS, TILE_FLIGHT, WEST_TILE, WEST_WAVE, ZEBAK,
-  DEADLY_PRAYERS_SHARE, QUIET_PRAYERS_SHARE,
-  akkhaFlight, baseHp, cheb, damageScale, fastSet, firstSlam, floorTiles, halfWidth, idleSpawn, key, phantomCycle, phantomFirst, rowTiles,
+  DEADLY_PRAYERS_SHARE, QUIET_PRAYERS_SHARE, AMASCUT_PULSE, RELEASE_XFORM_AT, WARDEN_IDLE_EVERY,
+  akkhaFlight, akkhaSplat, shockwaveDelay, baseHp, cheb, damageScale, fastSet, firstSlam, floorTiles, halfWidth, idleSpawn, key, phantomCycle, phantomFirst, rowTiles,
   same, siphonTiles, slamCadence, slamDelay, slamHitOffset, slamSeq, slamTiles, t, wardenSpawn, type Invocation, type Safe, type Side, type Stage,
 } from './data';
 
@@ -65,7 +65,8 @@ export interface Wave {
   siphons: Siphon[];
   reversedAt: number;
 }
-export interface Phantom { npc: NpcState; next: number; style: 'magic' | 'ranged' }
+/** `run` = attacks fired in the current style (Akkha switches after at most 3). */
+export interface Phantom { npc: NpcState; next: number; style: 'magic' | 'ranged'; run: number }
 /** A ground attack from `from`: the tile at the end of `decide` is hit. */
 export interface Ground { readonly kind: 'boulder' | 'bomb' | 'lightning' | 'landing'; readonly tile: Tile; readonly size: number; readonly from: number; readonly decide: number; readonly burstTick?: number }
 export interface QueuedPrayer { readonly prayer: Prayer; readonly style: CombatStyle; readonly tick: number }
@@ -249,14 +250,19 @@ export function createFight(ctx: EncounterContext): WardensInstance {
   const release = (c: EncounterContext): void => {
     const wave = s.wave!;
     const left = wave.siphons.filter((x) => !x.reversed).length;
+    const taken = new Set(wave.siphons.map((x) => key(x.tile)));
     for (const x of wave.siphons) {
       c.despawnNpc(x.npc);
       c.mapAnim(x.tile, pick(c, SPOT.siphonEnd), 0);
     }
-    const w = xform(c, 'warden');
-    c.playSeq(refOf(w), SEQ.release);
+    // The floor wave from (3936,5161) over every other floor tile (5.4).
+    for (const p of floorTiles()) if (!taken.has(key(p))) c.mapAnim(p, pick(c, SPOT.slam), 0, shockwaveDelay(p));
+    c.playSeq(refOf(s.warden!), SEQ.release);
     s.log.push({ tick: c.now, what: 'release' });
     endWave(c, c.now);
+    at(c.now + RELEASE_XFORM_AT, (cc) => {
+      if (s.warden && fighting() && s.warden.spawn.npcId === NPC[side].charging && !s.wave) xform(cc, 'warden');
+    });
     at(c.now + 1, (cc) => {
       if (!cc.world.player.dead && cheb(cc.world.player.tile, CENTRE) <= SHOCKWAVE.radius && fighting()) floorHit(cc, 'Warden shockwave', scaled(SHOCKWAVE.perSiphon * left), wardenRef());
     });
@@ -268,8 +274,8 @@ export function createFight(ctx: EncounterContext): WardensInstance {
     const age = c.now - wave.spawnAt;
     if (age > 0 && age % SIPHON_LOOP_EVERY === 0) {
       for (const x of wave.siphons) {
-        if (!x.reversed) c.soundAt(x.tile, SOUND.siphonLoop[0], SOUND.siphonLoop[1]);
-        else c.projectileToTile({ spotAnimId: SPOT.beam, source: wardenRef(), sourceTile: BEAM_SOURCE, targetTile: x.tile, startCycle: BEAM.start, endCycle: BEAM.end, startHeight: BEAM.startHeight, endHeight: BEAM.endHeight, slope: BEAM.slope, progress: 0 });
+        c.soundAt(x.tile, SOUND.siphonLoop[0], SOUND.siphonLoop[1]);
+        c.projectileToTile({ spotAnimId: SPOT.beam, source: wardenRef(), sourceTile: BEAM_SOURCE, targetTile: x.tile, startCycle: BEAM.start, endCycle: BEAM.end, startHeight: BEAM.startHeight, endHeight: BEAM.endHeight, slope: BEAM.slope, progress: 0 });
       }
     }
     if (c.now === wave.releaseAt && wave.reversedAt < 0 && wave.siphons.some((x) => !x.reversed)) release(c);
@@ -280,7 +286,7 @@ export function createFight(ctx: EncounterContext): WardensInstance {
   const spawnPhantom = (c: EncounterContext, id: number, tile: Tile): void => {
     const npc = c.spawnNpc(idleSpawn(id, PHANTOM_NAME[id]!, tile, PHANTOM_SIZE, STAND[id as keyof typeof STAND]));
     const style = id === NPC.Elidinis.east ? 'ranged' : c.world.rng.next() < 0.5 ? 'magic' : 'ranged';
-    s.phantoms.push({ npc, next: c.now + phantomFirst(insanity), style });
+    s.phantoms.push({ npc, next: c.now + phantomFirst(insanity), style, run: 0 });
     s.log.push({ tick: c.now, what: `phantom ${id}` });
   };
 
@@ -340,17 +346,19 @@ export function createFight(ctx: EncounterContext): WardensInstance {
       });
     } else {
       // Akkha: a switch slot fires nothing; the next attack is the other style (7.3).
-      if (c.world.rng.next() < AKKHA.switchChance) {
+      if (p.run >= AKKHA.maxRun || (p.run > 0 && c.world.rng.next() < AKKHA.earlySwitch)) {
         c.playSeq(me, SEQ.akkhaSwitch);
         p.style = p.style === 'magic' ? 'ranged' : 'magic';
+        p.run = 0;
         return;
       }
+      p.run++;
       const style = p.style;
       c.playSeq(me, style === 'magic' ? SEQ.akkhaMagic : SEQ.akkhaRanged);
       s.prayers.push({ prayer: prayerOf(style), style, tick: A + AKKHA.launch });
       at(A + AKKHA.launch, (cc) => {
         const flight = akkhaFlight(cheb(AKKHA.from, cc.world.player.tile), style === 'magic');
-        const ticks = Math.max(1, Math.ceil(flight / 30));
+        const ticks = akkhaSplat(flight);
         cc.projectile({ spotAnimId: style === 'magic' ? SPOT.akkhaMagic : SPOT.akkhaRanged, source: me, sourceTile: AKKHA.from, target: PLAYER, startCycle: 0, endCycle: flight, startHeight: AKKHA.heights.startHeight, endHeight: AKKHA.heights.endHeight, slope: AKKHA.heights.slope, progress: 0 });
         cc.queueHit({
           source: me, target: PLAYER, style, maxHit: scaled(AKKHA.max), prayed: prayed(scaled(AKKHA.max)), prayerTick: cc.now, applyTick: cc.now + ticks,
@@ -402,10 +410,10 @@ export function createFight(ctx: EncounterContext): WardensInstance {
     const since = c.now - E;
     const w = s.warden!;
     if (since >= ENRAGED_IDLE_FROM && (since - ENRAGED_IDLE_FROM) % 2 === 0) c.playSeq(refOf(w), SEQ.enragedIdle);
-    if (s.amascut && since > AMASCUT_XFORM_AT) {
-      const k = since - AMASCUT_XFORM_AT;
-      if (k % 2 === 0) c.spotAnim(refOf(s.amascut), SPOT.amascutIdle, 0);
-      if (k % 6 === 0) c.spotAnim(refOf(s.amascut), SPOT.amascutIdle2, 0);
+    if (s.amascut && since >= AMASCUT_XFORM_AT) {
+      const pulse = since - AMASCUT_PULSE.first;
+      if (pulse >= 0 && pulse % AMASCUT_PULSE.every === 0) c.spotAnim(refOf(s.amascut), SPOT.amascutIdle2, 0);
+      else if ((since - AMASCUT_XFORM_AT) % 2 === 0 && !(pulse >= 1 && pulse % AMASCUT_PULSE.every === 1)) c.spotAnim(refOf(s.amascut), SPOT.amascutIdle, 0);
     }
     // Lightning (6.2).
     const k = since - LIGHTNING.first;
@@ -542,6 +550,8 @@ export function createFight(ctx: EncounterContext): WardensInstance {
       s.prayers = s.prayers.filter((p) => p.tick >= c.now);
       s.slams = s.slams.filter((x) => x.backDecide >= c.now);
       if (!fighting() || !s.warden) return;
+      const idle = c.now - s.startTick - 1;
+      if (idle >= 0 && idle % WARDEN_IDLE_EVERY === 0) c.spotAnim(refOf(s.warden), SPOT.wardenIdle, 0);
       if (s.phase === 'p3') {
         if (c.now === s.nextSlot - 1 && s.waves < THRESHOLDS.length && s.warden.hp <= THRESHOLDS[s.waves]! * base) charge(c);
         else if (c.now === s.nextSlot) slam(c);

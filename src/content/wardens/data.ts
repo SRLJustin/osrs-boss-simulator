@@ -79,6 +79,7 @@ export const SPOT = {
   shadow90: 1446,
   shadow120: 1447,
   lightning: 2197,
+  wardenIdle: 2219,
   zebakMagic: 2176,
   zebakRanged: 2178,
   zebakSplitRanged: 2185,
@@ -246,8 +247,15 @@ export const RELEASE_N = { normal: [15, 18, 20, 22], insanity: [7, 9, 10, 11] } 
 export const REVERSE_HIT_SHARE = 0.05;
 /** Shockwave at release + 1 (5.4): radius from the centre and damage per unreversed siphon. UNVERIFIED (one hit, 71 at RL 310, 5 out). */
 export const SHOCKWAVE = { radius: 7, perSiphon: 8 } as const;
-/** Siphon loop sound every 2 ticks (5.1). */
+/** Release floor wave (5.4): 2220-2223 on every floor tile without a siphon, delay 30 + 6 * Chebyshev from this tile. */
+export const SHOCKWAVE_ORIGIN = t(3936, 5161);
+export const shockwaveDelay = (p: Tile): number => 30 + 6 * cheb(p, SHOCKWAVE_ORIGIN);
+/** The warden keeps her charging form until release + 5 (5.4). */
+export const RELEASE_XFORM_AT = 5;
+/** Beam 2227 and loop sound 6230 on every siphon, blue or reversed, every 2 ticks (5.1). */
 export const SIPHON_LOOP_EVERY = 2;
+/** Spotanim 2219 on the warden every 3 ticks from S+1, every form, P3 and P4 (2.1). */
+export const WARDEN_IDLE_EVERY = 3;
 
 // ---- P4 (wardens.md 6) ----
 
@@ -257,6 +265,8 @@ export const ENRAGE_HEAL_SHARE = 0.2;
 /** Warden enraged idle seq every 2 ticks from E+2; Amascut xform at E+9 (6.1). */
 export const ENRAGED_IDLE_FROM = 2;
 export const AMASCUT_XFORM_AT = 9;
+/** Amascut from E+9: 2229 every 2 ticks, 2230 at E+16 and every 12 while the warden lives, no 2229 the tick after a 2230 (6.1). */
+export const AMASCUT_PULSE = { first: 16, every: 12 } as const;
 /** Lightning: bursts of 3 shadow ticks every 6 from E+5; strike 3 ticks after each shadow (6.2, 711/711). */
 export const LIGHTNING = { first: 5, every: 6, ticks: 3, strike: 3, max: 13 } as const;
 /** Bolts per shadow tick: the first bursts (3, 2 on Insanity) and later bursts, by tick of the burst (6.2 means). UNVERIFIED rule. */
@@ -291,8 +301,8 @@ export const ZEBAK = {
   rockFrom: t(3943, 5156), split: t(3941, 5159), splitAt: 4, readAt: 7, hitAt: 8,
   rock: { start: 30, end: 120, startHeight: 200, endHeight: 700, slope: 30 },
   opened: { start: 0, end: 90, startHeight: 700, endHeight: 90, slope: 127 },
-  /** Chance per attack of switching style (7.1: streaks, no rule found). UNVERIFIED. */
-  switchChance: 0.15,
+  /** Chance per attack of switching style (7.1: 15 switches in 68 attack pairs; no rule found). */
+  switchChance: 15 / 68,
   /** Max hit before raid scaling (7.1: 30-63 unprayed at RL 500-530). UNVERIFIED. */
   max: 25,
 } as const;
@@ -301,12 +311,15 @@ export const BABA = { land: 6, landInsanity: 4, max: 25 } as const;
 /** Akkha (7.3): projectile at A+2 from (3945,5155), ranged 6 / magic 10 cycles per tile (min 30), read at launch. */
 export const AKKHA = {
   from: t(3945, 5155), launch: 2, heights: { startHeight: 404, endHeight: 138, slope: 12 },
-  /** Chance an attack slot is a style switch (7.3: 38 of 134 seqs). */
-  switchChance: 38 / 134,
+  /** At most 3 attacks of one style, then a switch slot (7.3: 22 of 22 runs); before that a switch slot with this chance per slot (9 of 40). */
+  maxRun: 3,
+  earlySwitch: 9 / 40,
   /** Max hit before raid scaling (7.3: 2-42 unprayed). UNVERIFIED. */
   max: 17,
 } as const;
 export const akkhaFlight = (d: number, magic: boolean): number => Math.max(30, (magic ? 10 : 6) * d);
+/** Ticks from launch to the splat (7.3: 65 of 69 shots, flights 30-150). */
+export const akkhaSplat = (flight: number): number => Math.floor((flight + 19) / 30);
 /** Kephri (7.4): seq + self projectile on A, bombs A+3 from (3928,5156) landing A+7 (120 cycles); 3x3 with Aerial Assault (74/74), 1x1 without (wiki, UNVERIFIED). */
 export const KEPHRI = {
   from: t(3928, 5156), launch: 3, land: 7,

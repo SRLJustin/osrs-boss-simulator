@@ -89,8 +89,11 @@ P4 are one NPC (11762 or 11761) in one room, split by the enrage.
 | loc 26209 | `INVISIBLE_TYPE8_BLOCKING` | added on the warden's 5x5 at S (8 files x 25 tiles) |
 
 Phantom sizes and every npc's stand/walk seqs: read `assets.npc(id)` (UNVERIFIED here). The warden's idle in P3
-is its def stand; it plays seq 9685 (`NPC_WARDENS_ENRAGED01`) every 2 ticks from E+2 and spot 2219
-(`SPOTANIM_WARDENS01_IDLE05`) repeatedly [REC].
+is its def stand; it plays seq 9685 (`NPC_WARDENS_ENRAGED01`) every 2 ticks from E+2. Spot 2219
+(`SPOTANIM_WARDENS01_IDLE05`) shows on the warden every 3 ticks from S+1 in every form, P3 and P4, until she dies
+(S+1, 4, 7, ... in `replays/bosses/toa/OSRS-TOA-LEFT-JUSTIN`, `replays/community/bosses/toa/OSRS-ToA-844-rev234-GridMaster`,
+`-3429-rev235-GridMaster`, `replays/community/bosses/OSRS-Araxxor-3280-rev234-GridMaster`; a few slots missing, a few
+one tick late).
 
 ### 2.2 Stats [WIKI Tumeken's Warden 15343238 / Elidinis' Warden 15272445, "Damaged / Invulnerable / Enraged"]
 
@@ -173,6 +176,8 @@ tiers (Overclocked 2 needs Overclocked, Insanity needs Overclocked 2), so one of
 | Overclocked + Overclocked 2 | 4 | 02 | 18 fights, 292 gaps + 70 charges (Leagues only) |
 | Insanity (with both) | 3 | 02 | 6 windows: official rq 239 + Leagues |
 
+- Re-measured: `replays/community/bosses/toa/OSRS-ToA-581-rev227-LeaguesV` (board high bits 1, 4, 6, 8, 11, 14:
+  Overclocked without Overclocked 2) slams every 5 ticks at every hp in its 3 fights, with the 01 seqs.
 - Proof pair at one raid level: Leagues 77 kill 2 (Overclocked only) = 5, rq 91 (both overclocks) = 4.
 - The 7 -> 6 cut is between 48% and 51% of P3 hp; the sim uses 50%, decided at each slam (UNVERIFIED exact).
 - Both wiki readings are wrong against the recordings: [WIKI ToA/Strategies 15387698] "7 ... decrease them to 6,
@@ -203,8 +208,10 @@ near the top (UNVERIFIED; wiki infobox max hit 26 at RL 0 would allow 65 at RL 5
 - C: seq 9682 `NPC_WARDENS_CHARGE01` + xform to the charging form + sound 3614 (range 14) at (3936,5154).
 - C+2: one projectile 2226 `FX_WARDENS_BOMB03` per siphon from (3936,5156), start 30, end 120 (lands C+6), with
   mapanim 1447 (`GARGBOSS_DEBRIS_SHADOW_120`, 4 ticks) on each landing tile. The wave's phantom (if any) appears now.
-- C+6: the siphons are added (176/176), sound 6159 (range 6) on each; sound 6230 (range 7) on each every 2 ticks
-  while they live.
+- C+6: the siphons are added (176/176), sound 6159 (range 6) on each; every 2 ticks while they live, sound 6230
+  (range 7) and projectile 2227 `FX_WARDENS_CHARGING01` (from (3936,5155), end 90) on every siphon, blue or reversed
+  (24 waves in 844, 3429, 3431, 3280, LEFT-JUSTIN, RIGHT-JUSTIN: the count always equals the live siphons). The first
+  one comes at spawn + 1 or + 2 (9 / 13 waves; a 2-tick world clock, the sim uses + 2).
 
 ### 5.2 Layouts [REC, fixed per count, every occurrence identical]
 
@@ -224,9 +231,10 @@ after a player left). Tiles (dx, dy from 3934,5152):
 
 ### 5.3 Reversing [REC, WIKI]
 
-- Melee only (ranged and magic do nothing); at 0 hp a siphon turns 11772 -> 11773 (red, faces the warden). The
-  warden then beams each reversed one (projectile 2227 `FX_WARDENS_CHARGING01` from (3936,5155), end 90, repeated
-  every 2 ticks).
+- Melee only (ranged and magic do nothing); at 0 hp a siphon turns 11772 -> 11773 (red, faces the warden) on the
+  tick after its splat; the last one of a wave never turns, it despawns with the rest. Beams: 5.1.
+- Last siphon splat on H: all despawn H+1, stagger H+2, the hit on the warden H+3 (24 waves, list in 5.1; the sim's
+  R is that splat tick).
 - All reversed on R: all despawn R+1 with a projectile 2226 from each back to (3936,5156) (end 58); R+2 stagger
   seq 9680 `NPC_WARDENS_STAGGER01`, xform back, mapanim 2156 at (3936,5156) height 250 delay 21, loc 29733
   (invisible) on every siphon tile; R+3 one hit on the warden of about 5% of base hp (50 at 880, 140 at 2640, 200
@@ -235,14 +243,19 @@ after a player left). Tiles (dx, dy from 3934,5152):
 ### 5.4 Release (skull not cleared) [REC 3 releases, PLUGIN]
 
 - The release seq 9681 `NPC_WARDENS_RELEASE01` comes on tick N of the wave counting the spawn tick as 1; the
-  siphons despawn the same tick with mapanims 2156..2159 on their tiles.
+  siphons despawn the same tick with mapanims 2156..2159 on their tiles, and a floor wave of 2220..2223 (random per
+  tile) goes over every other floor tile with delay 30 + 6 x Chebyshev from (3936,5161)
+  (`replays/bosses/toa/OSRS-TOA-RIGHT-JUSTIN` t2840: 137 tiles, 0 off the law). The warden keeps the charging form
+  until release + 5 (t2845); the first slam is release + 9 (t2849).
 - Plugin table (UNVERIFIED beyond the two fits below): solo 15/18/20/22, solo Insanity 7/9/10/11, team 29/32/40/45, team
   Insanity 16/18/22/24 by wave. Recorded: team Insanity wave 2 = 18 (149) and solo Insanity wave 2 = 9 (92) agree;
   solo non-Insanity wave 4 = 19 (77 kill 3, cadence 5) against the table's 22: UNVERIFIED which is right for the
   sim's chosen speed.
 - Shockwave: one typeless hit at release + 1: 71 at RL 310 on a recorder 5 tiles from the warden centre (92);
   recorders at Chebyshev 8 from (3936,5154) took nothing (77, 149). Wiki: from the centre, scaling with raid level
-  and the number left unreversed, avoidable by distance. Radius and formula UNVERIFIED.
+  and the number left unreversed, avoidable by distance. Radius and formula UNVERIFIED: in RIGHT-JUSTIN t2840 the
+  recorder ran from (3942,5162) toward the origin ahead of the drawn wave and took nothing, which fits both a hit
+  where the wave lands and the sim's radius rule.
 - Stagger or release -> first slam +9 (4.4).
 
 ### 5.5 Phantoms join [REC 41/41 + 4/4]
@@ -263,7 +276,10 @@ after a player left). Tiles (dx, dy from 3934,5152):
 - E: seq 9684 `NPC_WARDENS_ENRAGING01`; heal splat of exactly 20% of base hp (388/1940, 528/2640, 790/3950, 5/5);
   defence to 180; Amascut seq 9718 `NPC_AMASCUT_GIANT01_ENRAGE01` + spot 2231; sound 167 (range 15) at (3936,5154).
   Slams stop (an animated one still lands). If E falls inside a siphon wave the charging form plays 9684 (77 kill 1).
-- E+2 on: 9685 every 2 ticks. E+9: Amascut xform 11767 -> 11768, then spot 2229 every 2 ticks and 2230 every 6.
+- E+2 on: 9685 every 2 ticks. E+9: Amascut xform 11767 -> 11768 with spot 2229, then 2229 every 2 ticks; 2230 at
+  E+16 and every 12 while the warden lives, and no 2229 the tick after a 2230 (LEFT-JUSTIN, RIGHT-JUSTIN, 844, 3429,
+  3431: every enrage). At death + 22 Amascut plays 9719 with spot 2232 and goes at + 25 (844, 3429; after the sim's
+  fight ends).
 
 ### 6.2 Red lightning [REC 711 shadow ticks, 45 enrages]
 
@@ -317,8 +333,9 @@ npcs (2.1) appear with their seqs; phantoms despawn at +3.
   (3941,5159), start 0, end 90 (sometimes 60): 2181 magic, 2187/2188/2189 ranged (one graphic per player).
 - Splat on the player at launch + 4 (end 90); the prayer read is BEFORE_IMPACT = launch + 3 = A+7 (measured:
   2181 margin 23.1, 2187 13.5, 2188 13.5). Full block when prayed (all prayed reads 0 or blocked).
-- Style: streaks of the same style with random switches (e.g. MMMRRRRRRRRRRRRRMRRRR in 149); no rule found
-  (UNVERIFIED, sim: switch with some chance per attack).
+- Style: streaks of the same style with random switches (e.g. MMMRRRRRRRRRRRRRMRRRR in 149); no rule found.
+  Switches: 15 in 68 consecutive attack pairs (RIGHT-JUSTIN 10/46, 844 3/9, 3280 2/13), the sim's chance per attack;
+  a 50/50 pick per attack would give about 34.
 - Unprayed damage 30-63 at RL 500-530 (UNVERIFIED max).
 
 ### 7.2 Ba-Ba's Phantom (Tumeken) [REC 669 attacks, 1,259 boulders]
@@ -336,11 +353,16 @@ npcs (2.1) appear with their seqs; phantoms despawn at +3.
 
 - Seq 9772 ranged -> projectile 2255 `AKKHA_RANGED_TRAVEL` at A+2 (45/45), end = 6 x distance; 9774 magic ->
   2253 `AKKHA_MAGIC_TRAVEL` at A+2 (46/51), end = 10 x distance; heights 404 -> 138, from (3945,5155). 9777 = a
-  slot spent switching style, nothing fired (38/38); the next attack is the other style
-. Opens with ranged in every recorded fight. Death seq 9792.
+  slot spent switching style, nothing fired (38/38); the next attack is the other style. Opens with ranged in
+  every recorded fight. Death seq 9792.
+- Never more than 3 attacks of one style: 22 of 22 runs between switch slots are 3 (13), 2 (5) or 1 (4)
+  (LEFT-JUSTIN, `-3429-rev235-GridMaster`, `-3431-rev235-GridMaster`; left-alex is the LEFT-JUSTIN raid). Sim: a
+  switch slot after 3, before that with chance 9 / 40 per slot (the fit; what triggers an early switch is
+  UNVERIFIED).
 - Prayer read at launch (CAST) in the rev 239 fights (measured 2253 margin 4.5, 2255 4.6-9.1 for flights of 2-3
-  ticks), so the prayer must be up by A+2; splat 1-3 ticks after launch by distance (law UNVERIFIED). Unprayed
-  2-42.
+  ticks), so the prayer must be up by A+2. Splat at launch + floor((end + 19) / 30): 65 of 69 shots at us over ends
+  30-150 (LEFT-JUSTIN, left-alex, 3429, 3431; the 4 others are a tick early or late beside another hit); a ceil
+  would miss 36, 66, 70 and 100 (18 shots at 100). Unprayed 2-42.
 
 ### 7.4 Kephri's Phantom (Elidinis) [REC 114 attacks]
 
@@ -437,7 +459,8 @@ START AT P4 (practice): as S, then set warden hp to base*(0.05+0.2) minus a litt
 4. Shockwave radius and damage formula (one recorded hit, 71).
 5. Lightning tile count and targeting rule beyond the measured means and the player bias.
 6. What a player standing on a collapsing row gets (never recorded).
-7. Zebak phantom style choice; Akkha phantom splat law; Kephri bomb hit rule and its 1x1 without Aerial Assault.
+7. Zebak phantom style switch trigger (rate measured, 7.1); what makes Akkha's phantom switch before 3 attacks;
+   Kephri bomb hit rule and its 1x1 without Aerial Assault.
 8. Reversal damage rounding (about 5% of base).
 9. Fast-set back-row slam timing (0 samples; from the mapanim delay law).
 10. Phantom npc sizes, the warden's P3 stand seq, Amascut's idle: read from the cache.
@@ -468,12 +491,15 @@ Encounter `wardens`, solo, numbers in `data.ts` with these sections as sources, 
   Deadly Prayers (off: every hit taken drains floor(20%) of its damage from prayer).
 - P3: slams in the 4.1 rotation, 4.2 tile sets, mapanim delays and hit ticks, 4.4 first slam and +9 after a wave;
   siphon waves on the slot after 80/60/40/20% (charge = slot - 1), solo layouts, melee-only reversal, stagger and
-  the 5% hit, release on the solo table, phantoms joining on waves 2 and 3. Her P3 hp stops at 1.
-- P4: enrage heal 20%, Amascut's seq / xform, the warden's enraged idle, lightning bursts (E+5, every 6, 3 ticks,
+  the 5% hit, release on the solo table with its floor wave and the charging form held to release + 5, beam 2227
+  and sound 6230 on every siphon every 2 ticks, phantoms joining on waves 2 and 3, spot 2219 on her every 3 ticks
+  from S+1. Her P3 hp stops at 1.
+- P4: enrage heal 20%, Amascut's seq / xform and her 2229 / 2230 spots (6.1), the warden's enraged idle, lightning bursts (E+5, every 6, 3 ticks,
   strike +3), floor collapse rows (E+6, every 18 / 12, 8 rows, 4 ticks per row) with the broken-tile locs; fallen
   tiles are blocked.
 - Phantoms: Zebak (rock, split, opened rock, read A+7, splat A+8), Ba-Ba (boulder 2250 on your tile of A-1,
-  tile at A+5 decides; 2251 and A+3 on Insanity), Akkha (opens ranged, switch slots, shot at A+2 read at launch),
+  tile at A+5 decides; 2251 and A+3 on Insanity), Akkha (opens ranged, at most 3 attacks a style then a switch slot,
+  shot at A+2 read at launch, splat launch + floor((flight + 19) / 30)),
   Kephri (bombs at A+3, land A+7, 3x3 with Aerial Assault, 1x1 without).
 
 Left out or simplified (UNVERIFIED unless noted):
@@ -483,12 +509,13 @@ Left out or simplified (UNVERIFIED unless noted):
 - Every max hit (slam 20, lightning 13, boulder 25, Zebak 25, Akkha 17, Kephri 20, x scale), the floor hits'
   60%-of-max minimum, the shockwave (radius 7 from the centre, 8 x unreversed siphons x scale).
 - Lightning count rule (the 6.2 means, later bursts scaled by the standing floor, at least 8) and the 25% chance a
-  burst's first tick strikes your tile; Zebak's style switch (15% per attack), Akkha's switch slots (38/134),
-  Akkha's splat (launch + ceil(flight / 30)); the Quiet Prayers roll (0..10% of max) and the Deadly Prayers
-  rounding.
+  burst's first tick strikes your tile; Zebak's style switch (15 / 68 per attack, a measured rate, no rule),
+  Akkha's early switch (9 / 40 per slot before the third attack); the Quiet Prayers roll (0..10% of max) and the
+  Deadly Prayers rounding.
 - A wave still up at the enrage ends with no stagger or release; a player on a falling tile is pushed a row closer.
-- Ba-Ba's fastest boulder 2252 (never recorded), the second stage collapse locs, spotanim 2219, loc 26209 / 29733,
-  and boss bar phase lines.
+- A reversed siphon turns red on its splat tick (game: the tick after; the last one never turns).
+- Ba-Ba's fastest boulder 2252 (never recorded), the second stage collapse locs, loc 26209 / 29733, Amascut's
+  death seq after the fight, and boss bar phase lines.
 
 ## 14. Invocations in P3 / P4 [REC 45 P3 windows, party board]
 

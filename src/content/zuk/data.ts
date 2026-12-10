@@ -59,6 +59,7 @@ export const SOUND = {
   zukAttack: 155,
   zukLand: 156,
   mejjakThrow: 155,
+  lavaLand: 156,
   cutscenePlace: 1678,
   wallsFall: 1487,
   cutsceneEnd: 3686,
@@ -176,11 +177,17 @@ export const MEJJAK = {
   healMin: 15,
   healMax: 24,
   lavaDelay: 3,
-  lavaCount: 3,
-  lavaDx0: -4,
-  lavaDx1: 5,
-  lavaY0: 5355,
-  lavaY1: 5358,
+  /**
+   * Lava tiles (zuk.md 6.2, rsprox-1754 35 of 35 volleys): side = +1 / -1 with the player 3+ tiles east / west of
+   * the healer at the start of the throw tick, else 0; one tile per lane (east, middle, west) at
+   * x = own x + 2*side + 2*lane + (-1..1), y = own y - max(5, 4 + (0..4)) (40 of 105 on -5, 20..23 on each other row).
+   */
+  lavaSideAt: 3,
+  lavaRowNear: 5,
+  lavaRowRoll: 4,
+  /** 659 and sound 156 (range 8) on each landing tile, both delayed 0..5 cycles (105 of 105). */
+  lavaBlastDelayMax: 5,
+  lavaSoundRange: 8,
   lavaMin: 5,
   lavaMax: 10,
   /** Heal projectile to Zuk's SW, rev234 units. */

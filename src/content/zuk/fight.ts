@@ -445,7 +445,11 @@ export function createFight(ctx: EncounterContext): ZukInstance {
       }
       s.pendingHeals = s.pendingHeals.filter((x) => x > c.now);
       for (const l of s.pendingLava.filter((x) => x.tick === c.now)) {
-        for (const tile of l.tiles) c.mapAnim(tile, SPOT.meteorBlast, 0);
+        for (const tile of l.tiles) {
+          const delay = c.world.rng.int(MEJJAK.lavaBlastDelayMax);
+          c.mapAnim(tile, SPOT.meteorBlast, 0, delay);
+          c.soundAt(tile, SOUND.lavaLand, MEJJAK.lavaSoundRange, delay);
+        }
         // The player's tile before moving this tick, within 1 of any landing tile: one hit (zuk.md 6.2).
         const p = c.world.player;
         if (!p.dead && l.tiles.some((tile) => cheb(tile, p.tile) <= 1)) {
@@ -468,10 +472,13 @@ export function createFight(ctx: EncounterContext): ZukInstance {
       }
       const lp = MEJJAK.lavaProj;
       const tiles: Tile[] = [];
-      for (let i = 0; i < MEJJAK.lavaCount; i++) {
+      const pdx = c.world.player.tile.x - n.tile.x;
+      const side = pdx >= MEJJAK.lavaSideAt ? 1 : pdx <= -MEJJAK.lavaSideAt ? -1 : 0;
+      c.faceTile(n, { x: n.tile.x + side, y: n.tile.y - 2, plane: n.tile.plane });
+      for (const lane of [1, 0, -1]) {
         const tile: Tile = {
-          x: n.tile.x + MEJJAK.lavaDx0 + c.world.rng.int(MEJJAK.lavaDx1 - MEJJAK.lavaDx0),
-          y: MEJJAK.lavaY0 + c.world.rng.int(MEJJAK.lavaY1 - MEJJAK.lavaY0),
+          x: n.tile.x + 2 * side + 2 * lane + c.world.rng.int(2) - 1,
+          y: n.tile.y - Math.max(MEJJAK.lavaRowNear, MEJJAK.lavaRowNear - 1 + c.world.rng.int(MEJJAK.lavaRowRoll)),
           plane: 0,
         };
         tiles.push(tile);

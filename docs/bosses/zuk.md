@@ -224,9 +224,14 @@ HP walked from 1200 by the hit splats (exact while no heal; checked against the 
   [WIKI MejJak "15-24 every three ticks"; Strategies "15-25"].
 - Tagged (130 t18206+): the player's attack plays seq 2869 (block) on it; once the first hit lands it stops healing
   (its next throw, hit + 1, already goes at the player's area) and every 3 ticks throws **3 projectiles 660** at
-  random tiles in front of it: `start 0, end 90, angle 40..50 (random), progress 0, startheight 17, endheight 0`
-  (v1 units) to tiles with **y 5355..5358** and x about -4..+5 of its own x; each lands at throw + 3 with
-  **mapanim 659** on the tile. **Damage: the player takes one hit if their tile at the start of the landing tick is
+  tiles in front of it: `start 0, end 90, angle 40..50 (random), progress 0, startheight 17, endheight 0`
+  (v1 units). **Tiles** (`replays/community/levi/rsprox-1754-rev227.txt`, 35 of 35 volleys, 105 balls): side =
+  +1 / -1 when the player's tile at the start of the throw tick is 3+ tiles east / west of the healer, else 0; the
+  healer faces its tile + (side, -2); one ball per lane (east, middle, west) at x = own x + 2*side + 2*lane +
+  (-1..1), y = own y - max(5, 4 + (0..4)) (rows -5 40, -6 20, -7 23, -8 22 of 105; e.g. t18210, healer
+  (2266,5363), player 6 east: (2270,5358), (2269,5355), (2265,5357)). Each lands at throw + 3 with **mapanim 659**
+  and **sound_area 156 range 8** on the tile, both with the same delay of 0..5 cycles (105 of 105; delays 0:17
+  1:15 2:28 3:19 4:10 5:16). **Damage: the player takes one hit if their tile at the start of the landing tick is
   within 1 tile (3x3) of a landing tile** (130: 9 of 9 such landings hit, 19 of 19 others did not); values 5..9
   [REC], 5..10 [WIKI, max 10]. Prayer does not block it [WIKI].
 - It cannot be attacked again for a few seconds after being tagged [WIKI Strategies]; UNVERIFIED in recordings.
@@ -258,7 +263,9 @@ HP walked from 1200 by the hit splats (exact while no heal; checked against the 
   kill (S+396) **with no set**. Any first-set time of "one rotation" (S+81, or S+21+60) would have spawned a set
   in that window (53 + 337 = 390 running ticks, minus 175 added = 215 > 81). So either the first set uses a much
   longer timer (> 213 running ticks if the +175 applies, > 388 if not), or crossing 600 before the first set
-  changes it. 65 (88 ticks) and 1986 (148 ticks after login) are too short to say more. **The first-set time is
+  changes it. A timer that stops for good at the enrage would also fit 130 (it enraged at S+74 with ~188 ticks
+  left and stayed enraged to the kill), but the wiki says a set still comes "in the event that Zuk takes too long
+  to be killed" after the healers [WIKI Strategies, Healers and enraged Zuk], so the sim keeps it running. 65 (88 ticks) and 1986 (148 ticks after login) are too short to say more. **The first-set time is
   open**; implement the wiki rule behind an option and say so in the UI. UNVERIFIED.
 
 ## 8. Death and end of the wave [REC 3/3]
@@ -372,9 +379,11 @@ MEJJAK (per healer, spawn tick H):
               angle 16, progress 64), sound_area 155 at its tile delay 51 range 8;
               4 ticks after each throw: heal Zuk by 15..24 (splat type 6, capped at 1200), spot 444 on Zuk
   on the player's attack: seq 2869; on the first hit landing: state LAVA
-  state LAVA: next throw at hit + 1, then every 3 ticks: seq 2868, 3 x proj 660 to random tiles
-              (x in own x - 4 .. + 5, y 5355..5358; start 0, end 90, angle 40..50, progress 0, h 17/0 v1 units);
-              at throw + 3: mapanim 659 on each tile; if the player's tile (before moving) is within 1 of any:
+  state LAVA: next throw at hit + 1, then every 3 ticks: seq 2868, face own tile + (side, -2), 3 x proj 660,
+              one per lane (6.2: x own x + 2*side + 2*lane + (-1..1), y own y - max(5, 4 + (0..4)); start 0,
+              end 90, angle 40..50, progress 0, h 17/0 v1 units);
+              at throw + 3: mapanim 659 + sound_area 156 range 8 on each tile, delay 0..5 cycles;
+              if the player's tile (before moving) is within 1 of any:
               one hit 5..10, no prayer
   on death: seq 2866, despawn 3 ticks later
 ```

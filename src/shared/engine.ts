@@ -131,6 +131,49 @@ export interface IncomingHit {
   readonly attackBonuses?: AttackBonuses;
   /** Player weapon and spell hits: the attack's max hit when it fired (a special's or a spell's own). */
   readonly maxHit?: number;
+  /** Player weapon and spell hits: the accuracy roll ('miss' = a 0 that missed; a spell or staff miss never lands). */
+  readonly accuracy?: 'hit' | 'miss';
+}
+
+/** The player's attack on an npc as the npc's controller sees it (refuseAttack, modifyPlayerAttack; docs/engine.md 18). */
+export interface PlayerAttackInfo {
+  readonly style: CombatStyle;
+  /** Melee: the attack type (style button or special). */
+  readonly meleeType?: MeleeType;
+  /** Worn weapon obj id; absent = unarmed. */
+  readonly weapon?: number;
+  /** Weapon category ('polearm', 'salamander', 'unarmed', ...). */
+  readonly category: string;
+  /** Spell obj id of a cast (manual or autocast). */
+  readonly spell?: number;
+  /** A special attack is armed (weapon attacks only). */
+  readonly special: boolean;
+}
+
+/** What an npc's controller changes in a player attack on it before the roll (NpcController.modifyPlayerAttack). */
+export interface PlayerAttackMod {
+  /** Multiplier on the player's attack roll (Royal Titans' 6x ranged); absent = 1. */
+  readonly accuracy?: number;
+  /** Every accuracy roll of the attack passes (no roll drawn). */
+  readonly alwaysHit?: boolean;
+  /** A hit deals its max: single-roll weapon attacks and spells (multi-hit specials roll as usual). */
+  readonly maxHit?: boolean;
+  /**
+   * Only on the attack's target: more npcs the same swing or cast hits, each with one roll of its own against its
+   * own Defence (their own modifyPlayerAttack accuracy / alwaysHit / maxHit apply) at the attack's max hit and delay.
+   */
+  readonly alsoHit?: readonly NpcState[];
+}
+
+/** A player attack as it fires (EncounterInstance.onPlayerAttack): the roll on its target, before it lands. */
+export interface PlayerLaunch {
+  readonly style: CombatStyle;
+  readonly maxHit: number;
+  /** Damage of every splat queued on the target, summed (0 on a miss or splash). */
+  readonly damage: number;
+  readonly accuracy: 'hit' | 'miss';
+  /** Tick the first splat lands on the target. */
+  readonly applyTick: TickNo;
 }
 
 /**
@@ -189,6 +232,11 @@ export interface PlayerState {
   readonly deathsAvoided: number;
   /** Damage over time, immunities and the run lock (docs/engine.md 17); absent until an encounter or cure sets one. */
   readonly effects?: PlayerEffects;
+  /**
+   * Forced movement lock (forceMovePlayer, walkPlayer): through `until` move and attack clicks are refused and the
+   * player does not attack; `run` = a forced walk runs. Absent until first used.
+   */
+  readonly lock?: { readonly until: TickNo; readonly run: boolean };
 }
 
 /** Player status effects (docs/engine.md 17). Ticks are inclusive. */

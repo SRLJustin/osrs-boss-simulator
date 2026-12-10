@@ -135,6 +135,7 @@ export function buildSnapshot(
     dead: p.dead,
     tint: null,
     ...(p.overheadText !== undefined && (p.overheadUntil ?? -1) >= cycleBase ? { overheadText: p.overheadText } : {}),
+    ...(p.forceMove && p.forceMove.endCycle >= cycleBase ? { forceMove: p.forceMove } : {}),
   };
   const npcViews: ActorView[] = npcs
     .filter((n) => !n.removed)

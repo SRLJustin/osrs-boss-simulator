@@ -126,6 +126,8 @@ export interface NpcHit {
   readonly attackBonuses?: AttackBonuses;
   /** Player attacks: the attack's max hit (IncomingHit.maxHit). */
   readonly maxHit?: number;
+  /** Player attacks: the accuracy roll (IncomingHit.accuracy). */
+  readonly accuracy?: 'hit' | 'miss';
 }
 
 /** An npc hit on the player: prayer + roll at prayerTick, damage at applyTick. */
@@ -219,6 +221,9 @@ export interface PlayerInternal extends Presentation {
   /** Forced chat (sayPlayer) and the cycle it hides after. */
   overheadText?: string;
   overheadUntil?: number;
+  /** Last exact move (forceMovePlayer) and the forced movement lock (PlayerState.lock). */
+  forceMove?: ForceMove;
+  lock?: { until: number; run: boolean };
 }
 
 export function createPlayer(loadout: Loadout, tile: Tile): PlayerInternal {

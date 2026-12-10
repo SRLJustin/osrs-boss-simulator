@@ -521,6 +521,39 @@ no `onPlayerHit`; Invincible applies.
 - `ctx.restorePrayer(points)` (capped at the Prayer level), `ctx.restoreSpecEnergy(amount)` (10 = 1%).
 - `ctx.playerBonuses()`: worn bonuses now; `IncomingHit.maxHit`: a player attack's max hit when it fired.
 
+## 18. Player movement and attack control from an encounter
+
+Encounter API (`src/shared/encounter.ts`, types in `src/shared/engine.ts`; tests `src/engine/playercontrol.test.ts`).
+New state is optional and unset until used (`PlayerState.lock`, the player's `forceMove`), so old replays hash the
+same; with none of these hooks set no extra rng is drawn.
+
+- `ctx.forceMovePlayer(tile, delayCycles, durationCycles, { seq?, lockUntil? })`: the player's exact move, as
+  `forceMoveNpc` (tile at once, `ActorView.forceMove` drawn by `forcedPoint` until the end cycle); the route and the
+  attack end, `seq` plays at delayCycles. Through `lockUntil` (default: the tick the slide ends in) walk, attack and
+  cast clicks are refused ("forced movement") and the player does not attack. How long the game locks the player
+  per mechanic is UNVERIFIED: pass `lockUntil` from the recording.
+- `ctx.walkPlayer(tile, untilTick, run?)`: forced walking - a route to `tile` walked (or run) under the same lock
+  through `untilTick`; a route left after it goes on at that pace.
+- `NpcController.refuseAttack(npc, attack, ctx)`: asked every tick the player is set to attack the npc, before any
+  step toward it (where the flying rule is read); a string refuses with that chat line ('' = silent) and ends the
+  attack. `PlayerAttackInfo` = style, melee type, weapon id, weapon category, spell id, special armed.
+- `NpcController.modifyPlayerAttack(npc, attack, ctx)` is asked as the attack fires, before its rolls (and before
+  `boostNextPlayerHit` is spent): `accuracy` multiplies the attack roll, `alwaysHit` passes every accuracy roll with
+  no draw, `maxHit` makes a hit its max (single-roll attacks and spells; multi-hit specials roll as usual),
+  `alsoHit` (on the attack's target only) lists more npcs the swing or cast hits, each one roll against its own
+  Defence at the attack's max and delay, with its own controller's accuracy / alwaysHit / maxHit.
+- `EncounterInstance.onPlayerAttack(target, ctx, spell, launch)`: `launch` = style, max hit, the damage rolled on the
+  target (all its splats), hit / miss and the landing tick, on the attack tick; `IncomingHit.accuracy` carries hit
+  / miss to `modifyIncoming` (a spell or powered staff miss splashes and never reaches it).
+- `EncounterInstance.afterPlayer(ctx)`: every tick after the player phase (clicks, attack, movement, timers), so
+  `world.player.tile` is the tile the player ended the tick on. A hit queued there with prayerTick = now is read
+  on the next tick: queue from now + 1.
+- `ctx.takeWorn(slot, 'inventory' | 'away')` takes a worn item off: into the first free inventory slot (null when
+  the inventory is full, as the wiki's Chaos Elemental and Chaos Fanatic disarms [W Chaos_Fanatic]) or away,
+  returned for `ctx.giveWorn(item, slot)`, which wears it in an empty slot (a two-handed weapon also needs the
+  shield slot empty) or else puts it in a free inventory slot ('worn' / 'inventory' / null). With no weapon the
+  player fights unarmed.
+
 RuneLite files read for this spec (credit in THIRD-PARTY-NOTICES.md when the maths is used):
 `runelite-api/src/main/java/net/runelite/api/coords/WorldArea.java` (canTravelInDirection,
 hasLineOfSightTo, isInMeleeDistance, distanceTo2D), `runelite-api/src/main/java/net/runelite/api/CollisionDataFlag.java`.

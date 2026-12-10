@@ -1,8 +1,8 @@
 // What a content module (src/content/<boss>) implements, and the commands the engine gives it.
 
 import type { AssetManifest, Assets } from './cache';
-import type { Bonuses, CombatStyle, Loadout, OverheadIcon, Prayer, Skill } from './game';
-import type { HitRoll, HitSpec, IncomingHit, NpcSpawn, NpcState, NpcTransform, World } from './engine';
+import type { Bonuses, CombatStyle, EquipSlot, ItemStack, Loadout, OverheadIcon, Prayer, Skill } from './game';
+import type { HitRoll, HitSpec, IncomingHit, NpcSpawn, NpcState, NpcTransform, PlayerAttackInfo, PlayerAttackMod, PlayerLaunch, World } from './engine';
 import type { InputPacket } from './input';
 import type { ActorRef, Tile, TickNo } from './types';
 import type { SimAddon } from './addon';
@@ -259,6 +259,21 @@ export interface EncounterContext {
   restoreSpecEnergy(amount: number): void;
   /** The player's worn equipment bonuses now (attack, defence, strength, ranged and magic damage, prayer). */
   playerBonuses(): Bonuses;
+  /**
+   * Exact move on the player (knockback, pull, throw): the tile becomes `tile` now and the renderer slides the
+   * player there from delayCycles to delayCycles + durationCycles; route and attack end, and move / attack clicks
+   * are refused through lockUntil (default: the tick the slide ends). `seq` plays at delayCycles (docs/engine.md 18).
+   */
+  forceMovePlayer(tile: Tile, delayCycles: number, durationCycles: number, opts?: { readonly seq?: number; readonly lockUntil?: TickNo }): void;
+  /** Forced walking: the player walks (runs with `run`) to `tile`, no attacks and move / attack clicks refused through untilTick. */
+  walkPlayer(tile: Tile, untilTick: TickNo, run?: boolean): void;
+  /**
+   * Take a worn item off: 'inventory' puts it in the first free slot (null when there is none or nothing is worn
+   * there); 'away' removes it and returns it for giveWorn. Without a weapon the player fights unarmed.
+   */
+  takeWorn(slot: EquipSlot, into: 'inventory' | 'away'): ItemStack | null;
+  /** Wear an item again (after takeWorn 'away'): in an empty slot it is worn, else it goes to a free inventory slot; null = neither. */
+  giveWorn(item: ItemStack, slot: EquipSlot): 'worn' | 'inventory' | null;
   /** Runtime collision: block or free a tile for movement. */
   setBlocked(tile: Tile, blocked: boolean): void;
   /** Add a loc (drawn and colliding); one loc per (tile, shape) replaces the old one. */
@@ -287,6 +302,13 @@ export interface NpcController {
   onHit?(npc: NpcState, damage: number, hpBefore: number, ctx: EncounterContext, source: ActorRef): void;
   /** Change an incoming hit before it lands (deflect, reduction); returns the damage to apply. */
   modifyIncoming?(npc: NpcState, hit: IncomingHit, ctx: EncounterContext): number;
+  /**
+   * Refuse the player's attack on this npc: a string is said in chat ('' = silent) and the attack ends, before
+   * any step toward it; null / undefined = allowed. Asked every tick the player is set to attack it.
+   */
+  refuseAttack?(npc: NpcState, attack: PlayerAttackInfo, ctx: EncounterContext): string | null | undefined;
+  /** Change the player's attack on this npc as it fires, before the accuracy and damage rolls (PlayerAttackMod). */
+  modifyPlayerAttack?(npc: NpcState, attack: PlayerAttackInfo, ctx: EncounterContext): PlayerAttackMod | null | undefined;
   onDeath?(npc: NpcState, ctx: EncounterContext): void;
 }
 
@@ -312,8 +334,13 @@ export interface EncounterInstance {
    * and roll (accuracy 'none' when a protection prayer blocked it); the engine always passes it.
    */
   onPlayerHit?(damage: number, label: string, ctx: EncounterContext, hit?: LandedHit): void;
-  /** The player attacked an npc this tick (the tick of their attack animation); `spell` = a cast's spell obj id. */
-  onPlayerAttack?(target: NpcState, ctx: EncounterContext, spell?: number): void;
+  /**
+   * The player attacked an npc this tick (the tick of their attack animation); `spell` = a cast's spell obj id;
+   * `launch` = what was rolled on the target, before it lands (the engine always passes it).
+   */
+  onPlayerAttack?(target: NpcState, ctx: EncounterContext, spell?: number, launch?: PlayerLaunch): void;
+  /** After the player phase of every tick (clicks, attack, movement): `world.player.tile` is where the player ended it. */
+  afterPlayer?(ctx: EncounterContext): void;
   /**
    * Where the fight's start camera looks while no npc is up (a boss that rises later: the Great Olm); `height` =
    * units above the tile kept in view (default 96 per tile of size).

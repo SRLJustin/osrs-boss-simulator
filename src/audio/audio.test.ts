@@ -218,4 +218,16 @@ describe('createAudio', () => {
     expect(ctx.started).toHaveLength(0);
     expect(asked).toEqual([404, 404]);
   });
+
+  it('synthesizes a prepared sound once, before any gesture, and its first play reuses it', async () => {
+    const { ctx, audio, asked } = setup();
+    audio.prepare(7);
+    audio.prepare(7);
+    expect(asked).toEqual([7]);
+    audio.resume();
+    await Promise.resolve();
+    audio.play(snap(1, [{ soundId: 7, startCycle: 30, loops: 1, tile: null }]), 30);
+    expect(ctx.started).toHaveLength(1);
+    expect(asked).toEqual([7]);
+  });
 });

@@ -253,7 +253,11 @@ export class CacheAssetsImpl implements Assets {
 
   private loadSound(id: number): Promise<void> {
     return this.load(`snd${id}`, async () => {
-      const data = await this.reader.group(Archive.Sounds, id);
+      // File 0 is a synth; a group with only file 1 is the client's Vorbis format, which the synth cannot read
+      // (decoded as a synth it is ~2 minutes of noise and up to ~0.9 s of work on its first play): left silent.
+      const info = this.reader.table(Archive.Sounds)?.groups.get(id);
+      if (info && !info.fileIds.includes(0)) return;
+      const data = await this.reader.file(Archive.Sounds, id, 0);
       if (data) this.sounds.set(id, data);
     });
   }

@@ -32,7 +32,7 @@ import { ORBIT_DISTANCE } from '../render/camera';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
 import { createOverlayLayer, type GroundMark } from './overlayLayer';
 import { argbOf, cssOf, groundMarkerStore, visibleMarkers } from '../ui/settings/groundMarkers';
-import { bootManifest, fightManifest } from './manifest';
+import { bootManifest, fightManifest, manifestSounds } from './manifest';
 import { frameTime } from './timeline';
 import {
   createRecorder, createReplayBar, createReplayList, createReplayRunner, createReplayStore, decodeRecording, encodeRecording, freeCameraDrag,
@@ -678,6 +678,18 @@ async function boot(): Promise<void> {
     const locDefs = (manifest.locs ?? []).flatMap((id) => assets.loc(id) ?? []);
     if (locDefs.length > 0) {
       await assets.require({ models: locDefs.flatMap((d) => d.models.map((m) => m.model)), seqs: locDefs.map((d) => d.anim).filter((s) => s >= 0) }, progress).catch(warn);
+    }
+    // Synth the fight's sounds now (8-330 ms a boss, up to ~40 ms one sound), not on each one's first play
+    // mid-fight; later starts hit the audio's cache. Yields so the loading screen keeps painting.
+    const sounds = manifestSounds(manifest, assets);
+    let slice = performance.now();
+    for (let i = 0; i < sounds.length; i++) {
+      audio.prepare(sounds[i]!);
+      if (performance.now() - slice > 12) {
+        progress({ done: i + 1, total: sounds.length, bytes: 0 });
+        await new Promise((r) => setTimeout(r, 0));
+        slice = performance.now();
+      }
     }
     screen?.close();
     loaded.add(enc.info.id);

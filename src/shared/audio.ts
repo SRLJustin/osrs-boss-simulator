@@ -49,6 +49,8 @@ export interface AudioOut {
   setFocused(focused: boolean): void;
   /** Resume the context (call from a user gesture; also done by the gesture listener). */
   resume(): void;
+  /** Synthesize a sound's PCM now (behind a loading screen) so its first play does not stall a frame. */
+  prepare(soundId: number): void;
   /** Stop every playing sound (restart / leave fight). */
   stopAll(): void;
   /** Sources started so far (debug / tests). */

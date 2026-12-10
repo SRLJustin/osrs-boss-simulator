@@ -3,7 +3,7 @@
 // Each encounter's own arena, npcs, seqs and sounds, and the loadout's spellbook sprites, load when its fight
 // starts (fightManifest), so four arenas never download up front.
 
-import { SPELLBOOK_ROWS, type AssetManifest, type Encounter, type EncounterOptions, type Loadout, type PlayerAppearance, type Spellbook } from '../shared';
+import { SPELLBOOK_ROWS, type AssetManifest, type Assets, type Encounter, type EncounterOptions, type Loadout, type PlayerAppearance, type Spellbook } from '../shared';
 import { weaponAssets, type PlayerAssets } from '../engine';
 
 export function loadoutObjs(l: Loadout): number[] {
@@ -49,6 +49,23 @@ export function bootManifest(b: BootInputs): AssetManifest {
     sounds: uniq([...pa.sounds]),
     sprites: uniq(spellbookSprites('standard')),
   };
+}
+
+/**
+ * Every sound a loaded manifest can play: its own sounds plus the frame sounds of its seqs and of the npcs',
+ * spotanims' and locs' def seqs (the set Assets.require loads). Synthesized before the fight starts.
+ */
+export function manifestSounds(m: AssetManifest, a: Pick<Assets, 'seq' | 'npc' | 'spotAnim' | 'loc'>): number[] {
+  const seqs = new Set<number>(m.seqs ?? []);
+  for (const id of m.npcs ?? []) {
+    const n = a.npc(id);
+    if (n) [n.standSeq, n.walkSeq, n.walkBackSeq, n.walkLeftSeq, n.walkRightSeq, n.runSeq, n.idleRotateLeftSeq, n.idleRotateRightSeq].forEach((s) => seqs.add(s));
+  }
+  for (const id of m.spotAnims ?? []) seqs.add(a.spotAnim(id)?.seq ?? -1);
+  for (const id of m.locs ?? []) seqs.add(a.loc(id)?.anim ?? -1);
+  const out = new Set<number>(m.sounds ?? []);
+  for (const s of seqs) for (const x of (s >= 0 ? a.seq(s)?.sounds : undefined) ?? []) out.add(x.soundId);
+  return uniq([...out]);
 }
 
 /** One fight: the encounter's assets for these options, the loadout's items and spellbook sprites, the add-on's sprites. */

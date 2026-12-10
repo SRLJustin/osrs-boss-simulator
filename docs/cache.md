@@ -71,7 +71,7 @@ uncompressed CRCs: not set in any OSRS table).
 | 24 | GAMEVALS (names) | 14 | 15 | 181897 | 2523 | 4 | dev only |
 
 16, 23, 25 are absent. Index 14 groups start with `OggS`-less Vorbis setup bytes (`0xaa "BCV"` codebook
-magic seen at offset 1) - music only; no sound effect we need is Vorbis (UNVERIFIED for all bosses).
+magic seen at offset 1) - music only. Index 4 has Vorbis sound effects too (section 11).
 
 ## 4. Container format (RuneLite `fs/Container.decompress`, verified)
 
@@ -287,6 +287,13 @@ Data layout rules shared by all variants (port the offset arithmetic exactly; it
 - Jad seqs carry **no** frame sounds (opcode 14 absent on 2650-2656 and 7588-7594). Sounds arrive as server
   synth packets: recording 3276 t18606 magic attack plays synth 162, 163, 2526 on the projectile tick.
 - Index 14 (Vorbis) is music samples for MIDI; skip until music.
+- A sound group holding only file 1 (171 groups in the default cache) is the game client's Vorbis sound effect
+  (4-byte header, then Vorbis packets), not a synth: the client reads file 0 as a synth and file 1 as Vorbis.
+  The sim loads file 0 only and leaves those sounds silent. Read as a synth, one decoded to ~2 minutes of noise
+  and took 0.5-0.9 s of main-thread work on its first play. Bosses that use them: Archive Guardian (wake and
+  death seqs, 12729-12745), Ocellus (12819, 12825, 12826) and Ezekiel (12804).
+- Every sound a fight can play (its manifest sounds and its seqs' frame sounds) is synthesized behind the
+  loading screen (`manifestSounds`, `src/app/manifest.ts`). The cost per boss is 8-330 ms, and at most ~40 ms for one sound.
 
 ## 12. Maps, index 5 (verified on region 9551 and 9043)
 

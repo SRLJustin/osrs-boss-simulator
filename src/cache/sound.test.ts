@@ -115,4 +115,16 @@ describe.skipIf(env.SIM_NET !== '1')('Jad synth sounds from OpenRS2 cache 2746',
       expect(Math.sqrt(sq / pcm.samples.length)).toBeGreaterThan(100);
     }
   }, 120_000);
+
+  it('leaves a Vorbis-only group (file 1, Archive Guardian wake seq 14755) unloaded and fetches no bytes for it', async () => {
+    const { CacheAssetsImpl } = await import('./assets');
+    const { DEFAULT_CACHE_ID, DEFAULT_OPENRS2_BASE } = await import('../shared');
+    const assets = new CacheAssetsImpl({ cacheId: DEFAULT_CACHE_ID, baseUrl: DEFAULT_OPENRS2_BASE, concurrency: 4, useIndexedDb: false });
+    await assets.require({ textures: false });
+    expect([...assets.archives.table(4)!.groups.get(12739)!.fileIds]).toEqual([1]);
+    const before = assets.stats.requests;
+    await assets.require({ sounds: [12739], textures: false });
+    expect(assets.soundBytes(12739)).toBeUndefined();
+    expect(assets.stats.requests).toBe(before);
+  }, 120_000);
 });

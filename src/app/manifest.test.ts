@@ -4,7 +4,7 @@ import { ENCOUNTERS } from '../content';
 import { exampleEncounter } from '../content/_example';
 import { playerAssets } from '../engine';
 import { shotFor, weaponExtra } from '../engine/items/table';
-import { bootManifest, fightManifest, spellbookSprites } from './manifest';
+import { bootManifest, fightManifest, manifestSounds, spellbookSprites } from './manifest';
 
 const me: PlayerAppearance = { female: false, kits: [1, -1, 2], worn: {}, colors: [], standSeq: 808, walkSeq: 819, runSeq: 824 };
 const boot = () => bootManifest({ encounters: ENCOUNTERS, player: me, playerAssets: playerAssets(), itemIds: [] });
@@ -76,5 +76,20 @@ describe('fightManifest', () => {
       for (const id of e.assets({}).sounds ?? []) expect(m.sounds).toContain(id);
       expect(m.objs).toContain(l.equipment.weapon!.id);
     }
+  });
+});
+
+describe('manifestSounds', () => {
+  it('lists the manifest sounds plus the frame sounds of its seqs and of npc, spotanim and loc def seqs, once each', () => {
+    const seq = (...ids: number[]) => ({ sounds: ids.map((soundId) => ({ soundId })) });
+    const seqs: Record<number, unknown> = { 1: seq(10, 11), 2: seq(20), 3: seq(30), 4: seq(40), 5: seq(10), 9: seq(90) };
+    const a = {
+      seq: (id: number) => seqs[id],
+      npc: (id: number) => (id === 100 ? { standSeq: 2, walkSeq: -1 } : undefined),
+      spotAnim: (id: number) => (id === 200 ? { seq: 3 } : undefined),
+      loc: (id: number) => (id === 300 ? { anim: 4 } : undefined),
+    } as unknown as Parameters<typeof manifestSounds>[1];
+    const got = manifestSounds({ seqs: [1, 5], npcs: [100, 101], spotAnims: [200], locs: [300], sounds: [7, 11] }, a);
+    expect(got.sort((x, y) => x - y)).toEqual([7, 10, 11, 20, 30, 40]);
   });
 });

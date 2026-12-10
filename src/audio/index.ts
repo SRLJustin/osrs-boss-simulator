@@ -128,12 +128,7 @@ class WebAudioOut implements AudioOut {
       this.buffers.set(key, hit);
       return hit;
     }
-    let pcm = this.pcmCache.get(id);
-    if (pcm === undefined) {
-      pcm = this.deps.pcm(id) ?? null;
-      // Not loaded yet: retry on a later play rather than caching the miss.
-      if (pcm) this.pcmCache.set(id, pcm);
-    }
+    const pcm = this.pcm(id);
     if (!pcm || pcm.samples.length === 0) return undefined;
     const data = unrollPcm(pcm, loops);
     const buf = ctx.createBuffer(1, data.length, pcm.sampleRate);
@@ -141,6 +136,20 @@ class WebAudioOut implements AudioOut {
     this.buffers.set(key, buf);
     if (this.buffers.size > BUFFER_CACHE) this.buffers.delete(this.buffers.keys().next().value!);
     return buf;
+  }
+
+  private pcm(id: number): SoundPcm | null {
+    let pcm = this.pcmCache.get(id);
+    if (pcm === undefined) {
+      pcm = this.deps.pcm(id) ?? null;
+      // Not loaded yet: retry on a later play rather than caching the miss.
+      if (pcm) this.pcmCache.set(id, pcm);
+    }
+    return pcm;
+  }
+
+  prepare(soundId: number): void {
+    this.pcm(soundId);
   }
 
   stopAll(): void {

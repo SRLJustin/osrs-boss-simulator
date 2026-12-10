@@ -52,8 +52,13 @@ export const WHIRL_SEQ = {
 } as const;
 export const WHIRL_SEQS: readonly number[] = Array.from({ length: 26 }, (_, i) => 12560 + i);
 
-/** Server sounds [REC]: 10762 on each hit he takes, 10765 the ranged impact (delay 60), 10775 a whirlwind forming, 3870 activation. */
-export const SOUND = { hurt: 10762, rangedImpact: 10765, whirlForm: 10775, whirlActive: 3870 } as const;
+/**
+ * Server sounds [REC]: 10762 on each hit he takes, 10765 the ranged impact (delay 60), 10775 a whirlwind forming, 3870
+ * activation, 10770 the spit landing (area sound on the spit's tile, range 9, on T + 5, 6 of 6 incl. the two dodged:
+ * t59, t257, t504, t568, t642, t823).
+ */
+export const SOUND = { hurt: 10762, rangedImpact: 10765, whirlForm: 10775, whirlActive: 3870, spitLand: 10770 } as const;
+export const SPIT_SOUND_RANGE = 9;
 
 /** Levels [CACHE stats 160,120,210,400,150,100 = W]; bonuses [W infobox]. */
 export const COMBAT: NpcCombat = {

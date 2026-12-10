@@ -4,7 +4,7 @@
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile } from '../../shared';
 import {
   ATTACK_SPEED, BOSS_START, CORRODE_END, CORRODE_HIT, CORRODE_TICKS, DESPAWN_AFTER_DEATH, FIRST_ATTACK, KNOCKBACK, KNOCKBACK_ONE_IN,
-  MAX_HIT, MESSAGES, PLAYER_START, RANGED, RANGED_ONE_IN, SEQ, SIZE, SOUND, SPECIAL_EVERY, SPIT, SPOT, TORTUGAN_SHIELD, WHIRL,
+  MAX_HIT, MESSAGES, PLAYER_START, RANGED, RANGED_ONE_IN, SEQ, SIZE, SOUND, SPECIAL_EVERY, SPIT, SPIT_SOUND_RANGE, SPOT, TORTUGAN_SHIELD, WHIRL,
   WHIRL_BURST, WHIRL_IDLE_AFTER, WHIRL_RADIUS, WHIRL_SEQ, WHIRL_SHAPE, WHIRL_TICK, bossSpawn, spitSplash, whirlLoc,
 } from './data';
 
@@ -144,6 +144,7 @@ export function createFight(ctx: EncounterContext): GryphonInstance {
       s.spit = null;
       if (!hit) return;
       cc.mapAnim(hit.tile, spitSplash(hit.tile, boss.tile), 0);
+      cc.soundAt(hit.tile, SOUND.spitLand, SPIT_SOUND_RANGE);
       if (!sameTile(cc.world.player.tile, hit.tile) || !wearsAnything(cc) || s.corrodeFrom >= 0) return;
       const from = cc.now;
       s.corrodeFrom = from;
@@ -261,7 +262,7 @@ export function createFight(ctx: EncounterContext): GryphonInstance {
     return rng.int(1) === 0 ? 'whirlwind' : 'spit';
   }
 
-  function attack(c: EncounterContext) {
+  function attack(c: EncounterContext, inMelee = true) {
     let kind: AttackKind;
     if (s.forced) {
       kind = s.forced;
@@ -277,6 +278,8 @@ export function createFight(ctx: EncounterContext): GryphonInstance {
         kind = rng.int(RANGED_ONE_IN - 1) === 0 ? 'ranged' : 'melee';
       }
     }
+    // Out of reach the melee is a ranged attack [REC quest: 13 of 13]; the knockback too (UNVERIFIED).
+    if (!inMelee && (kind === 'melee' || kind === 'knockback')) kind = 'ranged';
     if (kind === 'melee') melee(c);
     else if (kind === 'ranged') ranged(c);
     else if (kind === 'spit') spit(c);
@@ -310,11 +313,16 @@ export function createFight(ctx: EncounterContext): GryphonInstance {
       }
       // No attack while the player stands under him [REC t58: under, attack held to t60].
       if (under(p.tile)) return;
-      const inMelee = c.world.inMeleeRange({ ...n.tile, size: SIZE }, { ...p.tile, size: 1 });
-      // He walks into melee reach first and attacks only from there [REC t37..t43]; out of reach UNVERIFIED.
-      if (!inMelee) {
-        c.stepToward(n, p.tile);
-        return;
+      const reach = () => c.world.inMeleeRange({ ...n.tile, size: SIZE }, { ...p.tile, size: 1 });
+      // He walks into melee reach and swings on the step tick from the new tile [REC t37..t43, t49 step NE + melee].
+      if (!reach()) {
+        if (c.stepToward(n, p.tile)) {
+          if (!reach()) return;
+        } else {
+          // Blocked from stepping closer: ranged or a special from where he stands, on his clock [REC quest].
+          if (c.now >= s.nextAttack) attack(c, false);
+          return;
+        }
       }
       if (c.now >= s.nextAttack) attack(c);
     },

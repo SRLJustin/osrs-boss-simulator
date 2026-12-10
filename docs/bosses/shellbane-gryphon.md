@@ -7,6 +7,9 @@ Sources:
 - [REC t] `replays/bosses/OSRS-ShellbaneGryphon` transcript, rev 239, 10 kills in a row (kc 387..396), tick numbers
   of that transcript. The player is heavy, wears the tortugan shield and prays Protect from Melee throughout; no
   knockback, no whirlwind burst and no hit taken from a whirlwind appear in it.
+- [QREC t] `replays/community/quests/OSRS-TroubledTortugans-3456-rev235` transcript, rev 235: the quest's gryphon
+  on the Little Pearl (npc 15010, the same attack seqs and projectiles), one fight t2456..t2542, mostly with the
+  player out of his reach.
 - [W] the wiki, fetched 2026-12-10: `Shellbane_gryphon` (oldid 15387213), `Shellbane_gryphon/Strategies` (oldid
   15429021).
 - [CACHE] dumps of the default cache (npc, seq, loc defs, region 12682 collision).
@@ -24,7 +27,7 @@ Code: `src/content/shellbane-gryphon/` (`data.ts` holds every number with its so
 | Spit projectile; splashes n, e, s, w, nw, ne, se, sw | 3461; 3462..3469 | REC t56, t59, CACHE names |
 | Whirlwind locs, inactive strength n = 57915 + 2n, active = 57916 + 2n (1x1, interact type 0) | 57917..57926 | CACHE, REC t92, t332 |
 | Whirlwind seqs: spawn 12560, grow n -> n+1 12561 + n, inactive idle 12565 + n, to active 12570 + n, active idle 12575 + n, explosion 12580 + n | 12560..12585 | CACHE names, REC |
-| Sounds: 10762 each hit he takes, 10765 ranged impact (delay 60), 10775 a whirlwind forms, 3870 whirlwinds turn active | | REC |
+| Sounds: 10762 each hit he takes, 10765 ranged impact (delay 60), 10775 a whirlwind forms, 3870 whirlwinds turn active, 10770 the spit lands (area sound on its tile, range 9) | | REC |
 | Tortugan shield (worn in the cape slot) | 31398 | REC appearance `wearpos=back` |
 
 All the boss seqs share skeleton 2533 with the stand seq (CACHE), so the boss select showcase plays melee, ranged,
@@ -47,7 +50,14 @@ venom. Max hit 22 (melee and ranged), 30 knockback.
 - Attack speed 5 (W): 94 of 97 recorded gaps; the three 6-tick gaps are all in the first kill (t43, t49 walking
   into reach, t60 after the player stood under him on t58), so he does not attack from under.
 - First attack 3 ticks after the spawn when the player is already in reach (REC, 9 of 10 kills; the first kill
-  walked in first). He walks to melee reach and attacks only from there (REC t37..t43).
+  walked in first). He walks to melee reach and attacks only from there (REC t37..t43: due on t40, still walking
+  at distance 3 on t42), and swings on the tick he steps into reach, from the new tile (REC t49: step north-east
+  and melee on one tick).
+- Every one of the 106 recorded attacks came with the player on a side tile at the start of the tick (npcs act
+  before the player moves); none from under him or diagonal. With the player under him on a due tick he does not
+  attack (REC t48, t59); he walked off once (t44, not due) and stood still twice (t48, t59).
+- Blocked from stepping closer, he attacks from where he stands on his 5-tick clock: ranged in place of melee,
+  specials as usual (QREC t2476..t2541: 13 ranged, a whirlwind and a spit at 2..5 tiles while he did not close in, e.g. three attacks t2491..t2501 from one tile at 2 tiles).
 - Melee lands on the attack tick (REC t43, t65 ...). With the tortugan shield and Protect from Melee every one of
   them was 0 (REC). Without the shield the wiki says it does heavy damage through the prayer, with the message
   "The gryphon's attacks are devastating! You need some sort of protection!".
@@ -57,13 +67,15 @@ venom. Max hit 22 (melee and ranged), 30 knockback.
 - Pattern (REC, per kill, m melee, r ranged, S spit, W whirlwind): `mmSrmmmmmWr`, `rmmmmmWrmm`, `mrmmmmmmmS`,
   `mmmmmmWmmmmmmm`, `mrmmmmmWmm`, `rmmmmmmmS`, `mmmmmmSmm`, `mrmmmmSmr`, `rmmmmmmWmmm`, `mmmmmWmrmmmSr`. Fitted
   (not a known rule): a special every 6..9 attacks, whirlwind and spit evenly (6 and 6), ranged 1 in 8 of the
-  other attacks (12 of 94).
+  other attacks (12 of 94). The quest fight fits it too: `mmmmrWrrrrrrrSrrrr`, specials on attacks 6 and 14
+  (QREC). An independent per-attack roll at the overall 12-in-106 rate would put ~5.6 specials in the first five
+  attacks of the 10 kills and leave about 3 kills with none; the recording has 1 there and every kill has one.
 
 ## 5. Corrosive spit
 
 REC t54, t252, t499, t563, t637, t818: seq 12553 on T; projectile 3461 on T + 2 to the player's tile (start 0, end
 90, 220 -> 15 high, angle 6, progress 320); on T + 5 the splash (the eighth of a turn nearest the direction from
-the tile to the boss's centre, 5 of 5) and the check, read before the player's move that tick (t823: stepped off on
+the tile to the boss's centre, 5 of 5), the area sound 10770 on the tile (range 9, 6 of 6, dodged ones too) and the check, read before the player's move that tick (t823: stepped off on
 the landing tick, still hit). On the tile: "Your armour has started to corrode!", then six hits at +0, +7, +13,
 +19, +25, +31 and "Your armour stops corroding." at +32 (t568..t600, t504..t535, t642..t673). Every recorded
 corrosion hit was 3; the wiki gives 3..12 by ranged defence (~125 bonus = 3) and says unequipping everything
@@ -113,7 +125,9 @@ ticks after that (REC, W) - the sim runs one kill.
 - Corrosion damage scaling with ranged defence (a flat 3..12 roll); no corrosion when nothing is worn on landing.
 - Whirlwind hits: tick and burst damage read in the tick's first step; bursts of several whirlwinds stack; the
   explosion seq and loc removal 2 ticks after; no second whirlwind special while one is up; capped = false.
-- Out of melee reach he only walks (the recording never stayed out of reach); from under him he waits.
+- Blocked out of reach: no range limit on the ranged attack (recorded up to 5 tiles), the knockback turned into a
+  ranged attack there; from under him he waits (never steps off).
+- Diagonal to him he walks (never recorded either way).
 - No defend seq on hits (none recorded), no block seq for the player from his attacks (the engine's).
 
 ## 10. Needs from the engine

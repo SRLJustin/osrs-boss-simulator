@@ -8,7 +8,7 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
   ATTACK_SPEED, BOSS_START, CORRODE_END, CORRODE_TICKS, DESPAWN_AFTER_DEATH, FIRST_ATTACK, MAX_HIT, MESSAGES, NPC_ID, PLANE, PLAYER_START,
-  RANGED, ROOM, SEQ, SIZE, SPIT, SPOT, WHIRL, WHIRL_TICK, spitSplash, whirlLoc,
+  RANGED, ROOM, SEQ, SIZE, SOUND, SPIT, SPOT, WHIRL, WHIRL_TICK, spitSplash, whirlLoc,
 } from './data';
 import { createFight, type GryphonInstance } from './fight';
 import { shellbaneGryphonEncounter } from '.';
@@ -17,23 +17,24 @@ const T = (x: number, y: number): Tile => ({ x, y, plane: PLANE });
 const PLAYER = { kind: 'player', pid: 0 } as const;
 
 /** The cave floor as a rectangle (region 12682 plane 0); everything else blocked. */
-function cave() {
+function cave(walls: readonly Tile[] = []) {
   const m = createCollisionMap(3136, 8832, 64, 64);
   for (let y = 8832; y < 8896; y++) {
     for (let x = 3136; x < 3200; x++) {
       if (!(x >= ROOM.x0 && x <= ROOM.x1 && y >= ROOM.y0 && y <= ROOM.y1)) m.add(x, y, PLANE, Collision.Object);
     }
   }
+  for (const w of walls) m.add(w.x, w.y, PLANE, Collision.Object);
   return m;
 }
 
-function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loadout = loadout({ quickPrayers: ['protect_from_melee'] })) {
+function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loadout = loadout({ quickPrayers: ['protect_from_melee'] }), walls: readonly Tile[] = []) {
   let inst!: GryphonInstance;
   let ctx!: EncounterContext;
   const enc: Encounter = { ...shellbaneGryphonEncounter, create: (c) => ((ctx = c), (inst = createFight(c))) };
   const engine = createEngine();
   engine.start({
-    encounter: enc, options: { invincible: true, quickPrayersOn: true, ...options }, loadout: lo, collision: cave(), items: createItemTables(),
+    encounter: enc, options: { invincible: true, quickPrayersOn: true, ...options }, loadout: lo, collision: cave(walls), items: createItemTables(),
     assets: NO_ASSETS, seed,
   });
   const heal = () => ((engine.world.player.skills.hitpoints as { current: number }).current = 99);
@@ -105,6 +106,38 @@ describe('Shellbane Gryphon: attacks', () => {
     expect(share).toBeLessThan(0.22);
   });
 
+  it('steps back into reach and swings on that same tick (recorded t49: step north-east + melee)', () => {
+    const r = start({ specials: false });
+    beside(r);
+    runN(r, FIRST_ATTACK + ATTACK_SPEED - 1);
+    expect(r.s().attacks.map((x) => x.tick)).toEqual([FIRST_ATTACK]);
+    r.ctx().placePlayer(T(BOSS_START.x - 2, BOSS_START.y + 1));
+    runN(r, 1);
+    expect(r.s().boss.tile.x).toBe(BOSS_START.x - 1);
+    expect(r.s().attacks.map((x) => x.tick)).toEqual([FIRST_ATTACK, FIRST_ATTACK + ATTACK_SPEED]);
+  });
+
+  it('no attack while the player stands under him (recorded t48, t59)', () => {
+    const r = start({ specials: false });
+    beside(r);
+    runN(r, FIRST_ATTACK);
+    r.ctx().placePlayer(T(BOSS_START.x + 1, BOSS_START.y + 1));
+    runN(r, 3 * ATTACK_SPEED);
+    expect(r.s().attacks.map((x) => x.tick)).toEqual([FIRST_ATTACK]);
+  });
+
+  it('blocked from stepping closer, he uses ranged on his 5-tick clock from where he stands', () => {
+    const wall = Array.from({ length: ROOM.y1 - ROOM.y0 + 1 }, (_, i) => T(BOSS_START.x - 2, ROOM.y0 + i));
+    const r = start({ specials: false }, 1, undefined, wall);
+    r.ctx().placePlayer(T(BOSS_START.x - 3, BOSS_START.y + 1));
+    const rs = runN(r, 40);
+    const a = r.s().attacks;
+    expect(a.length).toBeGreaterThan(5);
+    expect(a.every((x) => x.kind === 'ranged')).toBe(true);
+    for (let i = 1; i < a.length; i++) expect(a[i]!.tick - a[i - 1]!.tick).toBe(ATTACK_SPEED);
+    expect(hitsBy(rs, 'Gryphon ranged').length).toBeGreaterThan(4);
+  });
+
   it('melee lands on the attack tick; with the tortugan shield Protect from Melee stops all of it', () => {
     const r = start({ specials: false });
     beside(r);
@@ -170,8 +203,16 @@ describe('Shellbane Gryphon: corrosive spit', () => {
     r.inst().practice!('spit', r.ctx());
     runN(r, 1 + SPIT.launch);
     r.ctx().placePlayer(T(from.x, from.y + 1));
-    const rs = runN(r, 40);
+    const sounds: { tick: number; id: number }[] = [];
+    const rs: TickReport[] = [];
+    for (let i = 0; i < 40; i++) {
+      r.heal();
+      rs.push(r.engine.runTick([]));
+      for (const so of r.engine.snapshot().sounds) sounds.push({ tick: r.engine.world.tick, id: so.soundId });
+    }
     expect(hitsBy(rs, 'Corrosion')).toEqual([]);
+    // The landing sound plays on the spit's tile even when dodged [REC 6 of 6].
+    expect(sounds.filter((x) => x.id === SOUND.spitLand).map((x) => x.tick)).toEqual([FIRST_ATTACK + SPIT.land]);
   });
 
   it('nothing worn: the corrosion stops at the next hit', () => {

@@ -104,6 +104,22 @@ describe('ring layout', () => {
     expect(Math.hypot(two.slots[0]!.cx - two.slots[1]!.cx, two.slots[0]!.cy - two.slots[1]!.cy) * 128).toBeGreaterThan(500);
   });
 
+  it('lays out a subset ring (stage embed) in the asked order, spaced and grouped like the full ring', () => {
+    const sub = showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => def(SIZE[id]!), (i) => EXTENT[i.lobbyNpcId], ['zuk', 'nope', 'jad', 'verzik']);
+    expect(sub.ring.slots.map((s) => s.id)).toEqual(['zuk', 'jad', 'verzik']);
+    expect(sub.models.map((m) => m.group)).toEqual(['Inferno and Fight Caves', 'Inferno and Fight Caves', 'Theatre of Blood']);
+    expect(sub.ring.groupStarts).toEqual([0, 2]);
+    expect(groupStep(sub.ring, 0, 1)).toBe(2);
+    const s = sub.ring.slots, m = sub.models;
+    for (let i = 0; i < s.length; i++) {
+      const j = (i + 1) % s.length;
+      const d = Math.hypot(s[i]!.cx - s[j]!.cx, s[i]!.cy - s[j]!.cy) * 128;
+      const gap = RING.gap + (s[i]!.group !== s[j]!.group ? RING.groupGap : 0);
+      // Tile rounding moves each centre at most half a tile each way.
+      expect(d).toBeGreaterThan(m[i]!.extent.radius + m[j]!.extent.radius + gap - 128 * Math.SQRT2);
+    }
+  });
+
   it('steps Up / Down to the first boss of the previous / next group', () => {
     const g = ring.groupStarts;
     expect(g[0]).toBe(0);

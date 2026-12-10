@@ -98,9 +98,24 @@ export interface ShowcaseModel {
   readonly pitch: number;
 }
 
-/** The groups for these encounters: LOBBY_GROUPS order, empty groups dropped, ungrouped ones in MORE. */
-export function selectGroups<T extends { readonly id: string }>(infos: readonly T[]): { name: string; tint: Rgb; items: T[] }[] {
+/**
+ * The groups for these encounters: LOBBY_GROUPS order, empty groups dropped, ungrouped ones in MORE. With `order`
+ * (stage embed): only those ids, in that order, each run of one group's ids a group.
+ */
+export function selectGroups<T extends { readonly id: string }>(infos: readonly T[], order?: readonly string[]): { name: string; tint: Rgb; items: T[] }[] {
   const byId = new Map(infos.map((i) => [i.id, i]));
+  if (order) {
+    const runs: { name: string; tint: Rgb; items: T[] }[] = [];
+    for (const id of order) {
+      const item = byId.get(id);
+      if (!item) continue;
+      const g = LOBBY_GROUPS.find((x) => x.ids.includes(id));
+      const name = g?.name ?? MORE, last = runs.at(-1);
+      if (last?.name === name) last.items.push(item);
+      else runs.push({ name, tint: g?.tint ?? MORE_TINT, items: [item] });
+    }
+    return runs;
+  }
   const out = LOBBY_GROUPS.map((g) => ({ name: g.name, tint: g.tint, items: g.ids.flatMap((id) => byId.get(id) ?? []) })).filter((g) => g.items.length);
   const extra = infos.filter((i) => !LOBBY_ORDER.includes(i.id));
   if (extra.length) out.push({ name: MORE, tint: MORE_TINT, items: extra });
@@ -117,13 +132,13 @@ export interface Showcase {
  * One model per encounter in group order, on the ring round RING_CENTRE (ringLayout, spaced by each one's
  * cylinder): its lobbyNpcId at the def's size and stand seq, facing outward. `extent` is the posed model and any
  * lobby loc over it (render standingExtent, given the npc's spawn at the origin); left out, the footprint's
- * cylinder. Missing defs fall back to size 1.
+ * cylinder. Missing defs fall back to size 1. `order`: only those ids, in that order (selectGroups).
  */
 export function showcaseModels(
   infos: readonly EncounterInfo[], npc: (id: number) => NpcDef | undefined,
-  extent?: (info: EncounterInfo, spawn: NpcSpawn) => LobbyExtent | undefined,
+  extent?: (info: EncounterInfo, spawn: NpcSpawn) => LobbyExtent | undefined, order?: readonly string[],
 ): Showcase {
-  const base = selectGroups(infos).flatMap((g) => g.items.map((info) => {
+  const base = selectGroups(infos, order).flatMap((g) => g.items.map((info) => {
     const def = npc(info.lobbyNpcId);
     const size = Math.max(1, def?.size ?? 1);
     const spawn: NpcSpawn = {

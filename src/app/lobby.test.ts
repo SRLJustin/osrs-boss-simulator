@@ -56,6 +56,16 @@ describe('boss select groups', () => {
     ]);
     expect(groups.at(-1)!.tint).toEqual(MORE_TINT);
   });
+
+  it('with an order keeps only those ids in that order, a group per run of one group', () => {
+    const groups = selectGroups([{ id: 'other' }, { id: 'zuk' }, { id: 'jad' }, { id: 'sol' }], ['jad', 'sol', 'zuk', 'other', 'gone']);
+    expect(groups.map((g) => [g.name, g.items.map((i) => i.id)])).toEqual([
+      ['Inferno and Fight Caves', ['jad']],
+      ['Fortis Colosseum', ['sol']],
+      ['Inferno and Fight Caves', ['zuk']],
+      [MORE, ['other']],
+    ]);
+  });
 });
 
 describe('showcaseModels', () => {

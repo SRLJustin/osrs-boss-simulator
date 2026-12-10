@@ -20,6 +20,7 @@ import { ACHIEVEMENTS } from '../content/achievements';
 import { achievementStore, createTracker } from '../achievements';
 import type { AchievementOutcome } from '../shared/achievements';
 import { createLoadingScreen } from './loading';
+import { embedCommand, parseEmbed } from './embed';
 import {
   LOBBY_BASE, LOBBY_LOADOUT, LOBBY_SIZE, lobbyLocOffset, showcaseEncounter, showcaseModels, showcaseScene,
   type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
@@ -76,6 +77,9 @@ async function boot(): Promise<void> {
   const overlay = document.getElementById('overlay') as HTMLCanvasElement;
   const root = document.getElementById('ui') as HTMLElement;
   const loading = createLoadingScreen(document.body);
+  // Stage embed (docs/embed.md): only the ring, for a framing host page; no DOM, no fight assets at boot.
+  const embed = parseEmbed(location.search, ENCOUNTERS.map((e) => e.info.id));
+  const onStage = embed?.bosses ? ENCOUNTERS.filter((e) => embed.bosses!.includes(e.info.id)) : ENCOUNTERS;
 
   const settings = createSettingsStore('sim.settings', addon);
   const assets = createAssets({ cacheId: DEFAULT_CACHE_ID, baseUrl: DEFAULT_OPENRS2_BASE, concurrency: DEFAULT_FETCH_CONCURRENCY, useIndexedDb: true });
@@ -89,11 +93,13 @@ async function boot(): Promise<void> {
   // The player's kits and movement seqs come from the engine's appearance; a throwaway start reads them.
   engine.start({ encounter: showcaseEncounter([]), options: {}, loadout: LOBBY_LOADOUT, collision: createCollisionMap(0, 0, 0, 0), items, assets, seed: 1 });
   const me = engine.snapshot().actors.find((a) => a.kind === 'player')!.appearance!;
-  const manifest = bootManifest({ encounters: ENCOUNTERS, player: me, playerAssets: playerAssets(), itemIds: items.ids() });
+  const manifest = embed
+    ? { npcs: onStage.map((e) => e.info.lobbyNpcId), locs: onStage.flatMap((e) => (e.info.lobbyLocId === undefined ? [] : [e.info.lobbyLocId])) }
+    : bootManifest({ encounters: ENCOUNTERS, player: me, playerAssets: playerAssets(), itemIds: items.ids() });
   try {
     await assets.require(manifest, (p) => loading.progress('Loading game data', p));
     // Showcase bosses idle on their def's stand seq.
-    const idle = ENCOUNTERS.map((e) => assets.npc(e.info.lobbyNpcId)?.standSeq ?? -1).filter((s) => s >= 0);
+    const idle = onStage.map((e) => assets.npc(e.info.lobbyNpcId)?.standSeq ?? -1).filter((s) => s >= 0);
     await assets.require({ seqs: idle });
   } catch (e) {
     loading.error(String(e instanceof Error ? e.message : e));
@@ -101,19 +107,21 @@ async function boot(): Promise<void> {
   }
   // Every item from the cache (search, stats, names), kept in IndexedDB after the first build; on a failure
   // the offline preset tables stay.
-  try {
-    loading.progress('Building item list', { done: 0, total: 1, bytes: 0 });
-    items = createItemTables(await loadItemIndex(assets));
-  } catch (e) {
-    console.warn('[sim] item index', e);
+  if (!embed) {
+    try {
+      loading.progress('Building item list', { done: 0, total: 1, bytes: 0 });
+      items = createItemTables(await loadItemIndex(assets));
+    } catch (e) {
+      console.warn('[sim] item index', e);
+    }
   }
 
   // Boss select: every boss on one ring on the renderer's fx stage (no map), spaced and framed by its posed
   // bounding cylinder (its stand seq, and the lobby loc drawn over it).
-  const showcase = showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => assets.npc(id), (info, spawn) => {
+  const showcase = showcaseModels(onStage.map((e) => e.info), (id) => assets.npc(id), (info, spawn) => {
     const loc = info.lobbyLocId === undefined ? undefined : assets.loc(info.lobbyLocId);
     return standingExtent(assets, info.lobbyNpcId, info.lobbyLocId, loc && lobbyLocOffset(spawn, loc));
-  });
+  }, embed?.bosses ?? undefined);
   const lobbyModels = showcase.models, ring = showcase.ring;
   const lobbyMap = createCollisionMap(LOBBY_BASE.x, LOBBY_BASE.y, LOBBY_SIZE, LOBBY_SIZE);
   const lobbySpec = showcaseScene(lobbyModels);
@@ -328,13 +336,16 @@ async function boot(): Promise<void> {
     setup: (id) => setupFight(lobbyModels[indexOf(id)]!.info, false),
     quick: (id) => setupFight(lobbyModels[indexOf(id)]!.info, true),
     step: (d) => turn.step(d, performance.now()),
-  });
+  }, embed ? embed.front : undefined);
   // The ring's turn: steps and jumps, eased to rest (ring.ts).
   let turn = createRingTurn(n, indexOf(selectView.selected), performance.now());
   let front = indexOf(selectView.selected);
   // Under the top bar and every layer the ui opens later.
   root.prepend(selectView.el);
+  // Embed: every DOM control hidden (Menu, hero, side buttons, dock); keys, wheel and clicks do nothing.
+  if (embed) root.style.display = 'none';
   ui.onSelectKey((k) => {
+    if (embed) return;
     const t = performance.now();
     if (k === 'enter') setupFight(lobbyModels[front]!.info, false);
     else if (k === 'left' || k === 'right') turn.step(k === 'left' ? -1 : 1, t);
@@ -354,7 +365,7 @@ async function boot(): Promise<void> {
     }
   };
   ui.onSelectPointer((e) => {
-    if (phase !== 'lobby') return;
+    if (phase !== 'lobby' || embed) return;
     if (e.kind === 'down') press = { x: e.x, y: e.y, t: e.t };
     else if (e.kind === 'up') {
       const p = press;
@@ -409,6 +420,11 @@ async function boot(): Promise<void> {
   const want = { pitch: 0, distance: 0, shiftX: 0, shiftY: 0 }, cam = { ...want };
   let camSnap = true;
   let lastFrame = performance.now();
+  /** Embed: the front boss last told to the host (-1 = not ready yet). The messages carry no data, so '*' is fine. */
+  let told = -1;
+  const toHost = (msg: object): void => {
+    if (window.parent !== window) window.parent.postMessage(msg, '*');
+  };
   /**
    * Boss select camera for a viewport (CSS px): one fit for every boss (ringView on their envelope: pitch,
    * distance, lens shift), worked out when the size changes; the yaw looks straight in at the ring's position.
@@ -417,7 +433,8 @@ async function boot(): Promise<void> {
     const key = `${w}x${h}`;
     if (key !== viewsKey) {
       viewsKey = key;
-      stage = selectView.layout(w, h);
+      // Embed: no dock or hero, the stage is the whole viewport.
+      stage = embed ? { x: 0, y: 0, w, h } : selectView.layout(w, h);
       // One view for every boss (the envelope of their stand cylinders): stepping never changes the zoom.
       const all = ringEnvelope(lobbyModels.map((m) => m.extent));
       const view = ringView(all, all, RING_PITCH, stage, w, h, RING_ENVELOPE_FILL);
@@ -439,6 +456,11 @@ async function boot(): Promise<void> {
         void warm(lobbyModels[rest]!);
         seqr.reset(lobbyModels[rest]!.info.showcase?.seqs ?? [], engine.world.tick * TICK_MS);
       }
+    }
+    if (embed && turn.settled && front !== told) {
+      // The first rest is the ready message, later ones a settled turn.
+      toHost(told < 0 ? { type: 'sim:ready', bosses: lobbyModels.map((m) => m.info.id) } : { type: 'sim:selected', id: lobbyModels[front]!.info.id });
+      told = front;
     }
     renderer.stageFocus = front;
     renderer.stageFade = turn.opacity;
@@ -882,7 +904,8 @@ async function boot(): Promise<void> {
   };
   const frame = (now: number): void => {
     runDueTicks(now);
-    if (limiter.shouldRender(now)) {
+    // Embed: nothing is drawn while the page is hidden (ticks still run).
+    if (limiter.shouldRender(now) && !(embed && document.hidden)) {
       resize();
       const select = phase === 'lobby';
       if (select) ringCamera(sized.w / sized.dpr, sized.h / sized.dpr, now);
@@ -904,7 +927,24 @@ async function boot(): Promise<void> {
   await warm(lobbyModels[indexOf(selectView.selected)]!);
   // Portraits before the page hook appears, so a headless check waiting for it finds the dock drawn.
   startLobby();
-  await drawPortraits();
+  // Embed: no dock, so no portraits.
+  if (!embed) await drawPortraits();
+  /** Turn the ring to a boss the short way (far ones fade through); false for an id not on the ring. */
+  const selectBoss = (id: string): boolean => {
+    const i = lobbyModels.findIndex((m) => m.info.id === id);
+    if (i >= 0) turn.jump(i, performance.now());
+    return i >= 0;
+  };
+  // Embed: the host drives the ring. Only the framing page is listened to; a host should check event.source on
+  // the sim's messages too.
+  if (embed) {
+    window.addEventListener('message', (e) => {
+      if (e.source !== window.parent || window.parent === window) return;
+      const c = embedCommand(e.data);
+      if (c?.type === 'sim:select') selectBoss(c.id);
+      else if (c?.type === 'sim:hold') holdShow = c.on;
+    });
+  }
 
   // Read-only hook for the headless checks (docs/screens).
   (window as unknown as { __sim: unknown }).__sim = {
@@ -920,11 +960,7 @@ async function boot(): Promise<void> {
     /** The front boss on the select screen. */
     get selected() { return selectView.selected; },
     /** Turn the ring to a boss as a dock card does (the short way; far ones fade through); false for an unknown id. */
-    select: (id: string) => {
-      const i = lobbyModels.findIndex((m) => m.info.id === id);
-      if (i >= 0) turn.jump(i, performance.now());
-      return i >= 0;
-    },
+    select: selectBoss,
     /** Turn the ring `steps` bosses (positive = next), as the arrow keys, the wheel and the side buttons do. */
     turn: (steps: number) => turn.step(Math.round(steps), performance.now()),
     /** Hold the showcase still (no attack seqs) for still shots; idles still play. */

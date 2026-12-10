@@ -1,7 +1,7 @@
 // Zalcano, the demon in the prison under Prifddinas (docs/bosses/zalcano.md). The content module's export: zalcanoEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { ITEM, LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { LEVEL_CHOICES, LEVEL_OPTION, SUPPLY_CHOICES, SUPPLY_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -28,7 +28,7 @@ const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
   {
     kind: 'choice', id: SUPPLY_OPTION, section: 'mechanics', label: 'Tephra', choices: SUPPLY_CHOICES, default: 'Gather',
-    help: 'Gather: stand still next to the glowing rock, then the furnace, then the altar to mine, refine and imbue it. Supplied: a full stack of imbued tephra each time she stands.',
+    help: 'Gather: Mine the glowing rock, Refine at the furnace and Imbue at the altar. Supplied: a stack of 50 imbued tephra at the start and after each shockwave.',
   },
   { kind: 'choice', id: LEVEL_OPTION, section: 'mechanics', label: 'Skill levels', help: 'Mining, Smithing and Runecraft: the tephra and mining max hits.', choices: LEVEL_CHOICES, default: '99' },
 ];
@@ -39,7 +39,7 @@ export const zalcanoEncounter: Encounter = {
     name: 'Zalcano',
     subtitle: "Zalcano's Prison, Prifddinas",
     wikiUrl: 'https://oldschool.runescape.wiki/w/Zalcano',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.zalcano,
     showcase: { seqs: [SEQ.rockfall, SEQ.symbols, SEQ.formation, SEQ.golem] },
     options: OPTIONS,
@@ -61,6 +61,7 @@ export const zalcanoEncounter: Encounter = {
     seqs: Object.values(SEQ),
     spotAnims: Object.values(SPOT),
     locs: Object.values(LOC),
+    objs: Object.values(ITEM),
     sounds: Object.values(SOUND),
     regions: [REGION],
   }),

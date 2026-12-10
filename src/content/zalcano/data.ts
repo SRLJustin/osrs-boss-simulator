@@ -1,6 +1,8 @@
 // Zalcano, the demon in the prison under Prifddinas (docs/bosses/zalcano.md). Every id, tile, stat and timing with its
 // source: R = replays/bosses/OSRS-ZalcanoSolo25min.bin (one solo session, 9 standing / downed cycles and a kill,
-// transcript ticks 0..2830), C = the cache (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim / loc defs, map square
+// transcript ticks 0..2830); L = replays/community/bosses/OSRS-Barrows-4057-rev237-LeaguesVI (a kill and her respawn,
+// t0..944) and the rev 227 Leagues session replays/community/agility/Other/OSRS-Agility-Other-20241201T2325-rev227-Leagues (t3586..4326,
+// 5 falls), timings only; C = the cache (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim / loc defs, map square
 // 47,94), W = the OSRS wiki (Zalcano, fetched 2026-12-11). UNVERIFIED = no recording or wiki number.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
@@ -144,7 +146,7 @@ export function golemSpawn(tile: Tile): NpcSpawn {
 // ---- The attack clock (R: 248 of 256 gaps between standing attacks are 10 ticks) ----
 
 export const ATTACK_TICKS = 10;
-/** First attack after the start. UNVERIFIED: the recording joins a running fight (its first attack is t2). */
+/** First attack 10 ticks after she spawns (L 4057: respawned t928, symbols t938). */
 export const FIRST_ATTACK = 10;
 /** First attack after she stands up: stand seq + 10 (R 8 of 8). */
 export const AFTER_STAND = 10;
@@ -153,7 +155,8 @@ export const AFTER_STAND = 10;
  * Which attack (R, 256 standing attacks), fitted per slot from the ticks since the last of each kind:
  * - the rock formation: never under 50 ticks after the last one; at 50 13 of 43 slots, at 60 26 of 32, from 70 always;
  * - the symbols: never under 30 after the last set; 28 of 178 slots from 30 to 70, from 80 always (18 of 18);
- * - a golem: never under 50 after the last one, 11 in the session (about 1 in 16 slots from there);
+ * - a golem: never under 50 after the last one, 10 in the session (about 1 in 16 slots from there), at full armour
+ *   too (R t396, t1010, t1565, t1967: armour 300);
  * - else the stomp: pebbles 13 of 153, boulders the rest.
  */
 export const PICK = {
@@ -212,8 +215,18 @@ export const SYMBOL_LAYOUTS: readonly (readonly (readonly [number, number])[])[]
   [[3022, 6045], [3022, 6052], [3026, 6044], [3026, 6053], [3029, 6042], [3029, 6055], [3030, 6038], [3030, 6047], [3030, 6050], [3030, 6059], [3035, 6038], [3035, 6047], [3035, 6050], [3035, 6059], [3036, 6042], [3036, 6055], [3039, 6044], [3039, 6053], [3043, 6045], [3043, 6052]],
 ];
 export const blueCount = (n: number): number => (n <= 12 ? 4 : 5);
-/** An orange symbol burns 0 for its first three ticks (ages 0-2, R 10 burns of 0), then up to 8 per tick of age, capped at 24 (R 4..24). */
+/**
+ * An orange symbol burns 0 for its first three ticks (ages 0-2, R 10 burns of 0), then up to 8 per tick of age, capped
+ * at 24 (R 4..24). It reads the tile the player ended the last tick on (R t331 on it, t332 the burn).
+ */
 export const burnMax = (age: number): number => (age < 3 ? 0 : Math.min(8 * (age - 2), 24));
+/**
+ * Run energy a burn drains (100 = 1%), on top of running: none at ages 0-2 (R 10 of 10), about 4% at age 3 (R 382, 384,
+ * 573), about 13.5% from age 4 (R 1269, 1328, 1383, 1409). Fitted to these 7 drains.
+ */
+export const burnDrain = (age: number): number => (age < 3 ? 0 : age === 3 ? 450 : 1350);
+/** The burn's spot, message and the player's "Agh!" come at most every 5 ticks, the hit every tick (R t705/706, t815/819/820, t895/896). */
+export const BURN_MESSAGE_TICKS = 5;
 
 // ---- Golem ----
 
@@ -227,26 +240,34 @@ export const GOLEM_SPOT_DELAY = 25;
 export const GOLEM_TILES: readonly Tile[] = [
   t(3045, 6051), t(3030, 6038), t(3036, 6061), t(3031, 6037), t(3031, 6039), t(3035, 6038), t(3044, 6054), t(3045, 6054), t(3044, 6051),
 ];
+/** When she falls a golem stops where it is and is removed 6 ticks later (R t2801 fall, idle, t2807 removed). */
+export const GOLEM_FALL_DESPAWN = 6;
 /** Next to one of her edges (never a corner) the golem plays 8410, gets spot 1730 a tick later and heals her the tick after (R 6 of 6). */
 export const GOLEM_MERGE_SPOT = 1;
 export const GOLEM_MERGE_HEAL = 2;
 /** Heal = 50 x its hp / 14 (W: 50 at full hp; R 50, 50 and 39). */
 export const golemHeal = (hp: number): number => Math.floor((50 * Math.max(0, Math.min(GOLEM_HP, hp))) / GOLEM_HP);
-/** Killed, it drops 16..24 imbued tephra (W). */
+/** Killed, it drops 16..24 imbued tephra (W). No kill is recorded (R: 0 of 10 golems, L: 0 of 2). */
 export const GOLEM_DROP = { min: 16, max: 24 } as const;
 
 // ---- Downed ----
 
-/** Downed for 21..30 ticks between the fall and stand seqs (R 21, 25, 24, 29, 30, 29, 28, 24). UNVERIFIED distribution. */
+/** Downed for 21..30 ticks between the fall and stand seqs (R 21, 25, 24, 29, 30, 29, 28, 24; L 29, 22, 25, 21, 28). UNVERIFIED distribution. */
 export const DOWNED = { min: 21, max: 30 } as const;
 /** The shockwave 6 ticks after the stand seq: every tephra destroyed, players under or beside her thrown (R 8 of 8). */
 export const SHOCKWAVE = 6;
-/** Thrown 2 tiles away from her centre, the hit 1 tick later (R t1231 12, t1492 8). UNVERIFIED distribution. */
+/**
+ * Thrown 2 tiles straight away from her centre by an exact move, start delay 0, end 15 cycles (R t1230, t1491); the hit
+ * 1 tick later (R t1231 12, t1492 8; UNVERIFIED distribution). A move click 2 ticks after the throw is dropped, the next
+ * walks (R t1232 / t1233): locked through throw + 2.
+ */
 export const SHOCKWAVE_THROW = 2;
+export const SHOCKWAVE_SLIDE = 15;
+export const SHOCKWAVE_LOCK = 2;
 export const SHOCKWAVE_MAX = 12;
 /** Under her while she is down: 3..10 a tick (W "around 3-10 per tick"; R one hit of 4). UNVERIFIED. */
 export const UNDERFOOT = { min: 3, max: 10 } as const;
-/** Death seq the tick after the lethal mine, removed 9 ticks later (R t2809 splat, t2810 seq, t2819 removed). */
+/** Death seq the tick after the lethal mine, removed 9 ticks later (R t2809 splat, t2810 seq, t2819 removed; L t908 / t917). */
 export const DEATH_DESPAWN = 9;
 
 // ---- The player ----
@@ -269,7 +290,11 @@ export function mineMax(mining: number, pickaxeLevel: number): number {
 /** One swing every 3 ticks (R 36 of 48 downed gaps, dragon pickaxe; 10 were 2). The chip splat 1 tick after the swing (R). */
 export const SWING_TICKS = 3;
 export const CHIP_DELAY = 1;
-/** Tephra per swing at the glowing rock, one a tick at the furnace and at the altar (R messages). */
+/**
+ * One tephra a roll at the glowing rock (R gave 1..4 a roll, 60 / 34 / 36 / 7 of 137, with Varrock armour 4 and an
+ * unseen ring: those gear bonuses are not modelled); one a tick at the furnace and at the altar, the first on arrival
+ * (R t42-47, t74-81).
+ */
 export const REFINE_TICKS = 1;
 
 /**
@@ -282,7 +307,7 @@ export const PICKAXES: ReadonlyMap<number, Pickaxe> = new Map([
   [1265, pick(1, 8)], [1267, pick(1, 7)], [1269, pick(6, 6)], [1273, pick(21, 5)], [1271, pick(31, 4)], [1275, pick(41, 3)],
   [11920, pick(61, 3, 1 / 6)], [12797, pick(61, 3, 1 / 6)], [13243, pick(61, 3, 1 / 6)], [20014, pick(61, 3, 1 / 6)], [23680, pick(71, 3, 1 / 4)],
 ]);
-/** The Supplied option's stack of imbued tephra at each standing phase: enough to break the armour. A practice stand-in. */
+/** The Supplied option's stack of imbued tephra at the start and after each shockwave: enough to break the armour. A practice stand-in. */
 export const SUPPLIED_STACK = 50;
 export const ITEM = { tephra: 23905, refined: 23906, imbued: 23907 } as const;
 
@@ -301,6 +326,12 @@ export const MSG = {
   swingZalcano: 'You swing your pick at Zalcano.',
   chip: 'You chip away at Zalcano and deal some damage to her.',
   noPickaxe: 'You need a pickaxe to mine Zalcano.',
+  /** UNVERIFIED wording (not in a recording). */
+  noPickaxeRock: 'You need a pickaxe to mine this rock.',
+  noRaw: 'You must have Tephra to use this furnace.',
+  noRefined: 'You must have Refined tephra to use this Altar.',
+  full: "You don't have enough inventory space.",
+  agh: 'Agh!',
 } as const;
 /** The blue symbol's message and spot come at most once every 5 ticks (R t89, 94, 99, 104). */
 export const BLUE_MESSAGE_TICKS = 5;

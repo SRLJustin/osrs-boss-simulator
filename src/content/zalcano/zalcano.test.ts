@@ -6,11 +6,12 @@ import { Collision, type CombatEvent, type Encounter, type EncounterContext, typ
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import {
-  ALTAR, BOULDER_HIT, BOULDER_MAX, DEATH_DESPAWN, DOWNED, FIRST_ATTACK, FORMATION_DAMAGE, FORMATION_HIT, FURNACE, GOLEM_ADD, LAIR, LOC,
-  NPC, PEBBLE_HIT, PEBBLE_MAX, PLAYER_START, ROCKS, SEQ, SHIELD_HP, SHOCKWAVE, SOUND, SPAWN, SPOT, SYMBOL_ADD, SYMBOL_LIFE, SYMBOL_LAYOUTS,
-  WANDER, blueMax, burnMax, golemHeal, mineMax, tephraMax, throwDelay, throwEnd,
+  ALTAR, BOULDER_HIT, BOULDER_MAX, DEATH_DESPAWN, DOWNED, FIRST_ATTACK, FORMATION_DAMAGE, FORMATION_HIT, FURNACE, GOLEM_ADD, GOLEM_FALL_DESPAWN,
+  ITEM, LAIR, LOC, MSG, NPC, PEBBLE_HIT, PEBBLE_MAX, PLAYER_START, ROCKS, SEQ, SHIELD_HP, SHOCKWAVE, SHOCKWAVE_LOCK, SHOCKWAVE_SLIDE, SOUND,
+  SPAWN, SPOT, SUPPLIED_STACK, SYMBOL_ADD, SYMBOL_LIFE, SYMBOL_LAYOUTS, WANDER, blueMax, burnDrain, burnMax, golemHeal, mineMax, tephraMax,
+  throwDelay, throwEnd,
 } from './data';
-import { createFight, edgeAdjacent, mergeTile, type ZalcanoInstance } from './fight';
+import { createFight, edgeAdjacent, mergeTile, tephraHeld, type ZalcanoInstance } from './fight';
 import { zalcanoEncounter } from '.';
 
 const T = (x: number, y: number): Tile => ({ x, y, plane: 0 });
@@ -45,6 +46,16 @@ function runN(r: Run, n: number, each?: (tick: number) => InputPacket[], heal = 
   }
   return out;
 }
+/** runN, keeping every chat line (a snapshot holds only its own tick's). */
+function runChat(r: Run, n: number, each?: (tick: number) => InputPacket[]): { rs: TickReport[]; chat: string[] } {
+  const chat: string[] = [];
+  const rs = runN(r, n, (t) => {
+    if (t > 1) chat.push(...r.engine.snapshot().chat.map((m) => m.text));
+    return each?.(t) ?? [];
+  });
+  chat.push(...r.engine.snapshot().chat.map((m) => m.text));
+  return { rs, chat };
+}
 type Hit = Extract<CombatEvent, { kind: 'hit' }>;
 const hitsOn = (rs: readonly TickReport[], label: string): (Hit & { at: number })[] =>
   rs.flatMap((x) => x.events.filter((e): e is Hit => e.kind === 'hit' && e.target.kind === 'player' && e.label === label).map((e) => ({ ...e, at: x.tick })));
@@ -63,7 +74,13 @@ describe('Zalcano: spawn (data.ts)', () => {
     const locs = r.engine.snapshot().locs!;
     expect(locs.filter((l) => l.id === LOC.rockActive).map((l) => l.tile)).toEqual([ROCKS[1]!.tile]);
     expect(locs.filter((l) => l.id === LOC.rockPartial)).toHaveLength(3);
-    expect(r.s().capacity).toBe(23);
+    // Mine on the glowing rock, Refine on the furnace, Imbue on the altar.
+    const ops = r.engine.snapshot().opLocs ?? [];
+    expect(ops.map((l) => l.id).sort()).toEqual([LOC.rockActive, LOC.furnace, LOC.altar].sort());
+    expect(tephraHeld(r.engine.world.player)).toEqual({ raw: 0, refined: 0, imbued: 0 });
+    const sup = start({ tephra: 'Supplied' });
+    expect(tephraHeld(sup.engine.world.player).imbued).toBe(SUPPLIED_STACK);
+    expect(sup.engine.world.player.inventory.filter((x) => x?.id === ITEM.imbued)).toHaveLength(1);
   });
 });
 
@@ -243,43 +260,81 @@ describe('Zalcano: tephra', () => {
     expect(r.s().attacks.length).toBeGreaterThan(0);
   });
 
-  it('the shockwave 6 ticks after she stands throws a player beside her 2 tiles and hits up to 12 a tick later', () => {
+  it('the shockwave 6 ticks after she stands destroys the tephra, slides a player beside her 2 tiles away (exact move, 15 cycles, locked 2 ticks) and hits up to 12 a tick later', () => {
     expect(blueMax(tephraMax(99, 99))).toBe(27);
     const r = start({}, 2);
     runN(r, 2);
     r.inst().practice!('down', r.ctx());
     expect(r.s().phase).toBe('downed');
     expect(r.s().boss.spawn.npcId).toBe(NPC.weak);
-    r.s().tephra.imbued = 5;
+    r.inst().practice!('tephra', r.ctx());
+    r.ctx().giveItem(ITEM.tephra, 2);
+    expect(tephraHeld(r.engine.world.player)).toEqual({ raw: 2, refined: 0, imbued: SUPPLIED_STACK });
     const b = r.s().boss.tile;
     r.ctx().placePlayer(T(b.x + 2, b.y - 1));
-    const rs = runN(r, DOWNED.max + SHOCKWAVE + 3);
+    const rs: TickReport[] = [];
+    let wave = -1;
+    for (let i = 0; i < DOWNED.max + SHOCKWAVE + 3; i++) {
+      r.heal();
+      rs.push(r.engine.runTick([]));
+      const st = r.s().stands[0];
+      if (st !== undefined && r.engine.world.tick === st + SHOCKWAVE) {
+        wave = r.engine.world.tick;
+        const snap = r.engine.snapshot();
+        const me = snap.actors.find((a) => a.npcId === undefined)!;
+        expect(me.forceMove!.endCycle - me.forceMove!.startCycle).toBe(SHOCKWAVE_SLIDE);
+        expect(r.engine.world.player.lock!.until).toBe(wave + SHOCKWAVE_LOCK);
+      }
+    }
     const stand = r.s().stands[0]!;
+    expect(wave).toBe(stand + SHOCKWAVE);
     expect(stand - r.s().falls[0]!).toBeGreaterThanOrEqual(DOWNED.min);
     expect(r.s().boss.spawn.npcId).toBe(NPC.zalcano);
-    expect(r.s().tephra.imbued).toBe(0);
+    expect(tephraHeld(r.engine.world.player)).toEqual({ raw: 0, refined: 0, imbued: 0 });
     expect(r.engine.world.player.tile).toEqual(T(b.x + 2 - 2, b.y - 1 - 2));
     const h = hitsOn(rs, 'Zalcano shockwave');
     expect(h.map((x) => x.at)).toEqual([stand + SHOCKWAVE + 1]);
     expect(h[0]!.damage).toBeLessThanOrEqual(12);
   });
 
-  it('gathers: mines the glowing rock every 3 ticks (dragon: 2 one time in 6), refines and imbues one a tick', () => {
+  it('gathers by the loc ops: Mine on the glowing rock (a tephra every pickaxe roll), Refine and Imbue one a tick from arrival', () => {
     const r = start();
     // Keep the rock glowing for the test: no formation attack before tick 50.
     r.s().last.formation = 0;
     const rock = ROCKS[r.s().rock]!.tile;
     r.ctx().placePlayer(T(rock.x + 3, rock.y + 1));
-    runN(r, 20);
-    const raw = r.s().tephra.raw;
-    expect(raw).toBeGreaterThanOrEqual(5);
+    const oploc = (id: number, t: Tile): InputPacket => ({ kind: 'oploc', id, x: t.x, y: t.y, op: 1, t: pt++, frameId: 0 });
+    const { chat } = runChat(r, 20, (t) => (t === 1 ? [oploc(LOC.rockActive, rock)] : []));
+    expect(chat).toContain(MSG.swingRock);
+    const raw = tephraHeld(r.engine.world.player).raw;
+    expect(raw).toBeGreaterThanOrEqual(4);
     expect(raw).toBeLessThanOrEqual(8);
-    r.ctx().placePlayer(T(FURNACE.x - 1, FURNACE.y + 1));
-    runN(r, raw + 2);
-    expect([r.s().tephra.raw, r.s().tephra.refined]).toEqual([0, raw]);
+    expect(r.engine.world.player.inventory.filter((x) => x?.id === ITEM.tephra)).toHaveLength(raw);
+    // Walking off stops the mining.
+    runN(r, 1, () => [{ kind: 'walk', x: rock.x + 6, y: rock.y, ctrl: false, t: pt++, frameId: 0 }]);
+    runN(r, 8);
+    expect(tephraHeld(r.engine.world.player).raw).toBe(raw);
+    r.ctx().placePlayer(T(FURNACE.x - 3, FURNACE.y));
+    runN(r, raw + 4, (t) => (t === r.engine.world.tick + 1 && tephraHeld(r.engine.world.player).raw === raw ? [oploc(LOC.furnace, FURNACE)] : []));
+    expect(tephraHeld(r.engine.world.player)).toEqual({ raw: 0, refined: raw, imbued: 0 });
+    // The altar sits outside this test map's open floor: arrive by hand.
     r.ctx().placePlayer(T(ALTAR.x + 4, ALTAR.y + 1));
+    r.inst().onLocOp!({ id: LOC.altar, tile: ALTAR }, 1, r.ctx());
+    expect(tephraHeld(r.engine.world.player).imbued).toBe(1);
     runN(r, raw + 2);
-    expect([r.s().tephra.refined, r.s().tephra.imbued]).toEqual([0, raw]);
+    expect(tephraHeld(r.engine.world.player)).toEqual({ raw: 0, refined: 0, imbued: raw });
+    expect(r.engine.world.player.inventory.filter((x) => x?.id === ITEM.imbued)).toHaveLength(1);
+  });
+
+  it('the furnace with no tephra and the altar with no refined tephra say so', () => {
+    const r = start();
+    const said: string[] = [];
+    const ctx = r.ctx();
+    const spy = { ...ctx, message: (m: string) => said.push(m) } as EncounterContext;
+    r.inst().onLocOp!({ id: LOC.furnace, tile: FURNACE }, 1, spy);
+    r.inst().onLocOp!({ id: LOC.altar, tile: ALTAR }, 1, spy);
+    expect(said).toEqual([MSG.noRaw, MSG.noRefined]);
+    expect(r.s().action).toBeNull();
   });
 });
 
@@ -313,14 +368,84 @@ function killer(r: Run) {
   return (): InputPacket[] => {
     const s = r.s();
     if (s.phase === 'standing' && s.action === null) return [opnpc(s.boss.index)];
-    if (s.phase === 'downed' && s.action === null) {
-      const b = s.boss.tile;
-      r.ctx().placePlayer(T(b.x + 2, b.y - 1));
-      return [opnpc(s.boss.index)];
-    }
+    if (s.phase === 'downed' && s.action === null && !(r.engine.world.player as { approach?: unknown }).approach) return [opnpc(s.boss.index)];
     return [];
   };
 }
+
+describe('Zalcano: mining her', () => {
+  it('Mine on the fallen form from across the room walks beside her, then swings every pickaxe roll with the chip a tick later', () => {
+    const r = start({}, 3);
+    runN(r, 2);
+    r.inst().practice!('down', r.ctx());
+    const b = r.s().boss;
+    expect(r.engine.world.player.tile).toEqual(PLAYER_START);
+    const hp0 = b.hp;
+    const { rs, chat } = runChat(r, 15, (t) => (t === 3 ? [opnpc(b.index)] : []));
+    const p = r.engine.world.player.tile;
+    expect(Math.max(Math.max(b.tile.x - p.x, 0, p.x - (b.tile.x + 4)), Math.max(b.tile.y - p.y, 0, p.y - (b.tile.y + 4)))).toBe(1);
+    expect(r.s().action?.kind).toBe('mine');
+    expect(chat).toContain(MSG.swingZalcano);
+    expect(rs.flatMap((x) => x.events).some((e) => e.kind === 'hit' && e.target.kind === 'npc')).toBe(true);
+    expect(b.hp).toBeLessThan(hp0);
+  });
+});
+
+describe('Zalcano: orange symbol extras', () => {
+  it('a burn from age 3 drains run energy (4.5% at 3, 13.5% after); the spot, the message and "Agh!" at most every 5 ticks', () => {
+    expect([burnDrain(2), burnDrain(3), burnDrain(4), burnDrain(20)]).toEqual([0, 450, 1350, 1350]);
+    const r = start();
+    runN(r, 3);
+    const t0 = force(r, 'symbols');
+    runN(r, SYMBOL_ADD);
+    const orange = r.s().symbols.find((s) => !s.blue)!;
+    r.ctx().placePlayer(T(orange.tile.x + 1, orange.tile.y + 1));
+    const energy: number[] = [];
+    let aghs = 0;
+    const spots: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      r.heal();
+      r.engine.runTick([]);
+      const snap = r.engine.snapshot();
+      energy.push(r.engine.world.player.runEnergy);
+      const me = snap.actors.find((a) => a.npcId === undefined)!;
+      if (me.spotAnims.some((x) => x.spotAnimId === SPOT.burn && x.startCycle >= snap.cycleBase)) spots.push(snap.tick);
+      aghs += snap.chat.filter((m) => m.text === MSG.agh).length;
+    }
+    const added = t0 + SYMBOL_ADD;
+    for (let i = 1; i < spots.length; i++) expect(spots[i]! - spots[i - 1]!).toBeGreaterThanOrEqual(5);
+    expect(spots[0]).toBe(added + 1);
+    expect(aghs).toBe(spots.length);
+    // Standing still regains energy; ages 3.. drain.
+    expect(energy[energy.length - 1]!).toBeLessThan(energy[0]!);
+  });
+});
+
+describe('Zalcano: golems when she falls', () => {
+  it('a golem stops when she falls and is removed 6 ticks later; golems come at full armour too', () => {
+    const r = start({ tephra: 'Supplied' });
+    runN(r, 3);
+    force(r, 'golem');
+    runN(r, GOLEM_ADD);
+    const g = r.engine.world.npcs.find((n) => n.spawn.npcId === NPC.golem && !n.dead)!;
+    expect(r.s().boss.hp).toBe(SHIELD_HP);
+    r.inst().practice!('down', r.ctx());
+    const fallAt = r.engine.world.tick;
+    const tile = g.tile;
+    runN(r, GOLEM_FALL_DESPAWN - 1);
+    expect(g.tile).toEqual(tile);
+    expect(r.s().golems.has(g.index)).toBe(true);
+    runN(r, 1);
+    expect(r.engine.world.tick).toBe(fallAt + GOLEM_FALL_DESPAWN);
+    expect(r.s().golems.size).toBe(0);
+  });
+
+  it('the attack pick sends golems at full armour (R: 4 of 10 recorded at 300)', () => {
+    const r = start({ tephra: 'Supplied' }, 9);
+    runN(r, 3000);
+    expect(r.s().attacks.filter((a) => a.kind === 'golem').length).toBeGreaterThan(0);
+  });
+});
 
 describe('Zalcano: full fights', () => {
   it('kills her: 1000 real hp across the downed phases, death seq a tick after, removed 9 later', () => {

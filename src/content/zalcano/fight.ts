@@ -1,19 +1,19 @@
 // Zalcano (docs/bosses/zalcano.md): her armour takes only imbued tephra, thrown from the inventory; once it breaks she
 // falls and is mined with a pickaxe until she stands back up. Every 10 ticks she stomps (boulders or pebbles), calls the
-// demonic symbols, sends a golem to heal her armour or blows up the glowing rock.
-//
-// The encounter API has no loc ops and no inventory changes (docs/bosses/zalcano.md 9): tephra is counted here, and
-// mining the rock, the furnace and the altar happen while the player stands still next to them.
+// demonic symbols, sends a golem to heal her armour or blows up the glowing rock. Tephra is mined at the glowing rock,
+// refined at the furnace and imbued at the altar (loc ops), and lives in the inventory.
 
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, InputPacket, NpcController, NpcState, Tile } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, InputPacket, ItemStack, NpcController, NpcState, PlayerState, Tile } from '../../shared';
+import { Collision } from '../../shared';
 import {
   AFTER_STAND, ALTAR, ARMOURED_FORM, ATTACK_TICKS, BLUE_MESSAGE_TICKS, BOULDER_BOX, BOULDER_HIT, BOULDER_MAX, BOULDER_SHADOW_DELAY, BOULDERS,
-  CHIP_DELAY, DEATH_DESPAWN, DOWNED, FIRST_ATTACK, FIRST_ROCK, FORMATION_DAMAGE, FORMATION_FLIGHT, FORMATION_HIT, FORMATION_REACH, FURNACE,
-  GOLEM_ADD, GOLEM_DROP, GOLEM_FLIGHT, GOLEM_MERGE_HEAL, GOLEM_MERGE_SPOT, GOLEM_SPOT, GOLEM_SPOT_DELAY, GOLEM_TILES, LOC, LOC_SHAPE,
-  MSG, PEBBLE_HIT, PEBBLE_MAX, PEBBLE_TILES, PICK, PICKAXES, PLAYER_START, REFINE_TICKS, ROCK_SIZE, ROCKS, SEQ, SHIELD_HP, SHOCKWAVE,
-  SHOCKWAVE_MAX, SHOCKWAVE_THROW, SIZE, SUPPLIED_STACK, SOUND, SPOT, STATION_SIZE, SWING_TICKS, SYMBOL_ADD, SYMBOL_LAYOUTS, SYMBOL_LIFE, THROW_FLIGHT,
-  THROW_TICKS, UNDERFOOT, WANDER, WANDER_CHANCE, WANDER_FROM, WANDER_TO, WEAK_FORM, blueCount, blueMax, burnMax, golemHeal, golemSpawn,
-  mineMax, tephraMax, throwDelay, throwEnd, zalcanoSpawn, type Pickaxe,
+  BURN_MESSAGE_TICKS, CHIP_DELAY, DEATH_DESPAWN, DOWNED, FIRST_ATTACK, FIRST_ROCK, FORMATION_DAMAGE, FORMATION_FLIGHT, FORMATION_HIT,
+  FORMATION_REACH, FURNACE, GOLEM_ADD, GOLEM_DROP, GOLEM_FALL_DESPAWN, GOLEM_FLIGHT, GOLEM_MERGE_HEAL, GOLEM_MERGE_SPOT, GOLEM_SPOT,
+  GOLEM_SPOT_DELAY, GOLEM_TILES, ITEM, LOC, LOC_SHAPE, MSG, PEBBLE_HIT, PEBBLE_MAX, PEBBLE_TILES, PICK, PICKAXES, PLAYER_START, REFINE_TICKS,
+  ROCKS, SEQ, SHIELD_HP, SHOCKWAVE, SHOCKWAVE_LOCK, SHOCKWAVE_MAX, SHOCKWAVE_SLIDE, SHOCKWAVE_THROW, SIZE, SUPPLIED_STACK, SOUND, SPOT,
+  SWING_TICKS, SYMBOL_ADD, SYMBOL_LAYOUTS, SYMBOL_LIFE, THROW_FLIGHT, THROW_TICKS, UNDERFOOT, WANDER, WANDER_CHANCE, WANDER_FROM, WANDER_TO,
+  WEAK_FORM, blueCount, blueMax, burnDrain, burnMax, golemHeal, golemSpawn, mineMax, tephraMax, throwDelay, throwEnd, zalcanoSpawn,
+  type Pickaxe,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -27,7 +27,7 @@ export const LEVEL_OPTION = 'skillLevels';
 export const LEVEL_CHOICES = ['99', '90', '80', '70'] as const;
 
 export interface ZalcanoOptions {
-  /** Gather: mine, refine and imbue the tephra; Supplied: a full stack of imbued tephra at each standing phase. */
+  /** Gather: mine, refine and imbue the tephra; Supplied: a full stack of imbued tephra at the start and after each shockwave. */
   readonly supply: (typeof SUPPLY_CHOICES)[number];
   /** Mining, Smithing and Runecraft level (the setup has no skilling levels). */
   readonly level: number;
@@ -44,9 +44,16 @@ export type Phase = 'standing' | 'downed' | 'dead';
 type Action =
   | { readonly kind: 'throw'; readonly target: number; next: number }
   | { readonly kind: 'mine'; next: number }
-  | { readonly kind: 'rock' | 'furnace' | 'altar'; next: number };
+  | { readonly kind: 'rock'; readonly rock: number; next: number }
+  | { readonly kind: 'furnace' | 'altar'; next: number };
 
 export interface Symbol { readonly tile: Tile; readonly blue: boolean }
+
+/** Raw, refined and imbued tephra in the inventory. */
+export function tephraHeld(p: PlayerState): { raw: number; refined: number; imbued: number } {
+  const n = (id: number) => p.inventory.reduce((a, s) => a + (s?.id === id ? s.qty : 0), 0);
+  return { raw: n(ITEM.tephra), refined: n(ITEM.refined), imbued: n(ITEM.imbued) };
+}
 
 export interface ZalcanoState {
   readonly boss: NpcState;
@@ -61,9 +68,6 @@ export interface ZalcanoState {
   rock: number;
   symbols: Symbol[];
   symbolsAdded: number;
-  tephra: { raw: number; refined: number; imbued: number };
-  /** Free inventory slots at the start: raw and refined tephra take one each, the imbued stack one. */
-  readonly capacity: number;
   action: Action | null;
   downedUntil: number;
   standTick: number;
@@ -74,6 +78,7 @@ export interface ZalcanoState {
   wander: Tile | null;
   wanderedSince: number;
   blueMessage: number;
+  burnMessage: number;
 }
 
 export interface ZalcanoInstance extends EncounterInstance { readonly state: ZalcanoState }
@@ -102,21 +107,46 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
   const o = readOptions(ctx.options);
   ctx.placePlayer(PLAYER_START);
   const boss = ctx.spawnNpc(zalcanoSpawn());
-  const free = ctx.world.player.inventory.filter((x) => x === null).length;
   const s: ZalcanoState = {
     boss, phase: 'standing', realHp: boss.maxHp, nextAttack: ctx.now + FIRST_ATTACK, lastAttack: -Infinity,
     last: { formation: -Infinity, symbols: -Infinity, golem: -Infinity }, attacks: [], rock: FIRST_ROCK, symbols: [], symbolsAdded: -1,
-    tephra: { raw: 0, refined: 0, imbued: 0 }, capacity: free, action: null, downedUntil: -1, standTick: -Infinity, deathTick: -1,
-    falls: [], stands: [], golems: new Set(), wander: null, wanderedSince: -Infinity, blueMessage: -Infinity,
+    action: null, downedUntil: -1, standTick: -Infinity, deathTick: -1,
+    falls: [], stands: [], golems: new Set(), wander: null, wanderedSince: -Infinity, blueMessage: -Infinity, burnMessage: -Infinity,
   };
   ROCKS.forEach((r, i) => ctx.addLoc({ id: i === s.rock ? LOC.rockActive : LOC.rockPartial, tile: r.tile, shape: LOC_SHAPE, rotation: r.rotation }));
-  if (o.supply === 'Supplied') s.tephra.imbued = SUPPLIED_STACK;
+  ctx.setLocClickable({ id: LOC.rockActive, tile: ROCKS[s.rock]!.tile, rotation: ROCKS[s.rock]!.rotation }, true);
+  ctx.setLocClickable({ id: LOC.furnace, tile: FURNACE }, true);
+  ctx.setLocClickable({ id: LOC.altar, tile: ALTAR }, true);
 
   const pending: { at: number; run: (c: EncounterContext) => void }[] = [];
   const later = (c: EncounterContext, ticks: number, run: (c: EncounterContext) => void): void => {
     pending.push({ at: c.now + ticks, run });
   };
   const rng = () => ctx.world.rng;
+
+  // ---- Tephra in the inventory ----
+
+  const held = (c: EncounterContext) => tephraHeld(c.world.player);
+  /**
+   * Imbued tephra stacks (R: one slot, counts 4..12). giveItem stacks only with the obj def loaded, so the stack is
+   * written here (unit tests run with no defs).
+   */
+  function addImbued(c: EncounterContext, n: number): boolean {
+    const inv = c.world.player.inventory as (ItemStack | null)[];
+    const at = inv.findIndex((x) => x?.id === ITEM.imbued);
+    const slot = at >= 0 ? at : inv.findIndex((x) => x === null);
+    if (slot < 0) return false;
+    inv[slot] = { id: ITEM.imbued, qty: (inv[slot]?.qty ?? 0) + n };
+    return true;
+  }
+  function destroyTephra(c: EncounterContext): void {
+    const h = held(c);
+    c.takeItem(ITEM.tephra, h.raw);
+    c.takeItem(ITEM.refined, h.refined);
+    c.takeItem(ITEM.imbued, h.imbued);
+  }
+  if (o.supply === 'Supplied') addImbued(ctx, SUPPLIED_STACK);
+
   /** The best pickaxe worn or carried, null = none. */
   const pickaxe = (c: EncounterContext): Pickaxe | null => {
     const p = c.world.player;
@@ -141,11 +171,11 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
   const randomTile = (c: EncounterContext, box: { x0: number; x1: number; y0: number; y1: number }): Tile | null => {
     for (let i = 0; i < 20; i++) {
       const x = box.x0 + rng().int(box.x1 - box.x0), y = box.y0 + rng().int(box.y1 - box.y0);
-      if ((c.world.collision.flags(x, y, 0) & 0x100) === 0) return T(x, y);
+      if ((c.world.collision.flags(x, y, 0) & Collision.Object) === 0) return T(x, y);
     }
     return null;
   };
-  const held = (): number => s.tephra.raw + s.tephra.refined + (s.tephra.imbued > 0 ? 1 : 0);
+  const free = (c: EncounterContext, t: Tile): boolean => (c.world.collision.flags(t.x, t.y, 0) & Collision.BlockMovementFull) === 0;
 
   // ---- The armour, the fall and the real hp ----
 
@@ -162,11 +192,13 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
     c.setNpcHp(boss, s.realHp);
     c.message(MSG.falls);
     clearSymbols(c);
+    // Golems stop where they are and go 6 ticks later (R t2801 / t2807).
     for (const g of [...s.golems]) {
-      const n = c.world.npc(g);
-      if (n) c.despawnNpc(n);
+      later(c, GOLEM_FALL_DESPAWN, (c2) => {
+        const n = c2.world.npc(g);
+        if (n && s.golems.delete(g)) c2.despawnNpc(n);
+      });
     }
-    s.golems.clear();
     s.wander = null;
     if (s.action?.kind === 'throw') s.action = null;
     s.downedUntil = c.now + DOWNED.min + rng().int(DOWNED.max - DOWNED.min);
@@ -186,16 +218,25 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
   }
 
   function shockwave(c: EncounterContext): void {
-    s.tephra = { raw: 0, refined: 0, imbued: o.supply === 'Supplied' ? SUPPLIED_STACK : 0 };
+    destroyTephra(c);
+    if (o.supply === 'Supplied') addImbued(c, SUPPLIED_STACK);
     if (s.action && s.action.kind !== 'rock') s.action = null;
     c.message(MSG.shockwave);
     const p = c.world.player.tile;
     if (c.world.player.dead || distTo(p, bossArea()) > 1) return;
-    // Thrown 2 tiles straight away from her centre (R t1230, t1491); the game slides the player (exact move).
+    // Thrown 2 tiles straight away from her centre by an exact move (R t1230, t1491).
     const m = centre();
     const dx = Math.sign(p.x - m.x) || -1, dy = Math.sign(p.y - m.y) || -1;
-    c.placePlayer(T(p.x + dx * SHOCKWAVE_THROW, p.y + dy * SHOCKWAVE_THROW));
-    c.playSeq(PLAYER, SEQ.flyback);
+    let to = p;
+    for (let k = SHOCKWAVE_THROW; k > 0; k--) {
+      const t = T(p.x + dx * k, p.y + dy * k);
+      if (free(c, t)) {
+        to = t;
+        break;
+      }
+    }
+    s.action = null;
+    c.forceMovePlayer(to, 0, SHOCKWAVE_SLIDE, { seq: SEQ.flyback, lockUntil: c.now + SHOCKWAVE_LOCK });
     c.spotAnim(PLAYER, SPOT.stunned, 124);
     c.sound(SOUND.shockwave);
     c.sound(SOUND.shockwave2, 20);
@@ -249,8 +290,8 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
     c.sound(SOUND.throw);
     c.sound(SOUND.throwLand, end);
     c.sound(SOUND.throwLand2, end);
-    s.tephra.imbued--;
-    if (s.tephra.imbued === 0) c.message(MSG.last);
+    c.takeItem(ITEM.imbued, 1);
+    if (held(c).imbued === 0) c.message(MSG.last);
     const idx = target.index;
     later(c, throwDelay(end), (c2) => tephraLands(c2, idx, dmg));
   }
@@ -284,8 +325,7 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
     if (f >= 60 && r() < PICK.formationAt60) return 'formation';
     if (f >= PICK.formationMin && f < 60 && r() < PICK.formationAt50) return 'formation';
     if (y >= PICK.symbolsMin && r() < PICK.symbolsChance) return 'symbols';
-    // A golem only once the armour is damaged (UNVERIFIED: the recording's first golem came after the first throws).
-    if (since(s.last.golem) >= PICK.golemMin && boss.hp < SHIELD_HP && r() < PICK.golemChance) return 'golem';
+    if (since(s.last.golem) >= PICK.golemMin && r() < PICK.golemChance) return 'golem';
     return r() < PICK.pebbleChance ? 'pebbles' : 'boulders';
   }
 
@@ -392,6 +432,8 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
         s.rock = next;
         const n = ROCKS[next]!;
         c2.addLoc({ id: LOC.rockActive, tile: n.tile, shape: LOC_SHAPE, rotation: n.rotation });
+        c2.setLocClickable({ id: LOC.rockActive, tile: r.tile, rotation: r.rotation }, false);
+        c2.setLocClickable({ id: LOC.rockActive, tile: n.tile, rotation: n.rotation }, true);
         if (s.action?.kind === 'rock') s.action = null;
         later(c2, 1, (c3) => c3.addLoc({ id: LOC.rockPartial, tile: r.tile, shape: LOC_SHAPE, rotation: r.rotation }));
       });
@@ -425,6 +467,18 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
         if (!c.stepToward(n, s.wander) || (n.tile.x === s.wander.x && n.tile.y === s.wander.y)) s.wander = null;
       }
     },
+    // Mine on the fallen form: the engine walks the player beside her, then this runs (R: opnpc1 on 9050).
+    onOp(_n, _op, c) {
+      if (s.phase !== 'downed' || c.world.player.dead) return;
+      if (pickaxeLevel(c) < 0) {
+        c.message(MSG.noPickaxe);
+        return;
+      }
+      if (s.action?.kind === 'mine') return;
+      s.action = { kind: 'mine', next: c.now + swing(c) };
+      c.message(MSG.swingZalcano);
+      c.playSeq(PLAYER, SEQ.mine);
+    },
     onDeath(n, c) {
       s.phase = 'dead';
       s.deathTick = c.now;
@@ -437,7 +491,7 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
     let merging = false;
     return {
       tick(g, c) {
-        if (g.dead || merging) return;
+        if (g.dead || merging || s.phase !== 'standing') return;
         if (edgeAdjacent(g.tile, boss.tile)) {
           merging = true;
           c.playSeq(refOf(g), SEQ.golemMerge, 25);
@@ -458,8 +512,8 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
         c.stepToward(g, mergeTile(g.tile, boss.tile));
       },
       onDeath(g, c) {
-        // Killed, it drops 16..24 imbued tephra (W); counted straight into the stack here.
-        if (s.golems.delete(g.index)) s.tephra.imbued += GOLEM_DROP.min + rng().int(GOLEM_DROP.max - GOLEM_DROP.min);
+        // Killed, it drops 16..24 imbued tephra (W). The fight has no ground items: the stack goes straight in.
+        if (s.golems.delete(g.index)) addImbued(c, GOLEM_DROP.min + rng().int(GOLEM_DROP.max - GOLEM_DROP.min));
         later(c, 1, (c2) => c2.despawnNpc(g));
       },
     };
@@ -469,23 +523,68 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
 
   // ---- The player's actions ----
 
-  const still = (c: EncounterContext) => {
-    const p = c.world.player;
-    return p.tile.x === p.prevTile.x && p.tile.y === p.prevTile.y && p.route.length === 0;
-  };
+  /** Rock, furnace or altar reached (loc op 1): mine, refine or imbue until moved, out of material or full. */
+  function startGather(c: EncounterContext, kind: 'rock' | 'furnace' | 'altar'): void {
+    if (kind === 'rock') {
+      if (pickaxeLevel(c) < 0) {
+        c.message(MSG.noPickaxeRock);
+        return;
+      }
+      if (!c.world.player.inventory.some((x) => x === null)) {
+        c.message(MSG.full);
+        return;
+      }
+      s.action = { kind: 'rock', rock: s.rock, next: c.now + swing(c) };
+      c.playSeq(PLAYER, SEQ.mine);
+      c.message(MSG.swingRock);
+      return;
+    }
+    if (held(c)[kind === 'furnace' ? 'raw' : 'refined'] === 0) {
+      c.message(kind === 'furnace' ? MSG.noRaw : MSG.noRefined);
+      return;
+    }
+    s.action = { kind, next: c.now };
+    gather(c, s.action);
+  }
+
+  function gather(c: EncounterContext, a: Extract<Action, { kind: 'rock' | 'furnace' | 'altar' }>): void {
+    if (c.now < a.next) return;
+    if (a.kind === 'rock') {
+      if (a.rock !== s.rock || !c.giveItem(ITEM.tephra, 1)) {
+        s.action = null;
+        return;
+      }
+      a.next = c.now + swing(c);
+      c.playSeq(PLAYER, SEQ.mine);
+      c.message(MSG.mined);
+      c.sound(SOUND.mine);
+      return;
+    }
+    const from = a.kind === 'furnace' ? ITEM.tephra : ITEM.refined;
+    if (c.takeItem(from, 1) === 0) {
+      s.action = null;
+      return;
+    }
+    if (a.kind === 'furnace') c.giveItem(ITEM.refined, 1);
+    else addImbued(c, 1);
+    a.next = c.now + REFINE_TICKS;
+    c.playSeq(PLAYER, a.kind === 'furnace' ? SEQ.furnace : SEQ.imbue);
+    c.message(a.kind === 'furnace' ? MSG.smelt : MSG.imbue);
+  }
 
   function playerActions(c: EncounterContext): void {
     const p = c.world.player;
     if (p.dead) return;
     const a = s.action;
-    if (a?.kind === 'throw') {
+    if (!a) return;
+    if (a.kind === 'throw') {
       if (c.now < a.next) return;
       const t = c.world.npc(a.target);
       if (!t || t.dead || (t.index === boss.index && s.phase !== 'standing')) {
         s.action = null;
         return;
       }
-      if (s.tephra.imbued <= 0) {
+      if (held(c).imbued <= 0) {
         c.message(MSG.noTephra);
         s.action = null;
         return;
@@ -494,7 +593,7 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
       a.next = c.now + THROW_TICKS;
       return;
     }
-    if (a?.kind === 'mine') {
+    if (a.kind === 'mine') {
       if (s.phase !== 'downed' || distTo(p.tile, bossArea()) !== 1) {
         s.action = null;
         return;
@@ -505,62 +604,30 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
       }
       return;
     }
-    if (o.supply !== 'Gather' || s.phase === 'dead') return;
-    if (!still(c)) {
+    if (p.route.length > 0) {
       s.action = null;
       return;
     }
-    // Stand-ins for the loc ops: next to the glowing rock, the furnace or the altar.
-    const r = ROCKS[s.rock]!;
-    const at = distTo(p.tile, { x: r.tile.x, y: r.tile.y, size: ROCK_SIZE }) === 1 ? 'rock'
-      : distTo(p.tile, { x: FURNACE.x, y: FURNACE.y, size: STATION_SIZE }) === 1 ? 'furnace'
-        : distTo(p.tile, { x: ALTAR.x, y: ALTAR.y, size: STATION_SIZE }) === 1 ? 'altar' : null;
-    if (!at) {
-      s.action = null;
-      return;
-    }
-    if (at === 'rock') {
-      if (pickaxeLevel(c) < 0 || held() >= s.capacity) return;
-      if (s.action?.kind !== 'rock') {
-        s.action = { kind: 'rock', next: c.now + swing(c) };
-        c.playSeq(PLAYER, SEQ.mine);
-        c.message(MSG.swingRock);
-        return;
-      }
-      if (c.now < s.action.next) return;
-      s.action.next = c.now + swing(c);
-      s.tephra.raw++;
-      c.playSeq(PLAYER, SEQ.mine);
-      c.message(MSG.mined);
-      c.sound(SOUND.mine);
-      return;
-    }
-    const from = at === 'furnace' ? 'raw' : 'refined';
-    if (s.tephra[from] <= 0) {
-      s.action = null;
-      return;
-    }
-    if (s.action?.kind !== at) s.action = { kind: at, next: c.now };
-    if (c.now < s.action.next) return;
-    s.action.next = c.now + REFINE_TICKS;
-    s.tephra[from]--;
-    if (at === 'furnace') s.tephra.refined++;
-    else s.tephra.imbued++;
-    c.playSeq(PLAYER, at === 'furnace' ? SEQ.furnace : SEQ.imbue);
-    c.message(at === 'furnace' ? MSG.smelt : MSG.imbue);
+    gather(c, a);
   }
 
   function hazards(c: EncounterContext): void {
     const p = c.world.player;
     if (p.dead || s.phase === 'dead') return;
-    // An orange symbol burns each tick the player stands in it (R), more the older it is.
+    // An orange symbol burns each tick the player stands in it (R), more the older it is, and drains run energy.
     if (s.symbols.some((sym) => !sym.blue && onSymbol(p.tile, sym))) {
+      const age = c.now - s.symbolsAdded;
       c.queueHit({
-        source: refOf(boss), target: PLAYER, style: 'typeless', maxHit: burnMax(c.now - s.symbolsAdded), prayerTick: c.now, applyTick: c.now,
+        source: refOf(boss), target: PLAYER, style: 'typeless', maxHit: burnMax(age), prayerTick: c.now, applyTick: c.now,
         accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Zalcano symbol',
       });
-      c.spotAnim(PLAYER, SPOT.burn, 0);
-      c.message(MSG.burn);
+      c.drainRunEnergy(burnDrain(age));
+      if (c.now >= s.burnMessage + BURN_MESSAGE_TICKS) {
+        s.burnMessage = c.now;
+        c.spotAnim(PLAYER, SPOT.burn, 0);
+        c.message(MSG.burn);
+        c.sayPlayer(MSG.agh);
+      }
     }
     if (s.phase === 'downed' && distTo(p.tile, bossArea()) === 0) {
       c.queueHit({
@@ -587,10 +654,17 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
       }
       hazards(c);
       playerActions(c);
-      c.setBossBarExtra(s.phase === 'standing' ? { value: Math.min(s.tephra.imbued, SUPPLIED_STACK), max: SUPPLIED_STACK } : null);
+      c.setBossBarExtra(s.phase === 'standing' ? { value: Math.min(held(c).imbued, SUPPLIED_STACK), max: SUPPLIED_STACK } : null);
+    },
+    onLocOp(loc, op, c) {
+      if (op !== 1 || s.phase === 'dead' || c.world.player.dead) return;
+      s.action = null;
+      if (loc.id === LOC.rockActive && loc.tile.x === ROCKS[s.rock]!.tile.x && loc.tile.y === ROCKS[s.rock]!.tile.y) startGather(c, 'rock');
+      else if (loc.id === LOC.furnace) startGather(c, 'furnace');
+      else if (loc.id === LOC.altar) startGather(c, 'altar');
     },
     onPacket(packet: InputPacket, c) {
-      if (packet.kind === 'walk') {
+      if (packet.kind === 'walk' || packet.kind === 'oploc') {
         s.action = null;
         return false;
       }
@@ -599,23 +673,14 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
       if (!t || (t.index !== boss.index && !s.golems.has(t.index))) return false;
       if (t.dead) return true;
       if (t.index === boss.index && s.phase === 'downed') {
-        if (pickaxeLevel(c) < 0) {
-          c.message(MSG.noPickaxe);
-          return true;
-        }
-        // The encounter cannot walk the player (docs/bosses/zalcano.md 9): Mine works from a tile beside her.
-        if (distTo(c.world.player.tile, bossArea()) !== 1) {
-          c.message("You can't reach that.");
-          return true;
-        }
+        if (packet.kind === 'cast') return true;
+        // Mine: the engine walks the player beside her, then bossController.onOp starts the swings.
         if (s.action?.kind === 'mine') return true;
-        s.action = { kind: 'mine', next: c.now + swing(c) };
-        c.message(MSG.swingZalcano);
-        c.playSeq(PLAYER, SEQ.mine);
-        return true;
+        s.action = null;
+        return false;
       }
       if (s.phase !== 'standing') return true;
-      if (s.tephra.imbued <= 0) {
+      if (held(c).imbued <= 0) {
         c.message(MSG.noTephra);
         s.action = null;
         return true;
@@ -632,8 +697,10 @@ export function createFight(ctx: EncounterContext): ZalcanoInstance {
     },
     practice(id, c) {
       if (id === 'start') c.placePlayer(PLAYER_START);
-      else if (id === 'tephra') s.tephra.imbued = Math.max(s.tephra.imbued, SUPPLIED_STACK);
-      else if (id === 'down' && s.phase === 'standing') {
+      else if (id === 'tephra') {
+        const n = SUPPLIED_STACK - held(c).imbued;
+        if (n > 0) addImbued(c, n);
+      } else if (id === 'down' && s.phase === 'standing') {
         c.damageNpc(boss, boss.hp - 1, PLAYER);
         fall(c);
       } else if (id === 'boulders' || id === 'pebbles' || id === 'symbols' || id === 'golem' || id === 'formation') {

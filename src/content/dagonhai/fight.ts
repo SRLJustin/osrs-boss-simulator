@@ -3,17 +3,19 @@
 // every 50, the Monks channel and throw god tomes on their own 50-tick cycles; the fifth depletion explodes the
 // cauldron and leaves the three on 7 hp.
 
-import type { ActorRef, EncounterContext, EncounterInstance, HitRoll, IncomingHit, NpcController, NpcState, Tile } from '../../shared';
+import type {
+  ActorRef, EncounterContext, EncounterInstance, HitRoll, IncomingHit, NpcController, NpcState, PlayerAttackInfo, PlayerAttackMod, Tile,
+} from '../../shared';
 import { spellRow } from '../../shared/spells';
 import {
-  ARENA, ATTACK_AFTER_STUN, ATTACK_FLIGHT, ATTACK_HIT, ATTACK_INTERVAL, BAND_HALF_WIDTH, BANDOS_BLOCK_MAX, BANDOS_MAX, BLOCK_EFFECT, BOOK_FLIGHT,
-  BURN, CAULDRON_CORNERS, CAULDRON_GONE, CAULDRON_MOVE_DELAY, CAULDRON_STEP_TICKS, CHANNEL_CYCLE, CHANNEL_TICKS, DAMAGE_STRIKE_LANDS,
+  ARENA, ATTACK_AFTER_CHANNEL, ATTACK_AFTER_STUN, ATTACK_FLIGHT, ATTACK_HIT, ATTACK_INTERVAL, BAND_HALF_WIDTH, BANDOS_BLOCK_MAX, BANDOS_HIT, BLOCK_EFFECT,
+  BOOK_FLIGHT, BURN, CAULDRON_CORNERS, COUNTER_SURE_BONUS, CAULDRON_GONE, CAULDRON_MOVE_DELAY, CAULDRON_STEP_TICKS, CHANNEL_CYCLE, CHANNEL_TICKS, DAMAGE_STRIKE_LANDS,
   DAMAGE_STRIKES, DEATH_TICKS, DEMON_BUFF_TICKS, DEPLETIONS, ELDER_CHANNEL_AFTER_ATTACK, ELDER_CHANNEL_AT, ELDER_POST, ELEMENT_LINE,
-  ELEMENT_SPELL, EMPOWERED, FIREBALL_BOX, FIREBALL_ENDS, FIREBALL_EXTRA_MAX, FIREBALL_HIT, FIRST_ATTACK, GOD_LINE, GOD_ORDER,
+  ELEMENT_SPELL, EMPOWERED, FIREBALL_ENDS, FIREBALL_HIT, FIREBALL_REACH, FIRST_ATTACK, GOD_LINE, GOD_ORDER,
   HEAL_STRIKE, HEAL_STRIKE_LANDS, HEAL_STRIKES, IMP_BUFF_BONUS, IMP_COMBAT, IMP_EVERY, IMP_FIRST, IMP_GONE, IMP_MAX, IMP_PRAYED, IMP_TOWARD,
   IMPS_PER_RIFT, LAUNCH_AFTER_THROW, MAGE_COMBAT, MAGES, MAGIC_MAX, MONK_CHANNEL_AT, NPC, PLAYER_START, RANGED_MAX, READ_AFTER_STUN,
   RELOCATE_AFTER_THROW, RIFT_CHARGE, RIFT_CORNERS, RIFT_GONE, RIFT_PRAYER_DRAIN, RING_AFTER_UNBLOCKED, RING_RANGE, RITUAL_MAX,
-  RITUAL_PER_CHARGE, SARA_HEAL, SAY, SEARCH_AT, SEQ, SHIELD, SHOVE_MAX, SIZE, SOUND, SPOT, STABILITY_PER_DEPLETION, STRIKE_BOX, STRIKE_HIT,
+  RITUAL_PER_CHARGE, SARA_HEAL, SAY, SEARCH_AT, SEQ, SHIELD, SHOVE_CYCLES, SHOVE_MAX, SIZE, SOUND, SPOT, STABILITY_PER_DEPLETION, STRIKE_BOX, STRIKE_HIT,
   STUN_SPOT_EVERY, STUN_TICKS, STUNNED_BONUS, SURGE_FLIGHT, THROW_AFTER_SEARCH, UNBLOCKED_SARA_HEAL, WEAK_HP, ZAMORAK_HIT,
   cauldronSpawn, impSpawn, mageSpawn, riftSpawn, riftsPerCorner, tile,
   type Element, type God, type MageDef, type MageKey,
@@ -86,6 +88,8 @@ export interface DagonhaiState {
   nextAttack: number;
   lastAttack: number;
   elderWasBusy: boolean;
+  /** No Elder attack before this tick: his last channel's start + ATTACK_AFTER_CHANNEL. */
+  elderResumeAt: number;
   /** The tick the Elder's next channel is due. */
   elderChannelAt: number;
   tomes: number;
@@ -124,7 +128,7 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
 
   const s: DagonhaiState = {
     phase: 'waiting', startTick: -1, shield: SHIELD, depletions: 0, ritual: 0, empowered: false, nextAttack: Infinity, lastAttack: -99,
-    elderWasBusy: false, elderChannelAt: Infinity, tomes: 0, corner: -1, cauldronSteps: [], nextCauldronStep: 0,
+    elderWasBusy: false, elderResumeAt: -1, elderChannelAt: Infinity, tomes: 0, corner: -1, cauldronSteps: [], nextCauldronStep: 0,
     // W: the first rifts are at the north-east or south-east corner.
     riftStart: ctx.world.rng.int(1), rifts: [], imps: [], buffs: 0, buffFadeAt: -1, tome: null, log: [],
   };
@@ -194,7 +198,7 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
     }
     if (s.elderWasBusy) {
       s.elderWasBusy = false;
-      s.nextAttack = Math.max(s.nextAttack, ctx.now + ATTACK_AFTER_STUN);
+      s.nextAttack = Math.max(s.nextAttack, ctx.now + ATTACK_AFTER_STUN, s.elderResumeAt);
     }
     if (ctx.now < s.nextAttack || ctx.world.player.dead) return;
     s.nextAttack = ctx.now + ATTACK_INTERVAL;
@@ -258,9 +262,11 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
     m.walkTo = null;
     ctx.say(m.npc, ELEMENT_LINE[el]);
     ctx.playSeq(ref(m.npc), SEQ.chargeIdle[m.def.n]!);
-    ctx.spotAnim(ref(m.npc), chargeSpot(el, m), 0);
+    // D: the channel spot is sent once with its loop flag on; it ends with the channel.
+    ctx.spotAnim(ref(m.npc), chargeSpot(el, m), 0, 0, CHANNEL_TICKS * 30);
     m.channel = { element: el, endsAt: ctx.now + CHANNEL_TICKS };
     m.readsFrom = Infinity;
+    if (m === elder) s.elderResumeAt = ctx.now + ATTACK_AFTER_CHANNEL;
     note(`channel ${m.def.key} ${el}`);
   }
 
@@ -268,6 +274,7 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
     const c = m.channel!;
     m.channel = null;
     const n = ctx.world.npc(m.npc.index)!;
+    ctx.stopSpotAnim(ref(n), chargeSpot(c.element, m));
     ctx.playSeq(ref(n), SEQ.chargeEnd[m.def.n]!);
     ctx.spotAnim(ref(n), chargeSpot(c.element, m) + 1, 0);
     ctx.say(n, SAY.charged);
@@ -284,6 +291,7 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
 
   /** W: a landed spell of the channel's element breaks it; D: 11 ticks stunned. */
   function breakChannel(m: Mage): void {
+    if (m.channel) ctx.stopSpotAnim(ref(m.npc), chargeSpot(m.channel.element, m));
     m.channel = null;
     m.stunAt = ctx.now;
     ctx.playSeq(ref(m.npc), SEQ.chargeBroken[m.def.n]!);
@@ -399,7 +407,7 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
         if (s.phase !== 'fight') return;
         const centre = cauldronCentre();
         ring(centre);
-        if (cheb(playerTile(), centre) <= RING_RANGE) hitPlayer(src, 'Bandos tome', 1, BANDOS_MAX);
+        if (cheb(playerTile(), centre) <= RING_RANGE) hitPlayer(src, 'Bandos tome', BANDOS_HIT.min, BANDOS_HIT.max);
       });
     } else if (god === 'zamorak') {
       ctx.playSeq(c, SEQ.cauldronZamorak);
@@ -411,7 +419,7 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
       ctx.playSeq(c, SEQ.cauldronSaradomin);
       ctx.spotAnim(c, SPOT.cauldronSaradomin, 0);
       strikes(src);
-      ctx.healPlayer(UNBLOCKED_SARA_HEAL, true);
+      ctx.healPlayer(between(UNBLOCKED_SARA_HEAL.min, UNBLOCKED_SARA_HEAL.max), true);
     }
     charge();
   }
@@ -420,7 +428,7 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
     ctx.message(SAY.alight);
     ctx.spotAnim(PLAYER, SPOT.fireballHit, 0);
     hitPlayer(src, 'Zamorak tome', ZAMORAK_HIT.min, ZAMORAK_HIT.max);
-    for (let k = 1; k <= BURN.hits; k++) later(k * BURN.every, () => !ctx.world.player.dead && s.phase !== 'done' && hitPlayer(src, 'Burn', BURN.damage, BURN.damage));
+    ctx.burnPlayer(BURN.stacks, BURN.ticks);
   }
 
   function blocked(god: God, src: ActorRef): void {
@@ -448,14 +456,11 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
     }
   }
 
-  /** Zamorak fireballs from `from`: the player's tile and a neighbour (+3), then 1-4 more tiles at +4 and +5 (D t1203). */
+  /** Zamorak fireballs from `from`: the player's tile and a neighbour (+3), then one tile within 3 of them at +4 and one at +5 (D t1203). */
   function fireballs(from: Tile, src: ActorRef): void {
     const at = playerTile();
-    const waves: Tile[][] = [[at, tile(at.x + between(-1, 1), at.y + between(-1, 1))], [], []];
-    for (let w = 1; w <= 2; w++) {
-      const n = between(1, FIREBALL_EXTRA_MAX);
-      for (let i = 0; i < n; i++) waves[w]!.push(tile(between(FIREBALL_BOX.minX, FIREBALL_BOX.maxX), between(FIREBALL_BOX.minY, FIREBALL_BOX.maxY)));
-    }
+    const near = (r: number): Tile => tile(at.x + between(-r, r), at.y + between(-r, r));
+    const waves: Tile[][] = [[at, near(1)], [near(FIREBALL_REACH)], [near(FIREBALL_REACH)]];
     waves.forEach((list, w) => {
       const tiles = list.filter((t, i) => inArena(t) && list.findIndex((o) => same(o, t)) === i);
       const end = FIREBALL_ENDS[w]!;
@@ -531,7 +536,7 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
     const dy = p.x === c.x && p.y === c.y ? 1 : Math.sign(p.y - c.y);
     const to = tile(c.x + 2 * dx, c.y + 2 * dy);
     if (!inArena(to)) return;
-    ctx.placePlayer(to);
+    ctx.forceMovePlayer(to, 0, SHOVE_CYCLES);
     hitPlayer(ref(cauldron), 'Cauldron', 1, SHOVE_MAX);
     note('shove');
   }
@@ -575,6 +580,7 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
     later(CAULDRON_GONE, () => ctx.world.npc(cauldron.index)?.spawn.npcId === NPC.cauldron && ctx.despawnNpc(ctx.world.npc(cauldron.index)!));
     ctx.setBossBarExtra(null);
     for (const m of mages) {
+      if (m.channel) ctx.stopSpotAnim(ref(m.npc), chargeSpot(m.channel.element, m));
       m.channel = null;
       m.stunAt = -1;
       m.walkTo = null;
@@ -700,6 +706,7 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
     const m = mageOf(n);
     if (!m) return;
     m.deathTick = c.now;
+    if (m.channel) c.stopSpotAnim(ref(n), chargeSpot(m.channel.element, m));
     m.channel = null;
     c.playSeq(ref(n), SEQ.death[m.def.n]!);
     if (m === monk2) c.spotAnim(ref(n), SPOT.monk2Death, 0);
@@ -719,13 +726,22 @@ export function createFight(ctx: EncounterContext): DagonhaiInstance {
     }
   }
 
+  /** W: a spell of the channel's element deals the player's max hit when it hits; +75 magic attack never misses it. */
+  function counterSpell(n: NpcState, attack: PlayerAttackInfo, c: EncounterContext): PlayerAttackMod | null {
+    const m = mageOf(n);
+    if (!m?.channel || attack.spell === undefined || spellElement(attack.spell) !== m.channel.element) return null;
+    return { maxHit: true, alwaysHit: c.playerBonuses().attack.magic >= COUNTER_SURE_BONUS };
+  }
+
   const mageController: NpcController = {
     tick: () => {},
     modifyIncoming,
+    modifyPlayerAttack: counterSpell,
     onHit: (n, damage) => mageHit(n, damage),
     onDeath: mageDeath,
   };
-  const impController: NpcController = { tick: impTurn, onDeath: impDeath };
+  // W: players always deal their max hit on imps (D: every weapon hit of the recorder on one was a max-hit splat).
+  const impController: NpcController = { tick: impTurn, onDeath: impDeath, modifyPlayerAttack: () => ({ alwaysHit: true, maxHit: true }) };
   const idle: NpcController = { tick() {} };
 
   const lastDeath = (): number => Math.max(...mages.map((m) => m.deathTick));

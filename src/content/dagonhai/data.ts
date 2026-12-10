@@ -46,7 +46,7 @@ export const SEQ = {
 /** Spotanims and map anims (D unless marked). */
 export const SPOT = {
   rangedCast: 4070, rangedProjectile: 4071, rangedHit: 4072, magicCast: 4073, magicProjectile: 1459,
-  /** UNVERIFIED: the hits on another raider are not in D; the water surge's own impact (C). */
+  /** C names: 4072 the ranged attack's hit anim, 1460 the water surge impact (hits on other raiders are not in D). */
   magicHit: 1460,
   /** C: the Monks' magic cast spots (empowered volley, UNVERIFIED). */
   magicCast2: 4074, magicCast3: 4075,
@@ -146,6 +146,8 @@ export const CAULDRON_MOVE_DELAY = 3;
 export const CAULDRON_STEP_TICKS = 2;
 /** W: running into the cauldron shoves the player away "for up to 9 damage"; the tile (2 from its centre, away) UNVERIFIED. */
 export const SHOVE_MAX = 9;
+/** UNVERIFIED: the shove's slide length (cycles). */
+export const SHOVE_CYCLES = 30;
 
 /** D 6099 1000 / 800 / ... / 0: 20% of the stability a depletion, the fifth explodes it; the sim's bar is 100 = 1000. */
 export const STABILITY = 100;
@@ -160,12 +162,18 @@ export const RITUAL_PER_CHARGE = 25;
 /** D: his first attack S+5 (t1167); 24 of 29 gaps are 5 (the rest are channel and stun pauses). W says speed 6. */
 export const FIRST_ATTACK = 5;
 export const ATTACK_INTERVAL = 5;
-/** UNVERIFIED: back to attacking this long after a stun ends (D: +7, +1, +4, +2, +3 for the five recorded stuns). */
-export const ATTACK_AFTER_STUN = 3;
+/**
+ * D: after his channel he attacks again at the later of its start + 24 and the tick after his stun ends: 4 of 5
+ * (channels t1232 / 1282 / 1332 / 1383 -> attacks t1257 / 1306 / 1356 / 1407; t1182 -> t1210 is 4 later).
+ */
+export const ATTACK_AFTER_STUN = 1;
+export const ATTACK_AFTER_CHANNEL = 24;
+/** W (Dagon'hai Elder, 11 November 2026 change; Strategies "Elemental Channel"): +75 magic attack never misses a counter-spell. */
+export const COUNTER_SURE_BONUS = 75;
 /** W max hits: magic 30, ranged 27. */
 export const MAGIC_MAX = 30;
 export const RANGED_MAX = 27;
-/** D (31 of 31): projectile 60 -> 150 cycles, heights 188 -> 124, slope 0, progress 80; the hit as it lands, +5 (UNVERIFIED, no Elder hit on the recorder). */
+/** D (31 of 31): projectile 60 -> 150 cycles, heights 188 -> 124, slope 0, progress 80; the hit as it lands, +5 (150 cycles). */
 export const ATTACK_FLIGHT = { start: 60, end: 150, startHeight: 188, endHeight: 124, slope: 0, progress: 80 } as const;
 export const ATTACK_HIT = 5;
 /** W: a stunned mage takes 15% more damage; an imp kill buffs the killer's next attack by 33%, the two add. */
@@ -223,14 +231,16 @@ export const BAND_HALF_WIDTH = 0.8;
 /** D: a blocked book's effect lands the tick after the launch (t1202 -> t1203, t1252 -> t1253, t1302 -> t1303). */
 export const BLOCK_EFFECT = 1;
 
-/** D t1203: 24 to the blocker (W: up to 30); 20-28 UNVERIFIED. Burn 3 every 4 ticks, 5 hits, from +4 (t1207-t1223). */
-export const ZAMORAK_HIT = { min: 20, max: 28 } as const;
-export const BURN = { damage: 3, hits: 5, every: 4 } as const;
+/** W: up to 30 to the blocker (D t1203: 24); the 20 floor UNVERIFIED. Burn: 3 stacks for 20 ticks = 3 every 4 ticks, 5 hits from +4 (D t1207-t1223, burn splats). */
+export const ZAMORAK_HIT = { min: 20, max: 30 } as const;
+export const BURN = { stacks: 3, ticks: 20 } as const;
 /** D t1203: fireballs fly 90 / 120 / 150 cycles (land +3 / +4 / +5), heights 140 -> 0, slope 45. */
 export const FIREBALL_ENDS = [90, 120, 150] as const;
-/** D: with 4 raiders 3 + 4 extra tiles in the +4 / +5 waves over x 4055-4071, y 5593-5605; the count rule UNVERIFIED. */
-export const FIREBALL_EXTRA_MAX = 4;
-export const FIREBALL_BOX = { minX: 4055, maxX: 4071, minY: 5593, maxY: 5605 } as const;
+/**
+ * D t1203, per raider: their tile and a neighbour land +3, one tile +4 and one +5 within 3 tiles of them (4 raiders:
+ * 8 + 3 + 4 tiles); W: "a 7x7 AoE centred around the blocker, with one on the tile they were stood on".
+ */
+export const FIREBALL_REACH = 3;
 /** UNVERIFIED (every recorded fireball was dodged). */
 export const FIREBALL_HIT = { min: 10, max: 20 } as const;
 /** D t1303: the blocker heals 17 (W up to 20); strikes over x 4059-4071, y 5593-5605: 28 damage tiles (+4), 6 heal tiles (+5). */
@@ -240,17 +250,17 @@ export const DAMAGE_STRIKES = 28;
 export const HEAL_STRIKES = 6;
 export const DAMAGE_STRIKE_LANDS = 4;
 export const HEAL_STRIKE_LANDS = 5;
-/** D t1308: a heal strike gives 24 twice to a player on its tile. */
+/** D t1308: a heal strike gives 24 twice to a player on its tile, no prayer (W says prayer too; D's prayer kept draining). */
 export const HEAL_STRIKE = 24;
 /** UNVERIFIED (no raider stood on a damage strike). */
 export const STRIKE_HIT = { min: 15, max: 25 } as const;
-/** W: unblocked, the team is healed "up to 55"; 50 UNVERIFIED. */
-export const UNBLOCKED_SARA_HEAL = 50;
+/** W: unblocked, the team is healed "up to 55"; the 45 floor UNVERIFIED. */
+export const UNBLOCKED_SARA_HEAL = { min: 45, max: 55 } as const;
 /** W: the blocker takes up to 55; the ring reaches 8 tiles (D t1253, t1404: map anims 4156 + (dx + dy) mod 4, ring d at 30 x d cycles). */
 export const BANDOS_BLOCK_MAX = 55;
 export const RING_RANGE = 8;
-/** D t1404: 28 four tiles out (W "~25-30" unblocked); 1-30 UNVERIFIED. Unblocked, the ring and hit 2 ticks after the launch (t1402 -> t1404). */
-export const BANDOS_MAX = 30;
+/** Unblocked: W "~25-30" to everyone (D t1404: 28 four tiles out); the ring and hit 2 ticks after the launch (t1402 -> t1404). */
+export const BANDOS_HIT = { min: 25, max: 30 } as const;
 export const RING_AFTER_UNBLOCKED = 2;
 
 // ---- rifts and imps ----
@@ -279,11 +289,13 @@ export const RIFT_GONE = 2;
 export const IMP_TOWARD = tile(4065, 5599);
 /**
  * C: imp levels 250 attack / 195 strength / 50 defence / 125 magic / 66 ranged, 44 hitpoints (D: 16 of 16 imps took 44).
- * D: attacks every 4 ticks (seq 14529), the first the tick after it comes out. Bonuses UNVERIFIED (0).
+ * D: attacks every 4 ticks (seq 14529), the first the tick after it comes out. W infobox ("Imp (The Dagon'hai)" oldid
+ * 15417239): attack +150 melee / +0 magic / +1 ranged, every defence +0, speed 4.
  */
 export const IMP_COMBAT: NpcCombat = {
   hitpoints: 44, attack: 250, strength: 195, defence: 50, ranged: 66, magic: 125,
-  defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 0, ranged: 0 }, attackBonus: 0, attackSpeed: 4,
+  defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 0, ranged: 0 }, attackBonus: 150, attackBonuses: { melee: 150, ranged: 1, magic: 0 },
+  attackSpeed: 4,
 };
 /** W: imps hit up to 20, Protect from Melee "significantly" reduces it; D: 0-3 a hit with it on (23 hits on the recorder). */
 export const IMP_MAX = 20;

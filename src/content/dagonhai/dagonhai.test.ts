@@ -8,7 +8,7 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  ATTACK_FLIGHT, ATTACK_HIT, ATTACK_INTERVAL, CAULDRON_CORNERS, CAULDRON_MOVE_DELAY, CHANNEL_TICKS, DEATH_TICKS, DEMON_BUFF_TICKS, ELDER_CHANNEL_AT,
+  ATTACK_AFTER_CHANNEL, ATTACK_FLIGHT, ATTACK_HIT, BURN, FIREBALL_REACH, ATTACK_INTERVAL, CAULDRON_CORNERS, CAULDRON_MOVE_DELAY, CHANNEL_TICKS, DEATH_TICKS, DEMON_BUFF_TICKS, ELDER_CHANNEL_AT,
   FIRST_ATTACK, IMP_EVERY, IMP_FIRST, IMP_GONE, LAUNCH_AFTER_THROW, MONK_CHANNEL_AT, NPC, PLAYER_START, RIFT_CHARGE, RIFT_CORNERS, RIFT_GONE,
   RITUAL_PER_CHARGE, SEARCH_AT, SEQ, SHIELD, SPOT, STABILITY, STABILITY_PER_DEPLETION, STUN_TICKS, THROW_AFTER_SEARCH, WEAK_HP, tile,
 } from './data';
@@ -21,8 +21,8 @@ interface Emitted { seqs: Set<number>; spots: Set<number>; sounds: Set<number>; 
 function spy(c: EncounterContext, out: Emitted): EncounterContext {
   const hooks: Partial<EncounterContext> = {
     playSeq: (a, id, d) => (out.seqs.add(id), c.playSeq(a, id, d)),
-    spotAnim: (a, id, h, d) => (out.spots.add(id), c.spotAnim(a, id, h, d)),
-    mapAnim: (t, id, h, d) => (out.spots.add(id), c.mapAnim(t, id, h, d)),
+    spotAnim: (a, id, h, d, l) => (out.spots.add(id), c.spotAnim(a, id, h, d, l)),
+    mapAnim: (t, id, h, d, l) => (out.spots.add(id), c.mapAnim(t, id, h, d, l)),
     projectile: (p) => (out.spots.add(p.spotAnimId), c.projectile(p)),
     projectileToTile: (p) => (out.spots.add(p.spotAnimId), c.projectileToTile(p)),
     sound: (id, d) => (out.sounds.add(id), c.sound(id, d)),
@@ -183,6 +183,63 @@ describe("Dagon'hai: the Elder (D: S+5, every 5, channels S+20 and every 50)", (
     expect(sends.filter((d) => d > 0)).toEqual([2, 4, 6, 8, 10]);
     expect(inst.stunned(m)).toBe(false);
   });
+
+  it('a counter-spell deals the max hit, never misses with +75 magic attack; other spells and no channel are unchanged', () => {
+    const r = start();
+    runTo(r, 3);
+    const inst = r.inst();
+    const c = inst.controller(mage(r, 0))!;
+    const water = { style: 'magic' as const, category: 'staff', spell: 21877, special: false };
+    expect(c.modifyPlayerAttack!(mage(r, 0), water, r.ctx())).toBeNull();
+    inst.practice!('channel', r.ctx());
+    inst.mages[0]!.channel = { element: 'water', endsAt: r.engine.world.tick + CHANNEL_TICKS };
+    const sure = r.ctx().playerBonuses().attack.magic >= 75;
+    expect(c.modifyPlayerAttack!(mage(r, 0), water, r.ctx())).toEqual({ maxHit: true, alwaysHit: sure });
+    expect(c.modifyPlayerAttack!(mage(r, 0), { ...water, spell: 21879 }, r.ctx())).toBeNull();
+    expect(c.modifyPlayerAttack!(mage(r, 0), { style: 'ranged', category: 'crossbow', special: false }, r.ctx())).toBeNull();
+  });
+
+  it('the channel spot loops through the channel and stops when it breaks', () => {
+    const r = start();
+    r.ctx().placePlayer(SAFE);
+    runTo(r, 3);
+    const inst = r.inst();
+    inst.practice!('channel', r.ctx());
+    const el = inst.mages[0]!.channel!.element;
+    const spot = { fire: SPOT.chargeFire, water: SPOT.chargeWater, air: SPOT.chargeAir, earth: SPOT.chargeEarth }[el][0]!;
+    const on = () => r.engine.snapshot().actors.find((x) => x.key === mage(r, 0).key)!.spotAnims.some((x) => x.spotAnimId === spot);
+    runTo(r, r.engine.world.tick + 8);
+    expect(on()).toBe(true);
+    inst.onPlayerAttack!(mage(r, 0), r.ctx(), { fire: 3321, water: 21877, air: 3313, earth: 21878 }[el]);
+    inst.controller(mage(r, 0))!.modifyIncoming!(mage(r, 0), { source: { kind: 'player', pid: 0 }, style: 'magic', damage: 10 }, r.ctx());
+    tick(r);
+    expect(on()).toBe(false);
+  });
+
+  // D (S = t1162): each Elder channel start, its break, and his next attack; the rule: the later of start + 24 and the tick after the stun.
+  it.each([
+    [70, 83, 95], [120, 129, 144], [170, 181, 194], [221, 231, 245],
+  ])('after his channel at S+%i broken at S+%i he attacks again at S+%i (D)', (startAt, brk, next) => {
+    const r = start();
+    r.ctx().placePlayer(SAFE);
+    runTo(r, 1);
+    const t0 = r.s().startTick;
+    r.s().elderChannelAt = t0 + startAt;
+    // Only the Elder's clock is under test: keep the ritual from completing.
+    const calm = (): InputPacket[] => (Object.assign(r.s(), { ritual: 0, empowered: false }), []);
+    runTo(r, t0 + startAt - 1, calm);
+    Object.assign(r.s(), { lastAttack: -99, nextAttack: t0 + startAt });
+    runTo(r, t0 + brk, calm);
+    const inst = r.inst();
+    const el = inst.mages[0]!.channel!.element;
+    inst.onPlayerAttack!(mage(r, 0), r.ctx(), { fire: 3321, water: 21877, air: 3313, earth: 21878 }[el]);
+    inst.controller(mage(r, 0))!.modifyIncoming!(mage(r, 0), { source: { kind: 'player', pid: 0 }, style: 'magic', damage: 10 }, r.ctx());
+    expect(inst.mages[0]!.stunAt).toBe(t0 + brk);
+    runTo(r, t0 + next + 1, calm);
+    const atk = [...logTicks(r, 'ranged'), ...logTicks(r, 'magic')].filter((t) => t > t0 + startAt);
+    expect(atk[0]).toBe(t0 + next);
+    expect(next).toBe(Math.max(startAt + ATTACK_AFTER_CHANNEL, brk + STUN_TICKS + 1));
+  });
 });
 
 describe("Dagon'hai: the Monks (D: channels S+45 alternating, searches S+33 alternating, Z > B > S)", () => {
@@ -213,11 +270,36 @@ describe("Dagon'hai: the Monks (D: channels S+45 alternating, searches S+33 alte
     runTo(r, r.s().startTick + SEARCH_AT + THROW_AFTER_SEARCH + 1);
     const band = r.s().tome!.band;
     r.ctx().placePlayer(band[Math.floor(band.length / 2)]!);
-    const rs = runTo(r, r.engine.world.tick + LAUNCH_AFTER_THROW + 1);
+    const rs: TickReport[] = [];
+    const balls = new Map<number, { x: number; y: number }>();
+    const stop = r.engine.world.tick + LAUNCH_AFTER_THROW + 1;
+    while (r.engine.world.tick < stop) {
+      rs.push(tick(r));
+      for (const p of r.engine.snapshot().projectiles) if (p.spotAnimId === SPOT.fireball) balls.set(p.id, p.targetTile);
+    }
     const launch = logAt(r, 'blocked zamorak')[0]!;
     expect(launch).toBeDefined();
     expect(hitsOn(rs, 'Zamorak tome').map((h) => h.tick)).toEqual([launch + 1]);
     expect(logAt(r, 'unblocked')).toEqual([]);
+    // D t1203: the blocker's tile and a neighbour land +3, one tile within 3 at +4 and one at +5.
+    const at = r.engine.world.player.tile;
+    const tiles = [...balls.values()];
+    expect(tiles.length).toBeGreaterThanOrEqual(3);
+    for (const b of tiles) expect(Math.max(Math.abs(b.x - at.x), Math.abs(b.y - at.y))).toBeLessThanOrEqual(FIREBALL_REACH);
+    expect(tiles.some((b) => b.x === at.x && b.y === at.y)).toBe(true);
+    // D t1207-t1223: burn 3 every 4 ticks, 5 hits from +4.
+    const more = runTo(r, launch + 1 + BURN.ticks + 6);
+    expect(hitsOn(more, 'Burn').map((h) => [h.tick - launch - 1, h.e.damage])).toEqual([4, 8, 12, 16, 20].map((d) => [d, BURN.stacks]));
+  });
+
+  it('players always deal their max hit on imps', () => {
+    const r = start();
+    r.ctx().placePlayer(SAFE);
+    runTo(r, 3);
+    r.inst().practice!('deplete', r.ctx());
+    runTo(r, r.engine.world.tick + IMP_FIRST + 1);
+    const imp = npcsOf(r, NPC.imp)[0]!;
+    expect(r.inst().controller(imp)!.modifyPlayerAttack!(imp, { style: 'ranged', category: 'crossbow', special: false }, r.ctx())).toEqual({ alwaysHit: true, maxHit: true });
   });
 
   it('the cauldron crawls to its first corner on the start tick, then one step every 2 ticks, 3 ticks after a finished channel', () => {

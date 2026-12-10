@@ -42,7 +42,7 @@ export const dagonhaiEncounter: Encounter = {
     name: "The Dagon'hai",
     subtitle: 'The Fractured Archive',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Dagon%27hai_Elder',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.elder,
     showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.chargeIdle[0], SEQ.chargeBroken[0]] },
     options: [...SETUP_OPTIONS],

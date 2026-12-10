@@ -42,8 +42,8 @@ export interface Room {
   chance(p: number): boolean;
   /** Inside the room and not a wall (a standing rock counts as floor). */
   onFloor(p: Pt): boolean;
-  /** Typeless damage on the player, min..max, read and applied this tick. */
-  hurtPlayer(label: string, min: number, max: number): void;
+  /** Typeless damage on the player, min..max, read and applied this tick; `splat` 'venom' draws it as venom. */
+  hurtPlayer(label: string, min: number, max: number, splat?: 'venom'): void;
   /** One orb at the player: style, impact ticks; the engine rolls and reads the prayer on landing. */
   rollOrb(style: 'ranged' | 'magic' | 'melee', impactTicks: number): void;
   /** The burst on the player when an orb lands (unprayed, or always for a rock's). */

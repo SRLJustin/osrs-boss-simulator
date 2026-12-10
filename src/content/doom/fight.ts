@@ -5,11 +5,13 @@
 // burrow.ts, every number in data.ts.
 
 import {
-  Collision, type ActorRef, type EncounterContext, type EncounterInstance, type NpcController, type NpcState, type Prayer, type Tile,
+  Collision, type ActorRef, type EncounterContext, type EncounterInstance, type NpcController, type NpcState, type PlayerAttackInfo, type PlayerAttackMod,
+  type Prayer, type Tile,
 } from '../../shared';
 import {
-  BEAM_SEGMENTS, BOSS_START, CHARGE, DEMONBANE_SPELLS, DEMONBANE_WEAPONS, DESPAWN_TICKS, FIRST_ATTACK, FLOOR, LOC, LOC_SHAPE, PLAYER_START, SEQ, SHIELD,
-  SOUND, SPOT, TONGUE_MAX, TURNS_BEFORE_SHOCKWAVE, bossSpawn, delveRules, freshRockChance, regionBase, regionFor, rockChance, tongueTicks, type DelveRules, type Form,
+  BEAM_SEGMENTS, BOSS_START, CHARGE, DEMONBANE_SPELLS, DEMONBANE_WEAPONS, DESPAWN_TICKS, EYE_OF_AYAK, FIRST_ATTACK, FLOOR, LOC, LOC_SHAPE, PLAYER_START,
+  PUNISH_STRENGTH_SHARE, PURGING_STAFFS, SEQ, SHIELD, SOUND, SPOT, TONGUE_MAX, TURNS_BEFORE_SHOCKWAVE, bossSpawn, delveRules, freshRockChance, regionBase,
+  regionFor, rockChance, tongueTicks, type DelveRules, type Form,
 } from './data';
 import { Acid, Larvae, Rocks, Shockwave, holyWater } from './hazards';
 import { Burrow } from './burrow';
@@ -19,12 +21,29 @@ type Style = 'ranged' | 'magic' | 'melee';
 type Phase = 'attacks' | 'raising' | 'shield' | 'burrow';
 
 const PROTECTION: Record<Style, Prayer> = { ranged: 'protect_from_missiles', magic: 'protect_from_magic', melee: 'protect_from_melee' };
-/**
- * Strength bonus a melee punish adds a fifth of as a hitsplat of its own [W]. The encounter API has no gear bonuses, so
- * this is the value recorded with an abyssal whip (27, OSRS-Doom-1164 t298), UNVERIFIED for other gear.
- */
-const PUNISH_BONUS = 27;
 const MESSAGE_PURPLE = '<col=a53fff>';
+
+/** A player attack as this room sees it: demonbane (harms the shield, scales on him), a larva one-shot, its factors. */
+interface AttackKind {
+  readonly demonbane: boolean;
+  readonly oneShot: boolean;
+  readonly accuracy: number;
+  readonly damage: number;
+}
+const PLAIN: AttackKind = { demonbane: false, oneShot: false, accuracy: 1, damage: 1 };
+
+/** Demonbane weapons and spells by their factors; the Eye of Ayak only takes a larva in one hit [W]. */
+export function attackKind(a: PlayerAttackInfo): AttackKind {
+  if (a.spell !== undefined) {
+    if (!DEMONBANE_SPELLS.has(a.spell)) return PLAIN;
+    // The spells' own 20% is the engine's; a purging staff doubles it to 40%.
+    const purging = a.weapon !== undefined && PURGING_STAFFS.has(a.weapon);
+    return { demonbane: true, oneShot: true, accuracy: purging ? 1.4 / 1.2 : 1, damage: 1 };
+  }
+  const bane = a.weapon !== undefined ? DEMONBANE_WEAPONS.get(a.weapon) : undefined;
+  if (bane) return { demonbane: true, oneShot: true, ...bane };
+  return a.weapon === EYE_OF_AYAK ? { ...PLAIN, oneShot: true } : PLAIN;
+}
 
 export class Fight implements Room {
   readonly rules: DelveRules;
@@ -34,7 +53,7 @@ export class Fight implements Room {
   readonly larvae: Larvae = new Larvae(this);
   readonly shockwave: Shockwave = new Shockwave(this);
   readonly burrow: Burrow = new Burrow(this);
-  readonly shieldState = { up: false, used: false, points: 0, stored: 0, raisedAt: 0, firesAt: 0, cancelledAt: -1, nextLarvaAt: 0 };
+  readonly shieldState = { up: false, used: false, points: 0, stored: 0, raisedAt: 0, firesAt: 0, cancelledAt: -1, nextLarvaAt: 0, firedAt: -1 };
   deathTick = -1;
   private bossNpc!: NpcState;
   private form: Form = 'doom';
@@ -50,9 +69,14 @@ export class Fight implements Room {
   private freeTurn = false;
   private charge: { firesAt: number } | null = null;
   private punish: { tick: number; bonus: number } | null = null;
-  /** Whether the last attack the player made on an npc was demonbane (weapon or spell). */
-  private readonly demonbane = new Map<number, boolean>();
+  /** What the last attack the player made on each npc was. */
+  private readonly attackKinds = new Map<number, AttackKind>();
   private resisted = false;
+  /**
+   * An attack let through on cooldown this tick (a larva, an earth, a melee punish): the player's attack delay before
+   * it, and whether the attack keeps that delay (demonbane or the Eye of Ayak on a larva or an earth) [W].
+   */
+  private cooldown: { tick: number; target: number; saved: number; keeps: boolean; fired: boolean } | null = null;
   private anims: { tick: number; list: { seq?: number; spot?: number; delayCycles: number }[] } = { tick: -1, list: [] };
 
   constructor(readonly c: EncounterContext) {
@@ -112,10 +136,10 @@ export class Fight implements Room {
     return this.rocks.has(p) || (this.c.world.collision.flags(p[0], p[1], 0) & Collision.BlockMovementFull) === 0;
   }
 
-  hurtPlayer(label: string, min: number, max: number): void {
+  hurtPlayer(label: string, min: number, max: number, splat?: 'venom'): void {
     this.c.queueHit({
       source: this.bossRef(), target: PLAYER, style: 'typeless', minHit: min, maxHit: max,
-      prayerTick: this.now, applyTick: this.now, accuracy: 'always', blockedByPrayer: false, capped: true, label,
+      prayerTick: this.now, applyTick: this.now, accuracy: 'always', blockedByPrayer: false, capped: true, label, ...(splat ? { splat } : {}),
     });
   }
 
@@ -195,7 +219,7 @@ export class Fight implements Room {
     if (this.rules.burrows) this.attacksSinceWave = 0;
   }
 
-  /** He is up again after a burrow: he attacks 5 ticks on, the earth comes up a tick after that. UNVERIFIED offsets. */
+  /** He is up again after a burrow: he attacks 5 ticks on, the earth comes up a tick after that [R: 74 of 74]. */
   surfaced(): void {
     this.phase = 'attacks';
     this.orbsSinceRock = null;
@@ -213,12 +237,16 @@ export class Fight implements Room {
     this.c.removeLoc(tileOf(p), LOC_SHAPE);
   }
 
-  /** Swap his form: the game's npc id changes with the shield and the burrow, so he is respawned in place with his hitpoints. */
+  /**
+   * Swap his form: the game transforms the npc with the shield and the burrow [R: transformation lines, one npc
+   * index], so hits in flight still land. The transform drops the action seq: this tick's seqs play again on it.
+   */
   setForm(form: Form): void {
-    const old = this.bossNpc;
-    if (old.dead || this.form === form) return;
-    this.c.despawnNpc(old);
-    this.spawnBoss(form, old.tile, old.hp, old.defence);
+    const npc = this.bossNpc;
+    if (npc.dead || this.form === form) return;
+    const { tile: _tile, orientation: _orientation, hp: _hp, ...fields } = bossSpawn(this.rules, form, npc.tile, npc.hp);
+    this.c.transformNpc(npc, fields);
+    this.form = form;
     if (this.anims.tick === this.now) {
       for (const a of this.anims.list) {
         if (a.seq !== undefined) this.c.playSeq(this.bossRef(), a.seq, a.delayCycles);
@@ -227,8 +255,8 @@ export class Fight implements Room {
     }
   }
 
-  private spawnBoss(form: Form, tile: Tile, hp: number, defence?: number): void {
-    const npc = this.c.spawnNpc({ ...bossSpawn(this.rules, form, tile, hp), ...(defence !== undefined ? { defence } : {}) });
+  private spawnBoss(form: Form, tile: Tile, hp: number): void {
+    const npc = this.c.spawnNpc(bossSpawn(this.rules, form, tile, hp));
     npc.data.role = 'boss';
     this.bossNpc = npc;
     this.form = form;
@@ -288,7 +316,7 @@ export class Fight implements Room {
     if (this.phase !== 'attacks' || !this.boss()) return;
     if (this.charge) {
       if (this.now >= this.charge.firesAt) {
-        this.charge = null;
+        this.endCharge();
         this.fireBeam();
         this.nextAt = this.now + this.rules.attackSpeed;
       } else this.chargeLoop(this.now === this.charge.firesAt - CHARGE.ticks + 1);
@@ -384,6 +412,19 @@ export class Fight implements Room {
     this.charge = { firesAt: this.now + CHARGE.ticks };
     this.bossSeq(SEQ.beamCharge);
     this.bossSpot(SPOT.beamCharge);
+    // He prays ranged and magic [R: headicon 440 index 6 with all 118 melee charge seqs in OSRS-Doom-3, none on the 74 shield raises].
+    this.c.setNpcOverhead(this.bossNpc, 'ranged_magic');
+  }
+
+  private endCharge(): void {
+    this.charge = null;
+    const boss = this.boss();
+    if (boss) this.c.setNpcOverhead(boss, null);
+  }
+
+  /** He charges (melee charge, shield or burrowed): every player hit on him lands [W Strategies: "100% accurate"]. */
+  get charging(): boolean {
+    return this.charge !== null || this.shieldState.up || this.burrow.burrowed;
   }
 
   /** The loop (12409) starts once, a tick after the charge, and runs on; the graphic comes every tick [R]. */
@@ -448,9 +489,12 @@ export class Fight implements Room {
   private shieldTurn(): boolean {
     const s = this.shieldState;
     if (s.points <= 0) return this.endShield();
+    // Fired: it goes a tick later at delves 3-4, the burrow's break comes 2 ticks later deeper [R].
+    if (s.firedAt >= 0) return this.now >= s.firedAt + (this.rules.burrows ? SHIELD.breakAfterFire : SHIELD.endAfterFire) ? this.endShield() : false;
     if (this.now >= s.firesAt) {
       this.fireBeam();
-      return this.endShield();
+      s.firedAt = this.now;
+      return false;
     }
     if (s.cancelledAt === this.now) this.bossSeq(SEQ.beamCancel);
     else this.chargeLoop(this.now === s.raisedAt + 2 || this.now === s.cancelledAt + 2);
@@ -462,12 +506,13 @@ export class Fight implements Room {
   }
 
   /**
-   * No rock throw as it ends: at delves 3-4 he goes back to his attacks, at once half the time (a turn that does not
-   * count towards the shockwave); from delve 5 he burrows. UNVERIFIED: the half, an outside measurement.
+   * At delves 3-4 he attacks on the tick it goes (orb, rock or tongue as ever; 53 of 53 [R]), a turn that does not
+   * count towards the shockwave (UNVERIFIED); from delve 5 he burrows.
    */
   private endShield(): boolean {
     const s = this.shieldState;
     s.up = false;
+    s.firedAt = -1;
     if (s.stored > 0) {
       this.setForm('doom');
       this.hurtBoss(s.stored);
@@ -483,41 +528,84 @@ export class Fight implements Room {
     }
     this.setForm('doom');
     this.phase = 'attacks';
-    if (this.chance(SHIELD.endAttackChance)) {
-      this.nextAt = this.now;
-      this.freeTurn = true;
-      return true;
-    }
-    this.nextAt = this.now + this.rules.attackSpeed;
-    return false;
+    this.nextAt = this.now;
+    this.freeTurn = true;
+    return true;
   }
 
   // ---- hits on the room's npcs ----
 
-  isDemonbane(npc: NpcState): boolean {
-    return this.demonbane.get(npc.index) === true;
+  /** The player's last attack on this npc, as it fired. */
+  kindOn(npc: NpcState): AttackKind {
+    return this.attackKinds.get(npc.index) ?? PLAIN;
   }
 
-  noteAttack(target: NpcState, spell: number | undefined): void {
-    const weapon = this.c.world.player.equipment.weapon?.id;
-    this.demonbane.set(target.index, spell !== undefined ? DEMONBANE_SPELLS.has(spell) : weapon !== undefined && DEMONBANE_WEAPONS.has(weapon));
+  /** Notes what the attack is as it fires; its accuracy change (demonbane) and whether it always lands (his charges). */
+  attackOn(npc: NpcState, a: PlayerAttackInfo): PlayerAttackMod {
+    const kind = attackKind(a);
+    this.attackKinds.set(npc.index, kind);
+    const role = npc.data.role;
+    // Hits on larvae always land [R]; an earth takes the attack's max hit [W Strategies: volatile earth].
+    if (role === 'earth') return { alwaysHit: true, maxHit: true };
+    if (role !== 'boss') return { alwaysHit: true };
+    return { accuracy: kind.accuracy, ...(this.charging ? { alwaysHit: true } : {}) };
   }
 
-  /** A hit of the player's on the Doom. */
-  bossHit(npc: NpcState, style: string, damage: number): number {
+  /**
+   * Asked every tick the player is set to attack `npc`: a larva or an earth may be attacked on cooldown, and so may
+   * he with melee while he charges; a demonbane attack (or the Eye of Ayak) on a larva or an earth leaves the attack
+   * delay as it was [W Strategies: larvae, volatile earth, melee punish].
+   */
+  allowOnCooldown(npc: NpcState, a: PlayerAttackInfo): void {
+    const role = npc.data.role;
+    const punish = role === 'boss' && this.charge !== null && a.style === 'melee';
+    if (role !== 'larva' && role !== 'earth' && !punish) return;
+    if (this.cooldown?.tick === this.now) return;
+    const keeps = role !== 'boss' && attackKind(a).oneShot;
+    const saved = this.c.world.player.attackTimer;
+    if (saved <= 0 && !keeps) return;
+    this.cooldown = { tick: this.now, target: npc.index, saved, keeps, fired: false };
+    this.c.readyPlayerAttack();
+  }
+
+  /** An attack fired: one that keeps the delay puts it back. */
+  attacked(target: NpcState): void {
+    const cd = this.cooldown;
+    if (!cd || cd.tick !== this.now) return;
+    cd.fired = true;
+    if (cd.target === target.index && cd.keeps) {
+      this.c.readyPlayerAttack();
+      this.c.delayPlayerAttack(cd.saved);
+    }
+  }
+
+  /** After the player's turn: an attack let through that did not fire leaves the delay running as before. */
+  afterPlayer(): void {
+    const cd = this.cooldown;
+    if (!cd || cd.tick !== this.now) return;
+    this.cooldown = null;
+    if (cd.fired) return;
+    this.c.readyPlayerAttack();
+    this.c.delayPlayerAttack(Math.max(0, cd.saved - 1));
+  }
+
+  /** A hit of the player's on the Doom; `weaponHit` = a weapon or spell hit (one the demonbane bonus scales). */
+  bossHit(npc: NpcState, style: string, rolled: number, weaponHit: boolean): number {
     const s = this.shieldState;
+    const kind = this.kindOn(npc);
+    const damage = weaponHit ? Math.floor(rolled * kind.damage) : rolled;
     this.burrow.hit();
     if (s.up) {
       // Demonbane always lands and takes at least 1 off the shield, restarting its charge; anything else is told so [W].
-      if (this.isDemonbane(npc)) this.hitShield(Math.max(1, damage), true);
+      if (kind.demonbane) this.hitShield(Math.max(1, damage), true);
       else this.resisted = true;
       return 0;
     }
     if (this.charge) {
       // He prays ranged and magic while he charges: only a melee hit gets through, and it ends the charge [W].
       if (style !== 'melee') return 0;
-      this.charge = null;
-      this.punish = { tick: this.now, bonus: PUNISH_BONUS };
+      this.endCharge();
+      this.punish = { tick: this.now, bonus: Math.floor(this.c.playerBonuses().strength / PUNISH_STRENGTH_SHARE) };
       this.nextAt = this.now + this.rules.punishDelay - 1;
       this.acid.clearAround(this.playerPt());
       this.bossSeq(SEQ.beamCancel);
@@ -534,6 +622,7 @@ export class Fight implements Room {
   bossDied(npc: NpcState): void {
     this.tasks = [];
     this.charge = null;
+    this.c.setNpcOverhead(npc, null);
     this.shieldState.up = false;
     this.burrow.reset();
     this.deathTick = this.now;
@@ -555,13 +644,13 @@ export class Fight implements Room {
       if (!rules.shield) c.message('The demonic shield starts at delve 3.');
       else {
         c.setNpcHp(this.bossNpc, Math.floor(this.bossNpc.maxHp * 0.7));
-        this.charge = null;
+        this.endCharge();
         this.raiseShield();
       }
     } else if (id === 'burrow') {
       if (!rules.burrows) c.message('The burrow starts at delve 5.');
       else {
-        this.charge = null;
+        this.endCharge();
         this.shieldState.used = true;
         this.phase = 'burrow';
         this.burrow.start();
@@ -584,8 +673,13 @@ export function createFight(ctx: EncounterContext): DoomInstance {
     tick() {
       f.bossTurn();
     },
+    refuseAttack(npc, attack) {
+      f.allowOnCooldown(npc, attack);
+      return null;
+    },
+    modifyPlayerAttack: (npc, attack) => f.attackOn(npc, attack),
     modifyIncoming(npc, hit) {
-      return hit.source.kind === 'player' ? f.bossHit(npc, hit.style, hit.damage) : hit.damage;
+      return hit.source.kind === 'player' ? f.bossHit(npc, hit.style, hit.damage, hit.maxHit !== undefined) : hit.damage;
     },
     onHit(_npc, damage, _before, _c, source) {
       // Every hit that hurts him sprays acid.
@@ -600,9 +694,14 @@ export function createFight(ctx: EncounterContext): DoomInstance {
       f.larvae.step(npc);
       f.larvae.reach(npc);
     },
+    refuseAttack(npc, attack) {
+      f.allowOnCooldown(npc, attack);
+      return null;
+    },
+    modifyPlayerAttack: (npc, attack) => f.attackOn(npc, attack),
     modifyIncoming(npc, hit) {
       if (hit.source.kind !== 'player') return hit.damage;
-      const damage = f.larvae.damage(npc, hit.style, f.isDemonbane(npc));
+      const damage = f.larvae.damage(npc, hit.style, f.kindOn(npc).oneShot);
       if (damage === 0) ctx.message(`${MESSAGE_PURPLE}The demonic larva seems resistant to your attack.</col>`);
       return damage;
     },
@@ -613,6 +712,11 @@ export function createFight(ctx: EncounterContext): DoomInstance {
   // Volatile earth: every hit that reaches it lands, for at least its 1 hitpoint [W: the earth takes a player's maximum hit].
   const earthController: NpcController = {
     tick() {},
+    refuseAttack(npc, attack) {
+      f.allowOnCooldown(npc, attack);
+      return null;
+    },
+    modifyPlayerAttack: (npc, attack) => f.attackOn(npc, attack),
     modifyIncoming: (_npc, hit) => (hit.source.kind === 'player' ? Math.max(1, hit.damage) : hit.damage),
     onDeath(npc) {
       f.shockwave.earthDestroyed(npc);
@@ -629,7 +733,8 @@ export function createFight(ctx: EncounterContext): DoomInstance {
     fight: f,
     onTickStart: () => f.tickStart(),
     controller: (npc) => byRole[npc.data.role as string],
-    onPlayerAttack: (target, _c, spell) => f.noteAttack(target, spell),
+    onPlayerAttack: (target) => f.attacked(target),
+    afterPlayer: () => f.afterPlayer(),
     status: (c) => (c.world.player.dead ? 'lost' : f.deathTick >= 0 && c.now >= f.deathTick + DESPAWN_TICKS ? 'won' : 'running'),
     practice: (id) => f.practice(id),
   };

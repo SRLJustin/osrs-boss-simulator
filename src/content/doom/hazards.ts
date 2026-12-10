@@ -1,7 +1,7 @@
 // Everything in the room besides the Doom himself: thrown rocks and the rocks they leave, larvae, volatile earth and
 // the earthen shield, acid blood, holy water (docs/bosses/doom.md 4-9).
 
-import type { NpcState, Prayer } from '../../shared';
+import type { NpcState, OverheadIcon, Prayer } from '../../shared';
 import {
   ACID_DAMAGE, BOSS_START, BOSS_SIZE, EARTH_COUNT, EARTH_POOL, EARTH_POOL_AT_START, FLOOR, HOLY_WATER, LARVA, LARVAE, LARVA_BLAST_MAX, NPC, PLAYER_SHOVE_SEQ, ROCK_DAMAGE, SEQ,
   SHIELD, SHOCKWAVE, SHOCKWAVE_DAMAGE, SOUND, SPOT, minionSpawn, type LarvaKind,
@@ -16,6 +16,8 @@ function tileProjectile(r: Room, spot: number, from: Pt, to: Pt, startCycle: num
 }
 
 const PROTECT: readonly Prayer[] = ['protect_from_melee', 'protect_from_missiles', 'protect_from_magic'];
+/** The headicon of a larva that takes only this style: the other two. */
+const COLOURED_ICON: Record<Style, OverheadIcon> = { melee: 'ranged_magic', magic: 'ranged_melee', ranged: 'magic_melee' };
 const sign = (n: number): number => (n > 0 ? 1 : n < 0 ? -1 : 0);
 
 /** The room's own npcs keep their kind and per-npc state in the npc's data bag. */
@@ -33,11 +35,11 @@ export interface LarvaData {
 /**
  * Killed by a punish (within a tick of it), seven drops of holy water fall from above his centre, one a tick, on
  * tiles 2 to 4 from it, each with a shadow first and a splash [R: projectile 192 from his centre, 30 cycles a drop,
- * shadow 1446, splash 68]. The wiki gives 28 hitpoints, 14 prayer points and 25% special attack over the seven; the
- * engine has no command for the last two, so only the hitpoints are restored (UNVERIFIED split: 4 a drop).
- * Each landing clears acid in a 3x3 [W].
+ * shadow 1446, splash 68]. Each restores 4 hitpoints and 3 prayer points as it lands, the 25% special attack comes
+ * at once (HOLY_WATER). Each landing clears acid in a 3x3 [W].
  */
 export function holyWater(r: Room, centre: Pt): void {
+  if (!r.c.world.player.dead) r.c.restoreSpecEnergy(HOLY_WATER.spec);
   const tiles: Pt[] = [];
   for (let dx = -4; dx <= 4; dx++) for (let dy = -4; dy <= 4; dy++) if (Math.max(Math.abs(dx), Math.abs(dy)) >= 2) tiles.push([centre[0] + dx, centre[1] + dy]);
   for (let drop = 0; drop < HOLY_WATER.drops; drop++) {
@@ -48,6 +50,7 @@ export function holyWater(r: Room, centre: Pt): void {
     r.later(drop + 1, () => {
       if (r.c.world.player.dead) return;
       r.c.healPlayer(HOLY_WATER.hp, true);
+      r.c.restorePrayer(HOLY_WATER.prayer);
       r.acid.clearAround(tile);
     });
   }
@@ -125,8 +128,9 @@ export class Rocks {
       r.c.mapAnim(tileOf(t), SPOT.debrisShadow, 0);
       tileProjectile(r, SPOT.debris[i % SPOT.debris.length]!, at, t, 0, ends[i]!, 500, 0);
     });
-    // The protection prayers go off as it bursts.
-    for (const p of PROTECT) r.c.disablePrayer(p, r.now, 'Your protection prayers are disrupted.');
+    // The protection prayers go off as it bursts, with no chat line, and may be turned on again at once [R: 482 of
+    // 482 bursts with one on turned it off that tick; no message in any recording].
+    for (const p of PROTECT) r.c.disablePrayer(p, r.now - 1, '');
     r.later(2, () => {
       pieces.forEach((t, i) => {
         r.c.mapAnim(tileOf(t), SPOT.debrisImpact, 0, Math.max(0, ends[i]! - 60));
@@ -279,21 +283,23 @@ export class Larvae {
     const npc = r.c.spawnNpc(minionSpawn(larva.npcId, larva.name, larva.size, larva.hp, tileOf(tile), SEQ.larvaCrawl));
     const data: LarvaData = { role: 'larva', prayer: kind.prayer, style: kind.style, giant: kind.giant, movedAt: r.now - 1, bossAt: ptOf(r.boss()!.tile) };
     Object.assign(npc.data, data);
-    // The prayer a plain larva uses shows over its head; a coloured one's colour says what it takes.
-    if (kind.prayer) r.c.setNpcOverhead(npc, kind.prayer);
+    // A plain larva shows the prayer it uses, a coloured one the two it prays [R: headicons 440 index 6 / 7 / 8 on
+    // the melee / magic / ranged larvae, 0-2 on the plain ones].
+    const icon = kind.prayer ?? (kind.style ? COLOURED_ICON[kind.style] : null);
+    if (icon) r.c.setNpcOverhead(npc, icon);
     r.c.playSeq({ kind: 'npc', index: npc.index }, SEQ.larvaSpawn);
     r.c.mapAnim(tileOf(tile), SPOT.larvaSpawn, 0);
     this.count++;
   }
 
-  /** The second of a pair: beside the first, on a side more often than a corner. UNVERIFIED: 62 of 84, an outside measurement. */
+  /** The second of a pair: beside the first, on a side more often than a corner [R: 57 of 79 recorded pairs on a side]. */
   private besideTile([x, y]: Pt): Pt | null {
     const { r } = this;
     const free = (offsets: readonly Pt[]): Pt[] =>
       offsets.map(([dx, dy]): Pt => [x + dx, y + dy]).filter((t) => r.onFloor(t) && !r.rocks.has(t) && !r.inBoss(t));
     const sides = free([[0, 1], [0, -1], [1, 0], [-1, 0]]);
     const corners = free([[1, 1], [-1, 1], [1, -1], [-1, -1]]);
-    const from = sides.length > 0 && (corners.length === 0 || r.chance(62 / 84)) ? sides : corners;
+    const from = sides.length > 0 && (corners.length === 0 || r.chance(LARVA.pairSide)) ? sides : corners;
     return from.length > 0 ? from[r.int(0, from.length - 1)]! : null;
   }
 
@@ -548,7 +554,7 @@ export class Shockwave {
  * way, plus one more at delve 3 (2-6 out, up to 2 to the side), two from delve 4 and three from 8 (1-9 out, up to 4
  * to the side); a pool forms where each lands. Standing in one hurts 3-7 a tick [W]. None while he is shielded or
  * burrowed [W]. Rocks cover acid. The recorded blobs fly 15 + 3 cycles a tile and carry splat 3429-3432 [R: delve 5,
- * 2384-2391]. UNVERIFIED: the venom.
+ * 2384-2391].
  */
 export class Acid {
   private readonly pools = new Set<string>();
@@ -588,10 +594,12 @@ export class Acid {
     }
   }
 
-  /** Every tick: standing in acid. */
+  /** Every tick: standing in acid hurts as venom and envenoms (an anti-venom keeps the venom off) [W]. */
   hurt(): void {
     const p = this.r.playerPt();
-    if (this.pools.has(key(p))) this.r.hurtPlayer('Acid blood', ACID_DAMAGE[0], ACID_DAMAGE[1]);
+    if (!this.pools.has(key(p))) return;
+    this.r.hurtPlayer('Acid blood', ACID_DAMAGE[0], ACID_DAMAGE[1], 'venom');
+    this.r.c.venomPlayer();
   }
 
   clear(tile: Pt): void {

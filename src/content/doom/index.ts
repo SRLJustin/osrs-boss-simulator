@@ -32,7 +32,7 @@ export const doomEncounter: Encounter = {
     name: 'Doom of Mokhaiotl',
     subtitle: 'Ruins of Mokhaiotl - delves 1 to 8',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl',
-    tags: ['Boss', 'Delve', 'Unfinished'],
+    tags: ['Boss', 'Delve', 'Available'],
     lobbyNpcId: NPC.doom,
     showcase: { seqs: [SEQ.orb, SEQ.rockThrow, SEQ.tongue] },
     options: [

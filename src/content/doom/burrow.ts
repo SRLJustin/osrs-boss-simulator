@@ -30,8 +30,8 @@ const EYE_AFTER_STEP = 9;
 const SURFACE_AFTER_SLAM = 6;
 const SURFACE_AFTER_STEP = 5;
 const CHARGE_TICKS = 20;
-/** UNVERIFIED: a rock under his centre in 57 of 135 burrows (an outside measurement). */
-const CENTRE_ROCK_CHANCE = 57 / 135;
+/** A falling rock under his centre [R: 73 of 139 recorded burrows]. */
+const CENTRE_ROCK_CHANCE = 73 / 139;
 /** The eight compass directions, east first, anticlockwise. */
 const COMPASS: readonly Pt[] = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 const half = BOSS_SIZE >> 1;
@@ -150,7 +150,9 @@ export class Burrow {
     const active = this.active;
     if (!active?.burrowed) return;
     const zoom = active.zoom;
-    // From delve 6 an orb on every even tick from the zoom's start to the slam, from where he is before the step [R].
+    // From delve 6 an orb on every even tick from the zoom's start to the slam, from where he is before the step. The
+    // parity is the game clock's, not the floor's: one parity per recording (53 of 59, 68 of 75, 159 of 181, 45 of 47)
+    // and both against each floor's start [R], so the engine tick's serves.
     if (zoom && r.rules.carSlams && r.now >= zoom.setsOff && (zoom.slamAt === null || r.now <= zoom.slamAt) && r.now % 2 === 0) this.throwOrb();
     this.move();
     if (r.now >= active.chargeFrom + CHARGE_TICKS) {

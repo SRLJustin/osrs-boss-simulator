@@ -74,8 +74,8 @@ export const PLAYER_START = { first: { x: 31, y: 23 }, deeper: { x: 31, y: 30 } 
 
 /**
  * Volatile earth tiles. While he stands where he surfaced only the first 32 are used; once a burrow has moved him
- * all come in, never within 3 tiles of his centre. UNVERIFIED: the list is an outside measurement; the 17-23
- * earths per spawn in 1164 and 1168 sit inside it (not re-checked tile by tile).
+ * all come in, never within 3 tiles of his centre [R: every earth of 119 casts, local tiles: the 32 in 35 casts with
+ * him at his start, all 47 in the 84 after a burrow, no other tile].
  */
 export const EARTH_POOL: readonly (readonly [number, number])[] = [
   [21, 47], [22, 29], [22, 34], [22, 45], [23, 40], [24, 37], [25, 32], [25, 43], [25, 47], [26, 28],
@@ -266,7 +266,7 @@ export function minionSpawn(npcId: number, name: string, size: number, hp: numbe
 export const FIRST_ATTACK = 6;
 /**
  * Tongue beside him: up to 40, halved by Protect from Melee [W]; he acts again attack speed - 2 ticks later
- * [R: 4, 4, 3, 3, 3 at delves 1-6; delves 7-8 (2 ticks) UNVERIFIED].
+ * [R: 4 / 4 / 3 / 3 / 3 / 3 / 2 / 2 at delves 1-8 in 7 / 8 / 21 / 15 / 5 / 5 / 1 / 22 swings].
  */
 export const TONGUE_MAX = 40;
 export const tongueTicks = (rules: DelveRules): number => rules.attackSpeed - 2;
@@ -293,8 +293,18 @@ export const SHOCKWAVE_DAMAGE = [26, 42] as const; // [W] 30-42; [R] 26-40 over 
 export const CAR_SLAM_DAMAGE = [25, 42] as const;
 /** Volatile earths a cast [R: 18-29 at delves 1-4 over 30 casts; fewer deeper, where rocks take their tiles]. */
 export const EARTH_COUNT = [18, 29] as const;
-export const ACID_DAMAGE = [3, 7] as const; // [W] up to 7
-export const HOLY_WATER = { drops: 7, hp: 4 } as const;
+/**
+ * Acid underfoot: a venom hit and it envenoms a player who is not immune [W Strategies: acid blood] [R: 65 venom
+ * splats of 3-7 in OSRS-Doom, -2 and -3].
+ */
+export const ACID_DAMAGE = [3, 7] as const;
+/**
+ * Holy water after a punish kill: 4 hitpoints and 3 prayer points a drop, 25% special attack at once as the drops
+ * leave [R: OSRS-Doom-3 t733, t4622, t12298: heal splats of 4, prayer +3 a tick less the drain, spec +250 that tick].
+ */
+export const HOLY_WATER = { drops: 7, hp: 4, prayer: 3, spec: 250 } as const;
+/** Melee punish bonus: a fifth of the worn Strength bonus, floored [W: "two bonus hits of 23" with a crystal halberd] [R: 320 bonus splats of 23 in OSRS-Doom-3, crystal halberd over ranged gear]. */
+export const PUNISH_STRENGTH_SHARE = 5;
 
 /**
  * The beam's projectiles as [spot, start cycle, end cycle], flat at height 100 from his centre [R: 29 of 29 fired
@@ -305,17 +315,34 @@ export const BEAM_SEGMENTS = {
   burrowed: [[3409, 0, 25], [3410, 1, 28], [3411, 2, 31]],
 } as const;
 
-export const SHIELD = { points: 500, chargeTicks: 17, storeCap: 50, storePerLarva: 3, larvaBlast: 100, endAttackChance: 0.5 } as const;
+/**
+ * The demonic shield. It goes a tick after its beam fires at delves 3-4 (17 of 17) and the burrow's break comes 2
+ * ticks after it from delve 5 (32 of 32); at delves 3-4 he attacks on the tick it goes (53 of 53) [R].
+ */
+export const SHIELD = { points: 500, chargeTicks: 17, storeCap: 50, storePerLarva: 3, larvaBlast: 100, endAfterFire: 1, breakAfterFire: 2 } as const;
 /**
  * A larva reaching him: the charge goes up by 1 (a giant's by 3), he heals healBase (a giant's three times it) plus the
  * new charge and the player takes the charge, no cap [R: 255 small absorbs heal 9 + charge, hit = charge, charge up to
  * 15 at delve 5; 10 giants heal 27 + charge, e.g. 45 and 18 at charge 18].
  */
-export const LARVA = { healBase: 9, giantCharge: 3, stepTicks: 2, lostTicks: 30 } as const;
+export const LARVA = { healBase: 9, giantCharge: 3, stepTicks: 2, lostTicks: 30, pairSide: 57 / 79 } as const;
 export const SHOCKWAVE = { charge: 15, loop: 17, slam: 19, lands: 21, between: 2 } as const;
 
-export const DEMONBANE_WEAPONS: ReadonlySet<number> = new Set([2402, 6746, 19675, 29589, 29577, 29591, 33184, 31113]);
+/**
+ * Demonbane weapons and their accuracy and damage factors on a demon [W Demonbane weapons oldid 15404771, Scorching
+ * bow, Burning claws]: Silverlight and Darklight 60% damage, Arclight and Emberlight 70% both, Scorching bow 30%,
+ * Burning claws 5%.
+ */
+export const DEMONBANE_WEAPONS: ReadonlyMap<number, { readonly accuracy: number; readonly damage: number }> = new Map([
+  [2402, { accuracy: 1, damage: 1.6 }], [6746, { accuracy: 1, damage: 1.6 }],
+  [19675, { accuracy: 1.7, damage: 1.7 }], [29589, { accuracy: 1.7, damage: 1.7 }],
+  [29591, { accuracy: 1.3, damage: 1.3 }], [29577, { accuracy: 1.05, damage: 1.05 }],
+]);
+/** The demonbane spells; their own 20% accuracy is the engine's, doubled to 40% with a purging staff [W Purging staff]. */
 export const DEMONBANE_SPELLS: ReadonlySet<number> = new Set([20398, 20399, 20400]);
+export const PURGING_STAFFS: ReadonlySet<number> = new Set([29594, 33184]);
+/** Not demonbane, but it takes a larva in one hit with no attack delay like one [W Strategies: larvae]. */
+export const EYE_OF_AYAK = 31113;
 
 /** Ticks from his death to the end of the fight: the despawn seq 12422 lasts 210 cycles [C]. */
 export const DESPAWN_TICKS = 7;

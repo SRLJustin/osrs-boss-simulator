@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  type CombatEvent, type Encounter, type EncounterContext, type EncounterOptions, type InputPacket, type Loadout, type NpcState, type TickReport, type WorldSnapshot,
+  type CombatEvent, type Encounter, type EncounterContext, type EncounterOptions, type InputPacket, type Loadout, type NpcState, type PlayerAttackInfo, type TickReport,
+  type WorldSnapshot,
 } from '../../shared';
 import { createEngine, createItemTables } from '../../engine';
 import { collisionFromMask } from '../../engine/collision';
@@ -12,7 +13,7 @@ import {
   BOSS_START, CHARGE, LOC, NPC, PLAYER_SHOVE_SEQ, PLAYER_START, SEQ, SHIELD, SOUND, SPOT, delveRules, freshRockChance, regionBase, regionFor, rockChance,
   tongueTicks,
 } from './data';
-import type { DoomInstance } from './fight';
+import { attackKind, type DoomInstance } from './fight';
 import { holyWater } from './hazards';
 import { doomEncounter, delveOf } from '.';
 import { PRESETS } from './presets';
@@ -260,7 +261,10 @@ describe('the melee charge', () => {
       // He attacks again punish delay - 1 ticks after the landing.
       const next = r.ticks.find((t) => t.tick > cancel && t.seq !== null && [SEQ.orb, SEQ.rockThrow, SEQ.tongue].includes(t.seq as 12406))!;
       expect(next.tick).toBe(cancel + r.rules.punishDelay - 1);
-      const bonus = r.ticks.filter((t) => t.report.events.some((e) => e.kind === 'hit' && e.damage === 27 && e.target.kind === 'npc' && e.label === 'fixed'));
+      // A fifth of the worn Strength bonus [W] [R: 23 with a crystal halberd's +118].
+      const share = Math.floor(r.ctx().playerBonuses().strength / 5);
+      expect(share).toBeGreaterThan(0);
+      const bonus = r.ticks.filter((t) => t.report.events.some((e) => e.kind === 'hit' && e.damage === share && e.target.kind === 'npc' && e.label === 'fixed'));
       const hurt = r.ticks.filter((t) => t.tick >= cancel && t.tick <= cancel + 1 && t.report.events.some((e) => e.kind === 'hit' && e.target.kind === 'npc' && e.damage > 0 && e.label === 'player'));
       if (hurt.length > 0) {
         expect(bonus.length).toBeGreaterThan(0);
@@ -643,8 +647,8 @@ describe('the burrow', () => {
 
 describe('a whole fight', () => {
   /**
-   * Attacks him every tick with the setup's weapon; the engine drops the interaction when he changes form. Every larva
-   * is cleared as it drops: one that reaches him heals him by 9 plus a charge that never stops growing.
+   * Attacks him every tick with the setup's weapon. Every larva is cleared as it drops: one that reaches him heals him
+   * by 9 plus a charge that never stops growing.
    */
   function kill(delve: number, preset: number, seed: number, options: EncounterOptions = {}): { r: Run; reports: TickReport[] } {
     const r = start({ delve: String(delve), ...options }, PRESETS[preset]!, seed);
@@ -682,6 +686,199 @@ describe('a whole fight', () => {
     let last: TickReport | null = null;
     for (let i = 0; i < 3000 && (!last || last.status === 'running'); i++) last = r.step().report;
     expect(last!.status).toBe('lost');
+  });
+});
+
+describe('player attacks on the room', () => {
+  const info = (weapon: number | undefined, style: PlayerAttackInfo['style'] = 'ranged', spell?: number): PlayerAttackInfo => ({
+    style, category: 'bow', special: false, ...(weapon !== undefined ? { weapon } : {}), ...(spell !== undefined ? { spell } : {}),
+  });
+  const mod = (r: Run, npc: NpcState, a: PlayerAttackInfo) => r.inst().controller(npc)!.modifyPlayerAttack!(npc, a, r.ctx());
+
+  it('lands every hit while he charges, shielded or burrowed, and rolls as usual otherwise [W]', () => {
+    const r = start({ delve: '5' });
+    r.run(1);
+    expect(mod(r, r.boss()!, info(20997))).toEqual({ accuracy: 1 });
+    r.f().startCharge();
+    expect(mod(r, r.boss()!, info(20997))).toEqual({ accuracy: 1, alwaysHit: true });
+    const s = start({ delve: '5' });
+    s.run(1);
+    s.f().practice('shield');
+    s.until(4);
+    expect(s.f().shield.up).toBe(true);
+    expect(mod(s, s.boss()!, info(29591))).toEqual({ accuracy: 1.3, alwaysHit: true });
+  });
+
+  it('gives demonbane its bonus on him: Arclight 70% accuracy and damage, Darklight 60% damage, Scorching bow 30% [W]', () => {
+    expect(attackKind(info(19675, 'melee'))).toMatchObject({ demonbane: true, accuracy: 1.7, damage: 1.7 });
+    expect(attackKind(info(6746, 'melee'))).toMatchObject({ demonbane: true, accuracy: 1, damage: 1.6 });
+    expect(attackKind(info(29591))).toMatchObject({ demonbane: true, accuracy: 1.3, damage: 1.3 });
+    expect(attackKind(info(20997))).toMatchObject({ demonbane: false, oneShot: false, accuracy: 1, damage: 1 });
+    // The Eye of Ayak takes a larva in one hit but is no demonbane on him or the shield.
+    expect(attackKind(info(31113, 'magic'))).toMatchObject({ demonbane: false, oneShot: true });
+    expect(attackKind(info(undefined, 'magic', 20399))).toMatchObject({ demonbane: true, oneShot: true });
+    const r = start({ delve: '1' });
+    r.run(1);
+    const boss = r.boss()!;
+    mod(r, boss, info(19675, 'melee'));
+    expect(r.f().bossHit(boss, 'melee', 10, true)).toBe(17);
+    // A hit the room deals (a larva bursting, the punish) is not scaled.
+    expect(r.f().bossHit(boss, 'melee', 10, false)).toBe(10);
+  });
+
+  it('takes the max hit on a volatile earth and always lands on a larva [W] [R]', () => {
+    const r = start({ delve: '1' });
+    r.run(1);
+    r.f().nextAt = 999;
+    r.f().shockwave.start();
+    const earth = r.npcs('earth')[0]!;
+    expect(mod(r, earth, info(20997))).toEqual({ alwaysHit: true, maxHit: true });
+    r.f().larvae.spawn();
+    expect(mod(r, r.npcs('larva')[0]!, info(20997))).toEqual({ alwaysHit: true });
+  });
+
+  /** Shoots him once, then a larva while the weapon cools down; returns the attack delay after the larva shot. */
+  function larvaOnCooldown(preset: number): { hitTick: number | undefined; shotAt: number; timer: number; before: number } {
+    const r = start({ delve: '1' }, PRESETS[preset]!);
+    r.run(1);
+    r.f().nextAt = 999;
+    r.step(r.attackPacket());
+    r.step();
+    const before = r.engine.world.player.attackTimer;
+    expect(before).toBeGreaterThan(0);
+    r.f().larvae.spawn();
+    const l = r.npcs('larva')[0]!;
+    const shotAt = r.engine.world.tick + 1;
+    r.step([{ t: 0, frameId: 0, kind: 'opnpc', index: l.index, op: 2 }]);
+    const fired = r.ticks.at(-1)!.report.events.find((e) => e.kind === 'attack' && e.target.kind === 'npc' && e.target.index === l.index);
+    return { hitTick: fired?.tick, shotAt, timer: r.engine.world.player.attackTimer, before };
+  }
+
+  it('lets a larva be attacked on cooldown; demonbane keeps the delay it had, anything else starts its own [W]', () => {
+    const bane = larvaOnCooldown(1);
+    expect(bane.hitTick).toBe(bane.shotAt);
+    expect(bane.timer).toBe(bane.before - 1);
+    const plain = larvaOnCooldown(0);
+    expect(plain.hitTick).toBe(plain.shotAt);
+    // The twisted bow's own delay starts again: more than was left.
+    expect(plain.timer).toBeGreaterThan(plain.before - 1);
+  });
+
+  it('leaves the delay alone when the attack let through does not fire', () => {
+    const r = start({ delve: '1' });
+    r.run(1);
+    r.f().nextAt = 999;
+    r.step(r.attackPacket());
+    const before = r.engine.world.player.attackTimer;
+    r.f().startCharge();
+    // A ranged weapon set on him while he charges: no punish, the delay runs on.
+    r.step(r.attackPacket());
+    expect(r.engine.world.player.attackTimer).toBe(Math.max(0, before - 1));
+  });
+});
+
+describe('what the recordings settled', () => {
+  it('prays ranged and magic over his head while he charges, and stops when the charge ends [R: headicon with each melee charge]', () => {
+    const r = start({ delve: '1' });
+    r.run(1);
+    r.f().nextAt = 999;
+    r.f().startCharge();
+    const overhead = () => r.ticks.at(-1)!.snap.actors.find((a) => a.kind === 'npc' && a.npcId === NPC.doom)!.overhead;
+    r.step();
+    expect(overhead()).toBe('ranged_magic');
+    r.until(16);
+    expect(seqTicks(r, SEQ.beamFire).length).toBe(1);
+    expect(overhead()).toBe(null);
+  });
+
+  it('turns the protection prayers off with no chat line at the burst [R: 482 of 482, no message]', () => {
+    const r = start({ delve: '1' });
+    r.step([{ t: 0, frameId: 0, kind: 'prayer', prayer: 'protect_from_missiles' }]);
+    r.f().nextAt = 999;
+    r.f().rocks.throw();
+    r.until(8);
+    expect(r.engine.world.player.prayers.has('protect_from_missiles')).toBe(false);
+    expect(r.ticks.some((t) => t.snap.chat.some((l) => /prayer/i.test(l.text)))).toBe(false);
+  });
+
+  it('attacks on the tick the shield goes at delves 3-4 [R: 53 of 53], a tick after its beam fires [R: 17 of 17]', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const r = start({ delve: '4' }, PRESETS[0]!, seed);
+      r.run(1);
+      r.f().practice('shield');
+      r.until(6);
+      r.f().shieldState.points = 0;
+      r.step();
+      const end = r.ticks.at(-1)!;
+      expect(r.f().shield.up).toBe(false);
+      expect([SEQ.orb, SEQ.rockThrow, SEQ.tongue]).toContain(end.seq);
+    }
+    const fired = start({ delve: '3' });
+    fired.run(1);
+    fired.f().practice('shield');
+    fired.until(20);
+    expect(seqTicks(fired, SEQ.beamFire)).toEqual([20]);
+    expect(fired.boss()!.spawn.npcId).toBe(NPC.shielded);
+    fired.step();
+    expect(fired.boss()!.spawn.npcId).toBe(NPC.doom);
+    expect([SEQ.orb, SEQ.rockThrow, SEQ.tongue]).toContain(fired.ticks.at(-1)!.seq);
+  });
+
+  it('breaks into the burrow 2 ticks after the shield beam from delve 5 [R: 32 of 32]', () => {
+    const r = start({ delve: '5' });
+    r.run(1);
+    r.f().practice('shield');
+    r.until(22);
+    const fire = seqTicks(r, SEQ.beamFire)[0]!;
+    expect(seqTicks(r, SEQ.shieldBreak)).toEqual([fire + 2]);
+  });
+
+  it('keeps the same npc through his form changes [R: transformations on one index]', () => {
+    const r = start({ delve: '3' });
+    r.run(1);
+    const index = r.boss()!.index;
+    r.f().practice('shield');
+    r.until(5);
+    expect(r.boss()!.spawn.npcId).toBe(NPC.shielded);
+    expect(r.boss()!.index).toBe(index);
+  });
+
+  it('shows the two prayers a coloured larva uses over its head [R: headicons 6 / 7 / 8]', () => {
+    for (let seed = 1; seed < 10; seed++) {
+      const r = start({ delve: '4' }, PRESETS[0]!, seed);
+      r.run(1);
+      r.f().nextAt = 999;
+      r.f().larvae.spawn();
+      const l = r.npcs('larva')[0]!;
+      r.step();
+      const a = r.ticks.at(-1)!.snap.actors.find((x) => x.kind === 'npc' && x.npcId === l.spawn.npcId)!;
+      expect(a.overhead).toBe(l.data.style === 'ranged' ? 'magic_melee' : 'ranged_melee');
+    }
+  });
+
+  it('restores 4 hitpoints and 3 prayer a drop of holy water and 25% special attack at once [R: OSRS-Doom-3]', () => {
+    const r = start({ delve: '1' });
+    r.run(1);
+    Object.assign(r.engine.world.player, { specEnergy: 100, prayerPoints: 10 });
+    r.ctx().damageNpc(r.boss()!, 0, { kind: 'player', pid: 0 });
+    holyWater(r.f(), r.f().centre());
+    expect(r.engine.world.player.specEnergy).toBe(350);
+    r.run(8);
+    expect(r.engine.world.player.prayerPoints).toBeGreaterThanOrEqual(10 + 7 * 3 - 2);
+  });
+
+  it('envenoms a player standing in acid [W]', () => {
+    const r = start({ delve: '3' });
+    r.run(1);
+    r.f().nextAt = 999;
+    for (let i = 0; i < 4; i++) r.f().acid.spray();
+    r.run(3);
+    expect(r.f().acid.size).toBeGreaterThan(0);
+    const tile = [...Array(64 * 64).keys()].map((i) => ({ x: r.base.x + (i % 64), y: r.base.y + Math.floor(i / 64), plane: 0 })).find((t) => r.f().acid.has([t.x, t.y]))!;
+    r.ctx().placePlayer(tile);
+    r.step();
+    expect(r.engine.world.player.effects?.venom).toBeDefined();
+    expect(r.hits('Acid blood')).toHaveLength(1);
   });
 });
 

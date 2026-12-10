@@ -10,8 +10,12 @@ Calvar'ion/Strategies, Skeleton Hellhound (Vet'ion) 15358786, Greater Skeleton H
 Skeleton Hellhound (Calvar'ion) 15358761, Greater Skeleton Hellhound (Calvar'ion) 15370225), **C** the cache
 (OpenRS2 `DEFAULT_CACHE_ID`), **R** `replays/community/bosses/OSRS-Vetion-3411-rev235-GridMaster` (25 Vet'ion kills),
 **R8** / **R9** `replays/community/bosses/OSRS-Vetion-3408-rev235-GridMaster` and `-3409-` (one Calvar'ion kill each).
-All three are solo, on a Grid Master world (damage numbers there may differ from the main game). Tick numbers are
+**S3**..**S7** `replays/community/skills/slayer/OSRS-Slayer-3403..3407-rev235-GridMaster` (Vet'ion kills on a slayer
+task). All are solo, on a Grid Master world (damage numbers there may differ from the main game). Tick numbers are
 transcript ticks. UNVERIFIED = no source settles it.
+
+Recording search: every file holding any of the npc ids in section 1, found by npc id in the recordings index (eight
+files: R, R8, R9, S3..S7), plus a file name search of the transcripts for Vet'ion / Calvar'ion.
 
 ## 1. Ids
 
@@ -75,18 +79,24 @@ rows 0 and 16 for x 1-17, the way out x 8-10 at rows -3 to -1. He spawns with hi
 ## 5. Shield bash
 
 - Only with the player within 1 tile of his footprint (W); a bash in 70 of 364 such attacks (R, R8, R9), the share the sim uses.
-- Seq 9973 / 9974 with delay 60. Shadows (1446) on the area at once; it lands 3 ticks later (R 37 of 37, R8 28 of 28)
-  with dust (2184, delay 2 on the inner row, 4 on the outer) and sound 6953.
+- Seq 9973 / 9974 with delay 60. Shadows (1446) on the area the same tick; it lands 3 ticks later (R 37 of 37, R8 28
+  of 28) with dust (2184, delay 2 on the inner row, 4 on the outer) and sound 6953. The area is aimed at the tile the
+  player ends the cast tick on (R 31 of 35; the other 4 at the tile before).
 - Area (R 35 of 38, R8 28 of 28, R9 5 of 5): from his centre to the player, the game's face angle rounded to an octant;
   a side is 5 tiles one out and 7 two out, a corner the 4x4 block on it less his tiles; a player on his middle tile gets
   the 16-tile ring one out. A player in the area or under him when it lands takes 22-30 (Vet'ion normal, R 8 hits),
   25-39 (enraged, R 14 hits), 12-17 (Calvar'ion, R8 / R9 19 hits) and "The shield bash staggers you, slowing your next
-  attack!" (R8). W: unable to attack for 4.8 seconds.
+  attack!" on the landing tick (R 22, R8 16, R9 4).
+- Stagger: the next attack at least 10 ticks after the landing. R t1385: a player attacking every tick (a 1-tick
+  weapon on that world) attacks again at +10 with no food between; with food eaten between, +13 in 12 of 13 (R 10,
+  S3 t186, S5 t74; R t180 is +10), food adding 3 to a running attack delay as the engine does. W says 4.8 seconds
+  (8 ticks); the recordings win.
 
 ## 6. Hounds
 
 - At or below half hp, the first attack tick calls two hounds (W; R 40 of 40 calls, R8, R9): 9975 / 9976, a shout,
-  sound 6910, both hounds appearing that tick. Normal form: Skeleton Hellhounds, enraged: Greater.
+  sound 6910, both hounds appearing that tick. Normal form: Skeleton Hellhounds, enraged: Greater. W's "1 or 0
+  hounds" is listed as a bug, and the 25 March 2026 update cut the count only for larger groups: solo is 2.
 - Until the call he takes 10% damage (W: 90% resistance).
 - While a hound lives every hit on him lands as 0 (R). With the last one dead he shouts on his next attack tick
   instead of attacking (42 of 42 shouts on tick 5 or 6 after his last attack); hits on the shout tick are still 0, the
@@ -110,23 +120,24 @@ rows 0 and 16 for x 1-17, the way out x 8-10 at rows -3 to -1. He spawns with hi
 
 ## 8. UNVERIFIED
 
+Each with the recording that would settle it:
+
 - Direct lightning floors (19 / 23 Vet'ion are the lowest recorded of 5 / 4 hits) and the enraged top 44 (W infobox
-  max hit, not tied to an attack there).
-- Calvar'ion's enraged lightning and bash (one recorded enraged pair): the normal form's numbers.
-- The ring's damage (rolled as the enraged lightning).
-- Bash damage outside the recorded ranges; whether a protection prayer changes it (no recording prays).
-- The bash aims at the tile the player stands on in the npc phase; R matches the player's tile at the end of the bash
-  tick in 31 of 35, the tile before in 4 (the sim has no later point to read it).
-- Hound spawn rules (the recorded spreads are wide); 2 a call always (W: since February 2026 0-2; R shows 2 every time).
-- The five-minute revert (no recording).
-- Grid Master world: R, R8 and R9 damage may differ from the main game.
-- The stagger (see 9).
+  max hit, not tied to an attack there): an official-world Vet'ion kill standing on the bolts.
+- Calvar'ion's enraged lightning and bash (R9's two enraged hits are 6 and 6, off the struck tile): the normal form's
+  numbers; a Calvar'ion kill tanking his enraged form.
+- The ring's damage (rolled as the enraged lightning): a kill standing in the ring.
+- Bash damage outside the recorded ranges (W: up to 35 Vet'ion, 26 Calvar'ion); whether a protection prayer changes
+  it: an official-world kill bashed under each prayer.
+- Whether the stagger is set to 10 or added to a slower weapon's delay (every recorded player used a 1-tick weapon):
+  a kill with a 4- or 5-tick weapon that gets bashed.
+- Hound spawn rules (the recorded spreads are wide): more official-world calls.
+- The five-minute revert: a kill that lets the enraged form run five minutes.
+- Grid Master world: R, R8, R9, S3..S7 damage may differ from the main game.
 
 ## 9. Needs from the engine
 
-- A call to delay the player's next attack (the bash stagger, 8 ticks): the encounter API has none, so the sim only
-  sends the message. This changes how the fight plays, so the encounter is tagged Unfinished.
-- A hook after the player phase, to aim the bash where the player ended the tick (8).
+None.
 
 ## 10. Practice panel
 
@@ -135,6 +146,7 @@ Phases: Start the fight, Hounds (hp 50%), Enraged form. Actions: Lightning now, 
 ## 11. Tests
 
 `src/content/vetion/vetion.test.ts`: first attack and attack speeds, five bolts and their tiles, land delay and
-damage, prayer, step timing and rule, bash area (R t117) and landing, hound call and its 6-tick gap, immunity until the
+damage, prayer, step timing and rule, bash area (R t117), its aim at the end of the cast tick, landing and the 10-tick
+stagger, hound call and its 6-tick gap, immunity until the
 shout, hound bites, Calvar'ion's hound tiles, 90% resistance, the transition timeline and ring, the revert, the final
 death, full fights to the kill for both bosses, a death with Invincible off, and the asset manifest.

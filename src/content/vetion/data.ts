@@ -4,7 +4,8 @@
 // "Calvar'ion/Strategies", "Skeleton Hellhound (Vet'ion)" 15358786, "Greater Skeleton Hellhound (Vet'ion)" 15358787,
 // "Skeleton Hellhound (Calvar'ion)" 15358761, "Greater Skeleton Hellhound (Calvar'ion)" 15370225),
 // R = replays/community/bosses/OSRS-Vetion-3411-rev235-GridMaster (25 Vet'ion kills), R8 / R9 = the same folder's
-// OSRS-Vetion-3408 / -3409 (one Calvar'ion kill each). All three are on a Grid Master world. UNVERIFIED = no source settles it.
+// OSRS-Vetion-3408 / -3409 (one Calvar'ion kill each), S3..S7 = replays/community/skills/slayer/OSRS-Slayer-3403..3407-rev235-GridMaster
+// (Vet'ion kills on a slayer task). All are on a Grid Master world. UNVERIFIED = no source settles it.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 
@@ -190,11 +191,20 @@ export const BASH_SHARE: readonly [number, number] = [70, 364];
 export const BASH_SEQ_DELAY = 60;
 /** R: the dust lands 3 ticks after the shadows (37 of 37; R8 28 of 28), delay 2 on the inner row, 4 on the outer. */
 export const BASH = { lands: 3, innerDelay: 2, outerDelay: 4 } as const;
-/** W "unable to attack for the next 4.8 seconds"; R8 message on each one. */
-export const BASH_STAGGER = { ticks: 8, message: 'The shield bash staggers you, slowing your next attack!' } as const;
+/**
+ * The stagger, from the tick the bash lands (message on that tick: R 22, R8 16, R9 4). R t1385: a player attacking
+ * every tick attacks again 10 ticks after it with no food between; with food eaten between it is 13 in 12 of 13
+ * (R 10, S3 t186, S5 t74; R t180 is 10): food adds 3 to a running attack delay. W says
+ * 4.8 seconds (8 ticks); the recordings win. Set to at least 10, not added to the weapon's delay: UNVERIFIED (every
+ * recorded player had a 1-tick weapon, whose delay is spent by then).
+ */
+export const BASH_STAGGER = { ticks: 10, message: 'The shield bash staggers you, slowing your next attack!' } as const;
 /** R: the lightning seq and its gfx play with delay 30 cycles. */
 export const CAST_DELAY = 30;
-/** W: below half hp he calls two hounds at his next attack (R: 40 of 40 calls brought 2; R8, R9 too). */
+/**
+ * W: below half hp he calls two hounds at his next attack (R: 40 of 40 calls brought 2; R8, R9 too). W's "1 or 0" is
+ * listed as a bug, and the 25 March 2026 update cut the count only for larger groups: a solo fight keeps 2.
+ */
 export const HOUNDS_PER_CALL = 2;
 /** W: 90% damage resistance below half hp until he calls them. */
 export const RESIST = 0.1;

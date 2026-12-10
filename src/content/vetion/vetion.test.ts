@@ -8,7 +8,7 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  AFTER_SUMMON, ATTACK_SPEED, BOLT_AREA, DEATH_TICKS, ENRAGE_REVERT, FIRST_ATTACK, LAND_DELAY, NPC, PLANE, RING_OFFSETS, ROOMS, SEQ, SPOT, STATS,
+  AFTER_SUMMON, ATTACK_SPEED, BASH_STAGGER, BOLT_AREA, DEATH_TICKS, ENRAGE_REVERT, FIRST_ATTACK, LAND_DELAY, NPC, PLANE, RING_OFFSETS, ROOMS, SEQ, SPOT, STATS,
   TRANSITION, onFloorLocal, type Variant,
 } from './data';
 import { LABEL, bashArea, bashOffsets, footprintDistance, stepToward, type VetionInstance } from './fight';
@@ -177,6 +177,56 @@ describe("Vet'ion shield bash", () => {
     away.inst().practice!('bash', away.ctx());
     away.ctx().placePlayer(T(away.boss.tile.x + 6, away.boss.tile.y + 1));
     expect(hits(run(away, LAND_DELAY + 1), LABEL.bash)).toEqual([]);
+  });
+
+  /** Casts a bash inside the next tick's npc phase, as his own turn does. */
+  function bashNextTick(r: Run, packets: InputPacket[] = []): TickReport {
+    const inst = r.inst() as { onTickStart?: (c: EncounterContext) => void };
+    const orig = inst.onTickStart;
+    inst.onTickStart = (c) => {
+      orig?.(c);
+      r.inst().practice!('bash', c);
+      inst.onTickStart = orig;
+    };
+    return tick(r, packets);
+  }
+
+  it('aims at the tile the player ends the cast tick on (R 31 of 35)', () => {
+    const r = start();
+    west(r, 1);
+    tick(r);
+    const sw = { ...r.boss.tile };
+    // Cast with the player west of him; that tick they walk to the south side.
+    const to = T(sw.x + 1, sw.y - 1);
+    const rep = bashNextTick(r, [pk.walk(to.x, to.y)]);
+    expect(r.engine.world.player.tile).toEqual(to);
+    const snap = r.engine.snapshot();
+    const shadows = snap.mapAnims.filter((m) => m.spotAnimId === SPOT.bashShadow && m.startCycle >= snap.cycleBase).map((m) => `${m.tile.x},${m.tile.y}`).sort();
+    expect(shadows).toEqual(bashArea(sw, to).map(([x, y]) => `${sw.x + x},${sw.y + y}`).sort());
+    expect(r.s().strikes.find((x) => x.kind === 'bash')?.lands).toBe(rep.tick + LAND_DELAY);
+  });
+
+  it('staggers: no attack for 10 ticks from the landing (R t1385), the message on that tick', () => {
+    const r = start();
+    west(r, 1);
+    tick(r, [pk.attack(r.boss.index)]);
+    run(r, 2);
+    const cast = bashNextTick(r).tick;
+    // No more of his attacks: one bash only.
+    r.s().nextAttack = 1e9;
+    const lands = cast + LAND_DELAY;
+    const reps: TickReport[] = [];
+    let said = false;
+    for (let n = 0; n < 20; n++) {
+      reps.push(tick(r));
+      const snap = r.engine.snapshot();
+      if (snap.tick === lands) said = snap.chat.some((l) => l.text === BASH_STAGGER.message);
+    }
+    expect(said).toBe(true);
+    expect(hits(reps.filter((x) => x.tick === lands), LABEL.bash)).toHaveLength(1);
+    const attacks = reps.filter((x) => x.events.some((e) => e.kind === 'attack' && e.source.kind === 'player')).map((x) => x.tick);
+    expect(attacks.filter((t) => t >= lands && t < lands + BASH_STAGGER.ticks)).toEqual([]);
+    expect(attacks).toContain(lands + BASH_STAGGER.ticks);
   });
 
   it('only bashes with the player within a tile of him', () => {

@@ -102,6 +102,8 @@ export interface VetionState {
   deathTick: number;
   helper: NpcState | null;
   strikes: PendingStrike[];
+  /** A bash cast this tick, its area still to aim after the player phase. */
+  bashAim: { cast: number; sw: Tile; form: 0 | 1 } | null;
   tasks: { tick: number; fn: (c: EncounterContext) => void }[];
   /** [tick, action] for tests. */
   log: [number, string][];
@@ -127,7 +129,7 @@ export function createFight(ctx: EncounterContext): VetionInstance {
   ctx.playSeq(bossRef, SEQ.spawn);
   const s: VetionState = {
     variant, boss, form: 'normal', nextAttack: ctx.now + FIRST_ATTACK, lastAttack: ctx.now, summoned: false, hounds: [], shoutOwed: false,
-    immuneThrough: -1, transAt: -1, enragedAt: -1, deathTick: -1, helper: null, strikes: [], tasks: [], log: [],
+    immuneThrough: -1, transAt: -1, enragedAt: -1, deathTick: -1, helper: null, strikes: [], bashAim: null, tasks: [], log: [],
   };
 
   const rnd = (c: EncounterContext, lo: number, hi: number): number => lo + c.world.rng.int(hi - lo);
@@ -195,16 +197,24 @@ export function createFight(ctx: EncounterContext): VetionInstance {
 
   // ---- shield bash ----
 
+  /** The seq and shout now; the area is aimed in afterPlayer, at the tile the player ends the tick on (R 31 of 35). */
   function bash(c: EncounterContext): void {
-    const sw = { ...boss.tile };
-    const area = bashArea(sw, c.world.player.tile).map(([x, y]): Tile => ({ x: sw.x + x, y: sw.y + y, plane: sw.plane }));
-    const form = formIndex();
     c.playSeq(bossRef, enraged() ? SEQ.enragedBash : SEQ.bash, BASH_SEQ_DELAY);
     shout(c, SHOUTS.bash);
-    for (const q of area) c.mapAnim(q, SPOT.bashShadow, 0);
-    s.strikes.push({ tiles: area, lands: c.now + BASH.lands, kind: 'bash' });
+    s.bashAim = { cast: c.now, sw: { ...boss.tile }, form: formIndex() };
     log(c, 'bash');
-    later(c, BASH.lands, (cc) => {
+  }
+
+  function aimBash(c: EncounterContext): void {
+    const aim = s.bashAim;
+    if (!aim) return;
+    s.bashAim = null;
+    const { sw, form } = aim;
+    const area = bashArea(sw, c.world.player.tile).map(([x, y]): Tile => ({ x: sw.x + x, y: sw.y + y, plane: sw.plane }));
+    for (const q of area) c.mapAnim(q, SPOT.bashShadow, 0);
+    const lands = aim.cast + BASH.lands;
+    s.strikes.push({ tiles: area, lands, kind: 'bash' });
+    s.tasks.push({ tick: lands, fn: (cc) => {
       if (s.form === 'dead') return;
       for (const q of area) cc.mapAnim(q, SPOT.bashDust, 0, footprintDistance(sw, SIZE.boss, q) <= 1 ? BASH.innerDelay : BASH.outerDelay);
       cc.soundAt({ x: sw.x + 1, y: sw.y + 1, plane: sw.plane }, AREA_SOUND.bash[0], AREA_SOUND.bash[1], AREA_SOUND.bash[2]);
@@ -216,9 +226,11 @@ export function createFight(ctx: EncounterContext): VetionInstance {
         source: bossRef, target: PLAYER, style: 'typeless', minHit: lo, maxHit: hi, prayerTick: cc.now, applyTick: cc.now,
         accuracy: 'always', blockedByPrayer: false, capped: true, label: LABEL.bash,
       });
-      // The stagger itself (no attack for 8 ticks) needs an engine call the encounter API lacks (docs/bosses/vetion.md 9).
+      // The stagger: the next attack at least BASH_STAGGER.ticks away (data.ts).
+      const timer = me.attackTimer;
+      if (timer < BASH_STAGGER.ticks) cc.delayPlayerAttack(BASH_STAGGER.ticks - timer);
       cc.message(BASH_STAGGER.message);
-    });
+    } });
   }
 
   // ---- hounds ----
@@ -355,6 +367,7 @@ export function createFight(ctx: EncounterContext): VetionInstance {
     s.deathTick = c.now;
     s.tasks = [];
     s.strikes = [];
+    s.bashAim = null;
     dropHounds(c);
     c.playSeq(bossRef, SEQ.death);
     c.say(boss, pick(c, SHOUTS.death));
@@ -429,6 +442,7 @@ export function createFight(ctx: EncounterContext): VetionInstance {
       s.tasks = s.tasks.filter((x) => x.tick > c.now);
       s.strikes = s.strikes.filter((x) => x.lands > c.now);
     },
+    afterPlayer: (c) => aimBash(c),
     controller: (n) => (n.index === boss.index ? bossController : HOUNDS[n.spawn.npcId] ? houndController : undefined),
     status: (c) => (c.world.player.dead ? 'lost' : s.form === 'dead' && c.now >= s.deathTick + DEATH_TICKS ? 'won' : 'running'),
     practice(id, c) {

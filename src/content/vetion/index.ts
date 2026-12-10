@@ -11,7 +11,7 @@ export const vetionEncounter: Encounter = {
     name: "Vet'ion",
     subtitle: "Vet'ion's Rest - Wilderness",
     wikiUrl: "https://oldschool.runescape.wiki/w/Vet'ion",
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.vetion,
     showcase: { seqs: [SEQ.magic, SEQ.melee, SEQ.bash, SEQ.summon] },
     options: [

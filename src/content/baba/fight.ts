@@ -3,11 +3,11 @@
 
 import type { ActorRef, Area, EncounterContext, EncounterInstance, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
-  AREA, ARENA, ATTACK, BABOON, BOSS_TILE, BOULDER_END_X, BOULDER_KNOCK, BOULDER_SPAWN_X, COFFIN, COFFIN_COLUMNS, COFFIN_ROWS,
-  COFFIN_SHAPE, DESPAWN_AFTER_DEATH, FAITH_PER, KNOCK, LANES, LOC, MAX, NPC, PEEL, PHASE, PLAYER_START, ROCKFALL, ROCKFALL_AFTER, ROTATION,
-  SCREAM_MESSAGE, SEQ, SHELTER_DAMAGE, SHOCKWAVE, SKULL, SLAM, SOUND, SPOT, STOMP, THROW, THROW_MESSAGE, BASE_X, BASE_Y,
-  baboonSpawn, bossCombat, bossSpawn, boulderSpawn, coffinSpawn, inShockwave, key, local, readSettings, rockfallTiming, rubbleSpawn,
-  scaled, shockwaveShape, throwTicks, type AttackKind, type Settings,
+  AREA, ARENA, ATTACK, BABOON, BOSS_TILE, BOULDER_END_X, BOULDER_KNOCK, BOULDER_KNOCK_DASH, BOULDER_SPAWN_X, COFFIN, COFFIN_COLUMNS,
+  COFFIN_ROWS, COFFIN_SHAPE, DESPAWN_AFTER_DEATH, FAITH_PER, KNOCK, LANES, LOC, MAX, NPC, PEEL, PHASE, PLAYER_START, ROCKFALL, ROCKFALL_AFTER,
+  ROTATION, SCREAM_MESSAGE, SEQ, SHELTER_DAMAGE, SHOCKWAVE, SKULL, SLAM, SOUND, SOUND_DELAY, SPOT, STOMP, THROW, THROW_MESSAGE, THROW_TICKS,
+  BASE_X, BASE_Y, baboonSpawn, bossCombat, bossSpawn, boulderSpawn, coffinSpawn, inShockwave, key, local, readSettings, rockfallTiming,
+  rubbleSpawn, scaled, shockwaveShape, type AttackKind, type Settings,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -79,6 +79,10 @@ export function createFight(c0: EncounterContext): BabaInstance {
     form: 'normal' as 'normal' | 'rolling' | 'last',
     nextAttack: c0.now + ATTACK.first,
     busyUntil: -1,
+    /** Her last attack was a stomp (the next comes on the stomp cycle); a due stomp waits one tick otherwise. */
+    lastStomp: false,
+    stompArmed: false,
+    lastKnock: -10,
     rotation: 0,
     attacks: 0,
     jumpAt: -1,
@@ -168,7 +172,6 @@ export function createFight(c0: EncounterContext): BabaInstance {
   function melee(c: EncounterContext): void {
     c.face(boss, PLAYER);
     c.playSeq(bossRef, SEQ.melee);
-    c.soundAt(centre(), SOUND.melee, AREA.melee);
     c.queueHit({
       source: bossRef, target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: max(MAX.melee),
       prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Ba-Ba melee',
@@ -188,7 +191,7 @@ export function createFight(c0: EncounterContext): BabaInstance {
     c.playSeq(bossRef, SEQ.melee);
     for (const t of [rock, ...mids]) c.mapAnim(t, spot, 0, ROCKFALL.graphicDelay);
     c.sound(SOUND.rockfall);
-    c.sound(SOUND.rockfallLand, ticks * 30);
+    c.sound(SOUND.rockfallLand, (ticks - 1) * 30);
     hazard(c, 'Falling rock', max(MAX.rock), land, () => player().tile.x !== rock.x || player().tile.y !== rock.y);
     for (const m of mids) {
       at(c, land, (cc) => landDebris(cc, m));
@@ -202,7 +205,8 @@ export function createFight(c0: EncounterContext): BabaInstance {
     const near = (n: NpcState): boolean => !n.dead && c.world.distance(pa, areaOf(n)) <= 1;
     const r = s.rubble.find((x) => near(x.npc));
     if (r) {
-      removeRubble(c, r);
+      c.spotAnim(refOf(r.npc), SPOT.rubbleBreak, 50);
+      at(c, c.now + 1, (cc) => removeRubble(cc, r));
       at(c, c.now + ROCKFALL.afterBreak, rockfall, true);
       return true;
     }
@@ -221,19 +225,19 @@ export function createFight(c0: EncounterContext): BabaInstance {
   }
 
   function throwRock(c: EncounterContext): void {
-    const last = s.form === 'last';
+    const land = c.now + THROW_TICKS;
     c.face(boss, PLAYER);
     c.playSeq(bossRef, SEQ.throw);
-    c.sound(SOUND.throw);
+    c.sound(SOUND.throw, SOUND_DELAY.throw);
     c.message(THROW_MESSAGE);
     c.projectile({
       spotAnimId: SPOT.thrownRock, source: bossRef, sourceTile: centre(), target: PLAYER, startCycle: THROW.startCycle,
-      endCycle: last ? THROW.lastEndCycle : THROW.endCycle, startHeight: THROW.startHeight, endHeight: THROW.endHeight,
-      slope: THROW.slope, progress: THROW.progress,
+      endCycle: THROW.endCycle, startHeight: THROW.startHeight, endHeight: THROW.endHeight, slope: THROW.slope, progress: THROW.progress,
     });
+    at(c, land, (cc) => cc.sound(SOUND.rockLand));
     c.queueHitIf({
       source: bossRef, target: PLAYER, style: 'typeless', maxHit: max(MAX.throw), minHit: Math.floor((max(MAX.throw) * 3) / 4),
-      prayerTick: c.now + throwTicks(last), applyTick: c.now + throwTicks(last), accuracy: 'always', blockedByPrayer: false, capped: true,
+      prayerTick: land, applyTick: land, accuracy: 'always', blockedByPrayer: false, capped: true,
       label: 'Ba-Ba thrown rock',
     }, () => shelter(cur));
   }
@@ -254,13 +258,14 @@ export function createFight(c0: EncounterContext): BabaInstance {
         if (inShockwave(mid, reach, t) && inArena(t)) c.mapAnim(t, SPOT.impact, 0, 6 * Math.max(Math.abs(dx), Math.abs(dy)));
       }
   }
-  function wave(c: EncounterContext, mid: Tile, reach: number, ticks: number, ids: readonly number[], label: string): number {
+  function wave(c: EncounterContext, mid: Tile, reach: number, ticks: number, ids: readonly number[], range: number, label: string): number {
     const land = c.now + ticks;
     shadows(c, mid, ids);
     s.busyUntil = land;
     at(c, land, (cc) => {
       cc.faceTile(boss, mid);
       cc.playSeq(bossRef, SEQ.melee);
+      cc.soundAt(mid, SOUND.waveLand, range);
       impacts(cc, mid, reach);
     }, true);
     hazard(c, label, max(MAX.shockwave), land, () => !inShockwave(mid, reach, player().tile));
@@ -268,21 +273,31 @@ export function createFight(c0: EncounterContext): BabaInstance {
   }
   function shockwave(c: EncounterContext): number {
     const sh = shockwaveShape(settings.shaking);
-    return wave(c, player().tile, sh.reach, sh.ticks, sh.shadows, 'Ba-Ba shockwave');
+    return wave(c, player().tile, sh.reach, sh.ticks, sh.shadows, AREA.waveLand, 'Ba-Ba shockwave');
   }
   function stomp(c: EncounterContext): void {
-    wave(c, centre(), STOMP.reach, STOMP.ticks, [SPOT.shadow60, SPOT.shadow60, SPOT.shadow60], 'Ba-Ba stomp');
+    wave(c, centre(), STOMP.reach, STOMP.ticks, [SPOT.shadow60, SPOT.shadow60, SPOT.shadow60], AREA.stompLand, 'Ba-Ba stomp');
   }
 
   function attack(c: EncounterContext): void {
     if (under()) {
+      // A stomp after any other attack comes a tick late; then on its own 6-tick cycle in every form.
+      if (!s.lastStomp && !s.stompArmed) {
+        s.stompArmed = true;
+        s.nextAttack = c.now + STOMP.lead;
+        return;
+      }
       stomp(c);
-      s.nextAttack = c.now + period();
+      s.stompArmed = false;
+      s.lastStomp = true;
+      s.nextAttack = c.now + STOMP.cycle;
       return;
     }
+    s.stompArmed = false;
     const idx = s.rotation % ROTATION.length;
     const kind: AttackKind = ROTATION[idx]!;
     if (kind === 'melee' && !c.world.inMeleeRange(areaOf(boss), playerArea())) return;
+    s.lastStomp = false;
     s.rotation++;
     s.attacks++;
     if (kind === 'melee') {
@@ -302,14 +317,15 @@ export function createFight(c0: EncounterContext): BabaInstance {
   // ---- boulder phases ----
 
   function jump(c: EncounterContext): void {
-    const rejump = s.lastEnd >= 0 && c.now === s.lastEnd + PHASE.rejumpAfterEnd;
     s.jumpAt = -1;
     s.gen++;
     s.phasesStarted++;
     s.secondDue = false;
+    s.lastStomp = false;
+    s.stompArmed = false;
     const gap = settings.dash ? PHASE.dashGap : PHASE.gap;
     s.phase = {
-      jump: c.now, firstSlam: c.now + (rejump ? PHASE.rejumpSlam : PHASE.firstSlam), gap, end: c.now + PHASE.firstSlam + PHASE.slams * gap,
+      jump: c.now, firstSlam: c.now + PHASE.firstSlam, gap, end: c.now + PHASE.firstSlam + PHASE.slams * gap,
       slams: 0, endAt: -1, lastLane: -1,
     };
     c.faceAngle(boss, 512);
@@ -333,6 +349,7 @@ export function createFight(c0: EncounterContext): BabaInstance {
     }
     c.placePlayer(local(KNOCK.column, ly));
     c.holdPlayer(c.now + PHASE.stunTicks, true);
+    c.playSeq(PLAYER, SEQ.playerFlyback);
     c.spotAnim(PLAYER, SPOT.stunned, 124);
   }
 
@@ -340,7 +357,7 @@ export function createFight(c0: EncounterContext): BabaInstance {
     ph.slams++;
     c.playSeq(bossRef, SEQ.slam);
     c.sound(SOUND.slamA);
-    c.sound(SOUND.slamB);
+    c.sound(SOUND.slamB, SOUND_DELAY.slamB);
     // One cracked boulder a row: the first in the middle three lanes, then within two lanes of the last [W].
     const lane = ph.lastLane < 0 ? 1 + roll(3) : Math.max(0, Math.min(LANES.length - 1, ph.lastLane - 2 + roll(5)));
     ph.lastLane = lane;
@@ -396,6 +413,8 @@ export function createFight(c0: EncounterContext): BabaInstance {
       return;
     }
     if (c.now === n.spawnTick) return;
+    // It knocks from the footprint it stood on last tick, before it rolls; the first roll from the tile it rolls onto.
+    knock(c, n, Math.min(n.tile.x, BASE_X + BOULDER_SPAWN_X - 1));
     if (n.tile.x <= BASE_X + BOULDER_END_X) {
       c.despawnNpc(n);
       s.boulders.splice(s.boulders.indexOf(b), 1);
@@ -406,20 +425,28 @@ export function createFight(c0: EncounterContext): BabaInstance {
     c.playSeq(refOf(n), SEQ.boulderRoll);
     for (const r of [...s.rubble]) if (r.tiles.some((t) => inFoot(n, t))) removeRubble(c, r);
     for (const bb of s.baboons) if (bb.diedAt < 0 && inFoot(n, bb.npc.tile)) c.damageNpc(bb.npc, bb.npc.hp, refOf(n));
+  }
+
+  /** Throws the player on a 3x3 boulder footprint at column x0 west, then hits a tick later. */
+  function knock(c: EncounterContext, n: NpcState, x0: number): void {
     const p = player().tile;
-    if (!player().dead && inFoot(n, p)) {
-      const nx = p.x - BOULDER_KNOCK;
-      const ly = p.y - BASE_Y;
-      if (settings.gap && nx < BASE_X + KNOCK.column && ly >= KNOCK.pitRows[0] && ly <= KNOCK.pitRows[1]) {
-        c.killPlayer('A boulder knocked you into the pit.');
-        return;
-      }
-      c.placePlayer({ x: Math.max(BASE_X + KNOCK.column, nx), y: p.y, plane: p.plane });
-      c.queueHit({
-        source: refOf(n), target: PLAYER, style: 'typeless', maxHit: max(MAX.boulder), prayerTick: c.now + 1, applyTick: c.now + 1,
-        accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Boulder',
-      });
+    if (player().dead || p.x < x0 || p.x > x0 + 2 || p.y < n.tile.y || p.y > n.tile.y + 2) return;
+    // Busy through the next tick: a second boulder cannot knock them again meanwhile (UNVERIFIED).
+    if (c.now - s.lastKnock < 2) return;
+    s.lastKnock = c.now;
+    const nx = p.x - (settings.dash ? BOULDER_KNOCK_DASH : BOULDER_KNOCK);
+    const ly = p.y - BASE_Y;
+    if (settings.gap && nx < BASE_X + KNOCK.column && ly >= KNOCK.pitRows[0] && ly <= KNOCK.pitRows[1]) {
+      c.killPlayer('A boulder knocked you into the pit.');
+      return;
     }
+    c.placePlayer({ x: Math.max(BASE_X + KNOCK.column, nx), y: p.y, plane: p.plane });
+    c.playSeq(PLAYER, SEQ.playerKnockdown, 20);
+    c.sound(SOUND.knock);
+    c.queueHit({
+      source: refOf(n), target: PLAYER, style: 'typeless', maxHit: max(MAX.boulder), prayerTick: c.now + 1, applyTick: c.now + 1,
+      accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Boulder',
+    });
   }
 
   // ---- baboons and sarcophagi ----

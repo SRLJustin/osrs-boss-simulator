@@ -6,8 +6,9 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ARENA, ATTACK, BABOON, BASE_X, BASE_Y, BOSS_TILE, BOULDER_KNOCK, BOULDER_SPAWN_X, COFFIN, LANES, NPC, PHASE, PLAYER_START, SEQ, SHOCKWAVE,
-  SPOT, boulderHp, bossHitpoints, inShockwave, local, readSettings, rockfallTiming, scaled, shockwaveShape, throwTicks,
+  ARENA, ATTACK, BABOON, BASE_X, BASE_Y, BOSS_TILE, BOULDER_KNOCK, BOULDER_KNOCK_DASH, BOULDER_SPAWN_X, COFFIN, LANES, NPC, PHASE,
+  PLAYER_START, SEQ, SHOCKWAVE, SOUND, SPOT, STOMP, THROW_TICKS, boulderHp, bossHitpoints, inShockwave, local, readSettings,
+  rockfallTiming, scaled, shockwaveShape,
 } from './data';
 import { createFight, type BabaInstance } from './fight';
 import { babaEncounter } from '.';
@@ -85,8 +86,7 @@ describe('rules', () => {
     expect(count(shockwaveShape(false).reach)).toBe(13);
     expect(count(shockwaveShape(true).reach)).toBe(29);
     expect(shockwaveShape(true).ticks).toBe(5);
-    expect(throwTicks(false)).toBe(7);
-    expect(throwTicks(true)).toBe(6);
+    expect(THROW_TICKS).toBe(7);
   });
 });
 
@@ -137,7 +137,7 @@ describe('her attacks', () => {
     const spot = [local(38, 32), local(38, 28), local(30, 32), local(26, 30), local(34, 36)].find(clear)!;
     r.ctx.placePlayer(spot);
     const rs = run(r, 8);
-    expect(hits(rs, 'Ba-Ba thrown rock').map((h) => h.tick)).toEqual([26 + throwTicks(false)]);
+    expect(hits(rs, 'Ba-Ba thrown rock').map((h) => h.tick)).toEqual([26 + THROW_TICKS]);
   });
 
   it('a debris pile next to the player takes the thrown rock and she drops another rockfall', () => {
@@ -150,7 +150,11 @@ describe('her attacks', () => {
     // Stand on the tile west of the pile.
     r.ctx.placePlayer({ x: pile.npc.tile.x - 1, y: pile.npc.tile.y + 1, plane: 0 });
     r.inst.practice!('throw', r.ctx);
-    const rs = run(r, throwTicks(false) + 1);
+    const rs = run(r, THROW_TICKS);
+    // The pile flashes as it takes the rock and is gone the next tick.
+    expect(r.engine.snapshot().actors.some((a) => a.spotAnims.some((sp) => sp.spotAnimId === SPOT.rubbleBreak))).toBe(true);
+    expect(r.engine.snapshot().sounds.some((sd) => sd.soundId === SOUND.rockLand)).toBe(true);
+    rs.push(tick(r));
     expect(hits(rs, 'Ba-Ba thrown rock')).toEqual([]);
     expect(r.inst.state.rubble.includes(pile)).toBe(false);
     // Another rockfall 2 ticks after the landing brings two more piles.
@@ -165,7 +169,7 @@ describe('her attacks', () => {
     const cf = r.inst.state.coffins[0]!;
     r.ctx.placePlayer({ x: cf.tile.x, y: cf.tile.y + 1, plane: 0 });
     r.inst.practice!('throw', r.ctx);
-    const rs = run(r, throwTicks(false) + 1);
+    const rs = run(r, THROW_TICKS + 1);
     expect(hits(rs, 'Ba-Ba thrown rock')).toEqual([]);
     expect(cf.npc.hp).toBe(COFFIN.hp - 30);
   });
@@ -193,11 +197,15 @@ describe('her attacks', () => {
     expect(hits(run(r, 6), 'Ba-Ba shockwave')).toEqual([]);
   });
 
-  it('stomps a player under her: her swipe 2 ticks after the shadow', () => {
-    const r = start();
-    r.ctx.placePlayer({ x: BOSS_TILE.x + 2, y: BOSS_TILE.y + 2, plane: 0 });
-    const rs = run(r, 12);
-    expect(hits(rs, 'Ba-Ba stomp').map((h) => h.tick)).toEqual([8 + 2]);
+  it('stomps a player under her a tick after her attack is due, swipes 2 ticks later, and again every 6 in any form', () => {
+    for (const last of [false, true]) {
+      const r = start();
+      if (last) r.inst.practice!('last', r.ctx);
+      r.ctx.placePlayer({ x: BOSS_TILE.x + 2, y: BOSS_TILE.y + 2, plane: 0 });
+      const rs = run(r, 8 + STOMP.lead + STOMP.ticks + 2 * STOMP.cycle);
+      const first = 8 + STOMP.lead + STOMP.ticks;
+      expect(hits(rs, 'Ba-Ba stomp').map((h) => h.tick)).toEqual([first, first + STOMP.cycle, first + 2 * STOMP.cycle]);
+    }
   });
 });
 
@@ -257,11 +265,29 @@ describe('rolling boulders', () => {
     toThird(r, 2);
     until(r, () => r.inst.state.phase() !== null && r.engine.world.tick > r.inst.state.phase()!.jump + 2);
     r.ctx.placePlayer(local(32, 26));
-    const rs = until(r, () => r.engine.world.player.tile.x !== local(32, 26).x, 40);
+    const lane = () => r.inst.state.boulders.find((b) => b.npc.tile.y === local(0, 25).y);
+    let westAt = -1;
+    const rs = until(r, () => {
+      if (westAt < 0 && lane()?.npc.tile.x === local(32, 0).x) westAt = r.engine.world.tick;
+      return r.engine.world.player.tile.x !== local(32, 26).x;
+    }, 40);
     const knocked = r.engine.world.tick;
-    // The lane-25 boulder covers columns x..x+2: it reaches column 32 when its west edge does.
+    // The lane-25 boulder covers columns x..x+2: it knocks as its west edge leaves column 32, a tick after it got there.
+    expect(knocked).toBe(westAt + 1);
     expect(r.engine.world.player.tile).toEqual(local(32 - BOULDER_KNOCK, 26));
+    expect(r.engine.snapshot().actors.find((a) => a.kind === 'player')?.actionSeq?.seqId).toBe(SEQ.playerKnockdown);
     expect(hits([...rs, tick(r)], 'Boulder').map((h) => h.tick)).toEqual([knocked + 1]);
+  });
+
+  it('a boulder throws the player 5 tiles with Boulderdash', () => {
+    const r = start({ dash: true });
+    r.ctx.placePlayer(local(30, 26));
+    tick(r);
+    toThird(r, 2);
+    until(r, () => r.inst.state.phase() !== null && r.engine.world.tick > r.inst.state.phase()!.jump + 2);
+    r.ctx.placePlayer(local(32, 26));
+    until(r, () => r.engine.world.player.tile.x !== local(32, 26).x, 40);
+    expect(r.engine.world.player.tile).toEqual(local(32 - BOULDER_KNOCK_DASH, 26));
   });
 
   it('a melee hit on her ends the phase the next tick; she attacks 5 ticks after', () => {
@@ -297,7 +323,7 @@ describe('rolling boulders', () => {
     const end = r.engine.world.tick;
     expect(r.inst.state.jumpAt).toBe(end + PHASE.rejumpAfterEnd);
     until(r, () => r.inst.state.phase() !== null);
-    expect(r.inst.state.phase()!.firstSlam).toBe(end + PHASE.rejumpAfterEnd + PHASE.rejumpSlam);
+    expect(r.inst.state.phase()!.firstSlam).toBe(end + PHASE.rejumpAfterEnd + PHASE.firstSlam);
     until(r, () => r.inst.state.phase() === null);
     tick(r);
     expect(r.inst.state.form()).toBe('last');

@@ -63,6 +63,9 @@ export const SEQ = {
   baboonSpawn: 9753,
   baboonDeath: 9755,
   boulderRoll: 9518,
+  /** On the player: thrown back by her scream; knocked down by a boulder (delay 20) [REC every scream / knock]. */
+  playerFlyback: 9799,
+  playerKnockdown: 7210,
 } as const;
 
 export const SPOT = {
@@ -82,28 +85,39 @@ export const SPOT = {
   coffinLaunch: 128,
   skullImpact: 2265,
   stunned: 245,
+  /** On a debris pile that takes a thrown rock, height 50; the pile goes the next tick [REC LEFT-JUSTIN 698 / 699]. */
+  rubbleBreak: 1463,
 } as const;
 
 export const LOC = { coffinClosed: 45752, coffinOpen: 45753, banana: 45755 } as const;
 
-/** Server sounds [REC: each id on the tick of its event in the fights listed above]. */
+/**
+ * Server sounds [REC: each id on the tick of its event in the fights listed above]. A plain melee sends none; 5972
+ * is the swipe that lands a shockwave or stomp (all 131 recorded). The rockfall's landing sound plays a tick before
+ * the rocks land (delay 150 / 90), the throw's after 10 cycles, the slam's second after 90; 5987 comes as the thrown
+ * rock lands, 6033 with a boulder knock.
+ */
 export const SOUND = {
   spawn: [[5943, 9], [6007, 11], [6027, 31], [5947, 70], [6008, 102], [6025, 109]] as readonly (readonly [number, number])[],
-  melee: 5972,
+  waveLand: 5972,
   rockfall: 5949,
   rockfallLand: 6014,
   throw: 6023,
+  rockLand: 5987,
   shockwave: 3737,
   scream: 3201,
   slamA: 5981,
   slamB: 5960,
+  knock: 6033,
   baboonShot: 871,
   coffinOpen: 5977,
   skullLaunch: 155,
   skullLand: 156,
 } as const;
-/** Ranges of the area sounds [REC]. */
-export const AREA = { melee: 8, shockwave: 10, baboonShot: 5, coffinOpen: 10, skullLaunch: 8, skullLand: 4 } as const;
+/** Sound delays in cycles [REC: 6023 delay 10 on every throw, 5960 delay 90 on every slam]. */
+export const SOUND_DELAY = { throw: 10, slamB: 90 } as const;
+/** Ranges of the area sounds [REC: 5972 range 7 on the 32 shockwaves, 8 on the 99 stomps]. */
+export const AREA = { waveLand: 7, stompLand: 8, shockwave: 10, baboonShot: 5, coffinOpen: 10, skullLaunch: 8, skullLand: 4 } as const;
 
 // ---- stats ----
 
@@ -219,9 +233,13 @@ export type AttackKind = 'melee' | 'throw' | 'shockwave';
 export const ROTATION: readonly AttackKind[] = ['melee', 'melee', 'melee', 'throw', 'shockwave'];
 export const ROCKFALL_AFTER = { index: 1, ticks: 3 } as const;
 
-/** Thrown rock: flight 90..210 cycles (180 in her last form), lands 7 ticks after (6) [REC projectile 2244, rubble hit T+7]. */
-export const THROW = { startCycle: 90, endCycle: 210, lastEndCycle: 180, startHeight: 400, endHeight: 124, slope: 40, progress: 64 } as const;
-export const throwTicks = (last: boolean): number => Math.ceil((last ? THROW.lastEndCycle : THROW.endCycle) / 30);
+/**
+ * Thrown rock: flight 90..210 cycles in every form, lands 7 ticks after [REC projectile 2244 on all 18 throws of the
+ * official-world fights, her last form included (LEFT-JUSTIN 691 -> 698, Expert-Deaths 647, 691); rubble hit T+7].
+ * Only the Leagues V raid (581) flew 180 in her last form.
+ */
+export const THROW = { startCycle: 90, endCycle: 210, startHeight: 400, endHeight: 124, slope: 40, progress: 64 } as const;
+export const THROW_TICKS = Math.ceil(THROW.endCycle / 30);
 /** What a shelter takes from a thrown rock [W]: debris 10 (destroyed), an unopened sarcophagus 30, a baboon 12. */
 export const SHELTER_DAMAGE = { rubble: 10, coffin: 30, baboon: 12 } as const;
 export const THROW_MESSAGE = 'Ba-Ba throws a large boulder at you.';
@@ -250,10 +268,12 @@ export const shockwaveShape = (shaking: boolean): { readonly reach: number; read
     ? { reach: 2, ticks: 5, shadows: [SPOT.shadow150, SPOT.shadow120, SPOT.shadow90, SPOT.shadow60] }
     : { reach: 1, ticks: 4, shadows: [SPOT.shadow120, SPOT.shadow90, SPOT.shadow60] };
 /**
- * Stomp: a player under her at an attack is stomped instead: shadow 60 on her centre, her swipe 2 ticks later over a
- * 5x5 + the 4 tiles 3 out from her centre; next attack 6 ticks after the stomp started [REC left-alex 466 / 468 / 472].
+ * Stomp: a player under her when an attack is due is stomped instead, one tick late: shadow 60 on her centre 7 ticks
+ * after a melee (6 after a phase she ended early), her swipe 2 ticks later over a 5x5 + the 4 tiles 3 out from her
+ * centre; while the player stays under her, the next stomp 6 ticks after the last, in her last form too [REC: melee ->
+ * shadow 7 in 3 of 3, phase end -> 6 in 4 of 4, stomp -> stomp 6 in 86 of 86, e.g. LEFT-JUSTIN 650..688 as 11779].
  */
-export const STOMP = { ticks: 2, reach: 2 } as const;
+export const STOMP = { ticks: 2, reach: 2, lead: 1, cycle: 6 } as const;
 
 /** In area of a shockwave centred on c: a square of half-width `reach` plus the 4 tiles one further on the axes. */
 export const inShockwave = (c: { readonly x: number; readonly y: number }, reach: number, t: { readonly x: number; readonly y: number }): boolean => {
@@ -267,14 +287,15 @@ export const inShockwave = (c: { readonly x: number; readonly y: number }, reach
 /**
  * Boulder phases at two thirds and one third of her hitpoints [W 66.6% / 33.3%]: she jumps to her throne 2 ticks
  * after the hit [REC 844 1337 -> 1339], screams 2 ticks after the jump [REC every phase] knocking the player along
- * the row to column 22 [REC: (33,28) -> (22,28), (42,36) -> (22,36)]. Slams start 4 ticks after the jump (5 when she
- * jumps again right after a phase), then every 8 ticks (6 with Boulderdash) [REC]; 7 slams and the phase ends at
- * jump + 4 + 7 x gap [REC 844 1339 / 1399, 1402 / 1462]. A melee hit on her ends it the next tick; she attacks again
+ * the row to column 22 [REC: (33,28) -> (22,28), (42,36) -> (22,36)]. Slams start 4 ticks after the jump [REC 23 of
+ * 24 jumps; 844's second jump 1402 -> 1407 the one 5], then every 8 ticks (6 with Boulderdash) [REC]; 7 slams and the
+ * phase ends at jump + 4 + 7 x gap [REC 844 1339 / 1399, 1402 / 1462; ZebakLVL4-1 644 / 690 with Boulderdash]. A
+ * melee hit on her ends it the next tick; she attacks again
  * 5 ticks after such an end and 8 after one that ran out; under a third already, she jumps again 3 ticks after the end
  * [REC 844 1399 -> 1402, 3431 1005 -> 1008].
  */
 export const PHASE = {
-  jumpDelay: 2, screamAfterJump: 2, firstSlam: 4, rejumpSlam: 5, slams: 7, gap: 8, dashGap: 6,
+  jumpDelay: 2, screamAfterJump: 2, firstSlam: 4, slams: 7, gap: 8, dashGap: 6,
   meleeEndAttack: 5, endAttack: 8, rejumpAfterEnd: 3, stunTicks: 4,
 } as const;
 export const SCREAM_MESSAGE = 'Ba-Ba screams and knocks you back!';
@@ -287,8 +308,14 @@ export const BOULDER_END_X = 22;
 export const SLAM = { src: { x: 40, y: 33 }, dstX: 39, startCycle: 30, endCycle: 90, startHeight: 200, endHeight: 20, slope: 35, spawnAfter: 2 } as const;
 /** Boulder hitpoints 25, 27 at path 2-3, 31 at path 4+ [W; REC 31 one-shots at path 4 / 5]. */
 export const boulderHp = (path: number): number => (path >= 4 ? 31 : path >= 2 ? 27 : 25);
-/** A boulder that rolls into the player throws them 6 tiles on and hits a tick later [REC 844 1436 / 1437, 1452 / 1453]. */
+/**
+ * A boulder that rolls into the player throws them 6 tiles on, 5 with Boulderdash, and hits a tick later [REC 844
+ * 1436 / 1437, 1452 / 1453; Boulderdash: Expert-Deaths 480, ZebakLVL4-1 547, 667]. It knocks from the footprint it
+ * stood on last tick, before it rolls (its first roll from the tile it rolls onto): a player standing still on
+ * column x is knocked as the boulder leaves x, not as it arrives [REC RIGHT-JUSTIN 536, Expert-Deaths 480].
+ */
 export const BOULDER_KNOCK = 6;
+export const BOULDER_KNOCK_DASH = 5;
 
 export const boulderSpawn = (tile: Tile, weak: boolean, path: number): NpcSpawn => ({
   npcId: weak ? NPC.boulderWeak : NPC.boulder, name: 'Boulder', combatLevel: 0, tile, size: 3, standSeq: SEQ.boulderRoll,

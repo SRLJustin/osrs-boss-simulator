@@ -66,6 +66,10 @@ export const SOUND = {
   eggLaunch: [788, 7],
   /** A snakeling hatching, range 3 (R t91). */
   eggLand: [797, 3],
+  /** A cloud landing, range 4, at the middle tile of its 3x3 (R: 116 sounds, each on a cloud's add tick). */
+  cloudLand: [1930, 4],
+  /** A magic snakeling's spit, range 3, at its tile (R: 154 sounds, one per magic attack; melee ones send none). */
+  snakelingSpit: [224, 3],
 } as const;
 
 /** The cloud loc (R loc_add_change shape 10, rotation random; C size 3x3 with its own anim). */
@@ -121,17 +125,21 @@ export const TANZANITE_MAGIC_SHARE = 0.75;
 const SNAKELING_DEF = { stab: -40, slash: -40, crush: -40, magic: -40, ranged: -40 } as const;
 export const SNAKELING_COMBAT: Readonly<Record<'melee' | 'magic', NpcCombat>> = {
   melee: { hitpoints: 1, attack: 140, strength: 138, defence: 1, ranged: 1, magic: 1, defenceBonus: SNAKELING_DEF, attackBonus: 120, attackBonuses: { melee: 120, ranged: 0, magic: 0 }, attackSpeed: 3 },
-  // The magic form's +magic attack is UNVERIFIED (the wiki lists +120 for the melee form only).
-  magic: { hitpoints: 1, attack: 1, strength: 1, defence: 1, ranged: 1, magic: 185, defenceBonus: SNAKELING_DEF, attackBonus: 120, attackBonuses: { melee: 0, ranged: 0, magic: 120 }, attackSpeed: 3 },
+  // W infobox, magic version: +80 magic attack.
+  magic: { hitpoints: 1, attack: 1, strength: 1, defence: 1, ranged: 1, magic: 185, defenceBonus: SNAKELING_DEF, attackBonus: 80, attackBonuses: { melee: 0, ranged: 0, magic: 80 }, attackSpeed: 3 },
 };
-export const SNAKELING_MAX_HIT = 15;
+/** W infobox: melee 15, magic 13. */
+export const SNAKELING_MAX_HIT = { melee: 15, magic: 13 } as const;
 export const SNAKELING_SPEED = 3;
-/** First attack 2 ticks after it hatches (UNVERIFIED; the spawn seq is 60 cycles). */
-export const SNAKELING_FIRST_ATTACK = 2;
-/** W "more than 40 seconds": 67 ticks. */
-export const SNAKELING_LIFE = 67;
-/** Magic snakeling reach in tiles (UNVERIFIED). */
-export const SNAKELING_MAGIC_RANGE = 10;
+/** First attack 3 ticks after it hatches when in reach (R: earliest attack +3 in 17 of 48 snakelings, none sooner). */
+export const SNAKELING_FIRST_ATTACK = 3;
+/** R: an untouched snakeling plays its death seq 50 ticks after it hatched (13 of 13) and is gone 2 ticks later (58 of 58 deaths). */
+export const SNAKELING_LIFE = 50;
+export const SNAKELING_DEATH_TICKS = 2;
+/** At his death the snakelings play their death seq a tick later (R: 7 of 9). */
+export const SNAKELING_DIE_AFTER_BOSS = 1;
+/** Magic snakelings attack from up to 3 tiles (R: 154 attacks at 1-3 tiles; they walk from 4-11). */
+export const SNAKELING_MAGIC_RANGE = 3;
 /** R: a hatched snakeling is added 4 ticks after its egg left (t87 -> t91); one that would land as he sinks hatches 3 ticks after he surfaces (t93 -> t103). */
 export const EGG_TICKS = 4;
 export const HATCH_AFTER_RISE = 3;
@@ -145,18 +153,29 @@ export const OPENER_FIRST = 11;
 export const RISE_FIRST = 3;
 /** Ticks between his actions; some switches cost a tick more (R: rotation 2 phase 4 cloud -> egg 9 -> 13, rotation 4 phase 2 egg -> shot 12 -> 16). */
 export const ACT_GAP = 3;
-/** Tail swings: first after a spit 4 ticks, second 7 or 8 ticks after the first (R t122/130, t270/277, t349/357), a spit after tails 8. */
+/** First tail swing 4 ticks after a spit (R t118 -> t122). */
 export const AFTER_SPIT_TAIL = 4;
-export const TAIL_GAP = { min: 7, max: 8 } as const;
-export const AFTER_TAIL_ACT = 8;
-/** Ticks from his last action to surfacing again, by that action (R: shots t157 -> t163, spits t93 -> t100, tails t130 -> t142). */
-export const RISE_AFTER = { shot: 6, spit: 7, tail: 12 } as const;
+/**
+ * The tail side is a coin flip (R: 11 left, 11 right, both seen from the same tile) and sets the clock: the next swing
+ * comes 8 ticks after a left one and 7 after a right one (R 11 of 11), and whatever follows the last swing (the sink or
+ * a volley) 9 after a left one and 8 after a right one (R 11 of 11: sinks t139 / t285, volleys t1275 / t1507).
+ */
+export const TAIL_NEXT = { left: 8, right: 7 } as const;
+export const AFTER_TAIL = { left: 9, right: 8 } as const;
+/** Ticks from his last shot or spit to surfacing again (R: shots t157 -> t163, spits t93 -> t100); after a tail it is AFTER_TAIL + SINK_BEFORE. */
+export const RISE_AFTER = { shot: 6, spit: 7 } as const;
 /** He sinks (seq 5072) 3 ticks before surfacing and is gone one tick before (R sink t66, emerge t69). */
 export const SINK_BEFORE = 3;
 export const GONE_BEFORE = 1;
 
-/** Tail swing: lands 5 ticks after the swing starts on the 3x3 around the tile the player stood on, 20-30, typeless (W: 20-30 and "several seconds" of stun; the 5 ticks and the stun length are UNVERIFIED, no recorded hit). */
-export const TAIL = { windup: 5, min: 20, max: 30, stun: 5, radius: 1 } as const;
+/**
+ * Tail swing: hits only the tile the player stood on at the swing, read after their move on swing + 5 (R: 8 one-tile
+ * steps off it, the latest on swing + 5, took no hit), so it lands on swing + 6; 20-30 typeless (W Strategies, infobox
+ * max 30) and a stun ("several seconds", W). The damage tick and the stun length are UNVERIFIED (no recorded hit).
+ */
+export const TAIL = { windup: 6, min: 20, max: 30, stun: 5 } as const;
+/** Tiles beside the pillars the tail never hits (W Strategies safespot; R: 10 swings with the player standing on them, no hit). */
+export const TAIL_SAFE: readonly Tile[] = [t(2264, 3072), t(2272, 3072)];
 /** Death seq 5804 is 150 cycles = 5 ticks. */
 export const DEATH_TICKS = 5;
 
@@ -248,7 +267,7 @@ const ROT4: readonly Phase[] = [
   { form: 'tanzanite', spot: 'east', acts: [egg(2272, 3069), egg(2273, 3078), egg(2273, 3075), egg(2273, 3072), ...shots(6, 'mixed', 4)] },
   { form: 'serpentine', spot: 'south', acts: [...shots(4, 'ranged'), ...LOWER()] },
   { form: 'tanzanite', spot: 'west', acts: [egg(2263, 3076), egg(2263, 3073), egg(2266, 3069), egg(2269, 3069), ...shots(4, 'mixed', 4)] },
-  { form: 'magma', spot: 'center', acts: [...tails(), ...LOWER().map((a, i) => (i === 0 && a.k === 'cloud' ? { ...a, gap: AFTER_TAIL_ACT } : a))] },
+  { form: 'magma', spot: 'center', acts: [...tails(), ...LOWER()] },
   { form: 'serpentine', spot: 'east', acts: shots(4, 'ranged') },
   {
     form: 'serpentine', spot: 'south',

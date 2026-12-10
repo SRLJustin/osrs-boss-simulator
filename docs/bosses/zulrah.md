@@ -4,7 +4,8 @@ Sources: one recording of seven kills from the first spawn, an official world:
 `replays/bosses/OSRS-Zulrah.bin` (1,570 ticks; tick numbers below are its transcript ticks, "R t69"). Wiki: Zulrah oldid
 15423491, Zulrah/Strategies oldid 15420398, Snakeling oldid 15350411. Cache: OpenRS2 `DEFAULT_CACHE_ID` npc, seq,
 spotanim and loc defs, regions 9007 and 9008. Code: `src/content/zulrah/` (`data.ts` holds every number below).
-The recorder dodged every tail swing and never stood in a cloud, so those two rest on the wiki; see 9.
+The recorder dodged every tail swing (8 of them by one step, 10 on a safespot), so the tail's damage rests on the
+wiki; see 9.
 
 ## 1. Ids [CACHE, R]
 | kind | id | use |
@@ -15,7 +16,7 @@ The recorder dodged every tail swing and never stood in a cloud, so those two re
 | seq | snakeling 2413 spawn, 1741 attack (both styles), 2408 death | |
 | spot | 1044 ranged orb, 1046 magic orb, 1045 venom cloud orb, 1047 egg, 1230 snakeling bolt | |
 | loc | 11700 venom cloud (shape 10, rotation random, 3x3) | |
-| sound | 2496 emerge, 213 / 214 ranged spit / hit, 162 / 163 magic spit / hit, 790 cloud spit, 788 egg spit, 797 hatch | |
+| sound | 2496 emerge, 213 / 214 ranged spit / hit, 162 / 163 magic spit / hit, 790 cloud spit, 1930 cloud landing, 788 egg spit, 797 hatch, 224 magic snakeling spit | |
 
 ## 2. Arena [CACHE]
 Real coordinates, plane 0, regions 9007 (35,47) and 9008 (35,48). The walkable shrine is a horseshoe: the south arm
@@ -34,7 +35,8 @@ Hitpoints 500, attack and strength 1, defence / magic / ranged 300, attack speed
 +50 ranged and magic attack. Melee defence 0 in every form. Magic / ranged defence: serpentine -45 / +50, magma 0 / +300,
 tanzanite +300 / 0. Hits above 50 land as 45-50 [W]. Immune to poison and venom; 50% fire weakness in serpentine
 (not in the sim, see 10).
-Snakelings: hitpoints 1, melee attack 140 strength 138, magic 185, defence 1, defence bonus -40, max hit 15, speed 3.
+Snakelings: hitpoints 1, melee attack 140 strength 138 (+120 melee attack), magic 185 (+80 magic attack), defence 1,
+defence bonus -40, max hit 15 melee / 13 magic, speed 3 [W infobox].
 
 ## 4. Timings [R]
 - Spawn on tick 0 (seq 5071). First action at +11 in all seven runs [R t42 -> t53], no early start when attacked.
@@ -48,10 +50,12 @@ Snakelings: hitpoints 1, melee attack 140 strength 138, magic 185, defence 1, de
   random (the same tile hatched either type in the recording).
 - An orb that would land on or after the sink tick lands 3 ticks after he surfaces instead [R t66 sink: cloud t72;
   egg t93 -> t103; W says the same].
-- Tail swings: first 3 ticks after surfacing or 4 after a spit, the second 7 or 8 ticks after the first [R t122 / t130,
-  t270 / t277], a spit after them 8.
-- He surfaces 6 ticks after a shot, 7 after a spit, 12 after a tail swing; sink seq 3 ticks before, gone 1 tick before
-  [R t157 -> t163, t93 -> t100, t130 -> t142; sinks t66 / t69].
+- Tail swings: first 3 ticks after surfacing or 4 after a spit. Left (5806) or right (5807) is a coin flip [R 11 / 11,
+  both seen from the same tile] and sets the clock: the next swing 8 ticks after a left one, 7 after a right one
+  [R 11 of 11: t122 L -> t130, t270 R -> t277]; what follows the last swing (the sink, or a volley) 9 after a left one,
+  8 after a right one [R 11 of 11: t130 L -> sink t139, t277 R -> sink t285, t1267 R -> volley t1275, t1498 L -> t1507].
+- He surfaces 6 ticks after a shot, 7 after a spit, 12 / 11 after a left / right tail swing; sink seq 3 ticks before,
+  gone 1 tick before [R t157 -> t163, t93 -> t100, t130 -> t142; sinks t66 / t69].
 - Death seq 150 cycles = 5 ticks.
 
 ## 5. Rotations [W Strategies; R for the phases it covers]
@@ -82,14 +86,19 @@ it is random).
 ## 6. Mechanics
 - Each surfacing is a new npc carrying the hitpoints and Defence over (the game moves one npc); you stop attacking when
   he sinks, as in the game.
-- Venom clouds: 3x3 from the loc's SW tile; standing in one hurts every tick for 1-4 (hitsplat shown as poison).
-  UNVERIFIED size of the damage and its rate (W "varying damage per tick").
-- Tail swing: he turns to your tile, then 5 ticks later a typeless 20-30 hits you if you are within one tile of
-  where you stood when it began, and you cannot act for 5 ticks. The 5-tick wind-up and the stun length are
-  UNVERIFIED (no recorded hit; W says 20-30 and "several seconds").
-- Snakelings: melee walk up to you, magic stop within 10 tiles (UNVERIFIED); first attack 2 ticks after hatching
-  (UNVERIFIED); melee lands that tick, the bolt 1 tick later [R t124 / t125]; they die after 67 ticks [W "40 seconds"]
-  and with him.
+- Venom clouds: 3x3 from the loc's SW tile; landing sounds 1930 (range 4) on its middle tile [R 116 of 116]; standing
+  in one hurts every tick for 1-4, from the landing tick [R t333: 2 and 3 on the venom splat]; the sim shows the poison
+  splat. The 1-4 range is UNVERIFIED beyond those samples (W "varying damage per tick").
+- Tail swing: he turns to your tile; a typeless 20-30 [W Strategies, infobox max 30] hits you only if you are on that
+  tile after your move on swing + 5, and never on the two safespots beside the pillars (2264,3072) and (2272,3072)
+  [R: 8 one-tile steps off it took no hit, the latest on t275 for the t270 swing; 10 swings stood on a safespot, no
+  hit; W Strategies safespot]. The sim lands it on swing + 6 and stuns 5 ticks: the damage tick and the stun length
+  are UNVERIFIED (no recorded hit; W "several seconds").
+- The surfacing splash 2496 plays on the tile he dived from [R 35 of 35].
+- Snakelings: melee walk up to you, magic attack from up to 3 tiles [R 154 attacks at 1-3, walking from 4-11]; first
+  attack 3 ticks after hatching when in reach [R 17 of 48 at +3, none sooner]; melee lands that tick, the bolt 1 tick
+  later [R t124 / t125]; a magic spit sounds 224 (range 3) [R 154 of 154]. Untouched, one plays its death seq 50 ticks
+  after hatching [R 13 of 13] and is gone 2 ticks later [R 58 of 58]; at his death they play it a tick later [R 7 of 9].
 
 ## 7. Setups
 Four presets from the wiki's gear tiers: twisted bow in Masori, Shadow with the bow to swap, crystal and the Bow of
@@ -101,8 +110,10 @@ Rotation (Random, 1-4), Snakelings, Venom clouds. Practice: start of the rotatio
 ## 9. UNVERIFIED
 - South spot tile; tiles of the unrecorded phases (5); the Jad-phase venom volleys that follow (W: "4 venom cloud
   barrages") use the opener's volleys.
-- Tail swing wind-up and stun; cloud damage; snakeling range, first attack and the magic form's attack bonus;
-  rotation choice after a wrap; no early start of the opener.
+- Tail damage tick and stun length; cloud damage range; rotation choice after a wrap; no early start of the opener.
+- Rotation 2 phase 7 once surfaced (R t838) and spat only twice, from +6 (t844 / t847), sinking at +12; the other
+  recording of that phase (t592) is the usual five shots from +3. The sim always plays the five.
+- Blue form: 18 of 72 recorded shots were ranged (25%); the sample cannot tell 25% from 30%.
 
 ## 10. Not in the sim (engine)
 - Venom: his ranged and magic hits envenom you unless they miss, and anti-venom cures it [W]; the engine has no venom

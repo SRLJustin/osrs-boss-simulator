@@ -25,7 +25,7 @@ npm test
 
 - New mechanics come with a test that pins the timing or the number (see `src/content/_example/example.test.ts`).
 - Values that are guessed rather than measured are marked `UNVERIFIED` in a comment.
-- Keep the built page under 2 MB (`npm run build` fails above it).
+- Keep the built page under 2.5 MB (`npm run build` fails above it).
 
 ## Commits
 

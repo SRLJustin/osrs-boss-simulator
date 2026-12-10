@@ -8,7 +8,7 @@ Specs: `cache.md`, `render.md`, `engine.md`, `ux.md`, `bosses/jad.md`.
 
 TypeScript (strict), Vite (dev server and build), Vitest, raw WebGL2. No runtime dependencies. `npm run build`
 writes one self-contained `dist/index.html` (JS and CSS inlined by `build/inline-single-file.ts`, which fails
-the build over 2 MB). Game data comes from OpenRS2 cache 2746 (`DEFAULT_CACHE_ID`) at runtime and is kept in
+the build over 2.5 MB). Game data comes from OpenRS2 cache 2746 (`DEFAULT_CACHE_ID`) at runtime and is kept in
 IndexedDB; nothing from the game is in the repo.
 
 ## Modules and what they may import

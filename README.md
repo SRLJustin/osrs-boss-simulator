@@ -91,7 +91,7 @@ npm ci
 npm run dev         # Vite dev server with hot reload
 npm run typecheck   # tsc over the app and the build config
 npm test            # Vitest unit tests; SIM_NET=1 also runs the ones that fetch from OpenRS2
-npm run build       # one self-contained dist/index.html (fails above 2 MB)
+npm run build       # one self-contained dist/index.html (fails above 2.5 MB)
 ```
 
 A build can add one add-on on top of the simulator with `SIM_ADDON=<dir>` ([docs/addons.md](docs/addons.md)); this

@@ -372,7 +372,7 @@ pixel oracle for colour/banding/fog.
 ## 12. Recommended renderer
 
 ### 12.1 Raw WebGL2, not three.js
-- Size: the page budget is 2 MB of code; a minified three.js build is several hundred KB (UNVERIFIED exact
+- Size: the page budget is 2.5 MB of code; a minified three.js build is several hundred KB (UNVERIFIED exact
   size for the version we would pin) before our code, for features we would bypass.
 - Fit: we need integer vertex attributes (`vertexAttribIPointer` for packed `abhsl` and texture shorts),
   a palette/HSL shader, reverse-Z, per-face CPU ordering of dynamic models with priority interleaving, a 2D

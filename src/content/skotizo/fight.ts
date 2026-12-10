@@ -84,6 +84,8 @@ export function altarCut(awake: number, weaponId: number | undefined): number {
   return Math.min(1, awake * per);
 }
 
+const chantGap = (c: EncounterContext) => CHANT_GAP.min + c.world.rng.int(CHANT_GAP.max - CHANT_GAP.min);
+
 export function createFight(ctx: EncounterContext): SkotizoInstance {
   const o = readOptions(ctx.options);
   const entry = STARTS[ctx.world.rng.int(STARTS.length - 1)]!;
@@ -103,7 +105,7 @@ export function createFight(ctx: EncounterContext): SkotizoInstance {
 
   const s: SkotizoState = {
     boss, altars, spawns: [], ankou: null, deaths: new Map(), attacks: [], chants: [],
-    nextAttack: ctx.now + FIRST_ATTACK, nextChant: 0, ankouAt: -1, start: ctx.now,
+    nextAttack: ctx.now + FIRST_ATTACK, nextChant: ctx.now + chantGap(ctx), ankouAt: -1, start: ctx.now,
   };
   const controllers = new Map<number, NpcController>([[boss.index, bossController()]]);
   /** Spawns and the ankou on their way out after Skotizo's death (no attacks, no hits). */
@@ -275,9 +277,10 @@ export function createFight(ctx: EncounterContext): SkotizoInstance {
           return;
         }
         const p = c.world.player;
-        if (o.spawns && n.hp < n.maxHp * SUMMON_BELOW && c.now >= s.nextChant) {
-          chant(n, c);
-          s.nextChant = c.now + CHANT_GAP.min + c.world.rng.int(CHANT_GAP.max - CHANT_GAP.min);
+        // The timer runs from the start; a roll that comes due above half hp passes silently.
+        if (c.now >= s.nextChant) {
+          s.nextChant = c.now + chantGap(c);
+          if (o.spawns && n.hp < n.maxHp * SUMMON_BELOW) chant(n, c);
         }
         if (p.dead || under(n, p.tile)) return;
         const me = footprint(n);
@@ -301,6 +304,7 @@ export function createFight(ctx: EncounterContext): SkotizoInstance {
       onDeath(n, c) {
         s.deaths.set(n.index, c.now);
         c.playSeq(refOf(n), SEQ.death);
+        c.sound(SOUND.death);
       },
     };
   }

@@ -60,9 +60,9 @@ export const SPOT = { magic: 1242, impact: 1243, puff: 188 } as const;
 /**
  * Area sounds [REC]: 3006 his cast (his tile, range 10), 3007 the impact (player tile, delay = flight end, range 10),
  * 1930 the summon (his tile, range 5, one per spawn), 2412 an altar put out (delay 10, range 5), 403 a spawn dying
- * (range 10).
+ * (range 10); 403 also as the player's own sound on his killing tick (5 of 5: t287, t472, t634, t900, t1240).
  */
-export const SOUND = { cast: 3006, impact: 3007, summon: 1930, altarOut: 2412, spawnDeath: 403 } as const;
+export const SOUND = { cast: 3006, impact: 3007, summon: 1930, altarOut: 2412, spawnDeath: 403, death: 403 } as const;
 
 export const SIZE = 5;
 
@@ -151,11 +151,13 @@ export const ALTAR_CUT = { other: 0.25, arclight: 0.15 } as const;
 export const ARCLIGHTS: readonly number[] = [19675, 29589];
 
 /**
- * Summons ("Gar mulno ful taglo!"): three spawns, never more than three alive [W]. The wiki says after two thirds of
- * his hp; recorded first chants came at hp 145, 130, 213, 206, 208 of 450 [REC t138, t415, t583, t802, t1033], so
- * the rule here is below half hp. The chant repeats every 25..52 ticks (15 recorded gaps) and spawns only the missing
- * ones. Spawns appear 6..10 tiles west of his south-west tile and 10 south .. 7 north of it, each with a smoke puff
- * (15 of 15) [REC]. UNVERIFIED: the half-hp threshold and the uniform pick.
+ * Summons ("Gar mulno ful taglo!"): three spawns, never more than three alive [W]. The chant timer runs from the
+ * start, 25..52 ticks a roll (15 recorded gaps), and chants only while he is below half hp: every recorded chant (20 of
+ * 20) was below half, the first ones 38, 19, 9, 5 and 4 ticks after his hp first fell under half [REC t100 -> t138,
+ * t396 -> t415, t574 -> t583, t797 -> t802, t1029 -> t1033] - never on the crossing tick, never more than 52 after.
+ * The wiki's two thirds does not fit (kill 1 chanted 53 ticks after it). A chant spawns only the missing ones. Spawns
+ * appear 6..10 tiles west of his south-west tile and 10 south .. 7 north of it, each with a smoke puff (15 of 15)
+ * [REC]. UNVERIFIED: the half-hp threshold exactly, and the uniform pick.
  */
 export const SUMMON_BELOW = 0.5;
 export const CHANT_GAP = { min: 25, max: 52 } as const;

@@ -56,7 +56,8 @@ Sounds: 3006 cast, 3007 impact, 1930 summon, 2412 altar put out, 403 spawn death
   "tends to prefer" it there).
 - Defend seq 4676 on a hit that is not on his attack tick.
 - Death: seq 4624 on the killing hit, removed 15 ticks later (5 of 5) [REC t287 -> t302, t472 -> t487, t634 -> t649,
-  t900 -> t915, t1240 -> t1255]. The fight is won on that tick.
+  t900 -> t915, t1240 -> t1255]. The fight is won on that tick. On the killing tick the player hears their own sound
+  403 (5 of 5, the same ticks).
 
 ## 4. Awakened altars
 
@@ -80,9 +81,12 @@ Sounds: 3006 cast, 3007 impact, 1930 summon, 2412 altar put out, 403 spawn death
 
 - He chants "Gar mulno ful taglo!" and summons up to three spawns; never more than three alive [W].
 - When: the wiki says after two thirds of his hp. Recorded first chants came at hp 145, 130, 213, 206, 208 of 450
-  [REC t138, t415, t583, t802, t1033 (damage summed from hitsplats)], three of them above 150, so the sim uses below half.
-- The chant repeats every 25..52 ticks (15 recorded gaps) and summons only the missing spawns [REC: one batch per kill,
-  the later chants spawn nothing while three live].
+  [REC t138, t415, t583, t802, t1033 (damage summed from hitsplats)]; all 20 recorded chants were below half.
+- Timer: a 25..52 tick roll (15 recorded gaps) runs from the start; a roll that comes due above half hp passes
+  silently. The first chants came 38, 19, 9, 5 and 4 ticks after his hp first fell under half [REC t100 -> t138,
+  t396 -> t415, t574 -> t583, t797 -> t802, t1029 -> t1033], never on the crossing tick and never more than 52 after;
+  after two thirds kill 1 waited 53 ticks, longer than any roll, so the threshold is half.
+- A chant summons only the missing spawns [REC: one batch per kill, the later chants spawn nothing while three live].
 - Tiles: 6..10 west of his south-west tile, 10 south .. 7 north of it (15 of 15), each with smoke puff 188 and sound
   1930 from his tile (range 5) [REC].
 - They swing the tick after they appear (t138 -> t139) and every 4 ticks (100 of 162 gaps), seq 64 [REC]. They walk
@@ -109,7 +113,8 @@ Showcase seqs 69 (magic cast) and 4680 (melee), the stand seq's skeleton.
 - The current altar tiles: each recorded tile moved two tiles in with the walls, onto the wall tile beside the floor:
   north (2270, 5678), east (2288, 5664), south (2272, 5649), west (2256, 5664).
 - Melee max 38 shared with magic (the wiki gives one max hit); that he always melees in reach.
-- The summon threshold (half hp), the uniform pick of chant gaps and spawn tiles.
+- The summon threshold exactly half hp (it lies between half and two thirds), the uniform pick of chant gaps and spawn
+  tiles.
 - Damage-cut rounding (floored).
 - The dark ankou's timer (200..500 ticks), tile (a random floor tile), seqs (422 attack, 424 block, 836 death), that it
   chases at once (the wiki: it can wander first), and its removal with the spawns.

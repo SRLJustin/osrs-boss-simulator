@@ -248,6 +248,19 @@ describe('Skotizo: reanimated demon spawns (recording, wiki)', () => {
     expect(SPAWN_SEQ.attack).toBe(64);
   });
 
+  it('the chant timer runs from the start: hp under half chants on the next due roll, not on the crossing tick', () => {
+    const r = start({ altars: false, ankou: false });
+    runN(r, 3);
+    const s = r.s();
+    const due = s.nextChant;
+    expect(due - s.start).toBeGreaterThanOrEqual(25);
+    expect(due - s.start).toBeLessThanOrEqual(52);
+    r.ctx().setNpcHp(s.boss!, 200);
+    runN(r, 60);
+    expect(s.chants[0]).toBe(due);
+    expect(s.spawns.length).toBe(MAX_SPAWNS);
+  });
+
   it('no chant above half hp or with the option off', () => {
     const r = start({ altars: false, ankou: false });
     runN(r, 100);
@@ -284,6 +297,19 @@ describe('Skotizo: death (recording)', () => {
     expect(rs.find((x) => x.tick === died + DESPAWN.skotizo)!.status).toBe('won');
     for (const m of r.s().spawns) expect(r.s().deaths.get(m.index)).toBe(died + DESPAWN.skotizo);
     expect(SEQ.death).toBe(4624);
+  });
+
+  it('the killing tick plays the player their own sound 403', () => {
+    const r = start(quiet);
+    const boss = r.s().boss!;
+    r.ctx().setNpcHp(boss, 1);
+    const each = attackBoss(r);
+    let heard: boolean | undefined;
+    for (let i = 0; i < 100 && heard === undefined; i++) {
+      r.engine.runTick(each());
+      if (r.s().deaths.has(boss.index)) heard = r.engine.snapshot().sounds.some((x) => x.soundId === SOUND.death && !x.tile);
+    }
+    expect(heard).toBe(true);
   });
 
   it('with Invincible off and no prayers the player dies and the run is lost', () => {

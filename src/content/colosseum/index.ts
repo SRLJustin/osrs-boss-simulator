@@ -1,14 +1,11 @@
 // Fortis Colosseum waves 1-11, then Sol Heredit (docs/bosses/colosseum.md). The content module's export: colosseumEncounter.
 
 import {
-  ATTACK_TILES_OPTION, INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type AssetManifest, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer,
+  INVENTORY_SIZE, SETUP_OPTIONS, type AssetManifest, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
 import { solEncounter } from '../sol';
 import { BEES_ID, BEES_SEQ, LAST_WAVE, MINIMUS, MONSTERS, REGION, SAND_LOC, SPOT } from './data';
-import { createFight, JAVELIN_TILE_OPTION } from './fight';
-
-// LEGACY (docs/addons.md): Sol's 'extra' option ids, until this encounter's leave too.
-const TILE_OPTIONS = { spear: 'ovSpearTiles', sand: 'ovSand', beams: 'ovBeams' } as const;
+import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, prayer: 99, hitpoints: 99, agility: 99 };
@@ -59,14 +56,7 @@ export const colosseumEncounter: Encounter = {
       { kind: 'toggle', id: 'offers', section: 'preparation', label: 'Modifier offers', help: 'Before each wave Minimus offers three modifiers; take one from the Actions menu. Off = the waves run with no modifiers.', default: true },
       { kind: 'toggle', id: 'intro', section: 'preparation', label: 'Throne jump', help: 'Sol jumps from his throne when his wave starts.', default: true },
       { kind: 'toggle', id: 'warband', section: 'mechanics', label: 'Fremennik warband', help: 'A berserker, archer and seer join every wave.', default: true },
-      { kind: 'toggle', id: 'reinforcements', section: 'mechanics', label: 'Reinforcements', help: 'More monsters arrive 40 seconds into a wave.', default: true },
-      { kind: 'toggle', id: JAVELIN_TILE_OPTION, section: 'extra', label: 'Javelin tile', help: 'The tile a javelin thrown high will land on.', default: true },
-      { kind: 'toggle', id: TILE_OPTIONS.spear, section: 'extra', label: 'Sol spear and shield', help: "Sol's spear and shield hit tiles.", default: true },
-      { kind: 'toggle', id: TILE_OPTIONS.sand, section: 'extra', label: 'Sol falling sand', help: "The tiles Sol's sand beams turn to sand.", default: true },
-      { kind: 'toggle', id: TILE_OPTIONS.beams, section: 'extra', label: 'Sol light beams', help: "Sol's charged light beam lines.", default: true },
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under a big monster to attack it, instead of its clickbox.', default: true },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The protection prayer each attack reads, counted to the tick.', default: true },
-    ],
+      { kind: 'toggle', id: 'reinforcements', section: 'mechanics', label: 'Reinforcements', help: 'More monsters arrive 40 seconds into a wave.', default: true },    ],
     presets: PRESETS,
     practice: [
       ...Array.from({ length: LAST_WAVE }, (_, i) => ({ id: `wave${i + 1}`, label: `Wave ${i + 1}`, kind: 'phase' as const })),

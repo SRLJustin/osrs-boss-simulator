@@ -1,7 +1,7 @@
 // The running Colosseum fight (docs/bosses/colosseum.md 2): waves 1-11, the modifier offer between them, then Sol
 // Heredit's own fight (src/content/sol) takes over.
 
-import { Collision, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type OverlayItem, type Tile, type World } from '../../shared';
+import { Collision, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type Tile } from '../../shared';
 import { createFight as createSolFight } from '../sol/fight';
 import { SOL_COMBAT } from '../sol/data';
 import {
@@ -14,15 +14,12 @@ import { buildOffer, reinforcementSpawns, waveSpawns, type Offer, type Placed } 
 
 /** Option ids a setup, a test or a replay can start with a modifier already taken ("mod_<id>": a tier or true). */
 export const MOD_OPTION = (id: ModifierId): string => `mod_${id}`;
-/** Assist toggle: mark the tile a javelin thrown high will land on. */
-export const JAVELIN_TILE_OPTION = 'ovJavelinTile';
 
 export interface ColosseumOptions {
   readonly intro: boolean;
   readonly warband: boolean;
   readonly reinforcements: boolean;
   readonly offers: boolean;
-  readonly javelinTile: boolean;
   /** Wave to start on (hidden option, absent = 1). */
   readonly startWave: number;
 }
@@ -31,7 +28,7 @@ export function readOptions(o: EncounterOptions): ColosseumOptions {
   const w = Number(o.startWave);
   return {
     intro: o.intro !== false, warband: o.warband !== false, reinforcements: o.reinforcements !== false, offers: o.offers !== false,
-    javelinTile: o[JAVELIN_TILE_OPTION] === true, startWave: Number.isInteger(w) && w >= 1 && w <= LAST_WAVE + 1 ? w : 1,
+    startWave: Number.isInteger(w) && w >= 1 && w <= LAST_WAVE + 1 ? w : 1,
   };
 }
 
@@ -50,7 +47,11 @@ export interface ColosseumState {
   doomStacks: number;
   mons: Map<number, Mon>;
   log: { tick: number; what: string }[];
+  /** High javelins thrown: the tile each lands on and its landing tick. */
+  javelins: { tile: Tile; land: number }[];
   sol: (EncounterInstance & { readonly state: unknown }) | null;
+  /** The options Sol's fight runs with (the setup's plus the modifiers taken), from the hand-over. */
+  solOptions: EncounterOptions | null;
 }
 
 const ARENA_BOX = { x0: 18, x1: 45, y0: 20, y1: 49 } as const;
@@ -62,7 +63,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     const v = ctx.options[MOD_OPTION(m.id)];
     return [m.id, typeof v === 'string' ? Math.min(m.levels, tierOf(v)) : v === true ? 1 : 0];
   })) as Record<ModifierId, number>;
-  const s: ColosseumState = { phase: 'between', wave: 0, placedTick: -1, clearedTick: -1, levels, offer: [], doomStacks: 0, mons: new Map(), log: [], sol: null };
+  const s: ColosseumState = { phase: 'between', wave: 0, placedTick: -1, clearedTick: -1, levels, offer: [], doomStacks: 0, mons: new Map(), log: [], javelins: [], sol: null, solOptions: null };
   const baseHp = ctx.world.player.skills.hitpoints.base;
 
   let gen = 0;
@@ -191,7 +192,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     c.mapAnim(tile, SPOT.javelinHigh.shadow, 0, f.fall);
     c.mapAnim(tile, SPOT.javelinHigh.falling, 0, f.fall);
     c.mapAnim(tile, SPOT.javelinHigh.blast, 0, f.blast);
-    if (o.javelinTile) c.markTiles([tile], 'danger', landTick);
+    s.javelins = [...s.javelins.filter((j) => j.land >= c.now), { tile, land: landTick }];
     const on = (cc: EncounterContext): boolean => cc.world.player.tile.x === tile.x && cc.world.player.tile.y === tile.y;
     // Ignores prayer (WIKI); a player one tile off took nothing (UNVERIFIED, third-party observation).
     c.queueHitIf({
@@ -363,7 +364,8 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     s.phase = 'sol';
     s.wave = LAST_WAVE + 1;
     note(c, 'sol');
-    const derived = Object.create(c, { options: { value: solOptions() } }) as EncounterContext;
+    s.solOptions = solOptions();
+    const derived = Object.create(c, { options: { value: s.solOptions } }) as EncounterContext;
     s.sol = createSolFight(derived);
   }
 
@@ -444,6 +446,5 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
       }
     },
     onPlayerAttack: (target, c, spell) => s.sol?.onPlayerAttack?.(target, c, spell),
-    overlay: (w: World): readonly OverlayItem[] => s.sol?.overlay?.(w) ?? [],
   };
 }

@@ -80,8 +80,8 @@ the level for the rest of the run, including Sol's fight (the levels become Sol'
 
 After wave 11's offer the fight hands over to `createFight` of `src/content/sol` unchanged: the waves' monsters, bees and
 sand are removed, and Sol's fight reads the run's modifier levels as its own tier options (Frailty and Myopia already
-sit on the player). From then on every hook (tick, controllers, packets, hits, overlay, practice) is Sol's. The Sol
-setup toggles `intro` (throne jump) and the Sol helper tiles share their option ids.
+sit on the player). From then on every hook (tick, controllers, packets, hits, practice) is Sol's. The Sol
+setup toggle `intro` (throne jump) shares its option id.
 
 ## 6. UNVERIFIED summary
 

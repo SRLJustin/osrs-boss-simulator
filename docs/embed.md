@@ -28,15 +28,20 @@ glints, the fog and backdrop, and the front boss's showcase seqs, with no contro
   failed load is logged to the console and `sim:ready` never comes, so a host keeps the frame hidden until it does.
 - Every DOM control is hidden (Menu, hero text and its buttons, previous / next, the portrait dock) and the
   dock portraits are never drawn. Clicks, the wheel and the keys do nothing.
-- The stage is the whole viewport. The camera is the usual one: one fit for every boss, no zoom change between
-  bosses, pulled back a little (`EMBED_FILL` 0.85 of the usual fill, `src/app/main.ts`) so the neighbours beside
-  the front boss stay inside a host's frame. This is the one-camera rule of the boss select and stays the default.
-- With `fit=front` the camera is fitted to the front slot alone: its standing cylinder at its own pitch (`ringPitch`,
-  as its dock portrait), plus the props of the scene set (if any), fill `FRONT_FILL` (0.6) of the viewport's limiting
-  side, centred, so a normal-sized boss beside a huge one is drawn as big as the huge one is (`ringViews` /
-  `frontView` in `src/app/ring.ts`). Neighbours may then be cut off or off-screen; the fog fade is the same. The
-  camera blends between the two slots' fits as the ring turns, on the turn's own settle, so the zoom never jumps;
-  a far jump cuts the camera while the stage is faded out.
+- The stage is the whole viewport less any `sim:inset` (below). The camera is the usual one: one fit for every
+  boss, no zoom change between bosses, pulled back a little (`EMBED_FILL` 0.85 of the usual fill,
+  `src/app/main.ts`) so the neighbours beside the front boss stay inside a host's frame. This is the one-camera
+  rule of the boss select and stays the default.
+- With `fit=front` the camera is fitted to the front slot alone, at its own pitch (`ringPitch`, as its dock
+  portrait), by `FRONT_FIT` (`frontView` in `src/app/ring.ts`): the drawn model is 0.55 of the stage's height,
+  unless that would make it wider than 0.7 of the stage's width, at any frame aspect; with a scene set the model and
+  the scene's props stay inside 0.9 of each side. The model and props are centred on the stage. The model's box is
+  not its standing cylinder (loose round most models, Kree'arra's model is about half its height): at boot each
+  slot is drawn alone once from its front, stand pose, and where its hull sits in the cylinder's screen box is kept
+  (`measureModels` in `src/app/main.ts`; a lobby loc such as the Olm keeps the cylinder). A neighbour whose drawn
+  box would cover more than 0.2 of the stage fades, gone at 0.3 (`crowdFades`). The camera blends between the two
+  slots' fits as the ring turns, on the turn's own settle, so the zoom never jumps; a far jump cuts the camera
+  while the stage is faded out.
 - Ring bosses are never scaled in either mode.
 - Boot's game data is only the ring's lobby npcs and locs and their stand seqs; the front boss's showcase seqs
   load first, the other ring bosses' after it in the background. No item index, preset items, player kits or fight assets (the UI's own sprites
@@ -52,6 +57,7 @@ The sim acts only on messages whose `event.source` is `window.parent`:
 | `{ type: 'sim:select', id }` | turn the ring to that slot (an encounter id or `npc:<id>`) the short way (`__sim.select`; more than 3 slots fades through) |
 | `{ type: 'sim:hold', on }` | `__sim.hold(on)`: no showcase seqs while on |
 | `{ type: 'sim:scene', scene }` | set or replace the scene (below); `scene: null` clears it |
+| `{ type: 'sim:inset', left?, right?, top?, bottom? }` | CSS px of the frame the host covers on each side (a panel over the frame); the stage is the rest, so the front slot is fitted and centred there. A missing or bad value is 0; each axis keeps at least 0.3 of the frame (`insetStage` in `src/app/embed.ts`). The camera eases to the new fit. Send it again whenever the covered area changes |
 
 It posts to the parent with target origin `'*'` (the messages carry no private data); a host should still check
 `event.source` is the frame's `contentWindow`:

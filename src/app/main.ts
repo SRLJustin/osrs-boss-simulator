@@ -20,13 +20,14 @@ import { ACHIEVEMENTS } from '../content/achievements';
 import { achievementStore, createTracker } from '../achievements';
 import type { AchievementOutcome } from '../shared/achievements';
 import { createLoadingScreen } from './loading';
-import { embedCommand, npcSlotId, npcSlotInfo, parseEmbed } from './embed';
+import { NO_INSET, embedCommand, insetStage, npcSlotId, npcSlotInfo, parseEmbed, type Inset } from './embed';
 import {
   LOBBY_BASE, LOBBY_LOADOUT, LOBBY_SIZE, lobbyLocOffset, showcaseEncounter, showcaseModels, showcaseScene,
   type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
 } from './lobby';
 import {
-  RING_ENVELOPE_FILL, RING_ZOOM, blendView, cameraYaw, createRingTurn, groupStep, drawnSlots, ringFocus, ringView, ringViews, slotOf, spotlights, type RingView,
+  RING_ENVELOPE_FILL, RING_ZOOM, blendView, cameraYaw, createRingTurn, crowdAt, crowdFades, groupStep, drawnSlots, frontView, partsBox, ringFocus, ringView,
+  ringViews, slotOf, spotlights, type ModelInBox, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
 import { createScenePlayer, parseScene, FRONT_SCENE_SHARE, sceneManifest, sceneProps, sceneScale, spriteFrameAt, type SceneDefs, type SceneFrame, type StageScene } from './stageScene';
@@ -61,6 +62,8 @@ const PORTRAIT = 192;
 const PORTRAIT_FILL = 0.8;
 /** A boss drawn as a lobby loc keeps the cylinder fit (no hull to measure): this share of the card, by eye. */
 const PORTRAIT_LOC_FILL = 1.2;
+/** Embed fit=front: square (px) each slot is drawn at once to measure its model in its cylinder (measureModels). */
+const MEASURE = 256;
 /**
  * Stage embed: the one camera fit (RING_ENVELOPE_FILL) times this, pulling the ring back so the neighbours beside
  * the front boss stay inside a host page's frame. Own value, by eye.
@@ -474,6 +477,11 @@ async function boot(): Promise<void> {
     return out;
   };
   let stage: Rect = { x: 0, y: 0, w: 1, h: 1 };
+  // Embed: frame edges the host covers (sim:inset), and with fit=front where each slot's model sits in its cylinder's
+  // box (measureModels) and each neighbour's fade per front slot (crowdFades).
+  let inset: Inset = NO_INSET;
+  const modelIn: (ModelInBox | undefined)[] = [];
+  let crowd: number[][] = [];
   // The camera's fit as drawn, eased toward the blend (a boss's seqs loading refits it): snapped on entering.
   const want = { pitch: 0, distance: 0, shiftX: 0, shiftY: 0 }, cam = { ...want };
   let camSnap = true;
@@ -489,19 +497,21 @@ async function boot(): Promise<void> {
    * distance, lens shift), worked out when the size changes; the yaw looks straight in at the ring's position.
    */
   const ringCamera = (w: number, h: number, now: number): void => {
-    const key = `${w}x${h}`;
+    const size = `${w}x${h}`, key = `${size}:${inset.left},${inset.right},${inset.top},${inset.bottom}`;
     if (key !== viewsKey) {
       viewsKey = key;
-      // Embed: no dock or hero, the stage is the whole viewport.
-      stage = embed ? { x: 0, y: 0, w, h } : selectView.layout(w, h);
+      // Embed: no dock or hero, the stage is the viewport less the host's insets.
+      stage = embed ? insetStage(w, h, inset) : selectView.layout(w, h);
       // One view for every boss (the envelope of their stand cylinders): stepping never changes the zoom. Embed
-      // fit=front: each slot's own fit, its scene's props included.
-      views = ringViews(fit, lobbyModels.map((m) => ({
-        extent: m.extent, pitch: m.pitch,
+      // fit=front: each slot's own fit on its measured model, its scene's props included.
+      views = ringViews(fit, lobbyModels.map((m, i) => ({
+        extent: m.extent, pitch: m.pitch, model: modelIn[i],
         props: fit === 'front' && stageScene ? sceneProps(stageScene, m.spawn.size, sceneScaleOf(m), (id) => assets.npc(id)?.size ?? 1) : undefined,
       })), stage, w, h, embed ? RING_ENVELOPE_FILL * EMBED_FILL : RING_ENVELOPE_FILL);
-      if (key !== sizeKey) camSnap = true;
-      sizeKey = key;
+      crowd = fit === 'front' ? crowdFades(ring.slots, lobbyModels.map((m) => m.extent), modelIn, views, stage, w, h) : [];
+      // A new size snaps the camera; new insets or a refit ease to it.
+      if (size !== sizeKey) camSnap = true;
+      sizeKey = size;
     }
     turn.update(now);
     const f = slotOf(turn.u, n);
@@ -540,7 +550,17 @@ async function boot(): Promise<void> {
     renderer.stageFade = turn.opacity;
     spotlights(n, turn.u, renderer.stageSpots);
     renderer.stageSparkles = true;
-    setDrawn(drawnSlots(n, turn.u, drawn));
+    drawnSlots(n, turn.u, drawn);
+    // fit=front: a big neighbour crowding a close camera fades out (ring.ts crowdFades).
+    if (crowd.length) {
+      let k = 0;
+      for (const d of drawn) {
+        d.opacity *= crowdAt(crowd, turn.u, d.index);
+        if (d.opacity > 0) drawn[k++] = d;
+      }
+      drawn.length = k;
+    }
+    setDrawn(drawn);
     const dt = Math.max(0, now - lastFrame) / 1000;
     lastFrame = now;
     // fit=front: a far jump cuts while the stage is faded out, so the camera cuts with it rather than easing in view.
@@ -616,6 +636,45 @@ async function boot(): Promise<void> {
     sized = { w: 0, h: 0, dpr: 0 };
     resize();
     turn = createRingTurn(n, front, performance.now(), true);
+    camSnap = true;
+    viewsKey = '';
+  }
+
+  /**
+   * Embed fit=front: each slot drawn alone once from its front (stand pose, MEASURE px square, one task so no frame
+   * of it is shown), recording where its model's hull sits in its cylinder's screen box (modelIn). A lobby loc (the
+   * Olm, an invisible pick box for a hull) keeps the cylinder.
+   */
+  function measureModels(): void {
+    const box: Rect = { x: 0, y: 0, w: MEASURE, h: MEASURE };
+    const c = renderer.camera;
+    renderer.resize(MEASURE, MEASURE, 1);
+    renderer.stageFade = 1;
+    const snap = engine.snapshot();
+    for (const [i, m] of lobbyModels.entries()) {
+      if (m.info.lobbyLocId !== undefined) continue;
+      setDrawn([{ index: i, opacity: 1 }]);
+      renderer.stageFocus = i;
+      const cyl = [{ x: 0, z: 0, radius: m.extent.radius, top: m.extent.top }];
+      const v = frontView(cyl, m.pitch, box, MEASURE, MEASURE);
+      c.distance = v.distance;
+      c.zoomBy(RING_ZOOM - c.zoom);
+      c.rotate(cameraYaw(ring, i) - c.yaw, v.pitch - c.pitch);
+      c.setShift(v.shiftX, v.shiftY);
+      const key = `n${i}` as ActorKey;
+      renderer.actorHull(key);
+      renderer.render({ snapshot: ringSnapshot(snap), now: performance.now(), cycle: snap.cycleBase, alpha: 0, focus: ringFocus(ring, i) });
+      const hull = renderer.actorHull(key);
+      if (!hull || hull.length < 3) continue;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const p of hull) (x0 = Math.min(x0, p.x)), (y0 = Math.min(y0, p.y)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y));
+      const b = partsBox(cyl, v.pitch, v.distance, MEASURE, MEASURE);
+      const bx = b.x + v.shiftX, by = b.y + v.shiftY;
+      if (!(x1 - x0 > 2 && y1 - y0 > 2 && b.w > 0 && b.h > 0)) continue;
+      modelIn[i] = { x0: (x0 - bx) / b.w, y0: (y0 - by) / b.h, x1: (x1 - bx) / b.w, y1: (y1 - by) / b.h };
+    }
+    sized = { w: 0, h: 0, dpr: 0 };
+    resize();
     camSnap = true;
     viewsKey = '';
   }
@@ -1028,6 +1087,7 @@ async function boot(): Promise<void> {
   startLobby();
   // Embed: no dock, so no portraits.
   if (!embed) await drawPortraits();
+  else if (fit === 'front') measureModels();
   // Every other boss's showcase seqs in the background, one at a time, so a boss performs the moment it is selected.
   void (async () => {
     for (const m of lobbyModels) {
@@ -1050,6 +1110,7 @@ async function boot(): Promise<void> {
       if (c?.type === 'sim:select') selectBoss(c.id);
       else if (c?.type === 'sim:hold') holdShow = c.on;
       else if (c?.type === 'sim:scene') void setScene(c.scene);
+      else if (c?.type === 'sim:inset') inset = c.inset;
     });
   }
 
@@ -1126,6 +1187,8 @@ async function boot(): Promise<void> {
         u: turn.u, front, id: m.info.id, target: turn.target, settled: turn.settled, speed: turn.speed,
         opacity: turn.opacity, shown: [...shown], slots: ring.slots, spots: [...renderer.stageSpots],
         camera: { yaw: c.yaw, pitch: c.pitch, distance: c.distance, zoom: c.zoom, shift: { x: v.cx - 0.5, y: v.cy - 0.5 } }, rect: stage,
+        // fit=front: each slot's fade at rest on the front slot (crowdFades), and each slot's model in its cylinder box.
+        crowd: crowd[front] ?? null, modelIn: [...modelIn],
         seq: { performer, playing: seqr.playing, next: seqr.next, dueAt: seqr.dueAt, engineMs: engine.world.tick * TICK_MS, loaded: swingExtent.has(m.info.id) },
       };
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { embedCommand, npcSlotId, npcSlotInfo, parseEmbed } from './embed';
+import { INSET_KEEP, NO_INSET, embedCommand, insetStage, npcSlotId, npcSlotInfo, parseEmbed } from './embed';
 
 const KNOWN = ['jad', 'zuk', 'verzik', 'sol'];
 
@@ -56,5 +56,20 @@ describe('stage embed messages', () => {
     expect(embedCommand({ type: 'sim:ready' })).toBeNull();
     expect(embedCommand(null)).toBeNull();
     expect(embedCommand('sim:select')).toBeNull();
+  });
+
+  it('reads sim:inset as px per side, anything not a finite number as 0, negatives as 0', () => {
+    expect(embedCommand({ type: 'sim:inset', right: 320 })).toEqual({ type: 'sim:inset', inset: { left: 0, right: 320, top: 0, bottom: 0 } });
+    expect(embedCommand({ type: 'sim:inset', left: -5, top: '10', bottom: Infinity, right: 12.5 })).toEqual({
+      type: 'sim:inset', inset: { left: 0, right: 12.5, top: 0, bottom: 0 },
+    });
+  });
+
+  it('the stage is the frame less its insets, each axis keeping INSET_KEEP of the frame', () => {
+    expect(insetStage(1000, 600, NO_INSET)).toEqual({ x: 0, y: 0, w: 1000, h: 600 });
+    expect(insetStage(1000, 600, { left: 100, right: 300, top: 0, bottom: 50 })).toEqual({ x: 100, y: 0, w: 600, h: 550 });
+    const s = insetStage(1000, 600, { left: 0, right: 5000, top: 0, bottom: 0 });
+    expect(s.x).toBe(0);
+    expect(s.w).toBeCloseTo(1000 * INSET_KEEP, 6);
   });
 });

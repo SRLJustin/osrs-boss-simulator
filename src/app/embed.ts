@@ -48,11 +48,42 @@ export type EmbedCommand =
   | { readonly type: 'sim:select'; readonly id: string }
   | { readonly type: 'sim:hold'; readonly on: boolean }
   /** A scene (stageScene.ts parseScene checks it) or null to clear it. */
-  | { readonly type: 'sim:scene'; readonly scene: unknown };
+  | { readonly type: 'sim:scene'; readonly scene: unknown }
+  /** CSS px of the frame the host covers on each side: the camera centres the front slot in the rest. */
+  | { readonly type: 'sim:inset'; readonly inset: Inset };
+
+/** Frame edges a host covers, CSS px. */
+export interface Inset {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+export const NO_INSET: Inset = { left: 0, right: 0, top: 0, bottom: 0 };
+
+/** Least share of each side of the frame the stage keeps, whatever the insets ask. */
+export const INSET_KEEP = 0.3;
+
+/**
+ * The stage rectangle of a w x h frame with its insets cut off; each axis keeps at least INSET_KEEP of the frame,
+ * the cut shared between its two sides as asked.
+ */
+export function insetStage(w: number, h: number, inset: Inset): { x: number; y: number; w: number; h: number } {
+  const axis = (size: number, a: number, b: number): [number, number] => {
+    const room = size * (1 - INSET_KEEP), k = a + b > room ? room / (a + b) : 1;
+    return [a * k, size - (a + b) * k];
+  };
+  const [x, sw] = axis(w, inset.left, inset.right);
+  const [y, sh] = axis(h, inset.top, inset.bottom);
+  return { x, y, w: sw, h: sh };
+}
+
+const px = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1e5, v)) : 0);
 
 /** The command in a message's data, or null for anything else. */
 export function embedCommand(data: unknown): EmbedCommand | null {
-  const d = data as { type?: unknown; id?: unknown; on?: unknown; scene?: unknown } | null;
+  const d = data as { type?: unknown; id?: unknown; on?: unknown; scene?: unknown; left?: unknown; right?: unknown; top?: unknown; bottom?: unknown } | null;
+  if (d?.type === 'sim:inset') return { type: 'sim:inset', inset: { left: px(d.left), right: px(d.right), top: px(d.top), bottom: px(d.bottom) } };
   if (d?.type === 'sim:select' && typeof d.id === 'string') return { type: 'sim:select', id: d.id };
   if (d?.type === 'sim:hold') return { type: 'sim:hold', on: !!d.on };
   if (d?.type === 'sim:scene' && 'scene' in d) return { type: 'sim:scene', scene: d.scene ?? null };

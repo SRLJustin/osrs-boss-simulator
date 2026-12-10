@@ -30,6 +30,7 @@ import {
   type NpcState,
   type OverlayItem,
   type PlayerState,
+  type PoisonCure,
   type Prayer,
   type Rng,
   type Skill,
@@ -399,6 +400,69 @@ export const createEngine: CreateEngine = (opts = {}) => {
         hp.current = Math.min(hp.current, hpCap);
       }
       if (m.attackRangeDelta !== undefined) rangeDelta = m.attackRangeDelta;
+      if (m.attackSpeedDelta !== undefined) speedDelta = m.attackSpeedDelta;
+    },
+    delayPlayerAttack(ticks) {
+      player.attackTimer += Math.max(0, Math.floor(ticks));
+    },
+    setPlayerSkill(skill, level) {
+      player.skills[skill].current = Math.max(0, Math.floor(level));
+    },
+    poisonPlayer(damage) {
+      const e = effects();
+      if (poisonProof() || tick <= (e.poisonImmuneUntil ?? -1) || e.venom) return;
+      const severity = 5 * Math.max(0, Math.floor(damage));
+      // A weaker poison than the running one does nothing; a new one procs 30 ticks on [W Poison "Mechanics"].
+      if (severity <= 0 || (e.poison && poisonDamage(e.poison.severity) > poisonDamage(severity))) return;
+      e.poison = { severity, nextTick: e.poison?.nextTick ?? tick + POISON_INTERVAL };
+    },
+    venomPlayer() {
+      const e = effects();
+      if (poisonProof() || tick <= (e.venomImmuneUntil ?? -1) || e.venom) return;
+      // Venom replaces poison; 6 at the first hit 18 s on [W Venom "Venom damage"].
+      delete e.poison;
+      e.venom = { damage: VENOM_FIRST, nextTick: tick + POISON_INTERVAL };
+    },
+    burnPlayer(stacks, ticks = BURN_TICKS) {
+      const e = effects();
+      const held = e.burn ? [...e.burn.stacks] : [];
+      // At most 5 stacks; further ones are discarded [W Burn].
+      for (let i = 0; i < stacks && held.length < BURN_MAX_STACKS; i++) held.push(tick + ticks);
+      if (held.length > 0) e.burn = { stacks: held, nextTick: e.burn?.nextTick ?? tick + BURN_EVERY };
+    },
+    bleedPlayer(damage, every, ticks = BLEED_TICKS) {
+      // First hit next tick, then every `every`, over the next `ticks`: the one schedule that gives all three of the
+      // wiki's totals (3 every 3 = 15, 3 every 5 = 9, 42 running) [W Bleed]; the first tick is UNVERIFIED.
+      const step = Math.max(1, Math.floor(every));
+      effects().bleed = { damage: Math.max(0, Math.floor(damage)), every: step, nextTick: tick + 1, from: tick + 1, until: tick + ticks };
+    },
+    drainRunEnergy(amount) {
+      player.runEnergy = Math.max(0, player.runEnergy - Math.max(0, amount));
+      if (player.runEnergy === 0) {
+        player.running = false;
+        player.routeRun = false;
+      }
+    },
+    setPlayerRun(running, lockUntil) {
+      player.running = running;
+      player.routeRun = running;
+      if (lockUntil !== undefined) effects().runLockedUntil = lockUntil;
+    },
+    sayPlayer(text) {
+      player.overheadText = text;
+      player.overheadUntil = cycleBase() + OVERHEAD_TEXT_CYCLES;
+      // The client also prints the local player's forced chat as a public chat line.
+      log.chat.push({ kind: 'npc', text: text.replace(/<[^>]*>/g, ''), tick, speaker: PLAYER_NAME });
+    },
+    restorePrayer(points) {
+      const base = player.skills.prayer.base;
+      player.prayerPoints = Math.max(player.prayerPoints, Math.min(base, player.prayerPoints + Math.max(0, points)));
+    },
+    restoreSpecEnergy(amount) {
+      player.specEnergy = Math.min(1000, player.specEnergy + Math.max(0, amount));
+    },
+    playerBonuses() {
+      return wornBonuses(player, items());
     },
     setBlocked(tile, blocked) {
       if (blocked) collision.add(tile.x, tile.y, tile.plane, Collision.Object);
@@ -501,6 +565,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
   let startSeen = false;
   let hpCap: number | null = null;
   let rangeDelta = 0;
+  let speedDelta = 0;
   let varbits = new Map<number, number>();
   let bossBarExtra: { readonly value: number; readonly max: number } | null = null;
 
@@ -761,7 +826,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     if (spec?.shove && spec.anim) {
       player.actionSeq = { seqId: spec.anim.seq, startCycle: cycleBase() };
       player.facing = refOf(target);
-      player.attackTimer = Math.max(1, w.speed + style.speedDelta);
+      player.attackTimer = Math.max(1, w.speed + style.speedDelta + speedDelta);
       return true;
     }
     // Zorya's flow: a stored follow-up boosts this tome attack (a spec spends one too) [W Zorya's_tome].
@@ -869,6 +934,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         style: hitStyle,
         label: 'player',
         attackBonuses: bonuses.attack,
+        maxHit: max,
         ...(hitStyle === 'melee' && meleeType ? { meleeType } : {}),
         ...(i === 0 && bolt && proc ? { spot: bolt.spot } : {}),
         ...(i === 0 && spec?.drainDefence ? { drainDefence: spec.drainDefence } : {}),
@@ -889,7 +955,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         .slice(0, SHIELD_BASH_OTHERS);
       for (const o of others) {
         const dmg = rollAccuracy(rng, att, npcDefenceRoll(combatNow(o), 'melee', 'crush')) ? playerHitDamage(rng, max) : 0;
-        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'melee', label: 'player', drainHighest: SHIELD_BASH_DRAIN, meleeType: 'crush', attackBonuses: bonuses.attack });
+        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'melee', label: 'player', drainHighest: SHIELD_BASH_DRAIN, meleeType: 'crush', attackBonuses: bonuses.attack, maxHit: max });
       }
     }
     // Chinchompas: every other npc in the 3x3 around the target rolls its own accuracy and damage.
@@ -898,7 +964,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       for (const o of multiTargets(target, live)) {
         const od = npcDefenceRoll({ ...o.spawn.combat, defence: o.defence }, 'ranged', undefined, rangedClass);
         const dmg = rollAccuracy(rng, att, od) ? playerHitDamage(rng, max) : 0;
-        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'ranged', label: 'player', attackBonuses: bonuses.attack });
+        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'ranged', label: 'player', attackBonuses: bonuses.attack, maxHit: max });
       }
     }
     // Healing Blade: half the damage as hitpoints (min 10) and a quarter as prayer (min 5) on a hit, "rounded up
@@ -916,7 +982,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       log.hitsplats.push({ target: player.key, kind: 'damage', value: selfDamage, mine: true, startCycle: cycleBase() });
     }
     if (heal > 0) healPlayer(heal);
-    if (!spec?.instant) player.attackTimer = Math.max(1, spec?.speed ?? flow?.speed ?? w.speed + style.speedDelta);
+    if (!spec?.instant) player.attackTimer = Math.max(1, (spec?.speed ?? flow?.speed ?? w.speed + style.speedDelta) + speedDelta);
     // Bloodrager (dual macuahuitl + Blood Moon set): a 0..99 roll of 32 or less per landed hit, the lower of two
     // when both land, makes the next attack a tick sooner [W Blood_Moon_armour].
     if (w.extra.passive === 'macuahuitl' && (special?.landed ?? 0) > 0 && bloodMoonSet()) {
@@ -1037,7 +1103,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       // Smoke: no roll on a poison-immune npc [W Smoke_Barrage update history].
       const poisons = poison > 0 && dmg > 0 && !poisonImmune(t) && rng.int(SMOKE_POISON_CHANCE - 1) === 0;
       npcHits.push({
-        npcIndex: t.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'magic', label: 'player', attackBonuses: worn.attack,
+        npcIndex: t.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'magic', label: 'player', attackBonuses: worn.attack, maxHit: tMax,
         ...(heal > 0 ? { healShare: heal } : {}), ...(drain > 0 ? { drainAttack: drain } : {}), ...(poisons ? { poison } : {}),
       });
       // Twinflame staff: a second hit a tick later; no projectile, runes or xp of its own.
@@ -1064,7 +1130,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
     }
     boostUntil = -1;
     addXpTenths('magic', spell.xpTenths);
-    player.attackTimer = w.id !== undefined && itemName(w.id)?.toLowerCase() === 'twinflame staff' ? TWINFLAME_SPEED : SPELL_ATTACK_SPEED;
+    const castSpeed = w.id !== undefined && itemName(w.id)?.toLowerCase() === 'twinflame staff' ? TWINFLAME_SPEED : SPELL_ATTACK_SPEED;
+    player.attackTimer = speedDelta === 0 ? castSpeed : Math.max(1, castSpeed + speedDelta);
     player.actionSeq = { seqId: spell.seq, startCycle: cycleBase() };
     if (spell.castGfx) player.spotAnims.push({ spotAnimId: spell.castGfx.id, height: spell.castGfx.height, startCycle: cycleBase() });
     sound(spell.castSound);
@@ -1458,6 +1525,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         return null;
       }
       case 'run': {
+        if (runLocked()) return 'run is locked';
         if (!player.running && player.runEnergy < 100) return 'not enough run energy';
         player.running = !player.running;
         player.routeRun = player.running;
@@ -1531,6 +1599,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         return why;
       }
       showPotionDamage();
+      if (food.cure) curePoison(food.cure);
       if (hpCap !== null) player.skills.hitpoints.current = Math.min(player.skills.hitpoints.current, hpCap);
       player.inventory[slot] = food.next >= 0 ? { id: food.next, qty: 1 } : null;
       player.actionSeq = { seqId: SEQ_EAT, startCycle: cycleBase() };
@@ -1680,13 +1749,14 @@ export const createEngine: CreateEngine = (opts = {}) => {
   /** One hit landing on an npc now: modifyIncoming, hp, splat, onHit, death. */
   function landOnNpc(
     npc: NpcInternal, damage: number, source: ActorRef, style: HitSpec['style'], label: string, spot: number | undefined, modify: boolean,
-    splat: 'damage' | 'poison' = 'damage', from?: Pick<NpcHit, 'meleeType' | 'attackBonuses'>,
+    splat: 'damage' | 'poison' = 'damage', from?: Pick<NpcHit, 'meleeType' | 'attackBonuses' | 'maxHit'>,
   ): number {
     const controller = run?.instance.controller(npc);
     const before = npc.hp;
     const incoming = {
       source, style, damage,
       ...(from?.meleeType ? { meleeType: from.meleeType } : {}), ...(from?.attackBonuses ? { attackBonuses: from.attackBonuses } : {}),
+      ...(from?.maxHit !== undefined ? { maxHit: from.maxHit } : {}),
     };
     const raw = modify && controller?.modifyIncoming ? controller.modifyIncoming(npc, incoming, ctx) : damage;
     const dmg = Math.max(0, Math.min(raw, npc.hp));
@@ -1711,6 +1781,83 @@ export const createEngine: CreateEngine = (opts = {}) => {
       controller?.onDeath?.(npc, ctx);
     }
     return dmg;
+  }
+
+  // ---- player status effects (docs/engine.md 17) ----
+
+  /** The player's effects record, made on first use (absent before, so old replays hash the same). */
+  function effects(): NonNullable<PlayerInternal['effects']> {
+    return (player.effects ??= {});
+  }
+
+  const runLocked = (): boolean => tick <= (player.effects?.runLockedUntil ?? -1);
+
+  /** A charged serpentine helm (or its recolours) is worn: no poison or venom takes hold [W Poison "Curing poison"]. */
+  function poisonProof(): boolean {
+    const head = player.equipment.head ? itemName(player.equipment.head.id) ?? '' : '';
+    return /^(serpentine|tanzanite|magma) helm$/i.test(head);
+  }
+
+  /**
+   * An antipoison dose [W Venom "Curing venom", W Antipoison]: one that does not cure venom turns it into poison
+   * starting at the venom's next damage and grants nothing; otherwise poison and venom end and the immunities run
+   * (a dose never shortens a running immunity).
+   */
+  function curePoison(cure: PoisonCure): void {
+    const e = player.effects;
+    if (e?.venom && !cure.venom) {
+      e.poison = { severity: 5 * e.venom.damage, nextTick: e.venom.nextTick };
+      delete e.venom;
+      return;
+    }
+    const f = effects();
+    delete f.poison;
+    delete f.venom;
+    f.poisonImmuneUntil = Math.max(f.poisonImmuneUntil ?? -1, tick + cure.poisonImmunity);
+    if (cure.venomImmunity) f.venomImmuneUntil = Math.max(f.venomImmuneUntil ?? -1, tick + cure.venomImmunity);
+  }
+
+  /** Damage over time on the player now: no roll, prayer or onPlayerHit; Invincible applies. */
+  function damageOverTime(amount: number, kind: 'poison' | 'venom' | 'burn' | 'bleed', label: string): void {
+    const hp = player.skills.hitpoints;
+    const dmg = Math.min(Math.max(0, amount), hp.current);
+    if (dmg <= 0) return;
+    hp.current -= dmg;
+    log.hitsplats.push({ target: player.key, kind, value: dmg, mine: true, startCycle: cycleBase() });
+    player.healthUntil = cycleBase() + HEALTH_BAR_CYCLES;
+    events.push({ kind: 'hit', tick, source: PLAYER_REF, target: PLAYER_REF, style: 'typeless', damage: dmg, prayed: null, label });
+    if (hp.current <= 0 && !avertDeath()) die();
+  }
+
+  /** The effects' procs this tick, after movement (a bleed also hits on a tick the player ran). */
+  function tickEffects(): void {
+    const e = player.effects;
+    if (!e) return;
+    if (e.poison && tick >= e.poison.nextTick) {
+      const s = e.poison.severity;
+      if (s - 1 > 0) e.poison = { severity: s - 1, nextTick: tick + POISON_INTERVAL };
+      else delete e.poison;
+      damageOverTime(poisonDamage(s), 'poison', 'Poison');
+    }
+    if (e.venom && tick >= e.venom.nextTick && !player.dead) {
+      const d = e.venom.damage;
+      e.venom = { damage: Math.min(VENOM_MAX, d + VENOM_STEP), nextTick: tick + POISON_INTERVAL };
+      damageOverTime(d, 'venom', 'Venom');
+    }
+    if (e.burn && tick >= e.burn.nextTick && !player.dead) {
+      const held = e.burn.stacks.filter((until) => until >= tick);
+      if (held.length > 0) e.burn = { stacks: held, nextTick: tick + BURN_EVERY };
+      else delete e.burn;
+      damageOverTime(held.length, 'burn', 'Burn');
+    }
+    if (e.bleed && !player.dead) {
+      const b = e.bleed;
+      if (tick > b.until) delete e.bleed;
+      else if (tick >= b.nextTick || (tick >= b.from && player.moveMode === 'run')) {
+        if (tick >= b.nextTick) e.bleed = { ...b, nextTick: b.nextTick + b.every };
+        damageOverTime(b.damage, 'bleed', 'Bleed');
+      }
+    }
   }
 
   // ---- movement ----
@@ -1771,7 +1918,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         attacked = tryAttack(target);
       } else if (tick > player.heldUntil) chase(target);
     }
-    const running = target ? player.running : player.routeRun;
+    const running = target || runLocked() ? player.running : player.routeRun;
     const wantSteps = running && player.runEnergy > 0 ? 2 : 1;
     let steps = 0;
     while (steps < wantSteps && player.route.length > 0) {
@@ -1822,6 +1969,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     if (!player.dead) {
       tickTimed(player, tick);
       showPotionDamage();
+      tickEffects();
     } else player.timed = [];
     if (player.soulStacks > 0) {
       const worn = weaponOf(player, items()).extra.passive === 'soulreaper';
@@ -1936,6 +2084,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       startSeen = false;
       hpCap = null;
       rangeDelta = 0;
+      speedDelta = 0;
       varbits = new Map();
       bossBarExtra = null;
       npcs = [];
@@ -1966,8 +2115,20 @@ export const createEngine: CreateEngine = (opts = {}) => {
   };
 };
 
-/** Overhead text shows for 150 client cycles (5 ticks). UNVERIFIED for npc say. */
+/** Overhead text shows for 150 client cycles (5 ticks): the game client's forced chat timer. UNVERIFIED for npc say. */
 const OVERHEAD_TEXT_CYCLES = 5 * CYCLES_PER_TICK;
+/** The local player's name in the snapshot and chat. */
+const PLAYER_NAME = 'You';
+/** Venom: 6, then 2 more a hit, at most 20 [W Venom "Venom damage"]. */
+const VENOM_FIRST = 6;
+const VENOM_STEP = 2;
+const VENOM_MAX = 20;
+/** Burn: a hit every 4 ticks of the stacks held, a stack lasts 40 ticks, at most 5 [W Burn]. */
+const BURN_EVERY = 4;
+const BURN_TICKS = 40;
+const BURN_MAX_STACKS = 5;
+/** Bleed lasts 14 ticks [W Bleed]. */
+const BLEED_TICKS = 14;
 
 /** How long spotanims and mapanims stay in the snapshot after they start (the renderer ends them earlier). */
 const KEEP_CYCLES = 10 * CYCLES_PER_TICK;

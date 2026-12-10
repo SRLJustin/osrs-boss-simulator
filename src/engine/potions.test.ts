@@ -292,9 +292,10 @@ describe('stamina, Egniol, surge and anti-venom potions', () => {
     expect(p.timed).toEqual([]);
   });
 
-  it('extended anti-venom+: drinkable, nothing else (the sim has no player venom)', () => {
+  it('extended anti-venom+: cures venom and poison with 17.7 / 6.3 minutes of immunity (applied by the engine)', () => {
     const c = consumer();
     expect(consume(c, def(29824), 1)).toBeNull();
     expect(def(29824).next).toBe(29827);
+    expect(def(29824).cure).toEqual({ venom: true, poisonImmunity: 1770, venomImmunity: 630 });
   });
 });

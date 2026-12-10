@@ -490,6 +490,37 @@ Encounter API (`src/shared/encounter.ts`; tests `src/engine/encounterapi.test.ts
   `'ranged_magic_melee'` (headicons_prayer sprite 440 frames 6-9, checked by eye on the live cache 2026-12-10); the
   Kalphite Queen's grounded form shows `'ranged_magic'`. Display only, as before.
 
+## 17. Player status effects from an encounter
+
+Encounter API (`src/shared/encounter.ts`; tests `src/engine/playereffects.test.ts`). State lives in the optional
+`PlayerState.effects` (and `overheadText`), unset until first used, so fights that never call these hash as before.
+Procs run in the player phase after movement (`tickEffects`), with the effect's own hitsplat, no roll, no prayer and
+no `onPlayerHit`; Invincible applies.
+
+- `ctx.setPlayerSkill(skill, level)`: current level of Attack, Strength, Defence, Ranged, Magic or Agility (drain,
+  restore or a boost), at least 0; it returns 1 toward the base every 100 ticks with the natural restore.
+- `ctx.poisonPlayer(damage)`: severity 5 x damage, a proc 30 ticks on and every 30 after, damage
+  floor((severity + 4) / 5), one severity less a proc; a weaker poison than the running one does nothing [W Poison
+  "Mechanics"]. `ctx.venomPlayer()`: 6 at 30 ticks, +2 a proc, at most 20; it replaces poison [W Venom]. A worn
+  serpentine, tanzanite or magma helm keeps both off.
+- Cures are potion rows (`ConsumableDef.cure`, `src/engine/items/potions.ts`, Sanfew serum in `facts.ts`): an
+  antipoison turns venom into poison starting at the venom's next damage (no immunity), else cures poison and runs
+  its immunity; the anti-venoms cure both. A dose never shortens a running immunity.
+- `ctx.burnPlayer(stacks, ticks = 40)`: at most 5 stacks, a hit of the stacks held every 4 ticks from 4 ticks after
+  the first [W Burn]; burn hitsplat (config 74). Fights with their own burn rules (Xarth) can instead queue hits
+  with `HitSpec.splat: 'burn'`.
+- `ctx.bleedPlayer(damage, every, ticks = 14)`: a hit next tick and every `every` after, and on every tick the player
+  runs, over the next `ticks`; this schedule gives all three wiki totals [W Bleed], its first tick is UNVERIFIED.
+  Bleed hitsplat (config 67).
+- `ctx.drainRunEnergy(amount)` (100 = 1%), run off at 0; `ctx.setPlayerRun(running, lockUntil?)` sets run and
+  refuses the toggle and ctrl-click runs through `lockUntil` (refusal "run is locked", no chat line).
+- `ctx.modifyPlayer({ attackSpeedDelta })` adds ticks to every attack and cast delay (at least 1);
+  `ctx.delayPlayerAttack(ticks)` adds to the running attack delay once.
+- `ctx.sayPlayer(text)`: forced chat; 5 ticks overhead and a public chat line, as the game client does for the
+  local player.
+- `ctx.restorePrayer(points)` (capped at the Prayer level), `ctx.restoreSpecEnergy(amount)` (10 = 1%).
+- `ctx.playerBonuses()`: worn bonuses now; `IncomingHit.maxHit`: a player attack's max hit when it fired.
+
 RuneLite files read for this spec (credit in THIRD-PARTY-NOTICES.md when the maths is used):
 `runelite-api/src/main/java/net/runelite/api/coords/WorldArea.java` (canTravelInDirection,
 hasLineOfSightTo, isInMeleeDistance, distanceTo2D), `runelite-api/src/main/java/net/runelite/api/CollisionDataFlag.java`.

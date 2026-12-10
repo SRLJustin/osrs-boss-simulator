@@ -132,7 +132,7 @@ export interface ActorView {
 }
 
 /** Hitsplat kinds by look (cache HITSPLAT configs map to these). */
-export type HitsplatKind = 'damage' | 'block' | 'heal' | 'poison' | 'venom';
+export type HitsplatKind = 'damage' | 'block' | 'heal' | 'poison' | 'venom' | 'burn' | 'bleed';
 
 /** A hitsplat shown over an actor. */
 export interface HitsplatView {

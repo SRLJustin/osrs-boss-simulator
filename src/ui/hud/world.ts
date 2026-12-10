@@ -153,7 +153,7 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
     const sp = sprites.sprite(id);
     if (sp) sprites.draw(ctx, id, x - sp.maxWidth / 2, y - sp.maxHeight / 2);
     else {
-      const fill = { damage: '#b8150d', block: '#2a5cb8', heal: '#8a2ab8', poison: '#2a9a2a', venom: '#3a6a28' }[s.kind];
+      const fill = { damage: '#b8150d', block: '#2a5cb8', heal: '#8a2ab8', poison: '#2a9a2a', venom: '#3a6a28', burn: '#d06a10', bleed: '#7a0a0a' }[s.kind];
       ctx.fillStyle = s.mine ? fill : `${fill}99`;
       ctx.beginPath();
       ctx.arc(x, y, 11, 0, Math.PI * 2);

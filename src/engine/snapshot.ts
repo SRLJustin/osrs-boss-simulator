@@ -134,6 +134,7 @@ export function buildSnapshot(
     overhead: overheadOf(p.prayers),
     dead: p.dead,
     tint: null,
+    ...(p.overheadText !== undefined && (p.overheadUntil ?? -1) >= cycleBase ? { overheadText: p.overheadText } : {}),
   };
   const npcViews: ActorView[] = npcs
     .filter((n) => !n.removed)

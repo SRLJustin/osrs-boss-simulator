@@ -177,6 +177,7 @@ function consumableOf(item: CatalogueItem, byName: ReadonlyMap<string, readonly 
     ...(fact.restoreStats ? { restoreStats: fact.restoreStats } : {}),
     ...(fact.restoreEnergy ? { restoreEnergy: fact.restoreEnergy } : {}),
     ...(fact.restoreSpec ? { restoreSpec: fact.restoreSpec } : {}),
+    ...(fact.cure ? { cure: fact.cure } : {}),
     ...(extra.refuseAtHp ? { refuseAtHp: extra.refuseAtHp } : {}),
     ...(extra.selfDamage ? { selfDamage: extra.selfDamage } : {}),
     ...(extra.refusedWhile ? { refusedWhile: extra.refusedWhile } : {}),

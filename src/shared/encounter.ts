@@ -1,7 +1,7 @@
 // What a content module (src/content/<boss>) implements, and the commands the engine gives it.
 
 import type { AssetManifest, Assets } from './cache';
-import type { CombatStyle, Loadout, OverheadIcon, Prayer } from './game';
+import type { Bonuses, CombatStyle, Loadout, OverheadIcon, Prayer, Skill } from './game';
 import type { HitRoll, HitSpec, IncomingHit, NpcSpawn, NpcState, NpcTransform, World } from './engine';
 import type { InputPacket } from './input';
 import type { ActorRef, Tile, TickNo } from './types';
@@ -221,8 +221,44 @@ export interface EncounterContext {
    * A past tick releases.
    */
   holdPlayer(untilTick: TickNo, stun: boolean): void;
-  /** Fight-wide player modifiers (Colosseum Frailty and Myopia). */
-  modifyPlayer(m: { readonly maxHitpoints?: number; readonly attackRangeDelta?: number }): void;
+  /**
+   * Fight-wide player modifiers (Colosseum Frailty and Myopia); `attackSpeedDelta` is added to the ticks every
+   * player attack and cast waits after it (never below 1; 0 = normal). Each field replaces its last value.
+   */
+  modifyPlayer(m: { readonly maxHitpoints?: number; readonly attackRangeDelta?: number; readonly attackSpeedDelta?: number }): void;
+  /** Add ticks to the player's attack delay now: the next attack fires that many ticks later (a stagger). */
+  delayPlayerAttack(ticks: number): void;
+  /**
+   * Set a skill's current level (drain, lower, restore or a temporary boost), at least 0. It returns toward the
+   * base level by 1 every 100 ticks like any drain or boost (docs/engine.md 17).
+   */
+  setPlayerSkill(skill: Exclude<Skill, 'hitpoints' | 'prayer'>, level: number): void;
+  /**
+   * Poison the player, starting at `damage` a hit (severity 5 x damage): a proc 30 ticks on and every 30 after.
+   * Nothing while immune, envenomed or poisoned as hard; cured by antipoison potions (docs/engine.md 17).
+   */
+  poisonPlayer(damage: number): void;
+  /** Envenom the player: 6 damage 30 ticks on, then 2 more a hit every 30 ticks, at most 20. Nothing while immune. */
+  venomPlayer(): void;
+  /** Burn: add `stacks` stacks (at most 5 held), each lasting `ticks` (default 40); a hit of the stacks held every 4 ticks. */
+  burnPlayer(stacks: number, ticks?: number): void;
+  /**
+   * Bleed (replaces one running): `damage` next tick and every `every` ticks after, and on each tick the player
+   * runs, for the next `ticks` ticks (default 14).
+   */
+  bleedPlayer(damage: number, every: number, ticks?: number): void;
+  /** Lower run energy by `amount` (0..10000, 100 = 1%); at 0 run turns off. */
+  drainRunEnergy(amount: number): void;
+  /** Turn run on or off; `lockUntil` refuses the run toggle (and ctrl-click runs) through that tick. */
+  setPlayerRun(running: boolean, lockUntil?: TickNo): void;
+  /** Forced chat on the player: overhead text for 5 ticks and a chat line. */
+  sayPlayer(text: string): void;
+  /** Restore prayer points, never above the Prayer level. */
+  restorePrayer(points: number): void;
+  /** Restore special attack energy (0..1000, 10 = 1%), at most full. */
+  restoreSpecEnergy(amount: number): void;
+  /** The player's worn equipment bonuses now (attack, defence, strength, ranged and magic damage, prayer). */
+  playerBonuses(): Bonuses;
   /** Runtime collision: block or free a tile for movement. */
   setBlocked(tile: Tile, blocked: boolean): void;
   /** Add a loc (drawn and colliding); one loc per (tile, shape) replaces the old one. */

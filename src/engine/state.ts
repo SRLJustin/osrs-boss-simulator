@@ -22,6 +22,7 @@ import {
   type NpcCombat,
   type NpcSpawn,
   type OverheadIcon,
+  type PlayerEffects,
   type Prayer,
   type SeqPlay,
   type Skill,
@@ -123,6 +124,8 @@ export interface NpcHit {
   readonly meleeType?: MeleeType;
   /** Player attacks: worn attack bonuses when it fired (IncomingHit.attackBonuses). */
   readonly attackBonuses?: AttackBonuses;
+  /** Player attacks: the attack's max hit (IncomingHit.maxHit). */
+  readonly maxHit?: number;
 }
 
 /** An npc hit on the player: prayer + roll at prayerTick, damage at applyTick. */
@@ -210,6 +213,12 @@ export interface PlayerInternal extends Presentation {
   /** Zorya's flow attacks stored and the last tick they keep. */
   zoryaFlow: number;
   zoryaUntil: number;
+  // Optional and unset until first used, so old replays hash the same (stateHash walks every key).
+  /** Poison, venom, burn, bleed, immunities, run lock (docs/engine.md 17). */
+  effects?: { -readonly [K in keyof PlayerEffects]: PlayerEffects[K] };
+  /** Forced chat (sayPlayer) and the cycle it hides after. */
+  overheadText?: string;
+  overheadUntil?: number;
 }
 
 export function createPlayer(loadout: Loadout, tile: Tile): PlayerInternal {

@@ -134,6 +134,9 @@ export const HITMARK: Readonly<Record<HitsplatKind, number>> = {
   poison: 1360,
   venom: 1632,
   heal: 1629,
+  // The background sprites of hitsplat configs 74 (burn) and 67 (bleed) on cache 2746; not checked by eye.
+  burn: 4767,
+  bleed: 4564,
 };
 export const HITMARK_OTHER: Readonly<Partial<Record<HitsplatKind, number>>> = { block: 1630, damage: 1631 };
 

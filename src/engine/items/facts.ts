@@ -169,6 +169,7 @@ export interface PotionFact {
   readonly restoreStats?: ConsumableDef['restoreStats'];
   readonly restoreEnergy?: number;
   readonly restoreSpec?: number;
+  readonly cure?: ConsumableDef['cure'];
   /** Divine: costs 10 hitpoints on drink, boost held for 500 ticks [WIKI Divine_potion 15203520]. */
   readonly divine?: boolean;
   /** Short ui description ("+5+15% Att/Str/Def"). */
@@ -207,7 +208,11 @@ export const POTIONS: { readonly [base: string]: PotionFact } = {
   'Super restore': { restorePrayer: { flat: 8, percent: 25 }, restoreStats: { flat: 8, percent: 25 }, label: 'Restores 8+25%' },
   'Restore potion': { restoreStats: { flat: 10, percent: 30 }, label: 'Restores stats 10+30%' },
   'Prayer potion': { restorePrayer: { flat: 7, percent: 25 }, label: 'Prayer 7+25%' },
-  'Sanfew serum': { restorePrayer: { flat: 4, percent: 30 }, restoreStats: { flat: 4, percent: 30 }, label: 'Restores 4+30%' },
+  // Cures poison and turns venom into poison; 6 minutes of poison immunity [WIKI Sanfew_serum, Poison "Curing poison"].
+  'Sanfew serum': {
+    restorePrayer: { flat: 4, percent: 30 }, restoreStats: { flat: 4, percent: 30 }, cure: { venom: false, poisonImmunity: 600 },
+    label: 'Restores 4+30%, cures poison',
+  },
 };
 
 /** "Divine X potion" = X with the divine rule [WIKI Divine_potion 15203520]; the name maps to its base potion. */

@@ -129,6 +129,14 @@ export interface ConsumableDef {
   readonly refusedWhile?: TimedPotion['kind'];
   /** A potion that goes on acting after the drink. */
   readonly timed?: TimedPotion;
+  /** Cures poison (docs/engine.md 17); `venom` false turns venom into poison instead. Immunities in ticks. */
+  readonly cure?: PoisonCure;
+}
+
+export interface PoisonCure {
+  readonly venom: boolean;
+  readonly poisonImmunity: number;
+  readonly venomImmunity?: number;
 }
 
 /** A potion acting over time (docs/engine.md 9). */

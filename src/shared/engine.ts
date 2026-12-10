@@ -129,6 +129,8 @@ export interface IncomingHit {
   readonly meleeType?: MeleeType;
   /** Player weapon and spell hits: the worn attack bonuses when the attack fired. */
   readonly attackBonuses?: AttackBonuses;
+  /** Player weapon and spell hits: the attack's max hit when it fired (a special's or a spell's own). */
+  readonly maxHit?: number;
 }
 
 /**
@@ -185,6 +187,24 @@ export interface PlayerState {
   readonly dead: boolean;
   /** Deaths the Invincible option turned into a reset to full hitpoints this run. */
   readonly deathsAvoided: number;
+  /** Damage over time, immunities and the run lock (docs/engine.md 17); absent until an encounter or cure sets one. */
+  readonly effects?: PlayerEffects;
+}
+
+/** Player status effects (docs/engine.md 17). Ticks are inclusive. */
+export interface PlayerEffects {
+  /** Poison: severity (damage floor((s + 4) / 5), one less per proc) and the next proc tick. */
+  readonly poison?: { readonly severity: number; readonly nextTick: TickNo };
+  /** Venom: the next proc's damage (6, +2 a proc, at most 20) and its tick. */
+  readonly venom?: { readonly damage: number; readonly nextTick: TickNo };
+  readonly poisonImmuneUntil?: TickNo;
+  readonly venomImmuneUntil?: TickNo;
+  /** Burn: one expiry tick per stack (at most 5) and the next burn tick. */
+  readonly burn?: { readonly stacks: readonly TickNo[]; readonly nextTick: TickNo };
+  /** Bleed: damage every `every` ticks and on every tick the player runs, from `from` through `until`. */
+  readonly bleed?: { readonly damage: number; readonly every: number; readonly nextTick: TickNo; readonly from: TickNo; readonly until: TickNo };
+  /** The run toggle is refused through this tick (EncounterContext.setPlayerRun). */
+  readonly runLockedUntil?: TickNo;
 }
 
 /** Read-only world view for encounters, ui and debug. */
@@ -201,6 +221,9 @@ export interface World {
   /** Footprints touch on a side (WorldArea.isInMeleeDistance). */
   inMeleeRange(a: Area, b: Area): boolean;
 }
+
+/** Hitsplat kinds a damaging hit may show on the player. */
+export type PlayerSplat = 'damage' | 'poison' | 'venom' | 'burn' | 'bleed';
 
 /**
  * An attack on an actor (docs/engine.md 6, 13). The engine resolves prayer and the roll at prayerTick in the
@@ -235,7 +258,7 @@ export interface HitSpec {
   /** Label in the damage-taken table ("TzTok-Jad magic"). */
   readonly label: string;
   /** Hitsplat a damaging hit shows on the player; absent = damage (Olm's acid pools: poison, hitsplat 65). */
-  readonly splat?: 'damage' | 'poison';
+  readonly splat?: PlayerSplat;
   /** Called at prayerTick right after the prayer read and the roll (an impact or splash gfx sent at the cast). */
   readonly onRoll?: (roll: HitRoll) => void;
 }

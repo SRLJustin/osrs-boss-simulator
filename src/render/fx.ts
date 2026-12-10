@@ -81,10 +81,10 @@ export const SIGIL_SPIN = (2 * Math.PI) / 150;
 export const DECAL_LIFT = 1;
 
 /**
- * The dark past the front boss: linear fog from just behind its stand (eye distance to its axis plus its sigil
- * radius, so the front boss is never touched) over `depth` units, toward the backdrop's base colour. Own value.
+ * The dark past the front boss: linear fog by ground distance from its axis, from its sigil radius (so the front
+ * boss is never touched) over `depth` units, toward the backdrop's base colour. Own value.
  */
-export const STAGE_FOG = { depth: 3400 } as const;
+export const STAGE_FOG = { depth: 2200 } as const;
 
 /** The backdrop's base colour for a tint (the fx shader's backdrop before vignette and haze), into `out`. */
 export function stageFogColor(r: number, g: number, b: number, out: [number, number, number]): void {

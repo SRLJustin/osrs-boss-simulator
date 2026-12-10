@@ -254,7 +254,7 @@ export function buildLobbyFx(stage: LobbyStage): { readonly floats: Float32Array
 }
 
 /**
- * How much of a stand at `dist` (eye to its axis, units, on the ground plane) shows through the stage's dark, 0..1,
+ * How much of a stand at `dist` (from the front stand's axis to its own, units, on the ground) shows through the stage's dark, 0..1,
  * with the fog starting at `start`: the main shader's linear fog over STAGE_FOG.depth.
  */
 export function stageGain(dist: number, start: number): number {
@@ -311,8 +311,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
   const backNow = new Float32Array(7), backWant = new Float32Array(7);
   let backSnap = true;
   let lastNow = 0;
-  /** Where the stage's fog starts this frame (eye to the front stand plus its radius), units. */
-  let fogStart = 0;
+  /** The stage's fog this frame: measured on the ground from the front stand's axis, starting at its radius. */
+  let fogStart = 0, fogX = 0, fogZ = 0;
   const fogColor: [number, number, number] = [0, 0, 0];
   /** Sigil turn this frame, radians; the camera's right vector for the motes (reused, no per-frame array). */
   let spin = 0;
@@ -658,7 +658,9 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         if (backSnap) backNow.set(backWant);
         else easeToward(backNow, backWant, (frame.now - lastNow) / 1000, BACKDROP_EASE);
         backSnap = false;
-        fogStart = Math.hypot(d.x - view.eyeX, d.z - view.eyeZ) + d.radius;
+        fogStart = d.radius;
+        fogX = d.x;
+        fogZ = d.z;
         stageFogColor(backNow[4]!, backNow[5]!, backNow[6]!, fogColor);
       }
       lastNow = frame.now;
@@ -811,13 +813,15 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     gl.bindTexture(textures.target, textures.tex);
     gl.uniform1i(uTextures, 1);
     gl.uniform1f(uBrightness, opts.brightness);
-    gl.uniform3f(uEye, view.eyeX, view.eyeY, view.eyeZ);
     if (lobby) {
-      // The stage: everything past the front boss fades into the backdrop's dark.
+      // The stage: everything past the front boss along the ring fades into the backdrop's dark (the fog's
+      // distance is from its axis, not the eye: its neighbours are about as far from the eye as it is).
+      gl.uniform3f(uEye, fogX, 0, fogZ);
       gl.uniform1f(uFogStart, fogStart);
       gl.uniform1f(uFogDepth, STAGE_FOG.depth);
       gl.uniform3f(uFogColor, fogColor[0], fogColor[1], fogColor[2]);
     } else {
+      gl.uniform3f(uEye, view.eyeX, view.eyeY, view.eyeZ);
       const fogDepth = opts.fogDepth * TILE_UNITS;
       const dd = (opts.drawDistance > 0 ? opts.drawDistance : 64) * TILE_UNITS;
       gl.uniform1f(uFogStart, dd - fogDepth);
@@ -910,7 +914,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     const c = Math.cos(spin), s = Math.sin(spin);
     for (let i = 0; i < stage.stands.length; i++) {
       const d = stage.stands[i]!, r = ranges.stands[i]!;
-      const g = stageGain(Math.hypot(d.x - view.eyeX, d.z - view.eyeZ), fogStart);
+      const g = stageGain(Math.hypot(d.x - fogX, d.z - fogZ), fogStart);
       if (g <= 0.01) continue;
       gl.uniform1f(fxGain, g);
       gl.uniform4f(fxSpin, 0, 0, 1, 0);

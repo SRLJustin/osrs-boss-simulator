@@ -21,6 +21,7 @@ uniform highp usampler2D uPalette;
 #endif
 
 uniform mat4 uViewProj;
+// Fog distance is measured on the ground from uEye (the eye; on the boss select stage the front boss's axis).
 uniform vec3 uEye;
 uniform float uFogStart;
 uniform float uFogDepth;

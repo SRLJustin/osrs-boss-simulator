@@ -3,7 +3,7 @@
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitRoll, NpcController, NpcState } from '../../shared';
 import {
   AHRIM_STRENGTH_DRAIN, AREA_RANGE, BOLT_FLIGHT, BROTHER, BROTHERS, CAST_HEIGHT, DEATH_SEQ, DESPAWN_AFTER_DEATH, EFFECT_HEIGHT, EFFECT_ONE_IN,
-  FIRST_ATTACK, IMPACT_HEIGHT, PRAYER_DRAIN, PRAYER_DRAIN_MESSAGE, RANGE, RISE_TEXT, SOUND, SPELL_FLIGHT, SPOT, STAT_SPELL, STAT_SPELL_HIT_ONE_IN,
+  FIRST_ATTACK, IMPACT_HEIGHT, KARIL_SOUND_RANGE, PRAYER_DRAIN, PRAYER_DRAIN_MESSAGE, RANGE, RISE_TEXT, SOUND, SPELL_FLIGHT, SPOT, STAT_SPELL, STAT_SPELL_HIT_ONE_IN,
   STAT_SPELL_ONE_IN, TORAG_ENERGY_DRAIN, TORAG_HITS, VERAC_PRAYED_MAX, boltDelay, brotherSpawn, dharokMax, karilAgilityDrain, spellDelay,
   statSpellDrain, type Brother, type BrotherId, type StatSpell,
 } from './data';
@@ -125,6 +125,7 @@ export function createFight(ctx: EncounterContext): BarrowsInstance {
   function karil(n: NpcState, c: EncounterContext): void {
     const d = c.world.distance(me(n), area(c));
     c.playSeq(ref, b.seq.attack);
+    c.soundAt(n.tile, SOUND.karilShot, KARIL_SOUND_RANGE);
     c.projectile({
       spotAnimId: SPOT.bolt, source: ref, sourceTile: n.tile, target: PLAYER, startCycle: BOLT_FLIGHT.start, endCycle: BOLT_FLIGHT.base + BOLT_FLIGHT.perTile * d,
       startHeight: BOLT_FLIGHT.startHeight, endHeight: BOLT_FLIGHT.endHeight, slope: BOLT_FLIGHT.slope, progress: BOLT_FLIGHT.progress,
@@ -158,7 +159,7 @@ export function createFight(ctx: EncounterContext): BarrowsInstance {
       c.projectile({ ...flight, spotAnimId: sp.travel });
       if (c.world.rng.int(STAT_SPELL_HIT_ONE_IN - 1) === 0) {
         c.spotAnim(PLAYER, sp.impact, IMPACT_HEIGHT, end);
-        if (sp.impactSound !== null) c.soundAt(target, sp.impactSound, AREA_RANGE, end);
+        c.soundAt(target, sp.impactSound, AREA_RANGE, sp.impactDelayed ? end : undefined);
         c.message(sp.message);
         s.effects.push({ tick: c.now, kind, stat: sp.stat, amount: statSpellDrain(c.world.player.skills[sp.stat].current) });
       } else {

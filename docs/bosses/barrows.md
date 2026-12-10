@@ -58,14 +58,16 @@ not used for max hits; timings, ids, effect rules and level changes are.
   splats on the attack tick vs a few dozen one tick later from other sources).
 - Torag hits twice on one tick since 6 August 2025 [W]: two splats on 292 of 293 rev 237 / 239 attacks, one on rev 227.
 - Karil: seq 2075, bolt projectile 27 (start 41, end 46 + 5 per tile, heights 155 -> 146, slope 5, progress 11); splat
-  1 + floor((3 + d) / 6) ticks later (d 1-2: +1 in 510, d 3: +2 in 29 of 34).
+  1 + floor((3 + d) / 6) ticks later (d 1-2: +1 in 510, d 3: +2 in 29 of 34). Area sound 2695, range 5, at his tile on
+  the attack tick, no delay (835 of 844 attacks, 581 of 581 aimed at the recorder).
 - Ahrim's Fire Wave: seq 1167, cast spotanim 155 (height 92) and area sound 162 on him, projectile 156 (start 51, end 46 +
   10 per tile, heights 172 -> 124, slope 16, progress 64); impact 157 (height 124) with area sound 163, or splash 85 with
   227, sent on the cast tick delayed to the flight end; splat 1 + floor((1 + d) / 3) ticks later (d 1: +1 in 100 of 111,
   d 2: +2 in 109 of 134).
 - Ahrim's stat spells: Confuse 1163 (cast 102, travel 103, impact 104, sounds 119 / 121), Weaken 1164 (105 / 106 / 107,
-  cast sound 3011), Curse 1165 (108 / 109 / 110, sounds 127 / 126); same flight as the wave, no damage. 178 of 786 casts
-  were stat spells, about a third each. A landed one lowers Attack / Strength / Defence by floor(level * 5 / 100) + 1 on
+  sounds 3011 / 3010), Curse 1165 (108 / 109 / 110, sounds 127 / 126); same flight as the wave, no damage. The impact
+  sounds 121 and 126 wait for the flight end; Weaken's 3010 (range 10, at the target) is sent with no delay (4 of 4
+  landed Weakens on the recorder). 178 of 786 casts were stat spells, about a third each. A landed one lowers Attack / Strength / Defence by floor(level * 5 / 100) + 1 on
   the cast tick (99 -> 94, 80 -> 75, 66 -> 62, 84 -> 79, 70 -> 66, 75 -> 71) with "You feel confused." (Confuse) or "You
   feel weakened." (Weaken and Curse); 38 of 107 casts with an impact or splash gfx landed.
 - Melee attack synths: Dharok 1319, Guthan 1325, Torag 1330, Verac 1333 (on 55-75% of the attacks; the sim plays one on
@@ -90,12 +92,17 @@ prayer). The Set effects option turns all of them off (Dharok's max stays 29).
 
 ## 5. UNVERIFIED
 
-- Torag's two hits: how the 23 max splits (one unprayed recorded pair, 4 and 4); the sim rolls one hit up to 11 and one up
-  to 12, each with its own accuracy; Torag's effect follows the first.
+- Torag's two hits are two independent rolls, max 11 and 12 (wiki, Torag's hammers: "two independently rolled hits",
+  the combined max split rounded down and up; Torag the Corrupted: he matches the hammers). The one unprayed damaging
+  recorded pair (4 and 4, `replays/community/bosses/OSRS-Barrows-4057-rev237-LeaguesVI` t3076) fits it. Unverified:
+  which max comes first, and that his effect follows the first hit's roll.
 - Ahrim's spell choice rule (the sim: a stat spell 1 cast in 4, then each of the three equally) and the stat spell landing
-  chance (the sim: 1 in 3, from the recorded impact / splash split, not a magic accuracy roll); whether a stat spell can
-  lower a stat already lowered.
-- Karil's and Ahrim's attack ranges (7 and 10 tiles): the recorded fights happen within 1-3 tiles.
+  chance (the sim: 1 in 3, not a magic accuracy roll). Recorded on the recorder: Confuse 20 landed / 18 splashed, Weaken
+  4 / 26, Curse 13 / 17, Fire Wave 164 / 145; every recorder had the stat boosted above its base. Whether a stat spell
+  can lower a stat already lowered.
+- Whether a Defiler hit through Protect from Melee can be 0: 76 of 330 prayed Verac attacks did 1-15 (23%), the
+  zeroes cannot be told from blocked plain hits. The sim rolls 0-15.
+- Karil's and Ahrim's attack ranges (7 and 10 tiles): recorded shots reach 7 (Karil) and 8 (Ahrim) tiles, most within 1-3.
 - The first crypt prayer drain's tick after entering (the sim: 30 ticks in).
 - The rise tile is the most recorded one, not the game's random pick.
 

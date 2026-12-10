@@ -32,7 +32,7 @@ const NO_PRAYER: Partial<Loadout> = { quickPrayers: [] };
 function start(brother: BrotherId, options: Record<string, boolean | string> = {}, seed = 1, lo: Loadout = loadout(NO_PRAYER)) {
   let inst!: BarrowsInstance;
   let ctx!: EncounterContext;
-  const emitted = { spots: new Set<number>(), sounds: new Set<number>(), seqs: new Set<number>(), projs: new Set<number>() };
+  const emitted = { spots: new Set<number>(), sounds: new Set<number>(), seqs: new Set<number>(), projs: new Set<number>(), areaSounds: [] as { id: number; range: number; delay?: number; tick: number }[] };
   const wrap = (c: EncounterContext): EncounterContext => new Proxy(c, {
     get(target, key) {
       const v = Reflect.get(target, key);
@@ -40,7 +40,10 @@ function start(brother: BrotherId, options: Record<string, boolean | string> = {
       return (...a: unknown[]) => {
         if (key === 'spotAnim') emitted.spots.add(a[1] as number);
         if (key === 'sound') emitted.sounds.add(a[0] as number);
-        if (key === 'soundAt') emitted.sounds.add(a[1] as number);
+        if (key === 'soundAt') {
+          emitted.sounds.add(a[1] as number);
+          emitted.areaSounds.push({ id: a[1] as number, range: a[2] as number, delay: a[3] as number | undefined, tick: target.now });
+        }
         if (key === 'playSeq') emitted.seqs.add(a[1] as number);
         if (key === 'projectile') emitted.projs.add((a[0] as { spotAnimId: number }).spotAnimId);
         return (v as (...x: unknown[]) => unknown).apply(target, a);
@@ -216,6 +219,20 @@ describe('Barrows: set effects', () => {
     const drains = r.s().effects.filter((e) => e.kind in STAT_SPELL);
     expect(drains.length).toBeGreaterThan(0);
     expect(drains.every((e) => e.amount === statSpellDrain(99))).toBe(true);
+  });
+
+  it('sounds: Karil 2695 range 5 on every shot; Weaken impact 3010 at once, Confuse / Curse impacts at the flight end', () => {
+    const k = start('Karil', { setEffects: false, cryptDrain: false });
+    runN(k, 40);
+    const shots = k.emitted.areaSounds.filter((x) => x.id === SOUND.karilShot);
+    expect(shots.map((x) => x.tick)).toEqual(k.s().attacks.map((a) => a.tick));
+    expect(shots.every((x) => x.range === 5 && x.delay === undefined)).toBe(true);
+    const r = start('Ahrim', { cryptDrain: false }, 7);
+    runN(r, 1200);
+    const at = (id: number) => r.emitted.areaSounds.filter((x) => x.id === id);
+    expect(at(SOUND.weakenImpact).length).toBeGreaterThan(0);
+    expect(at(SOUND.weakenImpact).every((x) => x.delay === undefined)).toBe(true);
+    for (const id of [SOUND.confuseImpact, SOUND.curseImpact]) expect(at(id).every((x) => (x.delay ?? 0) > 0), `${id}`).toBe(true);
   });
 
   it('Set effects off: no effect rolls', () => {

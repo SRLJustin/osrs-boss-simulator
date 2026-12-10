@@ -43,14 +43,18 @@ export const CAST_HEIGHT = 92;
 /**
  * Sounds [REC]: melee attack synths (Dharok 1319 in 481 of 873 attacks, Guthan 1325 488 / 664, Torag 1330 454 / 625,
  * Verac 1333 495 / 723); Ahrim's area sounds: wave cast 162 at him, impact 163 / splash 227 at the target on the
- * flight end (348 / 202 of 592); Confuse cast 119 and impact 121, Weaken cast 3011, Curse cast 127 and impact 126.
- * Karil's bolt: area 2695 at him on 9 of 584 (UNVERIFIED as his: not used). Weaken's impact sound: none recorded.
+ * flight end (348 / 202 of 592); Confuse cast 119 and impact 121, Weaken cast 3011, Curse cast 127 and impact 126
+ * (both at the flight end); Weaken's impact 3010 at the target with no delay (4 of 4 landed Weakens on the recorder).
+ * Karil's bolt: area 2695 range 5 at his tile on the attack tick (835 of 844 attacks, 581 of 581 at the recorder).
  */
 export const SOUND = {
   Dharok: 1319, Guthan: 1325, Torag: 1330, Verac: 1333,
-  waveCast: 162, waveImpact: 163, splash: 227, confuseCast: 119, confuseImpact: 121, weakenCast: 3011, curseCast: 127, curseImpact: 126,
+  waveCast: 162, waveImpact: 163, splash: 227, confuseCast: 119, confuseImpact: 121, weakenCast: 3011, weakenImpact: 3010, curseCast: 127, curseImpact: 126,
+  karilShot: 2695,
 } as const;
 export const AREA_RANGE = 10;
+/** Karil's shot sound is sent at range 5 [REC 835 of 835]. */
+export const KARIL_SOUND_RANGE = 5;
 
 /** Projectile flights [REC]: start cycle, end = base + perTile * distance, heights, slope, progress. */
 export const BOLT_FLIGHT = { start: 41, base: 46, perTile: 5, startHeight: 155, endHeight: 146, slope: 5, progress: 11 } as const;
@@ -62,7 +66,7 @@ export const SPELL_FLIGHT = { start: 51, base: 46, perTile: 10, startHeight: 172
 export const boltDelay = (d: number): number => 1 + Math.floor((3 + d) / 6);
 export const spellDelay = (d: number): number => 1 + Math.floor((1 + d) / 3);
 
-/** Attack ranges in tiles (edge to edge). UNVERIFIED: the recorded fights stand within 1-3 tiles. */
+/** Attack ranges in tiles (edge to edge). UNVERIFIED: recorded shots reach 7 (Karil) and 8 (Ahrim), most within 1-3. */
 export const RANGE = { Karil: 7, Ahrim: 10 } as const;
 
 /** One brother: what he is and where his crypt is. */
@@ -143,11 +147,14 @@ export const BROTHER: { readonly [B in BrotherId]: Brother } = {
   },
 };
 
-/** Ahrim's stat spells: seq, spotanims, sound and the stat each lowers [REC: 64 / 56 / 58 casts, messages]. */
+/**
+ * Ahrim's stat spells: seq, spotanims, sounds and the stat each lowers [REC: 64 / 56 / 58 casts, messages].
+ * `impactDelayed`: the impact sound waits for the flight end (Confuse, Curse) or is sent at once (Weaken) [REC].
+ */
 export const STAT_SPELL = {
-  confuse: { seq: 1163, cast: SPOT.confuseCast, travel: SPOT.confuseTravel, impact: SPOT.confuseImpact, castSound: SOUND.confuseCast, impactSound: SOUND.confuseImpact as number | null, stat: 'attack', message: 'You feel confused.' },
-  weaken: { seq: 1164, cast: SPOT.weakenCast, travel: SPOT.weakenTravel, impact: SPOT.weakenImpact, castSound: SOUND.weakenCast, impactSound: null as number | null, stat: 'strength', message: 'You feel weakened.' },
-  curse: { seq: 1165, cast: SPOT.curseCast, travel: SPOT.curseTravel, impact: SPOT.curseImpact, castSound: SOUND.curseCast, impactSound: SOUND.curseImpact as number | null, stat: 'defence', message: 'You feel weakened.' },
+  confuse: { seq: 1163, cast: SPOT.confuseCast, travel: SPOT.confuseTravel, impact: SPOT.confuseImpact, castSound: SOUND.confuseCast, impactSound: SOUND.confuseImpact, impactDelayed: true, stat: 'attack', message: 'You feel confused.' },
+  weaken: { seq: 1164, cast: SPOT.weakenCast, travel: SPOT.weakenTravel, impact: SPOT.weakenImpact, castSound: SOUND.weakenCast, impactSound: SOUND.weakenImpact, impactDelayed: false, stat: 'strength', message: 'You feel weakened.' },
+  curse: { seq: 1165, cast: SPOT.curseCast, travel: SPOT.curseTravel, impact: SPOT.curseImpact, castSound: SOUND.curseCast, impactSound: SOUND.curseImpact, impactDelayed: true, stat: 'defence', message: 'You feel weakened.' },
 } as const;
 export type StatSpell = keyof typeof STAT_SPELL;
 /** 178 of 786 recorded Ahrim casts were a stat spell (22.6%); the sim casts one with chance 1 in 4. UNVERIFIED: the rule. */
@@ -177,7 +184,9 @@ export const TORAG_ENERGY_DRAIN = 500;
 export const dharokMax = (base: number, hp: number, maxHp: number): number => Math.floor(base * (1 + (maxHp - hp) / 100));
 /**
  * Torag's two hammer hits land on the same tick [REC: 2 splats on 292 of 293 rev 237 / 239 attacks, 1 on rev 227].
- * UNVERIFIED: the split of the 23 max between them (one recorded unprayed pair: 4 and 4); the sim rolls 11 + 12.
+ * Each is its own roll with max 11 and 12 [W Torag's_hammers 2026-12-11: two independently rolled hits, the combined
+ * max split rounded down / up; W Torag_the_Corrupted: he matches the hammers]. The one damaging recorded pair (4, 4)
+ * fits either model. UNVERIFIED: which of the two max hits comes first.
  */
 export const TORAG_HITS = [11, 12] as const;
 

@@ -3,7 +3,7 @@
 
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  ATTACK_SPEED, BOLT, CHOICE, DESPAWN, EXPLOSION_COOLDOWN, FIRST_ATTACK, L_SHAPES, MAX_HIT, ORB, PLAYER_START, RANGE, SEQ, SHOUTS, SPOT,
+  ATTACK_SPEED, BOLT, CHOICE, DESPAWN, DISARM_MESSAGE, EXPLOSION_COOLDOWN, FIRST_ATTACK, L_SHAPES, MAX_HIT, ORB, PLAYER_START, RANGE, SEQ, SHOUTS, SPOT,
   boltEnd, bossSpawn, landTicks, orbEnd,
 } from './data';
 
@@ -48,6 +48,8 @@ export interface FanaticState {
   /** Practice: the next attack. */
   force: Attack | null;
   blasts: PendingBlast[];
+  /** Landing ticks of disarm orbs in the air. */
+  disarms: number[];
   deathTick: number;
   /** Every attack in order, for tests: [tick, kind]. */
   log: [number, Attack][];
@@ -69,7 +71,7 @@ export function createFight(ctx: EncounterContext): FanaticInstance {
   const boss = ctx.spawnNpc(bossSpawn());
   const bossRef = refOf(boss);
   ctx.setTarget(boss, PLAYER);
-  const s: FanaticState = { boss, nextAttack: ctx.now + FIRST_ATTACK, cooldown: 0, force: null, blasts: [], deathTick: -1, log: [] };
+  const s: FanaticState = { boss, nextAttack: ctx.now + FIRST_ATTACK, cooldown: 0, force: null, blasts: [], disarms: [], deathTick: -1, log: [] };
 
   const shout = (c: EncounterContext, n: NpcState): void => c.say(n, SHOUTS[c.world.rng.int(SHOUTS.length - 1)]!);
 
@@ -81,8 +83,9 @@ export function createFight(ctx: EncounterContext): FanaticInstance {
     });
     c.spotAnim(PLAYER, SPOT.boltImpact, 0, end);
     const at = c.now + landTicks(end);
+    // Ranged magic: his Magic roll against the player's ranged defence, Protect from Magic blocks it.
     c.queueHit({
-      source: bossRef, target: PLAYER, style: 'magic', maxHit: MAX_HIT.bolt, prayerTick: at, applyTick: at,
+      source: bossRef, target: PLAYER, style: 'magic', defenceStyle: 'ranged', maxHit: MAX_HIT.bolt, prayerTick: at, applyTick: at,
       accuracy: 'roll', blockedByPrayer: true, capped: true, label: LABEL.bolt,
     });
   }
@@ -118,12 +121,13 @@ export function createFight(ctx: EncounterContext): FanaticInstance {
       spotAnimId: SPOT.orb, source: bossRef, sourceTile: n.tile, target: PLAYER, startCycle: ORB.start, endCycle: end,
       startHeight: ORB.startHeight, endHeight: ORB.endHeight, slope: ORB.slope, progress: ORB.progress,
     });
-    const at = c.now + landTicks(end);
-    // The weapon is not taken off: the encounter API has no way to unequip (doc, Needs from the engine).
-    c.queueHitIf({
-      source: bossRef, target: PLAYER, style: 'typeless', maxHit: MAX_HIT.disarm, prayerTick: at, applyTick: at,
-      accuracy: 'always', blockedByPrayer: false, capped: true, label: LABEL.disarm,
-    }, () => !s.boss || s.boss.dead);
+    s.disarms.push(c.now + landTicks(end));
+  }
+
+  /** A disarm orb lands: the weapon goes to a free inventory slot; a full inventory (or no weapon) stops it. */
+  function disarmLands(c: EncounterContext): void {
+    if (c.world.player.dead || !s.boss || s.boss.dead) return;
+    if (c.takeWorn('weapon', 'inventory')) c.message(DISARM_MESSAGE);
   }
 
   /** The player stands under him: step one free side tile off, at random (he cannot cast from 0 tiles). */
@@ -178,6 +182,9 @@ export function createFight(ctx: EncounterContext): FanaticInstance {
       const due = s.blasts.filter((b) => b.lands <= c.now);
       s.blasts = s.blasts.filter((b) => b.lands > c.now);
       for (const b of due) land(c, b);
+      const disarmNow = s.disarms.some((t) => t <= c.now);
+      s.disarms = s.disarms.filter((t) => t > c.now);
+      if (disarmNow) disarmLands(c);
     },
     controller: (n) => (n.index === boss.index ? controller : undefined),
     status(c) {

@@ -1,11 +1,14 @@
 // Chaos Fanatic numbers (docs/bosses/chaos-fanatic.md). No recording of the fight exists. Sources: [W] = the wiki as
 // fetched 2026-12-11 (Chaos_Fanatic oldid 15418708, Chaos_Fanatic/Strategies oldid 15411795, Transcript:Chaos_Fanatic
-// oldid 15284162); [CACHE] = the default cache via a SIM_NET dump; [MAP] = collision built from regions 11836 / 11835.
+// oldid 15284162, Ranged_magic oldid 14995366); [CACHE] = the default cache via a SIM_NET dump; [MAP] = collision built
+// from regions 11836 / 11835; [REC] = replays/community/clues/OSRS-Clues-3930-rev236 t296-302 (he stands idle, no fight);
+// [REC2] = replays/community/agility/DraynorVillage/OSRS-Agility-DraynorVillage-20261108T0851-rev242 t18693-18698,
+// t21465-21468, t21940-21945 (passing by, no fight).
 // UNVERIFIED = no recording and no wiki number: a value that plays the fight, to be measured from a recording.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 
-/** Map squares [CACHE]: his spawn (2979, 3846) is 6 tiles from the south edge of 11836, so 11835 is drawn too. */
+/** Map squares [CACHE]: his start (2979, 3844) is 4 tiles from the south edge of 11836, so 11835 is drawn too. */
 export const REGION = 11836;
 export const REGION_SOUTH = 11835;
 
@@ -30,7 +33,8 @@ export const SPOT = { bolt: 554, orb: 551, centreBurst: 552, outerBurst: 157, bo
 
 /**
  * Levels [CACHE] = [W] infobox: 225 hp, 1 attack, 1 strength, 220 defence, 1 ranged, 200 magic.
- * The wiki's attack style is "Ranged magic" (Protect from Magic blocks it); the sim rolls it as plain magic.
+ * The wiki's attack style is "Ranged magic" [W Ranged_magic]: Protect from Magic blocks it, the player defends with
+ * Defence + ranged defence bonus. The bolt rolls his Magic (200, +0 magic attack) against that (`defenceStyle`).
  */
 export const COMBAT: NpcCombat = {
   hitpoints: 225, attack: 1, strength: 1, defence: 220, ranged: 1, magic: 200,
@@ -48,8 +52,11 @@ export const ATTACK_SPEED = 2;
 export const FIRST_ATTACK = 1;
 /** Tiles he casts from, edge to edge with line of sight. He never walks to the player. UNVERIFIED. */
 export const RANGE = 10;
-/** [W] max hits 21 (the red bolt) and 31 (the explosion). The disarm orb's 31 is UNVERIFIED. */
-export const MAX_HIT = { bolt: 21, explosion: 31, disarm: 31 } as const;
+/**
+ * [W] max hits 21 (the red bolt) and 31 (the explosion, the infobox's "Special attack"). The disarm deals no damage:
+ * the wiki says a full inventory negates it "entirely", which a hit could not be.
+ */
+export const MAX_HIT = { bolt: 21, explosion: 31 } as const;
 
 /**
  * Attack choice [W Fight overview]: 10/15 red bolt, 4/15 explosion, 1/15 disarm; after an explosion the next 12
@@ -91,23 +98,27 @@ export const SHOUTS = [
   'I shall call him squidgy and he shall be my squidgy!!',
 ] as const;
 
-/** [W Strategies] the disarm puts the weapon in the inventory; a full inventory stops it. */
+/**
+ * [W Fight overview, Strategies] the disarm takes the weapon off into the inventory; a full inventory stops it. The
+ * chat line is UNVERIFIED.
+ */
 export const DISARM_MESSAGE = 'The Chaos Fanatic disarms you!';
 
 /** Gone 2 ticks after the death seq starts (UNVERIFIED); [W] respawn 15 ticks after (the sim ends the fight). */
 export const DESPAWN = 2;
 
 /**
- * West of the Lava Maze [W]; the wiki's map pin is (2979, 3848). Spawn (2979, 3846) is UNVERIFIED (wiki pins sat 2 tiles
- * north of the recorded spawns of another boss). Open ground all round [MAP]; the player comes from the north.
+ * West of the Lava Maze [W]. Out of combat he wanders x 2976..2982, y 3844..3845 [REC, REC2]; the sim starts him on
+ * (2979, 3844), the middle of that range, where he stood facing east [REC2 t21940] (the wiki's map pin is (2979, 3848)).
+ * Open ground all round [MAP]; the player starts 6 tiles north with a clear line of sight [MAP].
  */
-export const BOSS_START = t(2979, 3846);
-export const PLAYER_START = t(2979, 3852);
+export const BOSS_START = t(2979, 3844);
+export const PLAYER_START = t(2979, 3850);
 
 export function bossSpawn(): NpcSpawn {
   return {
     npcId: NPC.boss, name: 'Chaos Fanatic', combatLevel: 202, tile: BOSS_START, size: SIZE,
-    // UNVERIFIED: facing north, toward the player's way in.
-    standSeq: SEQ.stand, walkSeq: SEQ.walk, orientation: 1024, combat: COMBAT, boss: true,
+    // [REC2] spawnangle=east on that tile.
+    standSeq: SEQ.stand, walkSeq: SEQ.walk, orientation: 1536, combat: COMBAT, boss: true,
   };
 }

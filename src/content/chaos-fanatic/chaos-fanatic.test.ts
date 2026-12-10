@@ -116,12 +116,26 @@ function runN(r: Run, n: number, each?: () => InputPacket[], keepAlive = true): 
 const hitsBy = (rs: readonly TickReport[], label: string) =>
   rs.flatMap((x) => x.events.filter((e): e is Extract<CombatEvent, { kind: 'hit' }> => e.kind === 'hit' && e.target.kind === 'player' && e.label === label).map((e) => ({ ...e, at: x.tick })));
 const PRAY_MAGIC = loadout({ quickPrayers: ['protect_from_magic'] });
+const BOWFA = 25865;
+const ARMED = loadout({ quickPrayers: ['protect_from_magic'], equipment: { weapon: { id: BOWFA, qty: 1 } } });
+/** Wield the weapon again from the inventory after a disarm (the first option of the item). */
+function rewield(r: Run, weaponId: number): InputPacket[] {
+  const p = r.engine.world.player;
+  if (p.equipment.weapon) return [];
+  const slot = p.inventory.findIndex((s) => s?.id === weaponId);
+  return slot < 0 ? [] : [pk.inv(slot, weaponId, 0)];
+}
 const BOLTS_ONLY = { explosion: false, disarm: false };
 const of = (r: Run, k: Attack) => r.s().log.filter(([, a]) => a === k).map(([t]) => t);
 /** PLAYER_START is 6 tiles north of him. */
 const D = 6;
 
 describe('Chaos Fanatic: spawn', () => {
+  it('is tagged Available', () => {
+    expect(chaosFanaticEncounter.info.tags).toContain('Available');
+    expect(chaosFanaticEncounter.info.tags).not.toContain('Unfinished');
+  });
+
   it('stands on his spawn, 1x1 with 225 hp; the player starts 6 tiles north', () => {
     const r = start();
     const boss = r.inst().boss!;
@@ -195,6 +209,16 @@ describe('Chaos Fanatic: the red bolt', () => {
     expect(hits.every((h) => h.damage === 0)).toBe(true);
   });
 
+  it('rolls against ranged defence (ranged magic), not magic defence', () => {
+    let spec: Record<string, unknown> | undefined;
+    const r = start(BOLTS_ONLY);
+    const c = r.ctx();
+    const orig = c.queueHit.bind(c);
+    (c as { queueHit: typeof c.queueHit }).queueHit = (h) => ((spec ??= h as unknown as Record<string, unknown>), orig(h));
+    runN(r, 2);
+    expect(spec).toMatchObject({ style: 'magic', defenceStyle: 'ranged', blockedByPrayer: true, accuracy: 'roll', maxHit: 21 });
+  });
+
   it('casts only within 10 tiles and never walks after you', () => {
     const r = start(BOLTS_ONLY);
     r.ctx().placePlayer(T(BOSS_START.x, BOSS_START.y + 11));
@@ -252,12 +276,27 @@ describe('Chaos Fanatic: explosion and disarm', () => {
     expect(hitsBy(rs, LABEL.explosion)).toEqual([]);
   });
 
-  it('the disarm orb hits 0..31 through Protect from Magic at the same pace as the explosion', () => {
-    const r = start({ quickPrayersOn: true }, 4, PRAY_MAGIC);
+  it('the disarm orb puts the weapon in the inventory as it lands, with no hit', () => {
+    const r = start({ quickPrayersOn: true }, 4, ARMED);
+    const weapon = r.engine.world.player.equipment.weapon;
+    expect(weapon?.id).toBe(BOWFA);
     r.inst().practice!('disarm', r.ctx());
-    const hits = hitsBy(runN(r, 8), LABEL.disarm);
-    expect(hits.map((h) => h.at)).toEqual([1 + landTicks(orbEnd(D))]);
-    expect(hits[0]!.damage).toBeLessThanOrEqual(MAX_HIT.disarm);
+    const lands = 1 + landTicks(orbEnd(D));
+    const rs = runN(r, lands - 1);
+    expect(r.engine.world.player.equipment.weapon?.id).toBe(weapon!.id);
+    rs.push(...runN(r, 3));
+    expect(r.engine.world.player.equipment.weapon ?? null).toBeNull();
+    expect(r.engine.world.player.inventory.some((s) => s?.id === weapon!.id)).toBe(true);
+    expect(hitsBy(rs, LABEL.disarm)).toEqual([]);
+  });
+
+  it('a full inventory stops the disarm', () => {
+    const full = { ...ARMED, inventory: ARMED.inventory.map((s) => s ?? { id: 385, qty: 1 }) };
+    const r = start({ quickPrayersOn: true }, 4, full);
+    r.inst().practice!('disarm', r.ctx());
+    runN(r, 8);
+    expect(r.s().log.map(([, a]) => a)).toContain('disarm');
+    expect(r.engine.world.player.equipment.weapon?.id).toBe(BOWFA);
   });
 
   it('turned off, neither comes', () => {
@@ -306,7 +345,8 @@ describe('Chaos Fanatic: whole fights', () => {
       const r = start({ quickPrayersOn: true }, 7, lo);
       const idx = r.inst().boss!.index;
       let pt = 0;
-      const rs = runN(r, 800, () => [{ t: pt++, frameId: 0, kind: 'opnpc', index: idx, op: 2 }]);
+      const wid = lo.equipment.weapon!.id;
+      const rs = runN(r, 800, () => [...rewield(r, wid), { t: pt++, frameId: 0, kind: 'opnpc', index: idx, op: 2 }]);
       expect(r.s().deathTick).toBeGreaterThan(0);
       expect(rs.at(-1)!.status).toBe('won');
     });

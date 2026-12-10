@@ -1,17 +1,29 @@
 # Chaos Fanatic
 
 Wilderness boss west of the Lava Maze (level 41-42 Wilderness). Code: `src/content/chaos-fanatic/` (`data.ts` numbers,
-`fight.ts`, `index.ts`, `achievements.ts`, `chaos-fanatic.test.ts`). Tagged Unfinished: no recording of the fight
-exists, so every timing below is UNVERIFIED. Sources: the OSRS wiki (Chaos_Fanatic oldid 15418708,
-Chaos_Fanatic/Strategies oldid 15411795, Transcript:Chaos_Fanatic oldid 15284162; cited as W), the default cache
-(npc def, seq / spotanim names, map collision of regions 11836 / 11835).
+`fight.ts`, `index.ts`, `achievements.ts`, `chaos-fanatic.test.ts`). Sources: the OSRS wiki (Chaos_Fanatic oldid
+15418708, Chaos_Fanatic/Strategies oldid 15411795, Transcript:Chaos_Fanatic oldid 15284162, Ranged_magic oldid
+14995366; cited as W), the default cache (npc def, seq / spotanim names, map collision of regions 11836 / 11835), and
+two recordings that pass him (nobody fights him): `replays/community/clues/OSRS-Clues-3930-rev236` t296-302 (REC) and
+`replays/community/agility/DraynorVillage/OSRS-Agility-DraynorVillage-20261108T0851-rev242` t18693-18698,
+t21465-21468, t21940-21945 (REC2).
+
+Recordings searched: every transcript of the recording archive (3238 files) for "chaos fanatic" / "chaos_fanatic"
+(1963 files, nearly all through the kill-count and combat-achievement varbits every login sends), then those for an
+npc line of 6619; and the recording index for npc 6619 as an actor. Only REC and REC2 hold the npc itself, both
+passing by. No recorded fight exists.
+
+Tagged Available: every mechanic a player meets (bolt, explosion, disarm, attack choice and cooldown) is built from
+the wiki; what is left in 6 is timing and look detail only a recorded fight can settle.
 
 ## 1. Arena
 
-- Region 11836 (46 << 8 | 60), plane 0, and 11835 to the south (his spawn is 6 tiles from the region edge). Open
-  ground with a few rocks round him (collision dump).
-- Spawn (2979, 3846), UNVERIFIED: the wiki's map pin is (2979, 3848); the Kree'arra pins sat 2 tiles north of her
-  recorded spawns. He faces north. The player starts on (2979, 3852), 6 tiles north.
+- Region 11836 (46 << 8 | 60), plane 0, and 11835 to the south (his tile is 4 tiles from the region edge). Open
+  ground with a few rocks round him (collision dump, pinned as the test mask).
+- Out of combat he wanders x 2976..2982, y 3844..3845 (REC: (2982, 3845); REC2: (2976, 3844) -> (2977, 3844),
+  (2976, 3845), (2979, 3844) -> (2981, 3844)). The sim starts him on (2979, 3844) facing east (REC2 t21940,
+  `spawnangle=east`); the wiki's map pin is (2979, 3848). He does not walk in the fight. The player starts on
+  (2979, 3850), 6 tiles north, with a clear line of sight (collision dump).
 
 ## 2. Npc
 
@@ -21,7 +33,10 @@ Chaos_Fanatic/Strategies oldid 15411795, Transcript:Chaos_Fanatic oldid 15284162
 
 - Levels from the cache def = the wiki infobox. Bonuses [W]: aggressive +0 attack, +0 magic, +75 ranged; defence stab
   +260, slash +260, crush +250, magic +280, ranged +80 light / +50 standard / +80 heavy (standard lowered from 80 on
-  25 June 2025). Attack style "Ranged magic" [W].
+  25 June 2025).
+- Attack style "Ranged magic" [W infobox]: Protect from Magic blocks it, and the player defends with Defence and
+  ranged defence bonus [W Ranged_magic]. The bolt rolls his Magic level and magic attack bonus against that
+  (`HitSpec.defenceStyle: 'ranged'`).
 - Seqs: stand 2770, walk 2769 (the drunk player rig) [CACHE def]. Cast 811 (human casting), block 424 (human unarmed
   block), death 836 (human death): UNVERIFIED, all on the stand seq's skeleton.
 - Spotanims [CACHE names]: 554 the red bolt, 551 the green orb, 552 the green burst on the explosion's centre tile, 157
@@ -37,18 +52,21 @@ Chaos_Fanatic/Strategies oldid 15411795, Transcript:Chaos_Fanatic oldid 15284162
 - He shouts one of six lines on every attack [W Transcript]: "BURN!", "WEUGH!", "Devilish Oxen Roll!!", "All your
   wilderness are belong to them!", "AhehHeheuhHhahueHuUEehEahAH!", "I shall call him squidgy and he shall be my
   squidgy!!". The explosion has no line of its own [W].
-- Red bolt: magic, max 21 [W infobox]; Protect from Magic blocks it [W]. Flight UNVERIFIED: start cycle 55, end
+- Red bolt: ranged magic, max 21 [W infobox]; Protect from Magic blocks it [W]. Flight UNVERIFIED: start cycle 55, end
   84 + 5 per tile, heights 168 -> 120, slope 11, progress 32; it hits floor(end / 30) ticks after the cast (the rule
   recorded for Kree'arra and the Dagannoth Kings), e.g. 3 ticks at 6 tiles. Impact gfx 305 on the player at the end
   cycle.
 - Explosion [W]: three slow green orbs, one on the player's tile at the cast. The other two land on two tiles next to
   it in an L (one of four turns at random), all three at once: start 55, end 115 + 5 per tile to the centre, slope 39,
   landing floor(end / 30) ticks later (4 at 6 tiles). A player on any of the three tiles as they land (the tile they
-  ended the last tick on) takes 0..31 [W max 31], no accuracy roll, through prayer. No hit once he is dead.
+  ended the last tick on) takes 0..31 [W max 31], no accuracy roll, through prayer. No hit once he is dead. Since
+  2 April 2025 it hits only the last player to engage him [W Changes]; the sim is solo.
   All of it but the one-on-your-tile is UNVERIFIED.
-- Disarm [W]: an unavoidable green orb that takes the weapon off into the inventory; a full inventory stops it [W
-  Strategies]. The sim's orb flies like the explosion's and hits 0..31 through prayer (UNVERIFIED), and does not
-  take the weapon off (see 7).
+- Disarm [W Fight overview, Strategies]: an unavoidable green orb that takes the weapon off into a free inventory
+  slot; a full inventory negates it entirely, so it deals no damage. The orb flies like the explosion's (UNVERIFIED);
+  as it lands the weapon goes to the inventory with the chat line "The Chaos Fanatic disarms you!" (UNVERIFIED
+  wording); the player wields it again from the inventory. Nothing happens with a full inventory, no weapon, or once
+  he is dead.
 
 ## 4. Death
 
@@ -58,7 +76,7 @@ Chaos_Fanatic/Strategies oldid 15411795, Transcript:Chaos_Fanatic oldid 15284162
 
 - Presets (the wiki guide: Ranged under Protect from Magic): a Bow of Faerdhinen set with crystal armour, and the
   money making guide's rune crossbow (61+ Ranged) in black d'hide with runite bolts. The guide's inventory-blocking
-  food (summer pies) has no item row; the sets carry karambwans / sharks.
+  food (summer pies) has no item row; the sets carry karambwans / sharks, so the disarm can land.
 - Options: Explosion (on), Disarm (on); a turned-off special is a bolt. Practice: back to the start, explosion next,
   disarm next, heal him.
 - Combat achievements: Sorry, What Was That? (no explosion hit, a 0 included), Chaos Fanatic Champion (10 kills),
@@ -66,18 +84,16 @@ Chaos_Fanatic/Strategies oldid 15411795, Transcript:Chaos_Fanatic oldid 15284162
 
 ## 6. UNVERIFIED
 
+Each needs a recorded solo kill (a player fighting him under Protect from Magic, a few explosions and a disarm):
 - Every timing: first attack on tick 1, range 10, the flights (start 55, ends 84 + 5d / 115 + 5d, heights, slopes),
-  the hit ticks floor(end / 30), the despawn 2 ticks after death.
-- Seqs 811 / 424 / 836 and the gfx roles of 552 / 157 / 305.
-- The explosion's L of tiles, its 0..31 uniform roll with no accuracy, and the hit test on the landing tick.
-- The disarm orb's damage (0..31, through prayer).
-- The spawn tile (2979, 3846) and his facing; stepping off a player under him.
-- The roll: plain magic (level 200, magic bonus +0) against the player's magic defence, where the wiki's "Ranged
-  magic" style may roll otherwise.
+  the hit ticks floor(end / 30), the despawn 2 ticks after death - read from the fight's projectile and hitsplat lines.
+- Seqs 811 / 424 / 836 and the gfx roles of 552 / 157 / 305 - the boss's sequence lines and the map anims on landing.
+- Sounds - the fight's sound_area and synth lines.
+- The explosion's L of tiles, its 0..31 uniform roll with no accuracy, and the hit test on the landing tick - map
+  anims and splats of a few explosions.
+- The disarm's landing tick and chat line - the weapon slot's inventory update and the game message.
+- Stepping off a player under him - his walk line when the player stands on his tile.
 
 ## 7. Needs from the engine
 
-- An unequip call on the encounter context (move a worn item to a free inventory slot, nothing when the inventory is
-  full) for the disarm.
-- A "ranged magic" hit roll (blocked by Protect from Magic, rolled as the game rolls that style), if it differs from
-  a magic roll.
+None: the disarm uses `takeWorn`, the bolt `defenceStyle`.

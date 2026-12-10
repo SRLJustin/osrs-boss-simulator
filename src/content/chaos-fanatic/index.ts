@@ -41,7 +41,7 @@ export const PRESETS: readonly Loadout[] = [
 const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
   { kind: 'toggle', id: EXPLOSION_OPTION, section: 'mechanics', label: 'Explosion', help: 'Three slow green orbs on and next to your tile; step off them. Twelve red bolts follow.', default: true },
-  { kind: 'toggle', id: DISARM_OPTION, section: 'mechanics', label: 'Disarm', help: 'A green orb that hits through prayer.', default: true },
+  { kind: 'toggle', id: DISARM_OPTION, section: 'mechanics', label: 'Disarm', help: 'An unavoidable green orb that puts your weapon in the inventory; a full inventory stops it.', default: true },
 ];
 
 export const chaosFanaticEncounter: Encounter = {
@@ -50,7 +50,7 @@ export const chaosFanaticEncounter: Encounter = {
     name: 'Chaos Fanatic',
     subtitle: 'Wilderness',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Chaos_Fanatic',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
     showcase: { seqs: [SEQ.cast] },
     options: OPTIONS,

@@ -1,13 +1,13 @@
 // The boss select screen (docs/ux.md 2): the DOM over the ring of bosses - hero text at the top left (kicker,
 // name, detail, Set up fight and Quick start), previous / next buttons at the stage's sides, and the dock of
-// portrait cards along the bottom grouped under the group names, one strip that scrolls sideways (scrollbar, edge
-// arrows, the wheel) when it is wider than the window. The ring itself is the app's; the dock and the
+// portrait cards along the bottom grouped under the group names, every boss on screen at once (groups wrap onto
+// further lines, it never scrolls). The ring itself is the app's; the dock and the
 // hero follow its front boss (setFront). Geometry comes from bossSelectLayout.ts; the front boss is kept in
 // localStorage. Resting the pointer on a card for HOVER_INTENT_MS turns the ring to it; a click sets up its fight.
 
 import { h } from './dom';
 import {
-  HOVER_INTENT_MS, chevronLayout, createHoverIntent, dockLayout, estimateLabel, scrollToShow, stageLayout, wheelScroll, type Box, type DockLayout,
+  HOVER_INTENT_MS, chevronLayout, createHoverIntent, dockLayout, estimateLabel, stageLayout, type Box,
 } from './bossSelectLayout';
 
 export { HOVER_INTENT_MS };
@@ -83,8 +83,7 @@ export function createBossSelect(groups: readonly SelectGroupView[], handlers: B
   const prev = h('button', { class: 'rl-sel-chev prev', title: 'Previous boss (Left)', 'aria-label': 'Previous boss', onclick: () => handlers.step(-1) });
   const next = h('button', { class: 'rl-sel-chev next', title: 'Next boss (Right)', 'aria-label': 'Next boss', onclick: () => handlers.step(1) });
 
-  // Dock: one strip, a label per group and a portrait card per boss, in a viewport that scrolls sideways between
-  // two edge arrows when the strip is wider than the window (the wheel over the dock scrolls it too).
+  // Dock: a label per group and a portrait card per boss, all of them on screen.
   const labels = groups.map((g) => h('div', { class: 'rl-sel-group', text: g.name }));
   const cards = entries.map((e) =>
     h('button', {
@@ -99,44 +98,7 @@ export function createBossSelect(groups: readonly SelectGroupView[], handlers: B
       },
     }),
   );
-  const inner = h('div', { class: 'inner' }, ...labels, ...cards);
-  const scroller = h('div', { class: 'scroller' }, inner);
-  let dl: DockLayout | null = null;
-  const page = (dir: -1 | 1): void => {
-    if (!dl) return;
-    scroller.scrollTo({ left: wheelScroll(scroller.scrollLeft, dl.viewport.w, dl.width, 0, dir, 2), behavior: 'smooth' });
-  };
-  const prevArrow = h('button', { class: 'rl-sel-arrow prev', title: 'Scroll the bosses left', 'aria-label': 'Scroll the bosses left', onclick: () => page(-1) });
-  const nextArrow = h('button', { class: 'rl-sel-arrow next', title: 'Scroll the bosses right', 'aria-label': 'Scroll the bosses right', onclick: () => page(1) });
-  /** Dim an arrow at its end of the strip (it stays shown). */
-  const markEnds = (): void => {
-    const max = dl ? dl.width - dl.viewport.w : 0;
-    prevArrow.classList.toggle('end', scroller.scrollLeft <= 0.5);
-    nextArrow.classList.toggle('end', scroller.scrollLeft >= max - 0.5);
-  };
-  scroller.addEventListener('scroll', markEnds, { passive: true });
-  // While the pointer is over the strip it is not scrolled under it (a hovered card is already in view).
-  let overDock = false;
-  const dock = h('div', {
-    class: 'rl-sel-dock',
-    onpointerenter: () => void (overDock = true),
-    onpointerleave: () => {
-      overDock = false;
-      intent.cancel();
-    },
-  }, prevArrow, scroller, nextArrow);
-  dock.addEventListener('wheel', (e: WheelEvent) => {
-    if (!dl?.scroll) return;
-    e.preventDefault();
-    scroller.scrollLeft = wheelScroll(scroller.scrollLeft, dl.viewport.w, dl.width, e.deltaX, e.deltaY, e.deltaMode);
-  }, { passive: false });
-  /** Scroll the strip so a card is in view (with a group gap clear round it). */
-  const reveal = (i: number, smooth: boolean): void => {
-    const c = dl?.cards[i];
-    if (!dl?.scroll || !c) return;
-    const left = scrollToShow(scroller.scrollLeft, dl.viewport.w, dl.width, c.x, dl.card);
-    if (Math.abs(left - scroller.scrollLeft) > 0.5) scroller.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' });
-  };
+  const dock = h('div', { class: 'rl-sel-dock', onpointerleave: () => intent.cancel() }, ...labels, ...cards);
   // The root lets clicks on the stage through to the game canvas (inline beats the "#ui > *" rule).
   const el = h('div', { class: 'rl-sel', style: 'pointer-events:none' }, hero, prev, next, dock);
 
@@ -171,20 +133,12 @@ export function createBossSelect(groups: readonly SelectGroupView[], handlers: B
         // Not kept: fine.
       }
       paint(id, true);
-      if (!overDock) reveal(ids.indexOf(id), true);
     },
     layout(width, height) {
       // Label widths as drawn (0 while hidden: the estimate).
       const specs = groups.map((g, i) => ({ count: g.entries.length, label: labels[i]!.scrollWidth || estimateLabel(g.name) }));
       const d = dockLayout(width, height, specs);
-      dl = d;
       dock.style.height = `${d.view}px`;
-      Object.assign(scroller.style, { left: `${d.viewport.x}px`, width: `${d.viewport.w}px`, overflowX: d.scroll ? 'scroll' : 'hidden' });
-      Object.assign(inner.style, { width: `${d.width}px`, height: `${d.height}px` });
-      for (const [b, r] of [[prevArrow, d.arrows?.prev], [nextArrow, d.arrows?.next]] as const) {
-        b.style.display = r ? '' : 'none';
-        if (r) Object.assign(b.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
-      }
       d.groups.forEach((g, i) => Object.assign(labels[i]!.style, { left: `${g.x}px`, top: `${g.y}px` }));
       d.cards.forEach((c, i) => Object.assign(cards[i]!.style, { left: `${c.x}px`, top: `${c.y}px`, width: `${d.card}px`, height: `${d.card}px` }));
       const { text: box, stage } = stageLayout(width, height, d.view);
@@ -193,8 +147,6 @@ export function createBossSelect(groups: readonly SelectGroupView[], handlers: B
       for (const [b, r] of [[prev, ch.prev], [next, ch.next]] as const) {
         Object.assign(b.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
       }
-      reveal(ids.indexOf(current), false);
-      markEnds();
       return stage;
     },
     setPortrait(id, image) {

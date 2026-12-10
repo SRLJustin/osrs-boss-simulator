@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { TOP_BAR_H } from '../hud/layout';
 import { savedBoss } from './bossSelect';
 import {
-  CHEVRON, CHEVRON_AT, DOCK, HERO, HOVER_INTENT_MS, WHEEL, chevronLayout, createHoverIntent, dockLayout, estimateLabel, scrollToShow, stageLayout,
-  wheelScroll, type DockGroupSpec, type DockLayout,
+  CHEVRON, CHEVRON_AT, DOCK, HERO, HOVER_INTENT_MS, chevronLayout, createHoverIntent, dockLayout, estimateLabel, stageLayout,
+  type DockGroupSpec, type DockLayout,
 } from './bossSelectLayout';
 
 /** Today's dock: the LOBBY_GROUPS names and sizes (src/app/lobby.ts; lobby.test.ts checks they match). */
@@ -17,29 +17,29 @@ const SPECS = GROUPS.map(([name, count]) => ({ count, label: estimateLabel(name)
 const SIZES = [[1000, 720], [1280, 720], [1600, 900], [1920, 1080]] as const;
 
 /**
- * Every card inside the strip's content and its group's box, groups left to right one groupGap apart on one line,
- * no two cards overlapping, labels never cut.
+ * Every card inside the window and its group's box, groups on a line left to right one groupGap apart, lines
+ * top to bottom, no two cards overlapping, labels never cut, nothing past the dock's edges.
  */
-function checkDock(d: DockLayout, specs: readonly DockGroupSpec[], what: string): void {
+function checkDock(d: DockLayout, specs: readonly DockGroupSpec[], width: number, what: string): void {
   const total = specs.reduce((a, g) => a + g.count, 0);
   expect(d.cards).toHaveLength(total);
-  expect(d.card, what).toBeGreaterThanOrEqual(DOCK.minCard);
   expect(d.card, what).toBeLessThanOrEqual(DOCK.maxCard);
   let k = 0;
   d.groups.forEach((g, i) => {
-    expect(g.y, what).toBe(DOCK.pad);
+    const before = d.groups[i - 1];
     expect(g.w, `${what}: group ${i} label`).toBeGreaterThanOrEqual(specs[i]!.label);
-    if (i > 0) expect(g.x - (d.groups[i - 1]!.x + d.groups[i - 1]!.w), `${what}: groups ${i - 1} / ${i}`).toBe(DOCK.groupGap);
+    expect(g.x, what).toBeGreaterThanOrEqual(DOCK.pad);
+    expect(g.x + g.w, what).toBeLessThanOrEqual(width - DOCK.pad + 1e-9);
+    if (before && before.y === g.y) expect(g.x - (before.x + before.w), `${what}: groups ${i - 1} / ${i}`).toBe(DOCK.groupGap);
+    else if (before) expect(g.y, what).toBeGreaterThan(before.y);
     for (let j = 0; j < specs[i]!.count; j++, k++) {
       const c = d.cards[k]!;
       expect(c.x, what).toBeGreaterThanOrEqual(g.x);
       expect(c.x + d.card, what).toBeLessThanOrEqual(g.x + g.w + 1e-9);
-      expect(c.y, what).toBeGreaterThanOrEqual(DOCK.pad + DOCK.label);
-      expect(c.y + d.card, what).toBeLessThanOrEqual(d.height - DOCK.pad + 1e-9);
+      expect(c.y, what).toBeGreaterThanOrEqual(g.y + DOCK.label);
+      expect(c.y + d.card, what).toBeLessThanOrEqual(d.view - DOCK.pad + 1e-9);
     }
   });
-  expect(d.groups[0]!.x, what).toBeGreaterThanOrEqual(DOCK.pad);
-  expect(d.groups.at(-1)!.x + d.groups.at(-1)!.w, what).toBeLessThanOrEqual(d.width - DOCK.pad + 1e-9);
   for (let i = 0; i < d.cards.length; i++) {
     for (let j = i + 1; j < d.cards.length; j++) {
       const a = d.cards[i]!, b = d.cards[j]!;
@@ -50,60 +50,45 @@ function checkDock(d: DockLayout, specs: readonly DockGroupSpec[], what: string)
 }
 
 describe('boss select dock', () => {
-  it('is one strip of readable cards at most 30% of the window high at every size, scrolling sideways when wider', () => {
-    const got: string[] = [];
+  it('shows every card at once, with no scrolling, in at most 40% of the window at every size', () => {
     for (const [w, h] of SIZES) {
       const d = dockLayout(w, h, SPECS);
-      checkDock(d, SPECS, `${w}x${h}`);
+      checkDock(d, SPECS, w, `${w}x${h}`);
       expect(d.view).toBeLessThanOrEqual(Math.floor(h * DOCK.maxFrac));
-      // Today's 94 bosses cannot fit across: a scrolling strip, two card rows per group, the scrollbar under them.
-      expect(d.scroll).toBe(true);
-      expect(d.rows).toBe(2);
-      expect(d.view).toBe(d.height + DOCK.bar);
-      expect(d.width).toBeGreaterThan(d.viewport.w);
-      expect(d.card).toBeGreaterThanOrEqual(72);
-      got.push(`${w}x${h} ${d.card}/${d.view}`);
-    }
-    expect(got).toEqual(['1000x720 80/214', '1280x720 80/214', '1600x900 96/246', '1920x1080 96/246']);
-  });
-
-  it('puts the edge arrows at the dock sides beside the cards, the viewport between them', () => {
-    for (const [w, h] of SIZES) {
-      const d = dockLayout(w, h, SPECS);
-      const { prev, next } = d.arrows!;
-      expect(prev.x).toBeGreaterThanOrEqual(0);
-      expect(prev.x + prev.w).toBeLessThanOrEqual(d.viewport.x);
-      expect(next.x).toBeGreaterThanOrEqual(d.viewport.x + d.viewport.w);
-      expect(next.x + next.w).toBeLessThanOrEqual(w);
-      expect(prev.y).toBe(DOCK.pad + DOCK.label);
-      expect(prev.y + prev.h).toBe(d.height - DOCK.pad);
-      expect(d.viewport.w).toBeGreaterThan(w * 0.9);
+      expect(d.card).toBeGreaterThanOrEqual(DOCK.minCard);
+      // Today's 94 bosses need more than one line of groups.
+      expect(d.lines).toBeGreaterThan(1);
     }
   });
 
-  it('fits a small roster across the window without scrolling, centred, the biggest cards first in one row', () => {
-    const few = [{ count: 2, label: estimateLabel('Inferno and Fight Caves') }, { count: 3, label: estimateLabel('Slayer bosses') }];
-    const d = dockLayout(1280, 720, few);
-    checkDock(d, few, 'few');
-    expect(d.scroll).toBe(false);
-    expect(d.arrows).toBeNull();
-    expect(d.rows).toBe(1);
+  it('gives a window too small for it the smallest cards and a taller dock, still every card', () => {
+    const d = dockLayout(640, 400, SPECS);
+    checkDock(d, SPECS, 640, '640x400');
+    expect(d.card).toBe(DOCK.minCard);
+    expect(d.view).toBeGreaterThan(Math.floor(400 * DOCK.maxFrac));
+  });
+
+  it('fits a small roster on one centred line at the biggest cards, in one row', () => {
+    const few = [{ count: 3, label: 60 }, { count: 2, label: 60 }];
+    const d = dockLayout(1600, 900, few);
+    checkDock(d, few, 1600, 'few');
     expect(d.card).toBe(DOCK.maxCard);
-    expect(d.view).toBe(d.height);
-    const left = d.groups[0]!.x, right = d.width - (d.groups[1]!.x + d.groups[1]!.w);
+    expect(d.rows).toBe(1);
+    expect(d.lines).toBe(1);
+    const left = d.groups[0]!.x, right = 1600 - (d.groups[1]!.x + d.groups[1]!.w);
     expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
   });
 
-  it('takes two card rows when one row does not fit but two do', () => {
-    const mid = [{ count: 12, label: 60 }, { count: 12, label: 60 }];
-    const d = dockLayout(1280, 720, mid);
-    checkDock(d, mid, 'mid');
-    expect(d.scroll).toBe(false);
+  it('takes two card rows per group when that gives bigger cards than one', () => {
+    // One row of 24 across 800 px would need cards under minCard; two rows of 12 fit at over twice that.
+    const mid = [{ count: 24, label: 60 }];
+    const d = dockLayout(800, 900, mid);
+    checkDock(d, mid, 800, 'mid');
+    expect(d.card).toBeGreaterThan(48);
     expect(d.rows).toBe(2);
-    expect(new Set(d.cards.map((c) => c.y)).size).toBe(2);
   });
 
-  it('keeps the hero text and the stage clear of the top bar, each other and the dock, the stage over half the height', () => {
+  it('keeps the hero text and the stage clear of the top bar, each other and the dock, the stage at least 45% of the height', () => {
     for (const [w, h] of SIZES) {
       const d = dockLayout(w, h, SPECS);
       const { text, stage } = stageLayout(w, h, d.view);
@@ -116,7 +101,7 @@ describe('boss select dock', () => {
       expect(stage.x + stage.w).toBeLessThanOrEqual(w);
       expect(stage.y + stage.h).toBeLessThanOrEqual(h - d.view);
       expect(stage.w).toBeGreaterThan(w * 0.5);
-      expect(stage.h).toBeGreaterThan(h * 0.6);
+      expect(stage.h).toBeGreaterThan(h * 0.45);
     }
   });
 
@@ -135,42 +120,6 @@ describe('boss select dock', () => {
       }
       expect(next.x - (prev.x + prev.w)).toBeGreaterThan(stage.w * 0.8);
     }
-  });
-});
-
-describe('dock scrolling', () => {
-  it('scrolls the least that shows a card with a gap round it, and never past the ends', () => {
-    // In view: unchanged.
-    expect(scrollToShow(100, 1000, 4000, 400, 80)).toBe(100);
-    // Off the right: its right edge plus the margin at the viewport's right.
-    expect(scrollToShow(100, 1000, 4000, 1200, 80)).toBe(1200 + 80 + DOCK.groupGap - 1000);
-    // Off the left: its left edge less the margin at the viewport's left.
-    expect(scrollToShow(900, 1000, 4000, 500, 80)).toBe(500 - DOCK.groupGap);
-    expect(scrollToShow(900, 1000, 4000, 5, 80)).toBe(0);
-    expect(scrollToShow(0, 1000, 4000, 3950, 40)).toBe(3000);
-    // Content narrower than the viewport never scrolls.
-    expect(scrollToShow(0, 1000, 600, 500, 80)).toBe(0);
-  });
-
-  it('shows every card of the real strip once scrolled to it', () => {
-    for (const [w, h] of SIZES) {
-      const d = dockLayout(w, h, SPECS);
-      let s = 0;
-      for (const c of d.cards) {
-        s = scrollToShow(s, d.viewport.w, d.width, c.x, d.card);
-        expect(c.x - s).toBeGreaterThanOrEqual(0);
-        expect(c.x + d.card - s).toBeLessThanOrEqual(d.viewport.w);
-      }
-    }
-  });
-
-  it('turns a vertical wheel into a sideways scroll, in px, lines or pages, clamped', () => {
-    expect(wheelScroll(100, 1000, 4000, 0, 120)).toBe(220);
-    expect(wheelScroll(100, 1000, 4000, 0, -500)).toBe(0);
-    expect(wheelScroll(100, 1000, 4000, 30, 5)).toBe(130);
-    expect(wheelScroll(100, 1000, 4000, 0, 3, 1)).toBe(100 + 3 * WHEEL.line);
-    expect(wheelScroll(100, 1000, 4000, 0, 1, 2)).toBe(100 + 1000 * WHEEL.page);
-    expect(wheelScroll(2900, 1000, 4000, 0, 500)).toBe(3000);
   });
 });
 

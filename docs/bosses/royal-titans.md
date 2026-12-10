@@ -1,10 +1,17 @@
 # Royal Titans (Branda the Fire Queen and Eldric the Ice King)
 
-Code: `src/content/royal-titans/` (`data.ts` holds every number with its source). Tags: `Unfinished` (see 9).
+Code: `src/content/royal-titans/` (`data.ts` holds every number with its source). Tags: `Available` (see 9).
 
 Sources:
 - [REC t] `replays/community/bosses/OSRS-RoyalTitans-2283-rev228.bin` - one solo kill, ticks 1269 (crawl in) to 1806
   (Eldric subdued). The player hit Branda down first (enrage 1553, subdued 1650), then Eldric alone.
+- [REC 3402 t] `replays/community/slayer/OSRS-RtFireQueen-3402-rev235-GridMaster.bin` (19 kills, other players' hits
+  on the titans too) and [REC 3398 t] `replays/community/slayer/OSRS-RtIceKing-3398-rev235-GridMaster.bin` (22 short
+  kills). Grid Master damage is boosted: used for timings, ids and lines only.
+- Search: the recording index queried for every titan, body, elemental and wall npc id (12596, 14147..14153) lists
+  only these three files with titan rows (the rest are a handful of rows from other npcs that held those ids in older
+  revisions); every transcript was also grepped for npc lines with 12596 / 14147: the same three, plus ten rev 224..227
+  files from before the titans' release where those ids were other npcs.
 - [CACHE] npc, loc and seq defs and the collision of region 11669 (cache `DEFAULT_CACHE_ID`).
 - [W] the wiki, fetched 2026-12-11: Royal Titans, Royal Titans/Strategies, Branda the Fire Queen, Eldric the Ice King.
 
@@ -70,15 +77,25 @@ wall forming on a tile puts it out (1279 icicles on Branda's 1277 fire row: 1283
 nothing forms. A player on a forming tile takes damage and the tile stays open (1356: 7; max 12 [W]). A clearing
 spell takes the hit tile and its row neighbours when it lands: Water Wave cast at 1345 from 3 tiles, cleared at
 1348 (3 tiles, loc 29733 + 3220). Spells that clear [W]: Water Blast and up or any ice spell on fire, Fire Blast and
-up on ice, no attack delay. A titan subdued takes its walls with it (UNVERIFIED: walls end at the enrage, so
-the recording cannot show it). An emerging wall kills an opposite elemental on its tile [W].
+up on ice, no attack delay. A titan subdued takes its walls with it on that tick: the wall npcs go, loc 29733 and
+the gone map anim on each tile, no sound [REC 3398 t530]. An emerging wall kills an opposite elemental on its tile [W].
+
+Wall npc ops: Douse / Melt is the npc's attack op and casts the autocast spell [REC: opnpc op 1 on the wall npcs];
+a spell on it that does not clear it is refused with a chat line and no attack: Water Wave on icicles "You'll need to
+use a fire spell to melt the ice." [REC 1441, 1460]; a Douse / Melt with no clearing spell (melee or ranged weapon,
+a weaker spell) "You'll need to use a water or ice spell that is strong enough to put out the fire." / "You'll need
+to use a fire spell that is strong enough to melt the ice." [REC 2283, REC 3402]; a non-elemental spell "You can't
+attack this npc." [REC 3402]. The fire wrong-element line is the icicle one mirrored (UNVERIFIED).
 
 Summons [REC]: summon seq on T, 3 elementals in a north-south line on one box column on T+2 (1404 -> 1406, 1414 ->
 1416, 1493 -> 1495, 1498 -> 1500). Rows: ice from 9561..9563, fire from 9569..9571. Trigger: Branda's hp
 crossing 500 (1402) was followed by Eldric's summon at 1404 and Branda's at 1414 (her 1407 action was a stomp);
-crossing 400 (1474) by 1493 and 1498 (stomps 1479..1486 first). The sim: each 100 hp either titan loses makes
-both owe a summon, taken at the next action that is not a stomp, at least 60 ticks after the titan's own last
-summon (the 300 crossing at 1516 gave none before the enrage; the 60 is the gap that fits all five).
+crossing 400 (1474) and 300 (1490) by 1493 and 1498 only (stomps 1479..1486 first), nothing more before the
+enrage. [REC 3402 t1484]: Eldric down from 600 to 289 by 1506 -> Branda 1506, Eldric 1508; Branda crossing 500 at
+1545 -> Branda 1558 (52 after her last), while Eldric's 1549 wall came 41 after his. The sim: each 100 hp either
+titan loses makes both owe one summon (owing is yes / no, so 400 and 300 at 1474 / 1490 give one), taken at the next
+action that is not a stomp, at least 45 ticks after the titan's own last summon (42..52 fits both recordings).
+The duo kill at [REC 3402 t510..789] summoned again at 721 / 734 with no new crossing: duo rules are not simulated.
 
 Elementals [REC]: chase the player, melee every 4 ticks (gaps of 4), max 4 [W], first swing no sooner than
 spawn + 1; they stack on one tile. Left alive one self-destructs 16..40 ticks after spawning (12 explosions):
@@ -100,8 +117,9 @@ opposite element (double damage) [W].
   With both titans Eldric owns the tiles before the safe one in raster order (18 ice / 16 fire at 1577, 15 / 19 at
   1613, 12 / 22 at 1642); safe row in the middle three (y 9566..9568) with both, the north row (9570) with Eldric
   alone (5 of 5 blasts 1664..1801).
-- Rounds: every 7 ticks from T+14, the last at least 8 ticks before the next blast; blast to blast 29 or 36 in the
-  recording (2 or 3 rounds); 22 (1 round) and the 1:2:1 weights are UNVERIFIED.
+- Rounds: every 7 ticks from T+14, the last at least 8 ticks before the next blast; blast to blast 22 / 29 / 36
+  (1 / 2 / 3 rounds) came 5 / 11 / 6 times [REC 2283 1570..1801 (29 x3, 36 x4); REC 3402 t510, t938, t1069, t1484,
+  t2452; REC 3398 t662], so the sim rolls 1:2:1.
 - A round is a box stomp (3211 on all 35 tiles, splat +1, the same prayer rules) or a summon when none of the
   titan's own elementals live and its last summon was 50+ ticks ago (summons 1584, 1649, 1714 fit; 1757 came 43
   after 1714). Enraged elementals: ice on box rows 9564..9566, fire on 9568..9570 [REC 1586, 1651, 1716, 1759].
@@ -118,27 +136,43 @@ simulated.
 Recorded approach, enrage and blast lines are in `data.ts` `SAY`; the pools carry more lines than this one kill
 shows (UNVERIFIED beyond the recorded ones).
 
-## 7. UNVERIFIED
+## 7. Player-side rules [W Royal Titans/Strategies]
 
-- Pre-enrage summon trigger: 100-hp steps of either titan plus a 60-tick gap (5 recorded summons, one miss).
-- Walls going with a subdued titan.
-- Enraged summon gap of 50 (one recorded summon came after 43).
-- 1 in 6 wall casts aimed at the target's row; the minimum wall-stand hit (6).
-- One round between blasts and the 1:2:1 round weights.
-- The teleport turn rule (own next action, at most 7 ticks after the enrage).
-- A player on an arrival 3x3: moved to (2911, 9567), 15..30 [W "roughly 15-30"].
-- The stomp's prayer read on the splat tick; elemental defence bonuses (0).
-- Team play: the fight is solo; the wiki's duo scaling (contribution) is not simulated.
+- Ranged accuracy x6 on a titan out of melee distance and through an Elemental Blast (a game news post quoted on the
+  wiki). The sim: before the enrage while the titan is off its front column, until it starts the walk back in; once
+  enraged from the blast's charge seq to the safe tile going (T..T+13). Melee and magic get nothing.
+- Standard fire and water spells on an elemental also hit every elemental in the 3x3 round it, one roll each; with
+  +70 magic attack, or +39 in full void mage, each of them is a sure max hit. [REC 1503]: one Fire Wave cast on the
+  fire trio, 40 on all three on 1505 (the player in elite void; every elemental splat in the kill was 40, 12 of 12).
+  The sim gives spells on a titan no 3x3 (the wiki names elementals only).
+- Each elemental the player kills takes 1 tick off the attack delay (a wall or blast kill does not). [REC 1503 ->
+  1506]: Fire Wave on 1503, three kills on 1505, the next Wave cast on 1506 - 2 ticks before a 5-tick spell allows;
+  the sim gives the same 1506 (the delay is 2 when the hits land, 3 kills take it to 0).
+- Opposite-element spells deal double damage to an elemental (section 3).
 
-## 8. Needs from the engine
+## 8. UNVERIFIED
 
-- The 6x ranged accuracy while a titan is out of melee distance or blasting [W, game news post quoted there]: no
-  per-npc player accuracy hook today.
-- Spells that hit the elementals in a 3x3 round the target in this fight [W].
-- Douse / Melt as the wall npc's first op (melee / ranged on a wall should be refused "You can't attack this
-  npc."): the sim lets the attack go and does nothing with it.
-- A kill of an elemental grants the player 1 tick less attack delay [W]: no hook.
+Each with what would settle it:
+- The pre-enrage summon gap value 45 (fits 42..52): more solo kills with summons owed close together.
+- Enraged summon gap of 50 (one recorded summon came after 43): more solo enraged rounds with no elementals alive.
+- 1 in 6 wall casts aimed at the target's row; the minimum wall-stand hit (6): more official-world wall hits.
+- The teleport turn rule (own next action, at most 7 ticks after the enrage): an enrage with a titan mid-walk.
+- A player on an arrival 3x3: moved to (2911, 9567), 15..30 [W "roughly 15-30"]: a recording of that push.
+- The stomp's prayer read on the splat tick; elemental defence bonuses (0): a prayer flick on a stomp tick.
+- The end of the blast's x6 window ("a few ticks after", the sim T+13): ranged hit rates round a blast.
+- The fire wrong-element wall line: a fire spell cast on a fire wall.
+- Team play: the fight is solo; the wiki's duo scaling (contribution) and the duo summons of [REC 3402 t510] are
+  not simulated.
 
 ## 9. Open before Available
 
-The UNVERIFIED list in 7 and the engine needs in 8.
+Nothing a player meets is missing: every mechanic of sections 1-7 is built, and the core loop (movement, stomps,
+walls, summons, enrage, blast rounds) rests on the recordings. The values in 8 are small and stay marked.
+
+A tick-by-tick replay test was not added: the titans' row picks, wall rows and summon columns are rng rolls the
+recording cannot force without rewriting the fight's choices, so the tests pin each recorded timing instead.
+
+## 10. Needs from the engine
+
+- A ctx call that takes ticks off the running player attack delay (`delayPlayerAttack` only adds): the elemental kill
+  speedup sets the player's `attackTimer` through a cast.

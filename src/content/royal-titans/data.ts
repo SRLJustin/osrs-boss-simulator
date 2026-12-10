@@ -1,5 +1,6 @@
 // Royal Titans numbers (docs/bosses/royal-titans.md). Sources: [REC t] = replays/community/bosses/OSRS-RoyalTitans-2283-rev228.bin
-// (one solo kill, ticks 1269..1806), [CACHE] = cache dumps (npc, loc and seq defs, collision of region 11669),
+// (one solo kill, ticks 1269..1806); REC 3402 / 3398 = replays/community/slayer/OSRS-RtFireQueen-3402-rev235-GridMaster.bin
+// and OSRS-RtIceKing-3398-rev235-GridMaster.bin (Grid Master, 19 and 22 kills: timings only, damage is boosted), [CACHE] = cache dumps (npc, loc and seq defs, collision of region 11669),
 // [W] = the wiki as fetched 2026-12-11 (Royal Titans, Royal Titans/Strategies, Branda the Fire Queen, Eldric the Ice
 // King). UNVERIFIED = neither the recording nor the wiki gives the number.
 
@@ -141,6 +142,37 @@ export const MELTS: ReadonlySet<number> = new Set([3307, 3321, 21879]);
 /** Every fire / water spell (the elementals' weakness, any tier) [W]. */
 export const FIRE_SPELLS: ReadonlySet<number> = new Set([3279, 3291, 3307, 3321, 21879]);
 export const WATER_SPELLS: ReadonlySet<number> = new Set([3275, 3285, 3297, 3315, 21877, 4633, 4639, 4645, 4651]);
+/**
+ * Standard fire and water spells on an elemental also hit every elemental in the 3x3 round it [W Royal Titans/Strategies;
+ * REC 1503: one Fire Wave cast, three 40s on the fire trio's tile].
+ */
+export const ELEMENTAL_AREA_SPELLS: ReadonlySet<number> = new Set([3275, 3285, 3297, 3315, 21877, 3279, 3291, 3307, 3321, 21879]);
+/** With +70 magic attack (+39 in full void mage) those spells always hit an elemental for their max [W; REC 1415, 1430, 1505, 1509: 40 x 12]. */
+export const ELEMENTAL_SURE_MAGIC = 70;
+export const ELEMENTAL_SURE_MAGIC_VOID = 39;
+/** Void mage set [CACHE item names]: helm, top / elite top, robe / elite robe, gloves. */
+export const VOID_MAGE = { head: [11663], body: [8839, 13072], legs: [8840, 13073], hands: [8842] } as const;
+/** Each elemental the player kills takes 1 tick off their attack delay [W; REC 1503 cast, 3 kills on 1505, next Wave 1506]. */
+export const ELEMENTAL_KILL_SPEEDUP = 1;
+/**
+ * Ranged accuracy x6 on a titan out of melee distance (until it turns to walk back in) and through an Elemental Blast
+ * [W Royal Titans/Strategies, a game news post quoted there]. The blast window here is charge T to the safe tile going
+ * (T+13); the wiki's "a few ticks after" end is UNVERIFIED.
+ */
+export const RANGED_ACCURACY = 6;
+/**
+ * Refusals on a wall npc [REC 1441, 1460: Water Wave on icicles -> the wrong-element line]; the "strong enough" lines
+ * come on a Douse / Melt with no clearing spell, "You can't attack this npc." on a non-elemental spell (Grid Master
+ * recordings replays/community/slayer/OSRS-RtFireQueen-3402-rev235-GridMaster.bin). The fire wrong-element line is the
+ * icicle one mirrored (UNVERIFIED).
+ */
+export const WALL_LINE = {
+  fireWeak: "You'll need to use a water or ice spell that is strong enough to put out the fire.",
+  iceWeak: "You'll need to use a fire spell that is strong enough to melt the ice.",
+  fireWrong: "You'll need to use a water or ice spell to put out the fire.",
+  iceWrong: "You'll need to use a fire spell to melt the ice.",
+  notElemental: "You can't attack this npc.",
+} as const;
 
 /** Elementals: 3 in a north-south line on one box column, 2 ticks after the summon seq [REC 1404 -> 1406, 1414 -> 1416, 1584 -> 1586]. */
 export const ELEMENTALS = 3;
@@ -159,12 +191,14 @@ export const EXPLODE_MAX_HIT = 10;
 export const EXPLODE_GONE = { fire: 2, ice: 1 } as const;
 export const DEATH_GONE = 3;
 /**
- * Pre-enrage summons [REC: Branda's hp crossing 500 at 1402 -> Eldric 1404, Branda 1414; 400 at 1474 -> 1493, 1498;
- * stomps go first]: each 100 hp either titan loses, both owe a summon. UNVERIFIED: the 300 crossing (1516) got none in
- * the 39 ticks to the enrage; a 60-tick gap since the titan's own last summon fits all five.
+ * Pre-enrage summons: each 100 hp either titan loses, both owe one summon (owing is yes / no), taken at the next action
+ * that is not a stomp, at least SUMMON_MIN_GAP ticks after the titan's own last summon [REC 2283: Branda crossing 500
+ * at 1402 -> Eldric 1404, Branda 1414; 400 at 1474 and 300 at 1490 -> 1493, 1498, nothing more before the enrage at
+ * 1553; REC 3402 t1484: Eldric crossing 500..300 by 1506 -> 1506, 1508; Branda crossing 500 at 1545 -> Branda 1558 (52
+ * after her last), Eldric's 1549 wall 41 after his]. The gap fits 42..52 across both; 45 is the pick (UNVERIFIED value).
  */
 export const SUMMON_DAMAGE_STEP = 100;
-export const SUMMON_MIN_GAP = 60;
+export const SUMMON_MIN_GAP = 45;
 /** Enraged: a round is a summon when none of its own elementals live and its last summon was 50+ ticks ago. UNVERIFIED rule; fits 1584, 1649, 1714, not 1757 (43). */
 export const ENRAGED_SUMMON_GAP = 50;
 
@@ -189,7 +223,10 @@ export const FIRST_BLAST = 8;
 export const BLAST = { shout: 1, release: 6, waves: [7, 9, 11], safeGone: 13, recover: 14 } as const;
 /** The round 8 ticks before a blast is the last [REC 1598 -> 1606]: blast to blast = 14 + 7 (rounds - 1) + 8 [REC gaps 29, 36]. */
 export const PRE_BLAST = 8;
-/** Rounds between blasts 1 / 2 / 3, weighted 1:2:1 [REC 2 and 3; 1 and the weights UNVERIFIED]. */
+/**
+ * Rounds between blasts 1 / 2 / 3, weighted 1:2:1: blast-to-blast gaps of 22 / 29 / 36 came 5 / 11 / 6 times [REC 2283
+ * 1570..1801; REC 3402 t510, t938, t1069, t1484, t2452 and 3398 t662 (replays/community/slayer/OSRS-RtIceKing-3398-rev235-GridMaster.bin)].
+ */
 export const roundsFor = (roll: number): number => (roll === 0 ? 1 : roll === 3 ? 3 : 2);
 export const blastGap = (rounds: number): number => BLAST.recover + (rounds - 1) * ATTACK_SPEED + PRE_BLAST;
 /** Blast hit 0..30 on a box tile but the safe one [W "up to 30"], unblockable. */

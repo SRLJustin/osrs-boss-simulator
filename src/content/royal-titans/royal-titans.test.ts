@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type NpcController,
-  type NpcState, type Prayer, type TickReport, type Tile,
+  type NpcState, type PlayerAttackInfo, type Prayer, type TickReport, type Tile,
 } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
@@ -12,9 +12,10 @@ import { loadout } from '../../engine/enginetest';
 import {
   ATTACK_SPEED, BLAST, BOX, BRANDA_ENRAGED, BRANDA_SEQ, BRANDA_SPAWN, ELDRIC_ENRAGED, ELDRIC_SEQ, ELDRIC_SPAWN, ELEMENTALS,
   EXPLODE_MAX, EXPLODE_MIN, EXPLODE_MAX_HIT, EXPLODE_MIN_HIT, FIRE_ELEMENTAL_SEQ, FIRST_BLAST, LOC, NPC, PLAYER_START, SOUND, SPOT,
-  STOMP_MAX_HIT, STOMP_PIERCE_MAX, STRIP, SUMMON_SPAWN, TELEPORT_ARRIVE, WALL_FORM, WALL_LIFE, blastGap, wallClearDelay,
+  RANGED_ACCURACY, SUMMON_MIN_GAP, STOMP_MAX_HIT, STOMP_PIERCE_MAX, STRIP, SUMMON_SPAWN, TELEPORT_ARRIVE, WALL_FORM, WALL_LIFE, WALL_LINE, blastGap,
+  roundsFor, wallClearDelay,
 } from './data';
-import { createFight, inStomp, type RoyalTitansInstance, type Titan } from './fight';
+import { createFight, inStomp, wallRefusal, type RoyalTitansInstance, type Titan } from './fight';
 import { royalTitansEncounter } from '.';
 
 const T = (x: number, y: number): Tile => ({ x, y, plane: 0 });
@@ -63,6 +64,8 @@ function spied(calls: Call[], keep: Keep): Encounter {
     onHit: ctl.onHit && ((n, d, h, c, src) => ctl.onHit!(n, d, h, spy(c), src)),
     modifyIncoming: ctl.modifyIncoming && ((n, hit, c) => ctl.modifyIncoming!(n, hit, spy(c))),
     onDeath: ctl.onDeath && ((n, c) => ctl.onDeath!(n, spy(c))),
+    refuseAttack: ctl.refuseAttack && ((n, a, c) => ctl.refuseAttack!(n, a, spy(c))),
+    modifyPlayerAttack: ctl.modifyPlayerAttack && ((n, a, c) => ctl.modifyPlayerAttack!(n, a, spy(c))),
   };
   return {
     ...royalTitansEncounter,
@@ -309,6 +312,26 @@ describe('Royal Titans: elementals', () => {
   });
 });
 
+describe('Royal Titans: pre-enrage summons', () => {
+  it('each 100 hp lost makes both owe a summon, taken at a non-stomp action at least 45 ticks after their last', () => {
+    const r = start({ walls: false });
+    runN(r, 10, hold(r, PLAYER_START));
+    const b = titan(r, true), e = titan(r, false);
+    expect(seqTicks(r, b.npc, BRANDA_SEQ.summon)).toEqual([]);
+    setHp(r, b, 499);
+    runN(r, 40, hold(r, PLAYER_START));
+    const first = [seqTicks(r, b.npc, BRANDA_SEQ.summon), seqTicks(r, e.npc, ELDRIC_SEQ.summon)];
+    expect(first.map((x) => x.length)).toEqual([1, 1]);
+    setHp(r, b, 399);
+    runN(r, 120, hold(r, PLAYER_START));
+    for (const [t, s] of [[b, BRANDA_SEQ.summon], [e, ELDRIC_SEQ.summon]] as const) {
+      const ticks = seqTicks(r, t.npc, s);
+      expect(ticks.length).toBe(2);
+      expect(ticks[1]! - ticks[0]!).toBeGreaterThanOrEqual(SUMMON_MIN_GAP);
+    }
+  });
+});
+
 describe('Royal Titans: enrage and Elemental Blast', () => {
   it('at 35% both teleport in (+3 to the box ends), the first blast 8 ticks after the last arrival, waves at +7/+9/+11', () => {
     const r = start({ walls: false, elementals: false });
@@ -340,6 +363,8 @@ describe('Royal Titans: enrage and Elemental Blast', () => {
 
   it('the safe tile takes no blast, any other box tile 0..30; blast to blast is 22, 29 or 36', () => {
     expect([1, 2, 3].map(blastGap)).toEqual([22, 29, 36]);
+    // 1:2:1 from a 0..3 roll (recorded 5 / 11 / 6 gaps).
+    expect([0, 1, 2, 3].map(roundsFor)).toEqual([1, 2, 2, 3]);
     const r = start({ walls: false, elementals: false });
     runN(r, 10);
     setHp(r, titan(r, true), 200);
@@ -382,6 +407,137 @@ describe('Royal Titans: enrage and Elemental Blast', () => {
   });
 });
 
+describe('Royal Titans: player-side rules (wiki strategy page)', () => {
+  const RANGED: PlayerAttackInfo = { style: 'ranged', category: 'bow', weapon: 25865, special: false };
+  const MELEE: PlayerAttackInfo = { style: 'melee', meleeType: 'slash', category: 'scythe', weapon: 22325, special: false };
+  /** The titan controller's attack change for an attack, read at the start of the next tick. */
+  const modOf = (r: Run, t: Titan, a: PlayerAttackInfo) => {
+    let out: unknown = 'unset';
+    r.act((c) => { out = r.inst().controller(t.npc)!.modifyPlayerAttack!(t.npc, a, c) ?? null; });
+    runN(r, 1, hold(r, PLAYER_START));
+    return out;
+  };
+
+  it('ranged x6 on a titan off its front column, none on the front column, from its walk back in, or for melee', () => {
+    const r = start({ walls: false, elementals: false });
+    const b = titan(r, true);
+    expect(modOf(r, b, RANGED)).toBeNull();
+    runN(r, 7, hold(r, PLAYER_START));
+    expect(b.npc.tile.x).toBe(2904);
+    expect(modOf(r, b, RANGED)).toEqual({ accuracy: RANGED_ACCURACY });
+    expect(modOf(r, b, MELEE)).toBeNull();
+    for (let i = 0; i < 80 && !(b.move.walk === 'approach' && r.engine.world.tick + 1 >= b.move.walkFrom); i++) runN(r, 1, hold(r, PLAYER_START));
+    expect(b.move.walk).toBe('approach');
+    expect(b.npc.tile.x).not.toBe(2906);
+    expect(modOf(r, b, RANGED)).toBeNull();
+  });
+
+  it('enraged: ranged x6 only while an Elemental Blast runs', () => {
+    const r = start({ walls: false, elementals: false });
+    runN(r, 10, hold(r, T(2911, 9567)));
+    const b = titan(r, true);
+    setHp(r, b, 200);
+    for (let i = 0; i < 60 && !r.s().blastActive; i++) runN(r, 1, hold(r, T(2911, 9567)));
+    expect(r.s().blastActive).toBe(true);
+    expect(modOf(r, b, RANGED)).toEqual({ accuracy: RANGED_ACCURACY });
+    for (let i = 0; i < 20 && r.s().blastActive; i++) runN(r, 1, hold(r, T(2911, 9567)));
+    expect(modOf(r, b, RANGED)).toBeNull();
+  });
+
+  it('a wall refuses what does not clear it, with the recorded lines', () => {
+    expect([wallRefusal(true, 3315), wallRefusal(true, 4633), wallRefusal(false, 3321)]).toEqual([null, null, null]);
+    expect(wallRefusal(true, undefined)).toBe(WALL_LINE.fireWeak);
+    expect(wallRefusal(true, 3285)).toBe(WALL_LINE.fireWeak);
+    expect(wallRefusal(true, 3321)).toBe(WALL_LINE.fireWrong);
+    expect(wallRefusal(false, 3291)).toBe(WALL_LINE.iceWeak);
+    expect(wallRefusal(false, 3315)).toBe(WALL_LINE.iceWrong);
+    expect(wallRefusal(false, 4650)).toBe(WALL_LINE.notElemental);
+  });
+
+  it('a melee attack on a wall is refused before any step and does nothing', () => {
+    const r = start({ elementals: false }, 1, loadout({ equipment: { weapon: { id: 22325, qty: 1 } } }));
+    let wall: { element: string; tile: Tile; npc: NpcState } | undefined;
+    for (let i = 0; i < 80 && !wall; i++) {
+      runN(r, 1, hold(r, PLAYER_START));
+      wall = [...r.s().walls.values()].find((w) => w.tile.x === 2911 && Math.abs(w.tile.y - 9567) <= 3);
+    }
+    expect(wall).toBeDefined();
+    const from = T(2911, wall!.tile.y + (wall!.tile.y < 9567 ? 1 : -1));
+    r.act((c) => c.placePlayer(from));
+    runN(r, 1);
+    const rs = runN(r, 3, (t) => (t === r.engine.world.tick + 1 ? [{ t: pt++, frameId: 0, kind: 'opnpc', index: wall!.npc.index, op: 1 } as InputPacket] : []));
+    expect(rs.flatMap((x) => x.events).filter((e) => e.kind === 'attack')).toEqual([]);
+    expect(r.engine.snapshot().chat.map((c) => c.text)).toContain(wall!.element === 'fire' ? WALL_LINE.fireWeak : WALL_LINE.iceWeak);
+    expect(r.engine.world.player.tile).toEqual(from);
+  });
+
+  /** Eldric's ice trio stacked next to the player, then one Fire or Water Wave on the middle one. */
+  function trio(lo: Loadout, spell: number) {
+    const r = start({ walls: false }, 1, lo);
+    runN(r, 9, hold(r, PLAYER_START));
+    r.act((c) => r.inst().practice!('summon', c));
+    for (let i = 0; i < 40 && [...r.s().elementals.values()].filter((e) => !e.fire).length < ELEMENTALS; i++) runN(r, 1, hold(r, PLAYER_START));
+    const ice = [...r.s().elementals.values()].filter((e) => !e.fire);
+    expect(ice).toHaveLength(ELEMENTALS);
+    const p = T(2911, 9569);
+    r.act((c) => {
+      c.placePlayer(p);
+      for (const e of ice) c.moveNpc(e.npc, T(2911, 9568), 'teleport');
+    });
+    runN(r, 1);
+    const rs = runN(r, 1, () => [{ t: pt++, frameId: 0, kind: 'cast', spell, index: ice[1]!.npc.index } as InputPacket]);
+    const castAt = rs[0]!.tick;
+    const timers = [r.engine.world.player.attackTimer];
+    for (let i = 0; i < 4; i++) {
+      rs.push(...runN(r, 1));
+      timers.push(r.engine.world.player.attackTimer);
+    }
+    const splats = rs.flatMap((x) => x.events).filter((e): e is Extract<CombatEvent, { kind: 'hit' }> => e.kind === 'hit' && e.target.kind === 'npc' && ice.some((i) => i.npc.index === (e.target as { index: number }).index));
+    return { r, ice, splats, castAt, timers };
+  }
+  const POUCH_RUNES = { spellbook: 'standard' as const, runePouch: [565, 555, 554, 556].map((id) => ({ id, qty: 1000 })) };
+  const ANCESTRAL = { head: { id: 21018, qty: 1 }, body: { id: 21021, qty: 1 }, legs: { id: 21024, qty: 1 }, amulet: { id: 12002, qty: 1 } };
+
+  it('Fire Wave on an elemental hits the 3x3 too; +70 magic attack makes every one a max hit; each kill takes a tick off the attack delay', () => {
+    const lo = loadout({ ...POUCH_RUNES, equipment: ANCESTRAL }, [{ id: 27281, qty: 1 }]);
+    const { ice, splats, timers } = trio(lo, 3321);
+    expect(splats).toHaveLength(ELEMENTALS);
+    expect(new Set(splats.map((s) => s.damage)).size).toBe(1);
+    expect(splats[0]!.damage).toBeGreaterThanOrEqual(40);
+    expect(ice.every((e) => e.npc.dead || e.goneAt >= 0)).toBe(true);
+    // Water Wave: no weakness, nobody dies, the delay is the cast's own.
+    const ctl = trio(lo, 3315);
+    expect(ctl.splats).toHaveLength(ELEMENTALS);
+    expect(ctl.ice.some((e) => e.npc.dead)).toBe(false);
+    // Landing 2 ticks after the cast: 3 kills take the delay from 2 to 0, so the next cast can go on cast + 3
+    // (recorded 1503 cast, 1505 kills, 1506 next Wave), 2 ticks before the plain one.
+    expect({ kill: timers, plain: ctl.timers }).toEqual({ kill: [4, 3, 0, 0, 0], plain: [4, 3, 2, 1, 0] });
+  });
+
+  it('+50 magic attack: max hits in full void mage (+39 is enough), rolls without the helm; other spells get no 3x3', () => {
+    const MAGE_50 = { amulet: { id: 12002, qty: 1 }, cape: { id: 21791, qty: 1 }, feet: { id: 13235, qty: 1 }, ring: { id: 28313, qty: 1 } };
+    const VOID_BODY = { body: { id: 13072, qty: 1 }, legs: { id: 13073, qty: 1 }, hands: { id: 8842, qty: 1 } };
+    const modFor = (equipment: Loadout['equipment'], spell: number) => {
+      const { r, ice } = trio(loadout({ ...POUCH_RUNES, equipment }, [{ id: 27281, qty: 1 }]), spell);
+      let out: { mod: unknown; bonus: number } | undefined;
+      const live = ice.find((e) => !e.npc.dead && e.goneAt < 0) ?? ice[0]!;
+      r.act((c) => {
+        const info: PlayerAttackInfo = { style: 'magic', category: 'unarmed', special: false, spell };
+        out = { mod: r.inst().controller(live.npc)!.modifyPlayerAttack!(live.npc, info, c) ?? null, bonus: c.playerBonuses().attack.magic };
+      });
+      runN(r, 1);
+      return out!;
+    };
+    const v = modFor({ ...MAGE_50, ...VOID_BODY, head: { id: 11663, qty: 1 } }, 3315);
+    expect(v.bonus).toBe(50);
+    expect(v.mod).toMatchObject({ alwaysHit: true, maxHit: true });
+    const n = modFor({ ...MAGE_50, ...VOID_BODY }, 3315);
+    expect(n.mod).toHaveProperty('alsoHit');
+    expect(n.mod).not.toHaveProperty('alwaysHit');
+    expect(modFor({ ...MAGE_50 }, 4650).mod).toBeNull();
+  });
+});
+
 describe('Royal Titans: whole fights', () => {
   it('a kill: both titans subdued with the Bow of Faerdhinen -> won', () => {
     const r = start({}, 1, loadout({ equipment: { weapon: { id: 25865, qty: 1 } } }));
@@ -399,6 +555,11 @@ describe('Royal Titans: whole fights', () => {
     const r = start({ invincible: false });
     const rs = runN(r, 3000, hold(r, T(2909, 9566)), false);
     expect(rs.at(-1)!.status).toBe('lost');
+  });
+
+  it('is tagged Available: every mechanic a player meets is built (docs/bosses/royal-titans.md 9)', () => {
+    expect(royalTitansEncounter.info.tags).toContain('Available');
+    expect(royalTitansEncounter.info.tags).not.toContain('Unfinished');
   });
 
   it('the manifest holds every npc, seq, spotanim, loc and sound the fight emits', () => {

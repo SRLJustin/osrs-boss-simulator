@@ -52,7 +52,7 @@ export const royalTitansEncounter: Encounter = {
     name: 'Royal Titans',
     subtitle: 'Branda the Fire Queen and Eldric the Ice King',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Royal_Titans',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.branda,
     showcase: { seqs: [BRANDA_SEQ.stomp, BRANDA_SEQ.wall, BRANDA_SEQ.charge, BRANDA_SEQ.blast] },
     options: OPTIONS,

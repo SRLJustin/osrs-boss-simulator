@@ -1,9 +1,10 @@
 // The Royal Titans: Branda the Fire Queen and Eldric the Ice King either side of a 5-wide strip (docs/bosses/royal-titans.md).
 
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile } from '../../shared';
+import { spellRow, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type PlayerAttackInfo, type Tile } from '../../shared';
 import {
   ACT_AFTER_STEP, ATTACK_SPEED, BACK_ACTIONS, BLAST, BLAST_MAX_HIT, BOX, BOX_CENTRE, BRANDA_ENRAGED, BRANDA_SEQ, COLUMN, DEATH_GONE,
-  DOUSES, ELDRIC_ENRAGED, ELDRIC_SEQ, ELDRIC_SPAWN_DELAY, ELEMENTALS, ELEMENTAL_MAX_HIT, ELEMENTAL_SPEED, ENRAGED_SUMMON_GAP,
+  DOUSES, ELDRIC_ENRAGED, ELDRIC_SEQ, ELDRIC_SPAWN_DELAY, ELEMENTALS, ELEMENTAL_AREA_SPELLS, ELEMENTAL_KILL_SPEEDUP, ELEMENTAL_MAX_HIT,
+  ELEMENTAL_SPEED, ELEMENTAL_SURE_MAGIC, ELEMENTAL_SURE_MAGIC_VOID, ENRAGED_SUMMON_GAP, RANGED_ACCURACY, VOID_MAGE, WALL_LINE,
   ENRAGE_PERCENT, EXPLODE_GONE, EXPLODE_MAX, EXPLODE_MAX_HIT, EXPLODE_MIN, EXPLODE_MIN_HIT, FIRE_ELEMENTAL_SEQ, FIRE_SPELLS,
   FIRST_BLAST, FIRST_RETREAT, ICE_ELEMENTAL_SEQ, LOC, MELTS, NPC, PLAYER_START, PRE_BLAST, PUSHED_TO, PUSH_MAX_HIT, PUSH_MIN_HIT,
   ROW_MAX, ROW_MIN, SAY, SHOUT_BEFORE_WALK, SOUND, SOUND_DELAY, SPOT, STOMPS, STOMP_DELAY_PER_TILE, STOMP_DEPTH, STOMP_HIT_DELAY,
@@ -91,6 +92,21 @@ function frontColumns(fire: boolean, x: number): number[] {
 /** The player is on the 5 x 3 stomp tiles of a titan at its SW tile. */
 export function inStomp(fire: boolean, sw: Tile, p: Tile): boolean {
   return p.plane === sw.plane && frontColumns(fire, sw.x).includes(p.x) && p.y >= sw.y && p.y < sw.y + TITAN_SIZE;
+}
+
+/** The refusal line for an attack on a wall, null when the spell clears it (WALL_LINE). */
+export function wallRefusal(fire: boolean, spell: number | undefined): string | null {
+  if (spell !== undefined && (fire ? DOUSES : MELTS).has(spell)) return null;
+  const name = spell === undefined ? undefined : spellRow(spell)?.name;
+  if (name === undefined) return fire ? WALL_LINE.fireWeak : WALL_LINE.iceWeak;
+  if (!/^(Wind|Water|Earth|Fire|Ice) /.test(name)) return WALL_LINE.notElemental;
+  const right = fire ? /^(Water|Ice) /.test(name) : name.startsWith('Fire ');
+  return right ? (fire ? WALL_LINE.fireWeak : WALL_LINE.iceWeak) : (fire ? WALL_LINE.fireWrong : WALL_LINE.iceWrong);
+}
+
+/** Full void mage worn. */
+function voidMage(eq: EncounterContext['world']['player']['equipment']): boolean {
+  return (Object.keys(VOID_MAGE) as (keyof typeof VOID_MAGE)[]).every((s) => (VOID_MAGE[s] as readonly number[]).includes(eq[s]?.id ?? -1));
 }
 
 export function createFight(ctx: EncounterContext): RoyalTitansInstance {
@@ -185,7 +201,19 @@ export function createFight(ctx: EncounterContext): RoyalTitansInstance {
   }
 
   function killElemental(c: EncounterContext, e: Elemental) {
-    if (!e.npc.dead && e.goneAt < 0) c.damageNpc(e.npc, e.npc.hp, PLAYER);
+    // The titan's source: a wall or blast kill is not the player's (no attack delay off).
+    if (!e.npc.dead && e.goneAt < 0) c.damageNpc(e.npc, e.npc.hp, refOf(e.owner.npc));
+  }
+
+  /** Spells that also hit the elementals in the 3x3, for their max with enough magic attack (ELEMENTAL_AREA_SPELLS). */
+  function elementalAttack(n: NpcState, a: PlayerAttackInfo, c: EncounterContext) {
+    if (a.spell === undefined || !ELEMENTAL_AREA_SPELLS.has(a.spell)) return null;
+    const bonus = c.playerBonuses().attack.magic;
+    const sure = bonus >= ELEMENTAL_SURE_MAGIC || (bonus >= ELEMENTAL_SURE_MAGIC_VOID && voidMage(c.world.player.equipment));
+    const near = [...state.elementals.values()]
+      .filter((e) => e.npc !== n && !e.npc.dead && e.goneAt < 0 && chebyshev(e.npc.tile, n.tile) <= 1)
+      .map((e) => e.npc);
+    return { alsoHit: near, ...(sure ? { alwaysHit: true, maxHit: true } : {}) };
   }
 
   function dropElemental(c: EncounterContext, e: Elemental) {
@@ -235,6 +263,13 @@ export function createFight(ctx: EncounterContext): RoyalTitansInstance {
       // Weak to the opposite element: double damage [W Royal Titans/Strategies].
       if (e && hit.style === 'magic' && lastSpell !== undefined && (e.fire ? WATER_SPELLS : FIRE_SPELLS).has(lastSpell)) return hit.damage * 2;
       return hit.damage;
+    },
+    modifyPlayerAttack: elementalAttack,
+    onHit(n, _damage, hpBefore, c, source) {
+      if (source.kind !== 'player' || hpBefore <= 0 || n.hp > 0) return;
+      // No ctx call takes ticks off a running delay (delayPlayerAttack only adds): set the engine field.
+      const p = c.world.player as { attackTimer: number };
+      p.attackTimer = Math.max(0, p.attackTimer - ELEMENTAL_KILL_SPEEDUP);
     },
     onDeath(n, c) {
       const e = state.elementals.get(n.index);
@@ -387,6 +422,18 @@ export function createFight(ctx: EncounterContext): RoyalTitansInstance {
   }
 
   const blasting = (t: Titan | undefined): t is Titan => t !== undefined && !t.subdued && !t.pending;
+
+  /**
+   * The x6 ranged accuracy window (RANGED_ACCURACY): off its front column until it starts the walk back in, and once
+   * enraged through each blast.
+   */
+  function rangedBoost(t: Titan, now: number): boolean {
+    if (t.subdued) return false;
+    if (state.enraged && !t.pending) return state.blastActive;
+    const m = t.move;
+    const front = t.fire ? COLUMN.brandaFront : COLUMN.eldricFront;
+    return t.npc.tile.x !== front && !(m.walk === 'approach' && now >= m.walkFrom);
+  }
 
   function startBlast(c: EncounterContext): boolean {
     if (state.blastActive) return false;
@@ -546,8 +593,9 @@ export function createFight(ctx: EncounterContext): RoyalTitansInstance {
     c.transformNpc(t.npc, { npcId: down, standSeq: seqOf(t).inactive, walkSeq: -1, attackable: false });
     c.playSeq(refOf(t.npc), seqOf(t).down);
     const el: Element = t.fire ? 'fire' : 'ice';
-    // Its walls go with it (UNVERIFIED); its own elementals too [REC 1651: Eldric's trio fights on], all on the last.
-    for (const w of [...state.walls.values()]) if (w.element === el) putOut(c, w, true, true);
+    // Its walls go with it, 29733 + the gone anim, no sound [REC 3398 t530]; its own elementals too [REC 1651: Eldric's
+    // trio fights on], all on the last.
+    for (const w of [...state.walls.values()]) if (w.element === el) putOut(c, w, false, true);
     const last = !partnerUp(t);
     for (const e of [...state.elementals.values()]) if (last || e.owner === t) dropElemental(c, e);
     settle(c);
@@ -576,11 +624,20 @@ export function createFight(ctx: EncounterContext): RoyalTitansInstance {
       const t = titanOf.get(n.index);
       if (t) subdue(c, t);
     },
+    modifyPlayerAttack(n, a, c) {
+      const t = titanOf.get(n.index);
+      return t && a.style === 'ranged' && rangedBoost(t, c.now) ? { accuracy: RANGED_ACCURACY } : null;
+    },
   };
 
   const wallController: NpcController = {
     tick() {},
     modifyIncoming: () => 0,
+    // Douse / Melt is the npc's attack op: it casts the autocast spell, and anything that does not clear is refused.
+    refuseAttack(n, a) {
+      const w = wallNpcs.get(n.index);
+      return w ? wallRefusal(w.element === 'fire', a.spell) : null;
+    },
   };
 
   // Each faces the box on its add [REC 1269: Branda (2912,9566), 1271: Eldric (2908,9566)].
@@ -609,13 +666,7 @@ export function createFight(ctx: EncounterContext): RoyalTitansInstance {
       lastSpell = spell;
       const w = wallNpcs.get(target.index);
       if (!w) return;
-      const clears = spell !== undefined && (w.element === 'fire' ? DOUSES : MELTS).has(spell);
-      if (!clears) {
-        c.message(w.element === 'fire'
-          ? "You'll need to use a water or ice spell that is strong enough to put out the fire."
-          : "You'll need to use a fire spell that is strong enough to melt the ice.");
-        return;
-      }
+      if (wallRefusal(w.element === 'fire', spell) !== null) return;
       // No attack delay for a clearing cast [W].
       c.readyPlayerAttack();
       const d = chebyshev(c.world.player.tile, w.tile);

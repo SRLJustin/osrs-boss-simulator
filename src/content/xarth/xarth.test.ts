@@ -8,7 +8,7 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  ABSORB_AFTER, AFTER_BLAST, AFTER_LAST_PILLAR, AFTER_P2_BLAST, ATTACK_SPEED, BIND_LAND, BIND_TO_BLAST, BLAST_DAMAGE, BLAST_HIT, BOSS_COMBAT,
+  ABSORB_AFTER, AFTER_BLAST, AFTER_LAST_PILLAR, AFTER_P2_BLAST, ATTACK_SPEED, BIND_DAMAGE, BIND_LAND, BIND_TO_BLAST, BLAST_DAMAGE, BLAST_HIT, BOSS_COMBAT, BURN_FIRST, CORPSE_FADE_IN,
   CORPSE_RISE, DEATH_TICKS, FIRST_ATTACK, HEAL_PER_HP, MAGIC_DELAY, MAGIC_PRAYED_MAX, NPC, PILLARS, PLAYER_START, RANGED_DELAY, START_FIRES,
   THROW_TO_RANGED, tile,
 } from './data';
@@ -65,6 +65,8 @@ const NORTH_SHELTER = tile(4193, 5542);
 /** Abyssal bludgeon (both presets carry it). */
 const BLUDGEON = 13263;
 const corpses = (r: Run) => r.engine.world.npcs.filter((n) => n.spawn.npcId === NPC.corpse && !n.dead);
+/** The phase 2 option's first ranged: 7 ticks after the collapse, as after the last real one (blast + 10). */
+const P2_FIRST = AFTER_LAST_PILLAR - BLAST_HIT;
 
 describe('Xarth: spawn and data (data.ts)', () => {
   it('3x3 Xarth with 2,450 hp, wiki levels and the Defence floor; the player walks in on (4184,5535)', () => {
@@ -115,7 +117,7 @@ describe('Xarth: phase 1 (R 6 raids, S: magic x5 4 apart, bind +4, blast +3, mag
     expect(c.modifyIncoming!(live(r), { source: { kind: 'player', pid: 0 }, style: 'ranged', damage: 30 }, r.ctx())).toBe(30);
   });
 
-  it('the bind roots the player 3 ticks and its projectiles land 4 ticks on the player tile and one beside it', () => {
+  it('the bind roots the player 3 ticks and its projectiles land 4 ticks on, on the player tile and one in the 3x3', () => {
     const r = start();
     r.ctx().placePlayer(NORTH_SHELTER);
     runTo(r, 20);
@@ -125,10 +127,8 @@ describe('Xarth: phase 1 (R 6 raids, S: magic x5 4 apart, bind +4, blast +3, mag
     const b = r.s().bind!;
     const bindTick = r.engine.world.tick;
     expect(b.lands).toBe(bindTick + BIND_LAND);
-    expect(b.tiles).toHaveLength(2);
     expect(b.tiles[0]).toEqual(NORTH_SHELTER);
-    expect(Math.max(Math.abs(b.tiles[1]!.x - NORTH_SHELTER.x), Math.abs(b.tiles[1]!.y - NORTH_SHELTER.y))).toBe(1);
-    // R 3 of 3: clicks every tick from bind + 1, the first step on bind + 3.
+    // R + S: the first step on bind + 3 (87 of 99 binds; this one clicks every tick from bind + 1).
     const away = tile(4187, 5542);
     let moved = -1;
     for (let i = 0; i < 5 && moved < 0; i++) {
@@ -138,20 +138,38 @@ describe('Xarth: phase 1 (R 6 raids, S: magic x5 4 apart, bind +4, blast +3, mag
     expect(moved).toBe(bindTick + 3);
   });
 
-  it('standing on a bind tile at its landing takes 14 to 20 (more with burn) whatever the prayer', () => {
-    const hits: number[] = [];
-    for (let seed = 1; seed <= 6; seed++) {
+  it('the second bind tile is any of the 3x3 with his own: sometimes one projectile only (S: 1 of 3 binds)', () => {
+    const counts = new Set<number>();
+    for (let seed = 1; seed <= 40; seed++) {
       const r = start({}, seed);
       r.ctx().placePlayer(NORTH_SHELTER);
-      runTo(r, 15);
+      runTo(r, 3);
       r.inst().practice!('bind', r.ctx());
+      while (!r.s().bind) tick(r);
+      const b = r.s().bind!;
+      counts.add(b.tiles.length);
+      expect(b.tiles[0]).toEqual(NORTH_SHELTER);
+      for (const t of b.tiles.slice(1)) expect(Math.max(Math.abs(t.x - NORTH_SHELTER.x), Math.abs(t.y - NORTH_SHELTER.y))).toBe(1);
+    }
+    expect([...counts].sort()).toEqual([1, 2]);
+  });
+
+  it('a bind hit through Protect from Magic is 14 to 19 and the burn does not raise it (R + S: 21 hits)', () => {
+    const hits: number[] = [];
+    let burning = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const r = start({}, seed);
+      r.ctx().placePlayer(NORTH_SHELTER);
       tick(r, [pk.pray('protect_from_magic')]);
+      // The five fireballs before the first bind set the player alight (prayed hits of 1 to 8).
       const rs = runTo(r, 40);
       hits.push(...hitsBy(rs, 'Xarth bind').map((h) => h.e.damage));
+      if (hitsBy(rs, 'Burn').length > 0) burning++;
     }
     expect(hits.length).toBeGreaterThan(0);
-    for (const d of hits) expect(d).toBeGreaterThanOrEqual(14);
-    for (const d of hits) expect(d).toBeLessThanOrEqual(Math.floor(20 * 1.64));
+    expect(burning).toBeGreaterThan(0);
+    for (const d of hits) expect(d).toBeGreaterThanOrEqual(BIND_DAMAGE.min);
+    for (const d of hits) expect(d).toBeLessThanOrEqual(19);
   });
 });
 
@@ -203,7 +221,7 @@ describe('Xarth: phase 2 (S: one throw a cycle solo, 4 ranged, a blast after eve
     runTo(r, 60);
     const ranged = logTicks(r, 'ranged');
     const throws = logTicks(r, 'throw');
-    const t0 = r.s().startTick + FIRST_ATTACK;
+    const t0 = r.s().startTick + P2_FIRST;
     expect(ranged.slice(0, 2)).toEqual([t0, t0 + 4]);
     expect(throws[0]).toBe(t0 + 8);
     expect(ranged.slice(2, 6)).toEqual([0, 4, 8, 12].map((d) => throws[0]! + THROW_TO_RANGED + d));
@@ -236,6 +254,19 @@ describe('Xarth: phase 2 (S: one throw a cycle solo, 4 ranged, a blast after eve
     expect(k.absorbedAt).toBe(arrived + ABSORB_AFTER);
     expect(live(r).hp).toBe(1000 + 62 * HEAL_PER_HP);
     expect(r.s().absorbsSinceBlast).toBe(1);
+    // S, R: it rose 6 tiles out (Chebyshev 8 from his middle) and walked one a tick; its ops go as it is absorbed.
+    expect(arrived - k.rose).toBe(6);
+    expect(r.engine.world.npc(k.npc.index)!.spawn.attackable).toBe(false);
+  });
+
+  it('a corpse fades in as it rises and walks through other corpses (R: two on one tile on 209 of 5713 corpse ticks)', () => {
+    const r = start({ [PHASE2_OPTION]: true });
+    tick(r);
+    r.inst().practice!('corpse', r.ctx());
+    const n = r.engine.world.npc(r.s().corpses[0]!.npc.index)! as unknown as { transparency?: { from: number; to: number; endCycle: number; startCycle: number } };
+    expect(n.transparency).toMatchObject({ from: 255, to: 0 });
+    expect(n.transparency!.endCycle - n.transparency!.startCycle).toBe(CORPSE_FADE_IN);
+    expect(r.s().corpses[0]!.npc.spawn.blocksNpcs).toBe(false);
   });
 
   it('a corpse bound beside him is absorbed only 2 ticks after its last bound tick (W: freeze them next to him)', () => {
@@ -259,7 +290,7 @@ describe('Xarth: phase 2 (S: one throw a cycle solo, 4 ranged, a blast after eve
     tick(r, [pk.pray('protect_from_missiles')]);
     const rs = runTo(r, 40);
     const blast = logTicks(r, 'blast')[0]!;
-    expect(blast).toBe(r.s().startTick + FIRST_ATTACK);
+    expect(blast).toBe(r.s().startTick + P2_FIRST);
     expect(hitsBy(rs, 'Xarth blast').map((h) => h.tick)).toEqual([blast + BLAST_HIT]);
     expect(Math.min(...logTicks(r, 'ranged').filter((t) => t > blast))).toBe(blast + AFTER_P2_BLAST);
   });
@@ -286,6 +317,40 @@ describe('Xarth: burn (W: 8% a stack, at most 8; S: damage = stacks, every 4 tic
     expect(burns[0]!.tick).toBe(fb!.tick + 1);
     expect(burns[0]!.e.damage).toBe(1);
     expect(burns[1]!.tick - burns[0]!.tick).toBe(4);
+  });
+
+  it('a damaging fireball restarts the burn clock: the next burn 1 tick after it, also with a burn running (S, R: 81 of 81)', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const r = start({}, seed);
+      r.ctx().placePlayer(tile(4185, 5535));
+      const rs = runTo(r, 26);
+      const burns = hitsBy(rs, 'Burn').map((h) => h.tick);
+      for (const fb of hitsBy(rs, 'Xarth magic').filter((h) => h.e.damage > 0 && h.tick < 25)) expect(burns).toContain(fb.tick + 1);
+    }
+    // Off the beat (S 185 -> 186, 220 -> 221): a second one 2 ticks after the first burn moves the clock.
+    const r = start({ [PHASE2_OPTION]: true });
+    r.ctx().placePlayer(tile(4185, 5540));
+    runTo(r, 2, () => (r.s().fires.clear(), []));
+    r.inst().onPlayerHit!(5, 'Xarth magic', r.ctx());
+    const first = tick(r);
+    tick(r);
+    r.inst().onPlayerHit!(5, 'Xarth magic', r.ctx());
+    const rs = [first, ...runTo(r, first.tick + 8, () => (r.s().fires.clear(), []))];
+    expect(hitsBy(rs, 'Burn').map((h) => h.tick)).toEqual([first.tick, first.tick + 2, first.tick + 6]);
+  });
+
+  it('a blast restarts it too: the next burn 4 ticks after the blast lands (R 20 of 20)', () => {
+    const r = start({ [PHASE2_OPTION]: true });
+    r.ctx().placePlayer(tile(4185, 5540));
+    runTo(r, 2);
+    r.s().fires.clear();
+    r.inst().onPlayerHit!(5, 'Xarth magic', r.ctx());
+    tick(r);
+    r.inst().practice!('blast', r.ctx());
+    const rs = runTo(r, 30, () => (r.s().fires.clear(), []));
+    const hit = hitsBy(rs, 'Xarth blast')[0]!.tick;
+    const after = hitsBy(rs, 'Burn').filter((h) => h.tick > hit).map((h) => h.tick);
+    expect(after[0]).toBe(hit + BURN_FIRST.blast);
   });
 
   it('standing on a fire adds a stack and burns every tick on it', () => {

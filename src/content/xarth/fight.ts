@@ -2,8 +2,9 @@
 // rubble, three times; phase 2, ranged shots, fire on the floor and corpses that walk to him and heal him, a blast after
 // every second one he absorbs.
 
-import type { ActorRef, EncounterContext, EncounterInstance, NpcController, NpcState, Tile } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, HitRoll, NpcController, NpcState, Tile } from '../../shared';
 import {
+  BIND_PRAYED, CORPSE_FADE_IN, IMPACT_HEIGHT,
   ABSORBS_FOR_BLAST, ABSORB_AFTER, AFTER_BLAST, AFTER_LAST_PILLAR, AFTER_P2_BLAST, ARENA, ATTACK_BURN_CAP, ATTACK_SPEED, BIND_DAMAGE, BIND_LAND,
   BIND_ROOT, BIND_TILES, BIND_TO_BLAST, BLAST_BURN, BLAST_DAMAGE, BLAST_HIT, BOSS_TILE, BURN_AMP, BURN_CAP, BURN_EVERY, BURN_FIRST, BURN_TICKS,
   CENTRE, CORPSE_DEATH_TICKS, FREEZE_TICKS, ICE_SCEPTRE, CORPSE_GONE, CORPSE_PILES, CORPSE_RISE, DEATH_TICKS, FIRE_LOC, FIRST_ATTACK, HEAL_PER_HP, LOC_SHAPE, MAGIC_DELAY,
@@ -150,8 +151,9 @@ export function createFight(ctx: EncounterContext): XarthInstance {
     return Math.min(BURN_CAP, attack + s.burn.fireUntil.filter((t) => now <= t).length);
   }
   const amp = (max: number): number => Math.floor(max * (1 + BURN_AMP * stacks(ctx.now)));
+  /** S, R: being set alight restarts the burn clock, also with a burn running. */
   function ignite(first: number): void {
-    if (s.burn.nextAt < 0) s.burn.nextAt = ctx.now + first;
+    s.burn.nextAt = ctx.now + first;
   }
   function addAttackStacks(n: number, first: number): void {
     if (ctx.now > s.burn.attackUntil) s.burn.attackStacks = 0;
@@ -243,6 +245,11 @@ export function createFight(ctx: EncounterContext): XarthInstance {
     note('melee');
   }
 
+  /** S, R: the impact spot shows on the hit tick unless the attack missed. */
+  const impact = (id: number, height: number) => (r: HitRoll): void => {
+    if (r.accuracy !== 'miss') ctx.spotAnim(PLAYER, id, height);
+  };
+
   function fireball(now: number): void {
     ctx.playSeq(bossRef, SEQ.magic);
     ctx.face(boss, PLAYER);
@@ -250,11 +257,11 @@ export function createFight(ctx: EncounterContext): XarthInstance {
       spotAnimId: SPOT.fireball, source: bossRef, sourceTile: CENTRE, target: PLAYER, startCycle: 30, endCycle: 90, startHeight: 470, endHeight: 120,
       slope: 0, progress: 160,
     });
-    ctx.spotAnim(PLAYER, SPOT.fireballHit, 124, 90);
     ctx.sound(SOUND.fireball, 90);
     ctx.queueHit({
       source: bossRef, target: PLAYER, style: 'magic', maxHit: amp(MAGIC_MAX), prayed: { minHit: 0, maxHit: amp(MAGIC_PRAYED_MAX) },
       prayerTick: now + MAGIC_DELAY, applyTick: now + MAGIC_DELAY, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Xarth magic',
+      onRoll: impact(SPOT.fireballHit, IMPACT_HEIGHT.fireball),
     });
     note('magic');
   }
@@ -267,11 +274,10 @@ export function createFight(ctx: EncounterContext): XarthInstance {
       spotAnimId: SPOT.ranged, source: bossRef, sourceTile: CENTRE, target: PLAYER, startCycle: 60, endCycle: 120, startHeight: 470, endHeight: 120,
       slope: 10, progress: 200,
     });
-    ctx.spotAnim(PLAYER, SPOT.rangedHit, 0, 120);
     ctx.sound(SOUND.ranged, 120);
     ctx.queueHit({
       source: bossRef, target: PLAYER, style: 'ranged', maxHit: amp(RANGED_MAX), prayerTick: now + RANGED_DELAY, applyTick: now + RANGED_DELAY,
-      accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Xarth ranged',
+      accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Xarth ranged', onRoll: impact(SPOT.rangedHit, IMPACT_HEIGHT.ranged),
     });
     note('ranged');
   }
@@ -284,12 +290,16 @@ export function createFight(ctx: EncounterContext): XarthInstance {
     for (const [id, range, delay] of SOUND.bind) ctx.soundAt(CENTRE, id, range, delay);
     const p = playerTile();
     const tiles: Tile[] = [p];
+    // S: the random tile is one of the 3x3 with his own tile in it; on his tile it is the same single projectile.
     const around: Tile[] = [];
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
       const t = tile(p.x + dx, p.y + dy);
-      if ((dx !== 0 || dy !== 0) && inArena(t) && !underBoss(t)) around.push(t);
+      if (inArena(t) && !underBoss(t)) around.push(t);
     }
-    while (tiles.length < BIND_TILES && around.length > 0) tiles.push(around.splice(ctx.world.rng.int(around.length - 1), 1)[0]!);
+    for (let i = 1; i < BIND_TILES && around.length > 0; i++) {
+      const t = pick(around);
+      if (!tiles.some((o) => o.x === t.x && o.y === t.y)) tiles.push(t);
+    }
     for (const t of tiles) {
       ctx.projectileToTile({
         spotAnimId: SPOT.bindProjectile, source: bossRef, sourceTile: CENTRE, targetTile: t, startCycle: 60, endCycle: 120, startHeight: 470, endHeight: 0,
@@ -306,9 +316,10 @@ export function createFight(ctx: EncounterContext): XarthInstance {
       for (const t of b.tiles) ctx.soundAt(t, SOUND.bindImpact, 4);
       const at = playerTile();
       if (!b.tiles.some((t) => t.x === at.x && t.y === at.y)) return;
+      // R + S: not raised by the burn; Protect from Magic tops it at 19.
       ctx.queueHit({
-        source: bossRef, target: PLAYER, style: 'typeless', minHit: amp(BIND_DAMAGE.min), maxHit: amp(BIND_DAMAGE.max), prayerTick: ctx.now,
-        applyTick: ctx.now, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Xarth bind',
+        source: bossRef, target: PLAYER, style: 'magic', minHit: BIND_DAMAGE.min, maxHit: BIND_DAMAGE.max, prayed: BIND_PRAYED, prayerTick: ctx.now,
+        applyTick: ctx.now, accuracy: 'always', blockedByPrayer: true, capped: true, label: 'Xarth bind',
       });
     });
     note('bind');
@@ -373,14 +384,14 @@ export function createFight(ctx: EncounterContext): XarthInstance {
     note(`collapse ${p.name}`);
   }
 
-  /** Practice and the phase 2 option: the pillars fall and the fires light at once; his first ranged FIRST_ATTACK later (UNVERIFIED). */
+  /** Practice and the phase 2 option: the pillars fall and the fires light at once, his first ranged 7 ticks later as after the last real collapse (R, S). */
   function skipToPhase2(): void {
     tasks = [];
     s.bind = null;
     s.blastHits = -1;
     for (const i of [...s.standing]) collapse(i);
     startFires();
-    s.nextAt = ctx.now + FIRST_ATTACK;
+    s.nextAt = ctx.now + AFTER_LAST_PILLAR - BLAST_HIT;
     toPhase2();
   }
 
@@ -426,6 +437,9 @@ export function createFight(ctx: EncounterContext): XarthInstance {
     if (s.phase !== 'p2') return;
     const npc = ctx.spawnNpc(corpseSpawn(t));
     ctx.spotAnim(ref(npc), SPOT.corpseFire, 0);
+    // S, R: it fades in as it rises, turned to his middle.
+    ctx.fadeNpc(npc, 255, 0, 0, CORPSE_FADE_IN);
+    ctx.face(npc, bossRef);
     s.corpses.push({ npc, rose: ctx.now, arrivedAt: null, absorbedAt: null, frozenUntil: -1, cast: null });
     if (spreadFires) later(between(SPREAD_AFTER.min, SPREAD_AFTER.max), () => s.phase === 'p2' && spread(SPREAD_FIRES));
     note('corpse');
@@ -468,6 +482,8 @@ export function createFight(ctx: EncounterContext): XarthInstance {
   /** W Corpse, S: he heals twice the corpse's hitpoints; it is gone 2 ticks later. */
   function absorb(k: Corpse, n: NpcState): void {
     k.absorbedAt = ctx.now;
+    // S, R: its ops go as it is absorbed.
+    ctx.setNpcAttackable(n, false);
     ctx.playSeq(ref(n), SEQ.corpseAbsorbed);
     ctx.spotAnim(ref(n), SPOT.corpseAbsorbed, 0);
     ctx.spotAnim(bossRef, SPOT.absorb, 0);
@@ -543,6 +559,7 @@ export function createFight(ctx: EncounterContext): XarthInstance {
     onDeath(n, c) {
       s.corpses = s.corpses.filter((k) => k.npc.index !== n.index);
       c.playSeq(ref(n), SEQ.corpseDeath);
+      c.spotAnim(ref(n), SPOT.corpseFireOut, 0);
       c.spotAnim(ref(n), SPOT.corpseDeath, 0);
       later(CORPSE_DEATH_TICKS, () => {
         const o = ctx.world.npc(n.index);

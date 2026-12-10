@@ -2,9 +2,8 @@
 // C = the cache (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim / loc defs, map square 65,86 = region 16726), W = the OSRS
 // wiki ("Xarth" oldid 15424371, "Corpse (Xarth)" oldid 15429575, "The Fractured Archive/Strategies" oldid 15430133),
 // S = the solo recording replays/bosses/tfa/OSRS-TFA-Played-Xarth-Practice.bin (one practice run, P1 and 9 phase 2
-// cycles, transcript ticks), R = the team raids replays/bosses/tfa/OSRS-TFA-Played-Guardian-Bork-Dreadnoth-Xarth-01..03
-// and -Xarth-Ocellus-01..06 (same raid seen from several clients counted once; ticks of the -03 / -Ocellus-01 / -05
-// transcripts). Numbers none of them give are marked UNVERIFIED.
+// cycles, transcript ticks), R = every other replays/bosses/tfa/*Xarth* recording (32 team fights, a raid seen from
+// several clients counted once). Numbers none of them give are marked UNVERIFIED.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 
@@ -30,8 +29,11 @@ export const SPOT = {
   bindStun: 4377, bindProjectile: 4378, bindShadow: 1446, bindImpact: 4379,
   /** The blast's charge on him (slot 5, 30 cycles), the explosion over each tile it reaches (R: delay = ring - 1 cycles). */
   blastCharge: 4380, explosion: 3310,
-  rubbleCollapse: 4382, corpseFire: 4383, corpseDeath: 4385, corpseAbsorbed: 4386, absorb: 4387,
+  /** R: a killed corpse shows 4384 (its fire out) and 4385 on its death tick. */
+  rubbleCollapse: 4382, corpseFire: 4383, corpseFireOut: 4384, corpseDeath: 4385, corpseAbsorbed: 4386, absorb: 4387,
 } as const;
+/** S, R: the fireball impact (height 124) and ranged hit spots land on the hit tick, not on a miss (2854: 17 of 26 zero hits, every damaging one; 4375: 302 of 366 zero hits). */
+export const IMPACT_HEIGHT = { fireball: 124, ranged: 0 } as const;
 
 /** R: synth 9229 90 cycles after a fireball at the player, 12687 120 cycles after a ranged shot; area sounds [id, range, delay]. */
 export const SOUND = {
@@ -73,6 +75,8 @@ export const CORPSE_PILES: readonly { readonly loc: number; readonly tile: Tile 
 
 /** R + S: every corpse throw lands on the arena's edge ring, Chebyshev 8 from his middle, never a corner (185 throws). */
 export const THROW_RING = 8;
+/** S, R (all corpses): a corpse fades in over 30 cycles as it rises (transparency 255 -> 0). */
+export const CORPSE_FADE_IN = 30;
 
 // ---- stats ----
 
@@ -110,11 +114,14 @@ export const CORPSE_COMBAT: NpcCombat = {
 
 // ---- timings (ticks) ----
 
-/** R 6 transcripts of 3 raids, S: his first magic 6 ticks after the challenge starts. */
+/**
+ * Phase 1 is the same in every recording (S and 32 raid kills, tick for tick: magic at 6, 10, 14, 18, 22, bind 26,
+ * blast 29, magic 37 ... bind 88, blast 91, ranged 101, 105): his first magic 6 ticks after the challenge starts.
+ */
 export const FIRST_ATTACK = 6;
 /** W, R, S: 4 ticks between attacks. */
 export const ATTACK_SPEED = 4;
-/** R (18 cycles), S (3): five magic attacks, the bind 4 after the fifth, the blast 3 after the bind. */
+/** R (99 cycles), S (3): five magic attacks (a melee may take a slot), the bind 4 after the fifth, the blast 3 after the bind. */
 export const MAGIC_PER_BIND = 5;
 export const BIND_TO_BLAST = 3;
 /** R, S: the next magic 8 ticks after a blast while a pillar stands; 10 after the third, then ranged (2379 -> 2387, 2441 -> 2451). */
@@ -124,10 +131,13 @@ export const AFTER_LAST_PILLAR = 10;
 export const BLAST_HIT = 3;
 /** R, S: the sheltering pillar collapses as the blast hits; the falling rubble is gone 3 ticks later. */
 export const RUBBLE_GONE = 3;
-/** R 3 of 3: rooted from the bind's tick, the first step on bind + 3; its projectiles land on bind + 4 on the tile stood on at bind + 3. */
+/** R + S: rooted from the bind's tick, the first step on bind + 3 (87 of 99 binds); its projectiles land on bind + 4 on the tile stood on at bind + 3. */
 export const BIND_ROOT = 2;
 export const BIND_LAND = 4;
-/** W: two projectiles a player, one on his tile, one on a random tile of the 3x3 round him. */
+/**
+ * W: two projectiles a player, one on his tile, one on a random tile of the 3x3 round him. S: the 3x3 includes his own
+ * tile - one of the three solo binds sent a single projectile (both on the player's tile).
+ */
 export const BIND_TILES = 2;
 
 /** S (solo): one throw a cycle; R: 2 in the -03 raid, 3 in -Ocellus-05 (5 players) (W Corpse binding: 1 / 2 / 3 / 4 by team size). */
@@ -142,13 +152,18 @@ export const OPENING_RANGED = 2;
 export const ABSORBS_FOR_BLAST = 2;
 export const AFTER_P2_BLAST = 10;
 
-/** S (17 corpses, 12 absorbed), R (12 absorbed in -03): a corpse rises 3 ticks after its throw, walks a tile a tick from the next, is absorbed 2 ticks after it first stands beside him and is gone 2 later. */
+/**
+ * S, R (689 corpses): a corpse rises 3 ticks after its throw and walks a tile a tick from the next; all 74 that
+ * reached him unbound were absorbed 2 ticks after they first stood beside him, and are gone 2 later.
+ */
 export const CORPSE_RISE = 3;
 export const ABSORB_AFTER = 2;
 export const CORPSE_GONE = 2;
 /**
  * Freezes the fight tracks on a corpse (spell obj id -> ticks): W Ice Rush 8 / Burst 16 / Blitz 24 / Barrage 32; W Corpse:
- * the Ice ancient sceptre 28262 makes the barrage 35 (+10%, floored). Undead Grasp and water binds are not modelled.
+ * the Ice ancient sceptre 28262 makes the barrage 35 (+10%, floored). R: the two corpses barraged as they reached him
+ * were absorbed 34 and 37 ticks later (cast + 32 or 35, + 2); two barraged on their walk stepped again cast + 36.
+ * Undead Grasp and water binds are not modelled.
  */
 export const FREEZE_TICKS: ReadonlyMap<number, number> = new Map([[4633, 8], [4639, 16], [4645, 24], [4651, 32]]);
 export const ICE_SCEPTRE = 28262;
@@ -172,20 +187,33 @@ export const MELEE_PRAYED_MAX = 8;
 /** R, S: a fireball lands 3 ticks on (projectile 30-90 cycles), a ranged shot 4 (60-120); melee on its own tick (UNVERIFIED). */
 export const MAGIC_DELAY = 3;
 export const RANGED_DELAY = 4;
-/** R, S (17 hits on recorders, mostly praying Protect from Magic): 14 to 19; W: "up to 20 damage each". Unprayed UNVERIFIED (taken as the same). */
+/**
+ * R + S: 21 bind hits on recorders praying Protect from Magic were 14 to 19, the same at 0 and at 5 burn stacks (the
+ * burn does not raise it); the one unprayed hit was 20 (W: "up to 20 damage each"). The unprayed low end is UNVERIFIED
+ * (taken as 14).
+ */
 export const BIND_DAMAGE = { min: 14, max: 20 } as const;
-/** S (4 blasts at 0-1 stacks): 42 to 48, R: 42 to 50; W: 45. The phase 1 blast on an exposed player is the same blast (W). */
-export const BLAST_DAMAGE = { min: 42, max: 50 } as const;
+export const BIND_PRAYED = { minHit: 14, maxHit: 19 } as const;
+/**
+ * R + S: 16 blast hits at 0 burn stacks were 42 to 48 (one more of 28 in a team); with stacks it rises 8% a stack
+ * (52-63 at 4-5). W: 45. The phase 1 blast on an exposed player is the same blast.
+ */
+export const BLAST_DAMAGE = { min: 42, max: 48 } as const;
 
 // ---- burn (W: 8% more damage taken a stack, at most 8; S for the rest) ----
 
+// S (solo): this model gives every one of the run's 62 burn hitsplats its recorded value. In a team a fireball can add 2.
 export const BURN_AMP = 0.08;
 export const BURN_CAP = 8;
-/** S: a fireball that deals damage adds a stack (154 -> burn 1, 162 -> 2, 166 -> 3), never past 5 (189 -> 5 and stays). */
+/** S: a fireball that deals damage adds a stack (154 -> burn 1, 162 -> 2, 166 -> 3), never past 5 (189 -> 5 and stays through 5 more). */
 export const ATTACK_BURN_CAP = 5;
-/** W: an exposed phase 1 blast adds 3; S: the phase 2 blast leaves 3 (burn 3 x5 after 291, 339, 387, 473). */
+/** R: an exposed phase 1 blast leaves 3 (3 of 3); S: the phase 2 blast leaves 3 (burn 3 x5 after 291, 339, 387, 473). */
 export const BLAST_BURN = 3;
-/** S: a burn hit every 4 ticks, its damage the stacks held; the first 1 tick after a fireball, 4 after a blast (R 2479 -> 2483). */
+/**
+ * S, R: a burn hit every 4 ticks, its damage the stacks held. Setting him alight restarts that clock: the next burn is
+ * 1 tick after a damaging fireball (81 of 81, 44 of them off the old 4-tick beat) and 4 after a blast (20 of 20, 4 with
+ * a burn already running).
+ */
 export const BURN_EVERY = 4;
 export const BURN_FIRST = { fireball: 1, blast: 4 } as const;
 /** S: stacks from attacks last 20 ticks from the last one added (232 -> gone by 255); each fire stack 20 ticks of its own (241-243 -> 1 left at 263). */
@@ -193,10 +221,14 @@ export const BURN_TICKS = 20;
 
 // ---- fire (phase 2) ----
 
-/** S 7, R 7 and 7: fires light on the tick the last pillar collapses, 3 to 6 tiles from his middle. */
+/** S + R (31 kills, 217 fires): 7 fires light on the tick the last pillar collapses, 3 to 6 tiles from his middle (19 / 78 / 99 / 21). */
 export const START_FIRES = 7;
 export const START_FIRE_RANGE = { min: 3, max: 6 } as const;
-/** S 13 of 13 cycles: 3 fires spread beside burning ones 6 to 8 ticks after the cycle's corpse rose; one more as a phase 2 blast hits. */
+/**
+ * S + R (267 cycles): once a cycle, 3 fires spread (2 or 1 in 48) 6, 7 or 8 ticks after the cycle's last corpse rose
+ * (110 / 80 / 77), every one beside a burning fire (874 of 874); one more as a phase 2 blast hits (S 4 of 6). Teams
+ * that let corpses reach him saw extra batches - not modelled.
+ */
 export const SPREAD_FIRES = 3;
 export const SPREAD_AFTER = { min: 6, max: 8 } as const;
 
@@ -210,7 +242,8 @@ export function bossSpawn(): NpcSpawn {
 export function corpseSpawn(at: Tile): NpcSpawn {
   return {
     npcId: NPC.corpse, name: 'Corpse', combatLevel: 89, tile: at, size: SIZE.corpse, standSeq: SEQ.corpseStand, walkSeq: SEQ.corpseWalk,
-    orientation: 0, combat: CORPSE_COMBAT,
+    // R: corpses walk through each other (two on one tile on 209 of 5713 corpse ticks).
+    orientation: 0, combat: CORPSE_COMBAT, blocksNpcs: false,
   };
 }
 

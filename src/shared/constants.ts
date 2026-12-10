@@ -21,9 +21,9 @@ export const DEFAULT_CACHE_ID = 2746;
 export const DEFAULT_OPENRS2_BASE = 'https://archive.openrs2.org/caches/runescape';
 /**
  * Fetches in flight against OpenRS2 at once. It serves HTTP/2 and each group takes ~0.3 s whatever the count in
- * flight, so loads are latency bound: 32 boots in 8.5 s cold where 12 took 14.3 s (421 groups either way).
+ * flight, so loads are latency bound: the select screen's ~700 groups take 6.0 s cold at 64, 7.4 s at 32.
  */
-export const DEFAULT_FETCH_CONCURRENCY = 32;
+export const DEFAULT_FETCH_CONCURRENCY = 64;
 
 /** Production page budget (code only). */
 export const PAGE_BUDGET_BYTES = 2 * 1024 * 1024;

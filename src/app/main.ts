@@ -916,9 +916,8 @@ async function boot(): Promise<void> {
   };
   setInterval(() => runDueTicks(performance.now()), 50);
 
-  // The remembered boss's showcase seqs first, so its first camera fit already covers them.
-  loading.progress('Loading boss animations', { done: 0, total: 1, bytes: 0 });
-  await warm(lobbyModels[indexOf(selectView.selected)]!);
+  // The remembered boss's showcase seqs first, not waited for: it idles until they are in.
+  void warm(lobbyModels[indexOf(selectView.selected)]!);
   // Portraits before the page hook appears, so a headless check waiting for it finds the dock drawn.
   startLobby();
   await drawPortraits();

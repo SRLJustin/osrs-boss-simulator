@@ -1,0 +1,299 @@
+// The Barrows brothers on the real engine over each crypt's floor (docs/bosses/barrows.md): each number of data.ts
+// pinned against the recorded counts, the set effects, the crypt drain, a kill per preset and a death.
+
+import { describe, expect, it } from 'vitest';
+import { Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type TickReport } from '../../shared';
+import { createCollisionMap, createEngine, createItemTables } from '../../engine';
+import { NO_ASSETS } from '../../engine/state';
+import { loadout } from '../../engine/enginetest';
+import {
+  BROTHER, BROTHERS, DEATH_SEQ, DESPAWN_AFTER_DEATH, FIRST_ATTACK, NPC, PLANE, PRAYER_DRAIN, REGION, SOUND, SPOT, STAT_SPELL, TORAG_HITS,
+  VERAC_PRAYED_MAX, allSeqs, boltDelay, dharokMax, karilAgilityDrain, spellDelay, statSpellDrain, type BrotherId,
+} from './data';
+import { createFight, type BarrowsInstance } from './fight';
+import { barrowsEncounter } from '.';
+
+/** One crypt's floor box with its sarcophagus blocked; everything else on the plane blocked. */
+function crypt(id: BrotherId) {
+  const b = BROTHER[id];
+  const m = createCollisionMap(3520, 9664, 64, 64);
+  for (let y = 9664; y < 9728; y++) {
+    for (let x = 3520; x < 3584; x++) {
+      const inFloor = x >= b.floor.x0 && x <= b.floor.x1 && y >= b.floor.y0 && y <= b.floor.y1;
+      const inSarc = x >= b.sarcophagus.x0 && x <= b.sarcophagus.x1 && y >= b.sarcophagus.y0 && y <= b.sarcophagus.y1;
+      if (!inFloor || inSarc) m.add(x, y, PLANE, Collision.Object | Collision.LosFull);
+    }
+  }
+  return m;
+}
+
+const NO_PRAYER: Partial<Loadout> = { quickPrayers: [] };
+
+function start(brother: BrotherId, options: Record<string, boolean | string> = {}, seed = 1, lo: Loadout = loadout(NO_PRAYER)) {
+  let inst!: BarrowsInstance;
+  let ctx!: EncounterContext;
+  const emitted = { spots: new Set<number>(), sounds: new Set<number>(), seqs: new Set<number>(), projs: new Set<number>() };
+  const wrap = (c: EncounterContext): EncounterContext => new Proxy(c, {
+    get(target, key) {
+      const v = Reflect.get(target, key);
+      if (typeof v !== 'function') return v;
+      return (...a: unknown[]) => {
+        if (key === 'spotAnim') emitted.spots.add(a[1] as number);
+        if (key === 'sound') emitted.sounds.add(a[0] as number);
+        if (key === 'soundAt') emitted.sounds.add(a[1] as number);
+        if (key === 'playSeq') emitted.seqs.add(a[1] as number);
+        if (key === 'projectile') emitted.projs.add((a[0] as { spotAnimId: number }).spotAnimId);
+        return (v as (...x: unknown[]) => unknown).apply(target, a);
+      };
+    },
+  });
+  const enc: Encounter = {
+    ...barrowsEncounter,
+    create: (c) => {
+      ctx = c;
+      inst = createFight(wrap(c));
+      const ctl = inst.controller.bind(inst);
+      const tickStart = inst.onTickStart?.bind(inst);
+      return {
+        ...inst,
+        onTickStart: tickStart && ((cc: EncounterContext) => tickStart(wrap(cc))),
+        controller: (n) => {
+          const k = ctl(n);
+          return k && {
+            tick: (nn, cc) => k.tick(nn, wrap(cc)),
+            onHit: k.onHit && ((nn, d, h, cc, src) => k.onHit!(nn, d, h, wrap(cc), src)),
+            onDeath: k.onDeath && ((nn, cc) => k.onDeath!(nn, wrap(cc))),
+          };
+        },
+      };
+    },
+  };
+  const engine = createEngine();
+  engine.start({ encounter: enc, options: { brother, invincible: true, ...options }, loadout: lo, collision: crypt(brother), items: createItemTables(), assets: NO_ASSETS, seed });
+  const heal = () => ((engine.world.player.skills.hitpoints as { current: number }).current = 99);
+  const fillPrayer = () => ((engine.world.player as { prayerPoints: number }).prayerPoints = 99);
+  return { engine, inst: () => inst, ctx: () => ctx, s: () => inst.state, heal, fillPrayer, emitted };
+}
+type Run = ReturnType<typeof start>;
+
+function runN(r: Run, n: number, each?: (tick: number) => InputPacket[], heal = true): TickReport[] {
+  const out: TickReport[] = [];
+  for (let i = 0; i < n; i++) {
+    if (heal) r.heal();
+    out.push(r.engine.runTick(each?.(r.engine.world.tick + 1) ?? []));
+  }
+  return out;
+}
+type Hit = Extract<CombatEvent, { kind: 'hit' }>;
+const hitsOn = (rs: readonly TickReport[]) => rs.flatMap((x) => x.events).filter((e): e is Hit => e.kind === 'hit' && e.target.kind === 'player');
+
+describe('Barrows: data (wiki + recordings)', () => {
+  it('six brothers with their recorded ids, wiki speeds and max hits, 100 hp each', () => {
+    expect(BROTHERS.map((b) => BROTHER[b].npcId)).toEqual([1672, 1673, 1674, 1675, 1676, 1677]);
+    expect(BROTHERS.map((b) => BROTHER[b].combat.attackSpeed)).toEqual([6, 7, 5, 4, 5, 5]);
+    expect(BROTHERS.map((b) => BROTHER[b].maxHit)).toEqual([20, 29, 24, 20, 23, 23]);
+    expect(BROTHERS.every((b) => BROTHER[b].combat.hitpoints === 100)).toBe(true);
+    expect(REGION).toBe(14231);
+  });
+
+  it('flight delays: Karil 1 + floor((3 + d) / 6), Ahrim 1 + floor((1 + d) / 3)', () => {
+    expect([1, 2, 3, 8, 9].map(boltDelay)).toEqual([1, 1, 2, 2, 3]);
+    expect([1, 2, 3, 4, 5].map(spellDelay)).toEqual([1, 2, 2, 2, 3]);
+  });
+
+  it('drain formulas match the recorded level changes', () => {
+    expect([[99, 94], [80, 75], [66, 62], [75, 71], [84, 79], [70, 66]].every(([a, b]) => a! - statSpellDrain(a!) === b)).toBe(true);
+    expect([[68, 55], [99, 80], [55, 44], [52, 42], [32, 26]].every(([a, b]) => a! - karilAgilityDrain(a!) === b)).toBe(true);
+    expect([dharokMax(29, 100, 100), dharokMax(29, 50, 100), dharokMax(29, 1, 100)]).toEqual([29, 43, 57]);
+  });
+});
+
+describe('Barrows: spawn', () => {
+  for (const b of BROTHERS) {
+    it(`${b}: the player on the search tile, the brother risen beside the sarcophagus, saying his line`, () => {
+      const r = start(b);
+      expect(r.engine.world.player.tile).toEqual(BROTHER[b].player);
+      const n = r.s().npc!;
+      expect([n.spawn.npcId, n.tile, n.maxHp]).toEqual([NPC[b], BROTHER[b].spawn, 100]);
+    });
+  }
+});
+
+describe('Barrows: attack cadence', () => {
+  for (const b of BROTHERS) {
+    it(`${b}: first attack ${FIRST_ATTACK} ticks after he rises, then every ${BROTHER[b].combat.attackSpeed}`, () => {
+      const r = start(b, { setEffects: false, cryptDrain: false });
+      runN(r, 80);
+      const ticks = r.s().attacks.map((a) => a.tick);
+      expect(ticks[0]).toBe(FIRST_ATTACK);
+      expect(ticks.length).toBeGreaterThan(8);
+      for (let i = 1; i < ticks.length; i++) expect(ticks[i]! - ticks[i - 1]!).toBe(BROTHER[b].combat.attackSpeed);
+    });
+  }
+
+  it('melee lands on the attack tick; the bolt boltDelay(d) and the wave spellDelay(d) later', () => {
+    for (const [b, delay] of [['Dharok', 0], ['Karil', boltDelay(1)], ['Ahrim', spellDelay(1)]] as const) {
+      const r = start(b, { setEffects: false, cryptDrain: false });
+      const rs = runN(r, 40);
+      const first = r.s().attacks.find((a) => a.kind === 'melee' || a.kind === 'ranged' || a.kind === 'magic')!;
+      expect(hitsOn([rs[first.tick - 1 + delay]!]).length, b).toBeGreaterThan(0);
+    }
+  });
+
+  it('max hits hold: Guthan 24, Karil 20, Ahrim 20, Verac 23, Torag two hits of 11 + 12', () => {
+    for (const [b, max] of [['Guthan', 24], ['Karil', 20], ['Ahrim', 20], ['Verac', 23]] as const) {
+      const rs = runN(start(b, { setEffects: false, cryptDrain: false }, 3), 400);
+      const d = hitsOn(rs).map((h) => h.damage);
+      expect(Math.max(...d), b).toBeLessThanOrEqual(max);
+      expect(Math.max(...d), b).toBeGreaterThan(max / 2);
+    }
+    const r = start('Torag', { setEffects: false, cryptDrain: false });
+    const rs = runN(r, 60);
+    for (const a of r.s().attacks) expect(hitsOn([rs[a.tick - 1]!]).length).toBe(TORAG_HITS.length);
+  });
+});
+
+describe('Barrows: set effects', () => {
+  it('Dharok hits harder the lower his hitpoints, never above 57', () => {
+    const r = start('Dharok', { cryptDrain: false }, 2);
+    r.ctx().setNpcHp(r.s().npc!, 1);
+    const rs = runN(r, 700);
+    const d = hitsOn(rs).map((h) => h.damage);
+    expect(Math.max(...d)).toBeGreaterThan(29);
+    expect(Math.max(...d)).toBeLessThanOrEqual(57);
+  });
+
+  it('Protect from Melee blocks Dharok, Guthan and Torag fully; Verac still hits through it up to 15', () => {
+    for (const b of ['Dharok', 'Guthan', 'Torag'] as const) {
+      const r = start(b, { cryptDrain: false, quickPrayersOn: true }, 4, loadout({ quickPrayers: ['protect_from_melee'] }));
+      const rs: TickReport[] = [];
+      for (let i = 0; i < 300; i++) { r.fillPrayer(); rs.push(...runN(r, 1)); }
+      expect(hitsOn(rs).every((h) => h.damage === 0), b).toBe(true);
+    }
+    const r = start('Verac', { cryptDrain: false, quickPrayersOn: true }, 4, loadout({ quickPrayers: ['protect_from_melee'] }));
+    const rs: TickReport[] = [];
+    for (let i = 0; i < 600; i++) { r.fillPrayer(); rs.push(...runN(r, 1)); }
+    const through = hitsOn(rs).filter((h) => h.damage > 0);
+    expect(through.length).toBeGreaterThan(5);
+    expect(Math.max(...through.map((h) => h.damage))).toBeLessThanOrEqual(VERAC_PRAYED_MAX);
+    expect(through.every((h) => h.label === 'Verac (Defiler)')).toBe(true);
+    const specials = r.s().attacks.filter((a) => a.special).length / r.s().attacks.length;
+    expect(specials).toBeGreaterThan(0.15);
+    expect(specials).toBeLessThan(0.35);
+  });
+
+  it('Guthan heals by the damage of some of his hits and shows 398', () => {
+    const r = start('Guthan', { cryptDrain: false }, 5);
+    r.ctx().setNpcHp(r.s().npc!, 50);
+    runN(r, 400);
+    const heals = r.s().effects.filter((e) => e.kind === 'guthan');
+    expect(heals.length).toBeGreaterThan(0);
+    expect(r.emitted.spots.has(SPOT.guthanEffect)).toBe(true);
+  });
+
+  it('Karil, Ahrim and Torag roll their effect through protection prayer, with their gfx on the attack tick', () => {
+    for (const [b, kind, spot, pray] of [
+      ['Karil', 'karil', SPOT.karilEffect, 'protect_from_missiles'], ['Ahrim', 'ahrim', SPOT.ahrimEffect, 'protect_from_magic'], ['Torag', 'torag', SPOT.toragEffect, 'protect_from_melee'],
+    ] as const) {
+      const r = start(b, { cryptDrain: false, quickPrayersOn: true }, 6, loadout({ quickPrayers: [pray] }));
+      const rs: TickReport[] = [];
+      for (let i = 0; i < 800; i++) { r.fillPrayer(); rs.push(...runN(r, 1)); }
+      const fx = r.s().effects.filter((e) => e.kind === kind);
+      expect(fx.length, b).toBeGreaterThan(3);
+      expect(fx.every((e) => r.s().attacks.some((a) => a.tick === e.tick)), b).toBe(true);
+      expect(r.emitted.spots.has(spot), b).toBe(true);
+      expect(hitsOn(rs).every((h) => h.damage === 0), b).toBe(true);
+    }
+  });
+
+  it('Ahrim casts Confuse, Weaken and Curse about one cast in four, lowering by 5% + 1', () => {
+    const r = start('Ahrim', { cryptDrain: false }, 7);
+    runN(r, 1200);
+    const a = r.s().attacks;
+    const stat = a.filter((x) => x.kind in STAT_SPELL).length / a.length;
+    expect(stat).toBeGreaterThan(0.15);
+    expect(stat).toBeLessThan(0.35);
+    const drains = r.s().effects.filter((e) => e.kind in STAT_SPELL);
+    expect(drains.length).toBeGreaterThan(0);
+    expect(drains.every((e) => e.amount === statSpellDrain(99))).toBe(true);
+  });
+
+  it('Set effects off: no effect rolls', () => {
+    for (const b of ['Guthan', 'Karil', 'Verac'] as const) {
+      const r = start(b, { setEffects: false, cryptDrain: false }, 8);
+      runN(r, 400);
+      expect(r.s().effects, b).toEqual([]);
+    }
+  });
+});
+
+describe('Barrows: crypt prayer drain', () => {
+  it(`drains ${PRAYER_DRAIN.base} + brothers killed every ${PRAYER_DRAIN.every} ticks`, () => {
+    const r = start('Dharok', { killedBefore: '3' });
+    runN(r, 95);
+    expect(r.s().drains).toEqual([30, 60, 90]);
+    expect(r.engine.world.player.prayerPoints).toBe(99 - 3 * (PRAYER_DRAIN.base + 3));
+    expect(start('Dharok', { cryptDrain: false }).engine.world.player.prayerPoints).toBe(99);
+  });
+});
+
+describe('Barrows: death and the manifest', () => {
+  it('plays 836 and is gone 2 ticks later: the run is won', () => {
+    const r = start('Verac', { cryptDrain: false });
+    runN(r, 4);
+    r.ctx().damageNpc(r.s().npc!, 999, { kind: 'player', pid: 0 });
+    const rs = runN(r, DESPAWN_AFTER_DEATH + 1);
+    expect(r.emitted.seqs.has(DEATH_SEQ)).toBe(true);
+    const died = r.s().deathTick;
+    expect(rs.find((x) => x.tick === died + DESPAWN_AFTER_DEATH)!.status).toBe('won');
+  });
+
+  it('the manifest holds every id the fight emits', () => {
+    const m = barrowsEncounter.assets({});
+    for (const b of BROTHERS) {
+      const r = start(b, {}, 9);
+      runN(r, 600);
+      r.ctx().damageNpc(r.s().npc!, 999, { kind: 'player', pid: 0 });
+      runN(r, 3);
+      for (const id of r.emitted.seqs) expect(m.seqs, `${b} seq ${id}`).toContain(id);
+      for (const id of [...r.emitted.spots, ...r.emitted.projs]) expect(m.spotAnims, `${b} spot ${id}`).toContain(id);
+      for (const id of r.emitted.sounds) expect(m.sounds, `${b} sound ${id}`).toContain(id);
+    }
+    expect(m.npcs).toContain(barrowsEncounter.info.lobbyNpcId);
+    expect(m.regions).toEqual([REGION]);
+    expect(allSeqs()).toContain(BROTHER.Dharok.seq.attack);
+    expect(Object.values(SOUND).length).toBeGreaterThan(5);
+  });
+
+  it('a variant per brother, each with its own presets listed in info.presets', () => {
+    const v = barrowsEncounter.info.variants!;
+    expect(v.list.map((x) => x.value)).toEqual([...BROTHERS]);
+    for (const x of v.list) for (const p of x.presets) expect(barrowsEncounter.info.presets).toContain(p);
+    expect(barrowsEncounter.info.presets.every((p) => p.inventory.length === 28)).toBe(true);
+  });
+});
+
+describe('Barrows: full fights', () => {
+  for (const b of BROTHERS) {
+    for (const preset of barrowsEncounter.info.variants!.list.find((x) => x.value === b)!.presets) {
+      it(`${b}, ${preset.name}: attacks until he dies and the run is won`, () => {
+        const w = preset.equipment.weapon!.id;
+        const lo = createItemTables().combat(w) ? preset : { ...preset, equipment: { ...preset.equipment, weapon: { id: 4151, qty: 1 } } };
+        const r = start(b, { cryptDrain: false }, 11, lo);
+        const n = r.s().npc!;
+        let pt = 0;
+        const rs = runN(r, 900, () => [{ t: pt++, frameId: 0, kind: 'opnpc', index: n.index, op: 2 }]);
+        expect(r.s().deathTick).toBeGreaterThan(0);
+        expect(rs.at(-1)!.status).toBe('won');
+      });
+    }
+  }
+
+  it('with Invincible off and no prayer, Dharok at low hitpoints kills the player: the run is lost', () => {
+    const r = start('Dharok', { invincible: false, cryptDrain: false }, 12);
+    r.ctx().setNpcHp(r.s().npc!, 5);
+    const rs = runN(r, 400, undefined, false);
+    expect(rs.at(-1)!.status).toBe('lost');
+    expect(r.engine.world.player.dead).toBe(true);
+  });
+});

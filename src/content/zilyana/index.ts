@@ -4,7 +4,7 @@ import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack,
   type Loadout, type Prayer,
 } from '../../shared';
-import { BREE_SEQ, GROWLER_SEQ, NPC, PLANE, REGION, SPOT, STARLIGHT_SEQ, START_MODES, ZILYANA_SEQ } from './data';
+import { BREE_SEQ, GROWLER_SEQ, NPC, PLANE, REGION, SOUND, SPOT, STARLIGHT_SEQ, START_MODES, ZILYANA_SEQ } from './data';
 import { BODYGUARDS_OPTION, createFight, START_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -54,7 +54,7 @@ export const zilyanaEncounter: Encounter = {
     name: 'Commander Zilyana',
     subtitle: "Saradomin's Encampment",
     wikiUrl: 'https://oldschool.runescape.wiki/w/Commander_Zilyana',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.zilyana,
     showcase: { seqs: [ZILYANA_SEQ.melee, ZILYANA_SEQ.magic] },
     options: OPTIONS,
@@ -71,6 +71,7 @@ export const zilyanaEncounter: Encounter = {
     npcs: Object.values(NPC),
     seqs: [...Object.values(ZILYANA_SEQ), ...Object.values(STARLIGHT_SEQ), ...Object.values(GROWLER_SEQ), ...Object.values(BREE_SEQ)],
     spotAnims: Object.values(SPOT),
+    sounds: Object.values(SOUND),
     regions: [REGION],
   }),
   create: (ctx) => createFight(ctx),

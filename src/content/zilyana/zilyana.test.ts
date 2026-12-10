@@ -1,15 +1,18 @@
 // Commander Zilyana on the real engine over the room's floor (docs/bosses/zilyana.md 1): each number of data.ts
-// pinned, a full kill with each preset, a death with Invincible off and the asset manifest. No recording covers her,
-// so the timings are the wiki's and the cache's.
+// pinned, a full kill with each preset, a death with Invincible off and the asset manifest. Timings are the two
+// recordings' (data.ts header), else the wiki's and the cache's.
 
 import { describe, expect, it } from 'vitest';
-import { Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type Tile, type TickReport } from '../../shared';
+import {
+  CYCLES_PER_TICK, Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type Tile, type TickReport,
+  type WorldSnapshot,
+} from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, DESPAWN, GUARD_RANGE, MAGIC_DELAY, MAGIC_MIN_HIT, MAX_HIT, NPC, PLANE, ROOM, SPAWN, STARTS, ZILYANA_SEQ,
-  flightTicks, retaliationDelay,
+  ATTACK_SPEED, BREE_FLIGHT, CAST_HEIGHT, DESPAWN, GROWLER_FLIGHT, GUARD_RANGE, MAGIC_DELAY, MAGIC_MIN_HIT, MAGIC_ONE_IN, MAX_HIT, NPC, PLANE, ROOM,
+  SOUND, SPAWN, SPOT, STARTS, STRIKE_DELAY_CYCLES, ZILYANA_SEQ, flightEnd, flightTicks, retaliationDelay,
 } from './data';
 import { createFight, type ZilyanaInstance } from './fight';
 import { zilyanaEncounter } from '.';
@@ -59,6 +62,10 @@ describe('Zilyana: spawn (data.ts)', () => {
     expect([boss.spawn.size, boss.maxHp, boss.spawn.npcId]).toEqual([2, 255, NPC.zilyana]);
     expect(r.engine.world.npcs.map((n) => n.spawn.npcId).sort()).toEqual([NPC.zilyana, NPC.starlight, NPC.growler, NPC.bree]);
     expect(r.s().minions.map((m) => [m.spawn.npcId, m.spawn.size, m.maxHp])).toEqual([[2206, 2, 160], [2207, 3, 146], [2208, 2, 162]]);
+    // The recorded spawn tiles, every one of 69 respawns; facing south.
+    expect([boss, ...r.s().minions].map((n) => [n.tile.x, n.tile.y, n.spawn.orientation])).toEqual([
+      [2897, 5269, 0], [2903, 5261, 0], [2896, 5264, 0], [2902, 5274, 0],
+    ]);
   });
 
   it('the north-east start moves the player; bodyguards can be turned off', () => {
@@ -75,9 +82,11 @@ describe('Zilyana: attacks (wiki Commander_Zilyana 15410458)', () => {
     const atks = r.s().attacks;
     expect(atks.length).toBeGreaterThan(250);
     for (let i = 1; i < atks.length; i++) expect(atks[i]!.tick - atks[i - 1]!.tick).toBe(ATTACK_SPEED.zilyana);
+    // Recorded 84 magic of 166: an even pick.
+    expect(MAGIC_ONE_IN).toBe(2);
     const magic = atks.filter((a) => a.kind === 'magic').length;
-    expect(magic / atks.length).toBeGreaterThan(0.2);
-    expect(magic / atks.length).toBeLessThan(0.47);
+    expect(magic / atks.length).toBeGreaterThan(0.4);
+    expect(magic / atks.length).toBeLessThan(0.6);
     const melee = hitsBy(rs, 'Zilyana melee').map((h) => h.damage);
     const mage = hitsBy(rs, 'Zilyana magic').map((h) => h.damage).filter((d) => d > 0);
     expect(Math.max(...melee)).toBeLessThanOrEqual(MAX_HIT.melee);
@@ -86,7 +95,8 @@ describe('Zilyana: attacks (wiki Commander_Zilyana 15410458)', () => {
     expect(Math.min(...mage)).toBeGreaterThanOrEqual(MAGIC_MIN_HIT);
   });
 
-  it('melee lands on the attack tick, magic one tick later; seqs 6967 / 6970', () => {
+  it('melee lands on the attack tick, magic two ticks later; seqs 6967 / 6970', () => {
+    expect(MAGIC_DELAY).toBe(2);
     const r = start({ bodyguards: false });
     r.ctx().placePlayer(BESIDE);
     const rs = runN(r, 200);
@@ -108,6 +118,49 @@ describe('Zilyana: attacks (wiki Commander_Zilyana 15410458)', () => {
     expect(far.s().attacks).toEqual([]);
     runN(far, 20);
     expect(far.s().attacks.length).toBeGreaterThan(0);
+  });
+
+  it('magic: 3856 at her tile, 1196 + 3887 on a hit, 1221 + splash 85 / 227 on a miss; melee sends 2503', () => {
+    const r = start({ bodyguards: false }, 2);
+    r.ctx().placePlayer(BESIDE);
+    const seen = { hit: 0, miss: 0, melee: 0 };
+    for (let i = 0; i < 300; i++) {
+      r.heal();
+      r.engine.runTick([]);
+      const snap = r.engine.snapshot();
+      const a = r.s().attacks.at(-1);
+      if (!a || a.tick !== snap.tick) continue;
+      const fresh = (id: number) => snap.sounds.filter((x) => x.soundId === id && x.startCycle >= snap.tick * CYCLES_PER_TICK);
+      const me = snap.actors.find((x) => x.kind === 'player')!;
+      const spot = (id: number) => me.spotAnims.some((x) => x.spotAnimId === id && x.startCycle === snap.tick * CYCLES_PER_TICK + STRIKE_DELAY_CYCLES);
+      if (a.kind === 'melee') {
+        expect(fresh(SOUND.melee).map((x) => x.tile)).toEqual([null]);
+        seen.melee++;
+        continue;
+      }
+      expect(fresh(SOUND.magic).map((x) => [x.tile, x.range])).toEqual([[r.s().boss!.tile, 10]]);
+      if (spot(SPOT.zilyanaHit)) {
+        expect(spot(SPOT.zilyanaStrike)).toBe(false);
+        expect(fresh(SOUND.magicHit).map((x) => x.range)).toEqual([3]);
+        seen.hit++;
+      } else {
+        expect(spot(SPOT.zilyanaStrike)).toBe(true);
+        expect(snap.mapAnims.filter((x) => x.spotAnimId === SPOT.splash).map((x) => [x.tile, x.height])).toEqual([[BESIDE, 124]]);
+        expect(fresh(SOUND.splash).map((x) => x.range)).toEqual([2]);
+        seen.miss++;
+      }
+    }
+    expect(Math.min(seen.hit, seen.miss, seen.melee)).toBeGreaterThan(0);
+  });
+
+  it('Protect from Magic up on the cast tick splashes every magic attack (no damage)', () => {
+    const r = start({ bodyguards: false }, 4);
+    r.ctx().placePlayer(BESIDE);
+    const rs = runN(r, 200, (t) => (t === 1 ? [{ kind: 'prayer', prayer: 'protect_from_magic', t: 0, frameId: 0 }] : []));
+    expect(r.engine.world.player.prayers.has('protect_from_magic')).toBe(true);
+    const mage = hitsBy(rs, 'Zilyana magic').filter((h) => h.tick > 3);
+    expect(mage.length).toBeGreaterThan(20);
+    expect(mage.every((h) => h.damage === 0)).toBe(true);
   });
 
   it('the practice action makes her next attack magic', () => {
@@ -150,14 +203,30 @@ describe('Zilyana: bodyguards (wiki Starlight / Growler / Bree)', () => {
     expect(GUARD_RANGE).toBe(16);
   });
 
-  it('ranged and magic shots land flightTicks after the attack', () => {
+  it('recorded flights: Growler 35 -> 46 + 10 d, Bree 30 -> 46 + 5 d, the hit on the tick the end cycle falls in', () => {
+    expect([1, 3, 5, 8].map((d) => flightEnd(GROWLER_FLIGHT, d))).toEqual([56, 76, 96, 126]);
+    expect([1, 6, 9].map((d) => flightEnd(BREE_FLIGHT, d))).toEqual([51, 76, 91]);
+    // Recorded splats +3 for Bree at d 9 (91) and Growler at d 5 (96).
+    expect([flightTicks(BREE_FLIGHT, 9), flightTicks(GROWLER_FLIGHT, 5), flightTicks(BREE_FLIGHT, 1)]).toEqual([3, 3, 1]);
     const r = start();
-    runN(r, 100);
-    for (const a of r.s().attacks.filter((x) => x.who === 'growler' || x.who === 'bree')) {
-      expect(a.land - a.tick).toBeGreaterThanOrEqual(flightTicks(1));
-      expect(a.land - a.tick).toBeLessThanOrEqual(flightTicks(GUARD_RANGE));
+    let checked = 0;
+    for (let i = 0; i < 100; i++) {
+      r.engine.runTick([]);
+      const snap = r.engine.snapshot();
+      for (const a of r.s().attacks.filter((x) => x.tick === snap.tick && (x.who === 'growler' || x.who === 'bree'))) {
+        const growler = a.who === 'growler';
+        const f = growler ? GROWLER_FLIGHT : BREE_FLIGHT;
+        const p = snap.projectiles.find((x) => x.spotAnimId === (growler ? SPOT.growlerBolt : SPOT.breeArrow) && x.startCycle === snap.tick * CYCLES_PER_TICK + f.start)!;
+        expect(p).toBeDefined();
+        expect(a.land - a.tick).toBe(Math.floor((p.endCycle - snap.tick * CYCLES_PER_TICK) / 30));
+        const caster = snap.actors.find((x) => x.kind === 'npc' && x.spotAnims.some((s) => s.spotAnimId === (growler ? SPOT.growlerCast : SPOT.breeLaunch)));
+        expect(caster?.spotAnims.find((s) => s.spotAnimId === (growler ? SPOT.growlerCast : SPOT.breeLaunch))!.height).toBe(growler ? CAST_HEIGHT.growler : CAST_HEIGHT.bree);
+        expect(snap.sounds.some((x) => x.soundId === (growler ? SOUND.growler : SOUND.bree) && x.range === 10)).toBe(true);
+        checked++;
+      }
     }
-    expect([flightTicks(1), flightTicks(8)]).toEqual([2, 3]);
+    expect(checked).toBeGreaterThan(10);
+    expect(GUARD_RANGE).toBe(16);
   });
 
   it('a dead bodyguard is gone when its death seq ends', () => {
@@ -177,14 +246,25 @@ describe('Zilyana: bodyguards (wiki Starlight / Growler / Bree)', () => {
 });
 
 describe('Zilyana: death', () => {
-  it('plays 6968, is removed 15 ticks later and the run is won with bodyguards alive', () => {
+  it('plays 6968 with 3858 / 3860, is removed 5 ticks later and the run is won with bodyguards alive', () => {
     const r = start();
     const boss = r.s().boss!;
     runN(r, 3);
-    r.ctx().damageNpc(boss, 999, { kind: 'player', pid: 0 });
+    // The killing hit inside a tick, so its sounds reach that tick's snapshot.
+    const inst = r.inst();
+    const orig = inst.onTickStart?.bind(inst);
+    let once = false;
+    (inst as { onTickStart?: (c: EncounterContext) => void }).onTickStart = (c) => {
+      orig?.(c);
+      if (!once) ((once = true), c.damageNpc(boss, 999, { kind: 'player', pid: 0 }));
+    };
+    r.engine.runTick([]);
+    const ids = r.engine.snapshot().sounds.map((x) => x.soundId);
+    expect(ids).toEqual(expect.arrayContaining([SOUND.hurt, SOUND.death]));
     const rs = runN(r, DESPAWN.zilyana + 2);
     const died = r.s().deaths.get(boss.index)!;
     expect(died).toBeGreaterThan(0);
+    expect(DESPAWN.zilyana).toBe(5);
     expect(ZILYANA_SEQ.death).toBe(6968);
     expect(rs.filter((x) => x.tick < died + DESPAWN.zilyana).every((x) => x.status === 'running')).toBe(true);
     expect(rs.find((x) => x.tick === died + DESPAWN.zilyana)!.status).toBe('won');
@@ -218,9 +298,15 @@ describe('Zilyana: a full kill with each preset', () => {
 });
 
 describe('Zilyana: asset manifest', () => {
-  it('holds every npc, seq and spotanim the fight emits', () => {
+  it('holds every npc, seq, spotanim and sound the fight emits', () => {
     const m = zilyanaEncounter.assets({});
-    const seqs = new Set<number>(), spots = new Set<number>(), npcs = new Set<number>();
+    const seqs = new Set<number>(), spots = new Set<number>(), npcs = new Set<number>(), sounds = new Set<number>();
+    // The engine's own hit sounds are not the fight's.
+    const engineSounds = new Set([511, 518, 519, 520, 521]);
+    const collect = (snap: WorldSnapshot) => {
+      for (const p of snap.mapAnims) spots.add(p.spotAnimId);
+      for (const s of snap.sounds) if (!engineSounds.has(s.soundId)) sounds.add(s.soundId);
+    };
     const r = start({}, 5);
     r.ctx().placePlayer(BESIDE);
     for (let i = 0; i < 300; i++) {
@@ -228,6 +314,7 @@ describe('Zilyana: asset manifest', () => {
       if (i === 250) for (const n of [...r.engine.world.npcs]) r.ctx().damageNpc(n, 999, { kind: 'player', pid: 0 });
       r.engine.runTick([]);
       const snap = r.engine.snapshot();
+      collect(snap);
       for (const a of snap.actors) {
         for (const s of a.spotAnims) spots.add(s.spotAnimId);
         if (a.kind !== 'npc') continue;
@@ -240,6 +327,8 @@ describe('Zilyana: asset manifest', () => {
     for (const id of seqs) expect(m.seqs, `seq ${id}`).toContain(id);
     for (const id of spots) expect(m.spotAnims, `spot ${id}`).toContain(id);
     for (const id of npcs) expect(m.npcs, `npc ${id}`).toContain(id);
+    expect(sounds.size).toBeGreaterThan(5);
+    for (const id of sounds) expect(m.sounds, `sound ${id}`).toContain(id);
     expect(m.regions).toEqual([11602]);
   });
 });

@@ -2,9 +2,9 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile, World } from '../../shared';
 import {
-  ATTACK_SPEED, CAST_HEIGHT, COMBAT_TICKS, DESPAWN, FLIGHT, GUARD_INFO, GUARD_RANGE, GUARDS, HEIGHTS, MAGIC_DELAY, MAGIC_MIN_HIT, MAGIC_ONE_IN,
-  MAX_HIT, SPOT, STARTS, STRIKE_DELAY_CYCLES, ZILYANA_SEQ, flightEnd, flightTicks, guardSpawn, retaliationDelay, zilyanaSpawn,
-  type Guard, type StartMode,
+  ATTACK_SPEED, BREE_FLIGHT, CAST_HEIGHT, COMBAT_TICKS, DESPAWN, GROWLER_FLIGHT, GUARD_INFO, GUARD_RANGE, GUARDS, MAGIC_DELAY, MAGIC_HIT_RANGE,
+  MAGIC_IMPACT_CYCLES, MAGIC_MIN_HIT, MAGIC_ONE_IN, MAX_HIT, SOUND, SOUND_RANGE, SPLASH_HEIGHT, SPLASH_RANGE, SPOT, STARTS, STRIKE_DELAY_CYCLES,
+  ZILYANA_SEQ, flightEnd, flightTicks, guardSpawn, retaliationDelay, zilyanaSpawn, type Guard, type StartMode,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -87,16 +87,28 @@ export function createFight(ctx: EncounterContext): ZilyanaInstance {
       s.forceMagic = false;
       if (magic) {
         c.playSeq(refOf(n), ZILYANA_SEQ.magic);
-        c.spotAnim(refOf(n), SPOT.zilyanaCast, 0);
-        c.spotAnim(PLAYER, SPOT.zilyanaStrike, 0, STRIKE_DELAY_CYCLES);
+        c.soundAt(n.tile, SOUND.magic, SOUND_RANGE);
         const at = c.now + MAGIC_DELAY;
+        const aimed = p.tile;
+        // Rolled and prayed on the cast tick: a prayed or missed cast splashes, with no splat.
         c.queueHit({
           source: refOf(n), target: PLAYER, style: 'magic', minHit: MAGIC_MIN_HIT, maxHit: MAX_HIT.magic,
-          prayerTick: at, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Zilyana magic',
+          prayerTick: c.now, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Zilyana magic',
+          onRoll: (r) => {
+            if (r.accuracy === 'hit') {
+              c.spotAnim(PLAYER, SPOT.zilyanaHit, 0, STRIKE_DELAY_CYCLES);
+              c.soundAt(aimed, SOUND.magicHit, MAGIC_HIT_RANGE, MAGIC_IMPACT_CYCLES);
+              return;
+            }
+            c.spotAnim(PLAYER, SPOT.zilyanaStrike, 0, STRIKE_DELAY_CYCLES);
+            c.mapAnim(aimed, SPOT.splash, SPLASH_HEIGHT, MAGIC_IMPACT_CYCLES);
+            c.soundAt(aimed, SOUND.splash, SPLASH_RANGE, MAGIC_IMPACT_CYCLES);
+          },
         });
         s.attacks.push({ tick: c.now, land: at, who: 'zilyana', kind: 'magic' });
       } else {
         c.playSeq(refOf(n), ZILYANA_SEQ.melee);
+        c.sound(SOUND.melee);
         c.queueHit({
           source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: MAX_HIT.melee,
           prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Zilyana melee',
@@ -112,11 +124,13 @@ export function createFight(ctx: EncounterContext): ZilyanaInstance {
         s.nextAttack = Math.max(s.nextAttack, c.now + retaliationDelay(ATTACK_SPEED.zilyana));
         s.combatUntil = s.nextAttack + COMBAT_TICKS;
       }
+      c.sound(SOUND.hurt);
       if (n.hp > 0 && s.attacks.at(-1)?.tick !== c.now) c.playSeq(refOf(n), ZILYANA_SEQ.defend);
     },
     onDeath(n, c) {
       s.deaths.set(n.index, c.now);
       c.playSeq(refOf(n), ZILYANA_SEQ.death);
+      c.sound(SOUND.death);
     },
   };
 
@@ -144,6 +158,7 @@ export function createFight(ctx: EncounterContext): ZilyanaInstance {
         nextGuard.set(n.index, c.now + ATTACK_SPEED.guard);
         c.playSeq(refOf(n), seq.attack);
         if (melee) {
+          c.sound(SOUND.starlight);
           c.queueHit({
             source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: MAX_HIT.starlight,
             prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Starlight melee',
@@ -152,16 +167,28 @@ export function createFight(ctx: EncounterContext): ZilyanaInstance {
           return;
         }
         const magic = g === 'growler';
-        c.spotAnim(refOf(n), magic ? SPOT.growlerCast : SPOT.breeLaunch, CAST_HEIGHT);
-        const h = HEIGHTS[g];
+        const f = magic ? GROWLER_FLIGHT : BREE_FLIGHT;
+        const end = flightEnd(f, d);
+        c.spotAnim(refOf(n), magic ? SPOT.growlerCast : SPOT.breeLaunch, magic ? CAST_HEIGHT.growler : CAST_HEIGHT.bree);
+        c.soundAt(n.tile, magic ? SOUND.growler : SOUND.bree, SOUND_RANGE);
         c.projectile({
           spotAnimId: magic ? SPOT.growlerBolt : SPOT.breeArrow, source: refOf(n), sourceTile: n.tile, target: PLAYER,
-          startCycle: FLIGHT.start, endCycle: flightEnd(d), startHeight: h[0], endHeight: h[1], slope: FLIGHT.slope, progress: FLIGHT.progress,
+          startCycle: f.start, endCycle: end, startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: f.progress,
         });
-        const at = c.now + flightTicks(d);
+        const at = c.now + flightTicks(f, d);
+        const aimed = p.tile;
+        // Rolled and prayed on the attack tick: the splash (or the player's block seq) is sent then, timed to the end cycle.
         c.queueHit({
           source: refOf(n), target: PLAYER, style: magic ? 'magic' : 'ranged', maxHit: magic ? MAX_HIT.growler : MAX_HIT.bree,
-          prayerTick: at, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: magic ? 'Growler magic' : 'Bree ranged',
+          prayerTick: c.now, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: magic ? 'Growler magic' : 'Bree ranged',
+          onRoll: magic ? (r) => {
+            if (r.accuracy === 'hit') {
+              c.spotAnim(PLAYER, SPOT.growlerImpact, 0, end);
+              return;
+            }
+            c.spotAnim(PLAYER, SPOT.splash, SPLASH_HEIGHT, end);
+            c.soundAt(aimed, SOUND.splash, SOUND_RANGE, end);
+          } : undefined,
         });
         s.attacks.push({ tick: c.now, land: at, who: g, kind: magic ? 'magic' : 'ranged' });
       },

@@ -173,14 +173,14 @@ export function createFight(ctx: EncounterContext): CerberusInstance {
         const q = cc.world.player.tile;
         return q.x === tile.x && q.y === tile.y;
       };
-      // Landing on the player's tile hits 10; standing in it after that up to 15 every 2 ticks (W).
+      // Landing on the player's tile hits 10; standing in it after that 15 every 2 ticks (W).
       at(c, land, (cc) => cc.queueHitIf({
         source: refOf(n), target: PLAYER, style: 'typeless', minHit: POOL_LAND_DAMAGE, maxHit: POOL_LAND_DAMAGE, prayerTick: cc.now, applyTick: cc.now,
         accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Lava pool',
       }, () => !alive() || !on(cc)));
       for (let k = land + POOL_TICK; k <= land + POOL_LIFE; k += POOL_TICK) {
         at(c, k, (cc) => cc.queueHitIf({
-          source: refOf(n), target: PLAYER, style: 'typeless', maxHit: POOL_MAX, prayerTick: cc.now, applyTick: cc.now,
+          source: refOf(n), target: PLAYER, style: 'typeless', minHit: POOL_MAX, maxHit: POOL_MAX, prayerTick: cc.now, applyTick: cc.now,
           accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Lava pool',
         }, () => !alive() || !on(cc)));
       }

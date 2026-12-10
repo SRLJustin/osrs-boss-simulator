@@ -397,7 +397,7 @@ describe('Cerberus: lava pools (R 9 sprays)', () => {
     expect(ticks).toEqual([...POOL_REPLAYS.map((k) => [k, SPOT.pool]), [POOL_OUT, SPOT.flame]]);
   });
 
-  it('standing still on the targeted tile: 10 as it lands, then up to 15 every 2 ticks; stepping off stops it', () => {
+  it('standing still on the targeted tile: 10 as it lands, then 15 every 2 ticks (W); stepping off stops it', () => {
     const { r } = spray(1, T(1304, 1309));
     const mine = r.s().pools[0]!;
     const rs = runN(r, mine.land - r.engine.world.tick + 6);
@@ -406,7 +406,7 @@ describe('Cerberus: lava pools (R 9 sprays)', () => {
     expect(lava[0]!.damage).toBe(POOL_LAND_DAMAGE);
     const later = lava.slice(1);
     expect(later.map((h) => h.tick)).toEqual([mine.land + 2, mine.land + 4, mine.land + 6]);
-    for (const h of later) expect(h.damage).toBeLessThanOrEqual(POOL_MAX);
+    for (const h of later) expect(h.damage).toBe(POOL_MAX);
     // Off the pool: nothing more.
     const away = T(mine.tile.x <= 1306 ? mine.tile.x + 6 : mine.tile.x - 6, mine.tile.y);
     const free = r.s().pools.every((q) => q.tile.x !== away.x || q.tile.y !== away.y);

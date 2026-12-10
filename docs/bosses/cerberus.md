@@ -127,8 +127,8 @@ Where the recordings and W disagree the recording wins: the triple's attacks are
   ticks to landing + 13, and on landing + 14 the flame 1247 plays on the tile as it goes out (R 27 of 27 pools while she
   lived); they stop when she dies (R t517 cut the t507 pools).
 - The pool lands end / 30 ticks after the spray. A player on its tile then (his tile at the end of the tick before) takes
-  10 (R 10 on 4 of 4). Standing in it after that: up to 15 every 2 ticks (W); the 2-tick phase from landing, the 0..15
-  roll and the end at landing + 14 are UNVERIFIED (no recorded player stood in one). W's table of that damage under
+  10 (R 10 on 4 of 4). Standing in it after that: 15 every 2 ticks (W "deals 15 damage every two ticks"); the 2-tick
+  phase from landing and the last hit at landing + 14 are UNVERIFIED (no recorded player stood in one). W's table of that damage under
   dragonfire protection (11-12) is not modelled. The pools stop when she dies (W).
 
 ## 8. Death
@@ -153,8 +153,10 @@ distance, the going-out flame on landing + 14, the extra pool anim on landing, t
   for several ticks on each side would settle it.
 - The tick an unprotected soul's 30 lands (the sim: end / 30 after the attack); no recording has an unprayed soul.
 - Where the souls despawn (R loses them out of view going north).
-- Pool damage after landing: 2-tick phase, 0..15 roll, the end at landing + 14. A recording of a player standing in a
-  pool would settle it.
+- Pool damage after landing: the 2-tick phase and the last hit at landing + 14 (the 15 is W). A recording of a player
+  standing in a pool would settle it.
+- Her next turn after a spray that is not followed by the triple: the sim uses 8 like the howl (R has only sprays on
+  turn 10, each followed by the triple's magic 9 ticks on, and one on turn 15 cut by her death).
 - Her stand-up steps (section 3).
 
 ## Needs from the engine

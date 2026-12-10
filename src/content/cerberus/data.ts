@@ -76,7 +76,7 @@ export const SOUL_DAMAGE_ELYSIAN = 22;
 export const SOUL_DRAIN = { base: 30, spectral: 15, ward: 20, both: 10 } as const;
 export const ELYSIAN = 12817;
 export const SPECTRAL = 12821;
-/** W: a pool hits 10 on the tile it lands on (R exactly 10 on 4 of 4), then up to 15 every 2 ticks to a player standing in it. */
+/** W: a pool hits 10 on the tile it lands on (R exactly 10 on 4 of 4), then 15 every 2 ticks to a player standing in it (W "Standing on a pool after it spawns deals 15 damage every two ticks"). */
 export const POOL_LAND_DAMAGE = 10;
 export const POOL_MAX = 15;
 

@@ -113,7 +113,7 @@ export interface UiDeps {
 
 /** One pointer event on the boss select stage (Ui.onSelectPointer). */
 export interface SelectPointer {
-  readonly kind: 'down' | 'move' | 'up' | 'hover' | 'leave' | 'wheel';
+  readonly kind: 'down' | 'up' | 'wheel';
   readonly x: number;
   readonly y: number;
   readonly t: number;
@@ -124,7 +124,7 @@ export interface SelectPointer {
 /** The ui. */
 export interface Ui {
   readonly menu: ContextMenu;
-  /** Fight HUD on (in a fight) or off ('lobby' = the boss select screen: no HUD, drags turn the camera). */
+  /** Fight HUD on (in a fight) or off ('lobby' = the boss select screen: no HUD, the app moves the camera). */
   setMode(mode: 'lobby' | 'countdown' | 'fight' | 'replay'): void;
   /** Called once per presented frame, after the renderer. */
   update(frame: UiFrame): void;
@@ -138,9 +138,9 @@ export interface Ui {
   /** Arrow keys and Enter on the boss select screen while nothing is open over it. */
   onSelectKey(fn: (key: 'left' | 'right' | 'up' | 'down' | 'enter') => void): Unsubscribe;
   /**
-   * The pointer on the boss select stage: a left or middle drag (pointer captured) as 'down', each 'move' and
-   * 'up'; 'hover' moves with no button, 'leave' off the canvas, and 'wheel' with `dy` the wheel's sign. Positions
-   * in CSS px, `t` the event time (ms, performance.now base). The camera is the listener's to turn.
+   * The pointer on the boss select stage: a left press as 'down' and its 'up' (a click is the listener's to
+   * judge), and 'wheel' with `dy` the wheel's sign. Positions in CSS px, `t` the event time (ms, performance.now
+   * base). Nothing drags the ring.
    */
   onSelectPointer(fn: (e: SelectPointer) => void): Unsubscribe;
   showCountdown(ticksLeft: number): void;

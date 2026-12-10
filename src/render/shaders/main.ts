@@ -25,8 +25,14 @@ uniform mat4 uViewProj;
 uniform vec3 uEye;
 uniform float uFogStart;
 uniform float uFogDepth;
+// Boss select mirror pass: a > 0 draws the model mirrored about the ground (y = 0), rgb tint and a its brightness
+// at the floor, falling to 1 / e over uReflectFalloff units below it.
+uniform vec4 uReflect;
+uniform float uReflectFalloff;
 
 out vec4 vColor;
+out vec4 vReflect;
+out float vBelow;
 #ifdef GL1
 out float vHsl;
 out float vSmooth;
@@ -61,7 +67,11 @@ void main() {
   float a = float((aAbhsl >> 24) & 0xff) / 255.0;
   int bias = (aAbhsl >> 16) & 0xff;
 #endif
-  vec4 p = uViewProj * vec4(aPos, 1.0);
+  vec3 wp = aPos;
+  if (uReflect.a > 0.0) wp.y = -wp.y;
+  vReflect = uReflect;
+  vBelow = uReflect.a > 0.0 ? wp.y / uReflectFalloff : 0.0;
+  vec4 p = uViewProj * vec4(wp, 1.0);
   p.z += float(bias) / 128.0;
   gl_Position = p;
   vColor = vec4(palette(hsl), 1.0 - a);
@@ -86,6 +96,9 @@ uniform float uSaturation;
 uniform float uBrightness;
 
 in vec4 vColor;
+// Mirror pass (from the vertex stage; uniforms there only, GL1 stages may differ in precision).
+in vec4 vReflect;
+in float vBelow;
 #ifdef GL1
 uniform sampler2D uPalette;
 uniform sampler2D uTextures;
@@ -138,6 +151,7 @@ void main() {
   float grey = dot(rgb, vec3(0.299, 0.587, 0.114));
   rgb = mix(vec3(grey), rgb, uSaturation);
   rgb = (rgb - 0.5) * uContrast + 0.5;
+  if (vReflect.a > 0.0) rgb = mix(uFogColor, rgb * vReflect.rgb, vReflect.a * exp(-max(vBelow, 0.0)));
   rgb = mix(rgb, uFogColor, vFog);
   outColor = vec4(clamp(rgb, 0.0, 1.0), vColor.a);
 }

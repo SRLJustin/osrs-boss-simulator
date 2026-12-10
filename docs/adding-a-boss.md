@@ -74,14 +74,15 @@ engine records them into the snapshot the renderer draws. Never reach into engin
 ## 5. Register it
 
 Add the import and the export to `ENCOUNTERS` in `src/content/index.ts`; give its id a place in one of the named
-groups of `LOBBY_GROUPS` in `src/app/lobby.ts` (the ring's and the index's groups, in order; an id in no group
+groups of `LOBBY_GROUPS` in `src/app/lobby.ts` (the ring's and the dock's groups, in order; an id in no group
 goes in a last "More bosses" group). The boss select screen (docs/ux.md 2) stands it on the ring at its def size
 and scale (the renderer applies the npc def's scale as in the fight; the stage scales nothing), spaced and framed
 by its posed extent (`standingExtent` in `src/render/bounds.ts`: up to 40 frames of its stand seq plus any lobby
 loc over it, drawn faces only; `ringView` in `src/app/ring.ts`). A new boss needs its group place and, in
 `src/app/lobbyExtents.fixture.ts`, its lobby npc's size and posed extent (`EXTENT`: reach and top, measured with
 a scratch SIM_NET vitest calling `standingExtent`); `lobby.test.ts` checks the grouping, `ring.test.ts` that no
-two bosses overlap and that every boss fits the stage at 1000x720, 1280x720, 1600x900 and 1920x1080.
+two bosses overlap and that every boss fits the stage at 1000x720, 1280x720, 1600x900 and 1920x1080 (a new group
+also changes `GROUPS` in `src/ui/screens/bossSelectLayout.test.ts`, the dock's fit).
 
 ## 6. Tests
 

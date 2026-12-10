@@ -1,6 +1,7 @@
-// Boss select screen geometry (docs/ux.md 2), pure so it is tested without a DOM: the index rail on the left
-// (group headings with their boss names under each, in one or more columns), the caption at the bottom centre of
-// the stage, and the stage the front boss is fitted into (what the top bar, the rail and the caption leave free).
+// Boss select screen geometry (docs/ux.md 2), pure so it is tested without a DOM: the thumbnail dock along the
+// bottom (groups of square portrait cards, flowing left to right and wrapping), the hero text at the top left and
+// the stage the front boss of the ring is fitted into (what the text, the top bar and the dock leave free), the
+// previous / next buttons at its sides, and the dock's hover intent.
 
 import { TOP_BAR_H } from '../hud/layout';
 
@@ -12,117 +13,172 @@ export interface Box {
   readonly h: number;
 }
 
-/** Index rail spacing (CSS px). */
-export const RAIL = {
-  /** Inner padding. */
-  pad: 18,
-  /** Column width and the gap between columns. */
-  col: 176,
-  colGap: 14,
-  /** A group heading's line (with the space above it) and a boss row. */
-  head: 26,
-  row: 20,
-  /** Space after a group's last row. */
-  groupGap: 8,
-  /** Most columns, and the most of the window's width the rail may take. */
-  maxCols: 3,
-  maxFrac: 0.42,
+/** Dock spacing (CSS px) and card size range. */
+export const DOCK = {
+  /** Inner padding of the dock. */
+  pad: 12,
+  /** Between cards of a group. */
+  gap: 6,
+  /** Between groups on a row. */
+  groupGap: 20,
+  /** Group label line above its cards. */
+  label: 18,
+  /** Between rows of groups. */
+  rowGap: 10,
+  minCard: 48,
+  maxCard: 112,
+  /** Most of the window's height the dock may take before it scrolls. */
+  maxFrac: 0.34,
 } as const;
 
-/** Caption: its height (kicker, name, detail, buttons, position cue), widest and its gap to the window's bottom. */
-export const CAPTION = { h: 190, maxW: 560, bottom: 14, side: 56 } as const;
+/** Hero text column: left padding and width range (a share of the window). */
+export const HERO = { pad: 28, minW: 280, maxW: 440, frac: 0.3 } as const;
 
-/** A heading's width where it cannot be measured (9.5 px capitals, .12em letter spacing): a generous estimate. */
-export const estimateHeading = (text: string): number => Math.ceil(text.length * 7.4);
-
-/** One group of the index: its boss count. */
-export interface RailGroupSpec {
-  readonly count: number;
-}
-
-export interface RailLayout {
+/** One group's place in the dock: its label at (x, y), cards below it in `cols` columns. */
+export interface DockGroup {
+  readonly x: number;
+  readonly y: number;
   readonly cols: number;
-  /** The rail's box on screen. */
-  readonly box: Box;
-  /** Height of all its content, and whether it scrolls (content taller than the box). */
+}
+
+export interface DockLayout {
+  /** Card side, CSS px. */
+  readonly card: number;
+  /** Height of all the dock's content. */
   readonly height: number;
+  /** Height the dock takes on screen (content, or the cap when it scrolls). */
+  readonly view: number;
   readonly scroll: boolean;
-  /** Each group's heading top left (content coordinates); its rows follow under it, RAIL.row apart. */
-  readonly groups: readonly { readonly x: number; readonly y: number }[];
+  readonly groups: readonly DockGroup[];
+  /** Every card's top left, groups in order (content coordinates). */
+  readonly cards: readonly { readonly x: number; readonly y: number }[];
 }
 
-const groupH = (g: RailGroupSpec): number => RAIL.head + g.count * RAIL.row + RAIL.groupGap;
+/** A dock group: how many cards, and its label's width (CSS px; the group is at least that wide). */
+export interface DockGroupSpec {
+  readonly count: number;
+  readonly label: number;
+}
 
-/** Groups split into `k` runs in order with the tallest run as short as possible: the start of each run. */
-function split(groups: readonly RailGroupSpec[], k: number): { starts: number[]; tallest: number } {
-  const h = groups.map(groupH);
-  const n = h.length;
-  // best[c][i]: tallest run splitting the first i groups into c runs.
-  const best: number[][] = Array.from({ length: k + 1 }, () => new Array<number>(n + 1).fill(Infinity));
-  const cut: number[][] = Array.from({ length: k + 1 }, () => new Array<number>(n + 1).fill(0));
-  best[0]![0] = 0;
-  for (let c = 1; c <= k; c++) {
-    for (let i = 0; i <= n; i++) {
-      let run = 0;
-      for (let j = i; j >= 0; j--) {
-        if (j < i) run += h[j]!;
-        const v = Math.max(best[c - 1]![j]!, run);
-        if (v < best[c]![i]!) {
-          best[c]![i] = v;
-          cut[c]![i] = j;
-        }
-      }
+/** The dock at one card size: groups wrap as whole units onto rows, each row centred. */
+function place(width: number, specs: readonly DockGroupSpec[], c: number): Omit<DockLayout, 'view' | 'scroll'> {
+  const inner = Math.max(c, width - 2 * DOCK.pad);
+  const step = c + DOCK.gap;
+  const counts = specs.map((s) => s.count);
+  const shapes = specs.map(({ count: n, label }) => {
+    const cols = Math.max(1, Math.min(n, Math.floor((inner + DOCK.gap) / step)));
+    const rows = Math.ceil(n / cols);
+    return { n, cols, w: Math.min(inner, Math.max(label, cols * step - DOCK.gap)), h: DOCK.label + rows * step - DOCK.gap };
+  });
+  const rows: number[][] = [];
+  let used = Infinity;
+  shapes.forEach((s, i) => {
+    if (used + DOCK.groupGap + s.w > inner) {
+      rows.push([i]);
+      used = s.w;
+    } else {
+      rows[rows.length - 1]!.push(i);
+      used += DOCK.groupGap + s.w;
     }
+  });
+  const groups: DockGroup[] = new Array(counts.length);
+  const cards: { x: number; y: number }[] = [];
+  let y = DOCK.pad;
+  for (const row of rows) {
+    const w = row.reduce((a, i) => a + shapes[i]!.w, 0) + (row.length - 1) * DOCK.groupGap;
+    let x = DOCK.pad + Math.max(0, (inner - w) / 2);
+    for (const i of row) {
+      groups[i] = { x: Math.round(x), y, cols: shapes[i]!.cols };
+      x += shapes[i]!.w + DOCK.groupGap;
+    }
+    y += Math.max(...row.map((i) => shapes[i]!.h)) + DOCK.rowGap;
   }
-  const starts: number[] = [];
-  let i = n;
-  for (let c = k; c >= 1; c--) {
-    i = cut[c]![i]!;
-    starts.unshift(i);
-  }
-  return { starts, tallest: best[k]![n]! };
+  counts.forEach((n, i) => {
+    const g = groups[i]!;
+    for (let k = 0; k < n; k++) cards.push({ x: g.x + (k % g.cols) * step, y: g.y + DOCK.label + Math.floor(k / g.cols) * step });
+  });
+  return { card: c, height: y - DOCK.rowGap + DOCK.pad, groups, cards };
 }
+
+/** A group label's width where it cannot be measured (10 px capitals, .2em letter spacing): a generous estimate. */
+export const estimateLabel = (text: string): number => Math.ceil(text.length * 8.6);
 
 /**
- * The rail for a window (CSS px): the fewest columns whose tallest column fits under the top bar; when none fits
- * within RAIL.maxCols and maxFrac of the width, the most that do, scrolling.
+ * The dock for a window (CSS px) and its groups: the largest card in DOCK's range whose dock fits in maxFrac of
+ * the height; when even the smallest does not, the smallest, scrolling.
  */
-export function railLayout(width: number, height: number, groups: readonly RailGroupSpec[]): RailLayout {
-  const top = TOP_BAR_H + 8;
-  const room = Math.max(1, height - top - RAIL.pad);
-  const widthOf = (k: number): number => 2 * RAIL.pad + k * RAIL.col + (k - 1) * RAIL.colGap;
-  let most = 1;
-  while (most < RAIL.maxCols && widthOf(most + 1) <= width * RAIL.maxFrac) most++;
-  let k = most, s = split(groups, most);
-  for (let c = 1; c <= most; c++) {
-    const t = split(groups, c);
-    if (t.tallest - RAIL.groupGap + RAIL.pad <= room) {
-      k = c;
-      s = t;
-      break;
-    }
+export function dockLayout(width: number, height: number, groups: readonly DockGroupSpec[]): DockLayout {
+  const cap = Math.floor(height * DOCK.maxFrac);
+  for (let c = DOCK.maxCard; c >= DOCK.minCard; c -= 2) {
+    const d = place(width, groups, c);
+    if (d.height <= cap) return { ...d, view: d.height, scroll: false };
   }
-  const pos: { x: number; y: number }[] = [];
-  let tallest = 0;
-  s.starts.forEach((start, c) => {
-    const end = s.starts[c + 1] ?? groups.length;
-    let y = RAIL.pad;
-    for (let g = start; g < end; g++) {
-      pos[g] = { x: RAIL.pad + c * (RAIL.col + RAIL.colGap), y };
-      y += groupH(groups[g]!);
-    }
-    tallest = Math.max(tallest, y - RAIL.groupGap + RAIL.pad);
-  });
-  const h = Math.min(tallest, room);
-  return { cols: k, box: { x: 0, y: top, w: widthOf(k), h }, height: tallest, scroll: tallest > room, groups: pos };
+  const d = place(width, groups, DOCK.minCard);
+  return { ...d, view: cap, scroll: true };
 }
 
-/** The caption under the front boss and the stage it is fitted into: right of the rail, above the caption. */
-export function stageLayout(width: number, height: number, rail: Box): { caption: Box; stage: Box } {
-  const left = rail.x + rail.w, top = TOP_BAR_H + 12;
-  const free = Math.max(1, width - left);
-  const w = Math.min(CAPTION.maxW, Math.max(1, free - 2 * CAPTION.side));
-  const caption: Box = { x: Math.round(left + (free - w) / 2), y: height - CAPTION.bottom - CAPTION.h, w, h: CAPTION.h };
-  const stage: Box = { x: left + 24, y: top, w: Math.max(1, free - 48), h: Math.max(1, caption.y - top - 8) };
-  return { caption, stage };
+/** Hero text column and the stage: below the top bar, right of the text, above the dock. */
+export function stageLayout(width: number, height: number, dockView: number): { text: Box; stage: Box } {
+  const top = TOP_BAR_H + 12;
+  const textW = Math.round(Math.min(HERO.maxW, Math.max(HERO.minW, width * HERO.frac)));
+  const bottom = height - dockView - 8;
+  const text: Box = { x: HERO.pad, y: top + 16, w: textW, h: Math.max(1, bottom - top - 16) };
+  const x = HERO.pad + textW;
+  return { text, stage: { x, y: top, w: Math.max(1, width - HERO.pad - x), h: Math.max(1, bottom - top) } };
 }
+
+/** The previous / next buttons: their size and inset from the stage's sides (CSS px). */
+export const CHEVRON = { w: 40, h: 64, inset: 8 } as const;
+
+/** The previous / next buttons at the stage's left and right edges, vertically centred on it (the boss is centred there). */
+export function chevronLayout(stage: Box): { prev: Box; next: Box } {
+  const y = Math.round(stage.y + stage.h / 2 - CHEVRON.h / 2);
+  return {
+    prev: { x: stage.x + CHEVRON.inset, y, w: CHEVRON.w, h: CHEVRON.h },
+    next: { x: stage.x + stage.w - CHEVRON.inset - CHEVRON.w, y, w: CHEVRON.w, h: CHEVRON.h },
+  };
+}
+
+/** How long the pointer rests on a card before the ring turns to it, ms. */
+export const HOVER_INTENT_MS = 100;
+
+/** Timer functions (setTimeout / clearTimeout; injected by tests). */
+export interface IntentTimers {
+  set(fn: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+/** Hover intent over the dock: a card fires once the pointer has rested on it for HOVER_INTENT_MS. */
+export interface HoverIntent {
+  /** The pointer entered a card; `current` is the front boss (resting on it fires nothing). */
+  enter(id: string, current: string): void;
+  /** The pointer left a card (cancels its pending intent only). */
+  leave(id: string): void;
+  cancel(): void;
+}
+
+/** Sweeping across the dock fires nothing on the way: only the card the pointer rests on. */
+export function createHoverIntent(fire: (id: string) => void, timers: IntentTimers, delay = HOVER_INTENT_MS): HoverIntent {
+  let pending: { id: string; handle: unknown } | null = null;
+  const cancel = (): void => {
+    if (pending) timers.clear(pending.handle);
+    pending = null;
+  };
+  return {
+    enter(id, current) {
+      cancel();
+      if (id === current) return;
+      const p = { id, handle: null as unknown };
+      p.handle = timers.set(() => {
+        if (pending === p) pending = null;
+        fire(id);
+      }, delay);
+      pending = p;
+    },
+    leave(id) {
+      if (pending?.id === id) cancel();
+    },
+    cancel,
+  };
+}
+

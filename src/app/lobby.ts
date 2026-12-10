@@ -1,7 +1,7 @@
-// The boss select screen's 3D stage (docs/ux.md 2): every boss on one ring in a dark space, each on its own
-// pool of light inside a faint turning sigil in its group's tint (the renderer's fx stage, LobbyStand), facing
-// outward. There is no floor. A boss is its npc def as in the fight (size, and the renderer's def scale): the
-// stage never scales a model; ring.ts fits the camera to each boss's posed bounding cylinder instead.
+// The boss select screen's 3D stage (docs/ux.md 2): every boss on one ring, facing outward, standing on black
+// glass in low fog tinted by the front boss's group (the renderer's fx stage, LobbyStage). A boss is its npc def
+// as in the fight (size, and the renderer's def scale): the stage never scales a model; ring.ts fits the camera
+// to each boss's posed bounding cylinder instead.
 
 import {
   INVENTORY_SIZE, REGION_SIZE, TICK_MS, TILE_UNITS, regionIdOf,
@@ -9,7 +9,6 @@ import {
   type NpcDef, type NpcSpawn, type Tile,
 } from '../shared';
 import type { LobbyStand, SimSceneSpec } from '../render';
-import { sigilRadius } from '../render/fx';
 import { CUE_IDLE } from './showcaseSeq';
 import { ringLayout, ringPitch, type RingLayout } from './ring';
 
@@ -52,9 +51,6 @@ export const MORE = 'More bosses';
 export const MORE_TINT: Rgb = [0.68, 0.58, 0.44];
 /** Every grouped encounter, in order. */
 export const LOBBY_ORDER: readonly string[] = LOBBY_GROUPS.flatMap((g) => g.ids);
-
-/** Motes rising round the front boss. Own value: sparse. */
-export const MOTES = 26;
 
 export const LOBBY_LOADOUT: Loadout = {
   name: 'Lobby',
@@ -149,23 +145,23 @@ export function showcaseModels(
 
 const local = (world: number, base: number): number => (world - base) * TILE_UNITS;
 
-/** The stage of one boss: its pool and sigil just outside its cylinder, motes rising to a little over its top. */
+/** One boss on the stage: its axis, cylinder and group tint. */
 export function standOf(m: ShowcaseModel): LobbyStand {
   const s = m.spawn;
   return {
     x: local(s.tile.x, LOBBY_BASE.x) + (s.size * TILE_UNITS) / 2,
     z: local(s.tile.y, LOBBY_BASE.y) + (s.size * TILE_UNITS) / 2,
-    radius: sigilRadius(m.extent.radius),
+    radius: m.extent.radius,
     top: m.extent.top,
     tint: m.tint,
   };
 }
 
-/** The ring scene: no map (the renderer's flat empty grid) and every boss's stand. */
+/** The ring scene: no map (the renderer's flat empty grid), every boss's stand, the floor over the whole square. */
 export function showcaseScene(models: readonly ShowcaseModel[]): SimSceneSpec {
   return {
     regions: [], planes: [0], baseX: LOBBY_BASE.x, baseY: LOBBY_BASE.y, terrainPaint: null, size: LOBBY_SIZE,
-    lobby: { stands: models.map(standOf), motes: MOTES },
+    lobby: { stands: models.map(standOf), side: LOBBY_SIZE * TILE_UNITS },
   };
 }
 

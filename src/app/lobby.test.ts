@@ -3,9 +3,8 @@ import { type EncounterInfo, type NpcDef } from '../shared';
 import { jadEncounter } from '../content/jad';
 import { ENCOUNTERS } from '../content';
 import { buildLobbyFx } from '../render/renderer';
-import { sigilRadius } from '../render/fx';
 import {
-  LOBBY_BASE, LOBBY_GROUPS, LOBBY_ORDER, LOBBY_SIZE, LOBBY_START, MORE, MORE_TINT, MOTES, RING_CENTRE, footprintExtent, lobbyLoc,
+  LOBBY_BASE, LOBBY_GROUPS, LOBBY_ORDER, LOBBY_SIZE, LOBBY_START, MORE, MORE_TINT, RING_CENTRE, footprintExtent, lobbyLoc,
   lobbyLocOffset, selectGroups, showcaseEncounter, showcaseModels, showcaseScene, type ShowcaseDriver,
 } from './lobby';
 import { EXTENT, SIZE } from './lobbyExtents.fixture';
@@ -162,23 +161,23 @@ describe('the stage encounter', () => {
 });
 
 describe('the stage scene', () => {
-  it('has no map, a square big enough for the ring, and a stand per boss on its axis in its group tint', () => {
+  it('has no map, a square big enough for the ring, and a stand per boss on its axis in its group tint, a floor over the whole square', () => {
     const { models } = registered();
     const spec = showcaseScene(models);
     expect(spec.regions).toEqual([]);
     expect([spec.baseX, spec.baseY, spec.size]).toEqual([LOBBY_BASE.x, LOBBY_BASE.y, LOBBY_SIZE]);
     expect([RING_CENTRE.x, RING_CENTRE.y]).toEqual([LOBBY_BASE.x + LOBBY_SIZE / 2, LOBBY_BASE.y + LOBBY_SIZE / 2]);
     const st = spec.lobby!;
-    expect(st.motes).toBe(MOTES);
+    expect(st.side).toBe(LOBBY_SIZE * 128);
     expect(st.stands).toHaveLength(models.length);
     models.forEach((m, i) => {
       const d = st.stands[i]!;
       expect(d.x).toBe((m.spawn.tile.x - LOBBY_BASE.x) * 128 + m.spawn.size * 64);
       expect(d.z).toBe((m.spawn.tile.y - LOBBY_BASE.y) * 128 + m.spawn.size * 64);
-      expect(d.radius).toBe(sigilRadius(m.extent.radius));
+      expect(d.radius).toBe(m.extent.radius);
       expect(d.top).toBe(m.extent.top);
       expect(d.tint).toEqual(m.tint);
     });
-    expect(buildLobbyFx(st).ranges.stands).toHaveLength(models.length);
+    expect(buildLobbyFx(st).ranges.floor[1]).toBe(6);
   });
 });

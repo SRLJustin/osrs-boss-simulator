@@ -25,44 +25,46 @@ code).
 
 - The game loads into the boss select screen; Return to boss select, the top bar's `Boss select`, the home
   teleport and the end of a fight or replay all come back to it. No player, no walking and no game HUD here.
-- The ring: every registered boss stands on one big ring in a dark space with no floor, in `LOBBY_GROUPS` order
-  (Theatre of Blood, Chambers of Xeric, Tombs of Amascut, The Fractured Archive, Desert Treasure II, Inferno and
-  Fight Caves, Fortis Colosseum, Slayer bosses, Bosses; a boss in no group goes in a last "More bosses"), each at
-  its def size and scale (the model is never scaled) and facing straight out from the ring's centre. Neighbours
-  are spaced by their posed bounding cylinders (radius to the farthest drawn vertex over the stand seq) plus a
-  gap, wider between groups, so no two overlap.
-- Each boss stands on its own pool of light inside a faint engraved sigil (three thin rings, tick marks and
-  rune-like strokes, generated in code, turning once in 150 s) in its group's tint. A near-black backdrop with a
-  vignette has a soft haze behind the front boss and a fainter column of it rising behind; sparse soft motes
-  drift up round the front boss only. Everything past the front boss fades into the dark with distance (models,
-  pools and sigils alike), so its neighbours along the curve are smaller and dimmer. Drawn by the renderer's fx
-  stage (`src/render/fx.ts`, shader `src/render/shaders/fx.ts`); only the bosses within about 70 degrees of the
-  front are drawn.
+- The ring: every registered boss stands on one big ring, in `LOBBY_GROUPS` order (Theatre of Blood, Chambers of
+  Xeric, Tombs of Amascut, The Fractured Archive, Desert Treasure II, Inferno and Fight Caves, Fortis Colosseum,
+  Slayer bosses, Bosses; a boss in no group goes in a last "More bosses"), each at its def size and scale (the
+  model is never scaled) and facing straight out from the ring's centre. Neighbours are spaced by their posed
+  bounding cylinders (radius to the farthest drawn vertex over the stand seq) plus a gap, wider between groups,
+  so no two overlap.
+- The look, a boss standing on black glass in fog: a dark glossy floor shows a faint mirror image of each boss
+  under it (the posed models drawn a second time mirrored about the ground, dimmed, slightly cool, fading out
+  within about a tile below the floor); the floor's gloss brightens toward the horizon and in a long soft band of
+  overhead light behind the front boss. Thin sheets of ground fog in the front boss's group tint (value noise,
+  four sheets within the lowest tile) drift slowly sideways, thin round the front boss and thicker away from
+  it, so far neighbours sink into it. The backdrop is near black with a very slow large-scale fog gradient and a
+  broad soft wash of light from above. Nothing circular, no glyphs, no particles. Everything past the front boss
+  also fades into the dark with distance. Drawn by the renderer's fx stage (`src/render/fx.ts`, shader
+  `src/render/shaders/fx.ts`, mirror pass `uReflect` in `src/render/shaders/main.ts`); only the bosses within
+  about 70 degrees of the front are drawn, mirror images included.
 - The camera sits outside the ring looking in at the front boss, so every boss is seen from its front (never its
   back): the view stays within 35 degrees of the front boss's facing. Each boss has its own fit: a pitch from its
   shape (tall narrow bosses from lower down, wide flat ones from higher up; an encounter may set its own) and the
-  camera distance at which its cylinder fills 58% of the stage, centred by a lens shift. The fit covers its stand
-  pose and showcase seqs but never shrinks it below 75% of its stand-only size. While the ring turns the camera
-  blends between the two bosses either side. The pointer sways the view up to 8 degrees.
-- Turning: a left or middle drag on the stage (grab / grabbing cursor, pointer captured) turns the ring, one boss
-  per 220 px; on release it coasts and settles, eased, on the boss the coast reaches. The wheel turns one boss per
-  notch, Left / Right the previous / next boss, Up / Down the first boss of the previous / next group. A turn of
-  more than three bosses fades the ring out, cuts most of the way and fades back in for the last part. All of it
-  is time-based.
+  camera distance at which its cylinder fills 40% of the stage, centred by a lens shift, with dark space round it
+  and its neighbours in view. The fit covers its stand pose and showcase seqs but never shrinks it below 75% of
+  its stand-only size. While the ring turns the camera blends between the two bosses either side.
+- Turning: nothing drags the ring. The wheel turns one boss per notch, Left / Right and the two always-visible
+  previous / next buttons at the stage's left and right edges (vertically centred on the boss) the previous /
+  next boss, Up / Down the first boss of the previous / next group. A turn of more than three bosses fades the
+  ring out, cuts most of the way and fades back in for the last part. All of it is time-based.
 - The front boss performs: about a second after the ring comes to rest on it, it plays its showcase seqs
   (`EncounterInfo.showcase.seqs`, its own attack animations from its data module) one after another with idle
   between, silently; the others idle. Its seqs load the first time it comes to the front.
 - Clicking the front boss opens `Set up fight`; clicking another visible boss turns the ring to it.
-- Index rail on the left, always visible: each group as a small letter-spaced heading with its bosses' names as
-  plain rows under it, all at once (two columns at 1000x720, 1280x720 and 1600x900, one at 1920x1080; it scrolls
-  only below 640 px high or when narrower than 1000 px). The front boss's row is gold with a small diamond.
-  Resting the pointer on a row for 100 ms turns the ring to that boss (sweeping down the rail turns nothing on
-  the way); clicking a row opens its `Set up fight`.
-- Caption at the bottom centre of the stage: the boss's group name as a small letter-spaced kicker, the boss name
-  large in a serif small-caps face, its subtitle and combat level in a muted line (cross-fading as the front boss
-  changes), then two buttons: `Set up fight` (the setup modal, after the variant chooser for a boss with phases;
-  also Enter) and `Quick start` (starts at once with the last setup, as the Encounters dialog's `Enter`); under
-  them the position ("7 / 29") between previous / next buttons.
+- Hero text at the top left: the boss's group name as a small letter-spaced kicker, the boss name large in a
+  serif small-caps face, its subtitle and combat level in a muted line (cross-fading as the front boss changes),
+  then `Set up fight` (the setup modal, after the variant chooser for a boss with phases; also Enter) and
+  `Quick start` (starts at once with the last setup, as the Encounters dialog's `Enter`).
+- Dock along the bottom: a square portrait card per boss (each drawn once at boot behind the loading screen, on
+  the same floor with its mirror image and a little fog), grouped under the group names in `LOBBY_GROUPS` order;
+  the name is the card's tooltip. It fits with no scrolling at 1280x720, 1600x900 and 1920x1080 and wraps onto
+  more rows at 1000 wide. The front boss's card is outlined; the dock and the ring stay in step both ways.
+  Resting the pointer on a card for 100 ms turns the ring to that boss (sweeping across turns nothing on the
+  way; a far one fades through); clicking a card opens its `Set up fight`.
 - The front boss is kept across reloads (localStorage `sim.bossSelect`); the default is the first of the table.
 - `Menu` > `Encounters` and Ctrl+K open a list dialog: a boss list (with `Return to boss select`) and, per boss,
   `Configure` (opens the setup modal) and `Enter` (starts at once with the last setup).

@@ -25,7 +25,7 @@ import {
   type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
 } from './lobby';
 import {
-  RING_ZOOM, SWAY_MAX, blendView, cameraYaw, createRingTurn, groupStep, ringFocus, ringView, slotOf, visibleSlots, type RingView,
+  RING_ZOOM, blendView, cameraYaw, createRingTurn, groupStep, ringFocus, ringView, slotOf, visibleSlots, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
 import { ORBIT_DISTANCE } from '../render/camera';
@@ -54,9 +54,11 @@ const RING_ARC = 1.25;
 const CLICK_PX = 6;
 const CLICK_MS = 450;
 const WHEEL_MS = 90;
-/** Time constants (s) of the pointer sway and of the camera easing to a new fit. Own values. */
-const SWAY_TAU = 0.25;
+/** Time constant (s) of the camera easing to a new fit. Own value. */
 const CAM_TAU = 0.2;
+/** Dock portraits: side in px and the share of it the boss fills, drawn once at boot. Own values. */
+const PORTRAIT = 192;
+const PORTRAIT_FILL = 0.62;
 
 function renderOptions(s: Settings): RenderOptions {
   const g = s.graphics;
@@ -325,7 +327,7 @@ async function boot(): Promise<void> {
     quick: (id) => setupFight(lobbyModels[indexOf(id)]!.info, true),
     step: (d) => turn.step(d, performance.now()),
   });
-  // The ring's turn: drag, coast and settle, steps and jumps (ring.ts).
+  // The ring's turn: steps and jumps, eased to rest (ring.ts).
   let turn = createRingTurn(n, indexOf(selectView.selected), performance.now());
   let front = indexOf(selectView.selected);
   // Under the top bar and every layer the ui opens later.
@@ -336,10 +338,9 @@ async function boot(): Promise<void> {
     else if (k === 'left' || k === 'right') turn.step(k === 'left' ? -1 : 1, t);
     else turn.jump(groupStep(ring, turn.target, k === 'up' ? -1 : 1), t);
   });
-  // Pointer: drags turn the ring, a click on the front boss sets up its fight (on another, turns to it), the
-  // wheel steps one boss a notch, the hover point sways the camera.
+  // Pointer: a click on the front boss sets up its fight (on another in view, turns to it), the wheel steps one
+  // boss a notch. Nothing drags the ring.
   let press: { x: number; y: number; t: number } | null = null;
-  let pointer: { x: number; y: number } | null = null;
   let lastWheel = -Infinity;
   const clickAt = (x: number, y: number): void => {
     for (const k of renderer.pick({ x, y }).actors) {
@@ -352,20 +353,12 @@ async function boot(): Promise<void> {
   };
   ui.onSelectPointer((e) => {
     if (phase !== 'lobby') return;
-    if (e.kind === 'down') {
-      press = { x: e.x, y: e.y, t: e.t };
-      turn.grab(e.x, e.t);
-    } else if (e.kind === 'move') {
-      pointer = e;
-      turn.drag(e.x, e.t);
-    } else if (e.kind === 'up') {
-      turn.release(e.t);
+    if (e.kind === 'down') press = { x: e.x, y: e.y, t: e.t };
+    else if (e.kind === 'up') {
       const p = press;
       press = null;
       if (p && Math.hypot(e.x - p.x, e.y - p.y) < CLICK_PX && e.t - p.t < CLICK_MS) clickAt(e.x, e.y);
-    } else if (e.kind === 'hover') pointer = e;
-    else if (e.kind === 'leave') pointer = null;
-    else if (e.kind === 'wheel' && e.t - lastWheel >= WHEEL_MS) {
+    } else if (e.kind === 'wheel' && e.t - lastWheel >= WHEEL_MS) {
       lastWheel = e.t;
       turn.step(e.dy ?? 0, e.t);
     }
@@ -391,11 +384,11 @@ async function boot(): Promise<void> {
   // The camera's fit as drawn, eased toward the blend (a boss's seqs loading refits it): snapped on entering.
   const want = { pitch: 0, distance: 0, shiftX: 0, shiftY: 0 }, cam = { ...want };
   let camSnap = true;
-  let sway = 0, lastFrame = performance.now();
+  let lastFrame = performance.now();
   /**
    * Boss select camera for a viewport (CSS px): each boss's fit (ringView: pitch, distance, lens shift) worked out
    * when the size or a swing extent changes, blended between the two slots either side of the ring's position;
-   * the yaw looks straight in at the ring there, swayed a little toward the pointer.
+   * the yaw looks straight in at the ring there.
    */
   const ringCamera = (w: number, h: number, now: number): void => {
     const key = `${w}x${h}`;
@@ -426,10 +419,8 @@ async function boot(): Promise<void> {
     visibleSlots(ring, turn.u, RING_ARC, shown);
     const dt = Math.max(0, now - lastFrame) / 1000;
     lastFrame = now;
-    const lean = pointer && !turn.dragging && !holdShow ? Math.max(-1, Math.min(1, (pointer.x - (stage.x + stage.w / 2)) / (stage.w / 2))) : 0;
     const k = camSnap ? 1 : 1 - Math.exp(-dt / CAM_TAU);
     camSnap = false;
-    sway += (lean * SWAY_MAX - sway) * (1 - Math.exp(-dt / SWAY_TAU));
     blendView(views, turn.u, want);
     cam.pitch += (want.pitch - cam.pitch) * k;
     cam.distance += (want.distance - cam.distance) * k;
@@ -438,9 +429,47 @@ async function boot(): Promise<void> {
     const c = renderer.camera;
     c.distance = cam.distance;
     c.zoomBy(RING_ZOOM - c.zoom);
-    c.rotate(cameraYaw(ring, turn.u, sway) - c.yaw, Math.round(cam.pitch) - c.pitch);
+    c.rotate(cameraYaw(ring, turn.u) - c.yaw, Math.round(cam.pitch) - c.pitch);
     c.setShift(cam.shiftX, cam.shiftY);
   };
+  /**
+   * Each boss once through the renderer at PORTRAIT px for its dock card: the stage scene (floor, mirror image,
+   * fog) with only that boss drawn, seen from its front and fitted to PORTRAIT_FILL, copied off the canvas in the
+   * same task (the drawing buffer is still valid) while the loading screen covers it. Run after startLobby.
+   */
+  async function drawPortraits(): Promise<void> {
+    const box: Rect = { x: 0, y: 0, w: PORTRAIT, h: PORTRAIT };
+    const c = renderer.camera;
+    renderer.resize(PORTRAIT, PORTRAIT, 1);
+    renderer.stageFade = 1;
+    const snap = engine.snapshot();
+    let now = performance.now();
+    for (const [i, m] of lobbyModels.entries()) {
+      loading.progress('Drawing boss portraits', { done: i, total: n, bytes: 0 });
+      await new Promise((r) => setTimeout(r, 0));
+      shown = [i];
+      renderer.stageFocus = i;
+      const v = ringView(m.extent, m.extent, m.pitch, box, PORTRAIT, PORTRAIT, PORTRAIT_FILL, { min: 0, max: Infinity });
+      c.distance = v.distance;
+      c.zoomBy(RING_ZOOM - c.zoom);
+      c.rotate(cameraYaw(ring, i) - c.yaw, v.pitch - c.pitch);
+      c.setShift(v.shiftX, v.shiftY);
+      // Far apart in time, so the backdrop's ease lands on this boss at once.
+      now += 10000;
+      renderer.render({ snapshot: ringSnapshot(snap), now, cycle: snap.cycleBase, alpha: 0, focus: ringFocus(ring, i) });
+      const img = document.createElement('canvas');
+      img.width = img.height = PORTRAIT;
+      img.getContext('2d')?.drawImage(gameCanvas, 0, 0, gameCanvas.width, gameCanvas.height, 0, 0, PORTRAIT, PORTRAIT);
+      selectView.setPortrait(m.info.id, img);
+    }
+    // Back to the window's size on the next frame, the ring fading in from the front boss.
+    sized = { w: 0, h: 0, dpr: 0 };
+    resize();
+    turn = createRingTurn(n, front, performance.now(), true);
+    camSnap = true;
+    viewsKey = '';
+  }
+
   /** Leaving the select screen for a fight or a replay. */
   const leaveSelect = (): void => {
     selectView.show(false);
@@ -820,6 +849,9 @@ async function boot(): Promise<void> {
   // The remembered boss's showcase seqs first, so its first camera fit already covers them.
   loading.progress('Loading boss animations', { done: 0, total: 1, bytes: 0 });
   await warm(lobbyModels[indexOf(selectView.selected)]!);
+  // Portraits before the page hook appears, so a headless check waiting for it finds the dock drawn.
+  startLobby();
+  await drawPortraits();
 
   // Read-only hook for the headless checks (docs/screens).
   (window as unknown as { __sim: unknown }).__sim = {
@@ -834,20 +866,20 @@ async function boot(): Promise<void> {
     lobbyModels,
     /** The front boss on the select screen. */
     get selected() { return selectView.selected; },
-    /** Turn the ring to a boss as an index row does (the short way; far ones fade through); false for an unknown id. */
+    /** Turn the ring to a boss as a dock card does (the short way; far ones fade through); false for an unknown id. */
     select: (id: string) => {
       const i = lobbyModels.findIndex((m) => m.info.id === id);
       if (i >= 0) turn.jump(i, performance.now());
       return i >= 0;
     },
-    /** Turn the ring `steps` bosses (positive = next), as the arrow keys and the wheel do. */
+    /** Turn the ring `steps` bosses (positive = next), as the arrow keys, the wheel and the side buttons do. */
     turn: (steps: number) => turn.step(Math.round(steps), performance.now()),
-    /** Hold the showcase still (no attack seqs, no pointer sway) for still shots; idles still play. */
+    /** Hold the showcase still (no attack seqs) for still shots; idles still play. */
     hold: (on: boolean) => {
       holdShow = on;
     },
     /**
-     * The ring: position u (slots), front and target slot, settled / dragging, speed (slots per s), opacity, the
+     * The ring: position u (slots), front and target slot, settled, speed (slots per s), opacity, the
      * slots drawn, the camera (yaw, pitch, distance, zoom, lens shift), the stage rectangle, and the front boss's
      * showcase seqs (the model playing them, the seq playing (-1 = idle), the next, when it is due (engine ms),
      * swing extent loaded).
@@ -855,7 +887,7 @@ async function boot(): Promise<void> {
     get ring() {
       const c = renderer.camera, v = c.view(1, 1), m = lobbyModels[front]!;
       return {
-        u: turn.u, front, id: m.info.id, target: turn.target, settled: turn.settled, dragging: turn.dragging, speed: turn.speed,
+        u: turn.u, front, id: m.info.id, target: turn.target, settled: turn.settled, speed: turn.speed,
         opacity: turn.opacity, shown: [...shown], slots: ring.slots,
         camera: { yaw: c.yaw, pitch: c.pitch, distance: c.distance, zoom: c.zoom, shift: { x: v.cx - 0.5, y: v.cy - 0.5 } }, rect: stage,
         seq: { performer, playing: seqr.playing, next: seqr.next, dueAt: seqr.dueAt, engineMs: engine.world.tick * TICK_MS, loaded: swingExtent.has(m.info.id) },
@@ -885,7 +917,6 @@ async function boot(): Promise<void> {
     listReplays: () => replays.list(),
   };
 
-  startLobby();
   loading.close();
   requestAnimationFrame(frame);
 }

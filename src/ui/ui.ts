@@ -369,19 +369,19 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
 
   /** Arrow keys and Enter on the boss select screen (only while no layer, menu or text field has them). */
   const selectKeyFns = new Set<(key: 'left' | 'right' | 'up' | 'down' | 'enter') => void>();
-  /** Boss select stage pointer listeners (onSelectPointer) and whether a drag is held. */
+  /** Boss select stage pointer listeners (onSelectPointer) and whether a press is held. */
   const selectPointerFns = new Set<(e: SelectPointer) => void>();
   const selectPointer = (e: SelectPointer): void => selectPointerFns.forEach((fn) => fn(e));
-  let selectDragging = false;
+  let selectPressed = false;
   const SELECT_KEYS: Readonly<Record<string, 'left' | 'right' | 'up' | 'down' | 'enter'>> = {
     ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'enter',
   };
   const selectKey = (e: KeyboardEvent): boolean => {
     const k = SELECT_KEYS[e.key];
     if (mode !== 'lobby' || !k || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || menu.open || allSettings.isOpen) return false;
-    // A focused button keeps its own Enter / Space; an index row gives up only the arrows.
+    // A focused button keeps its own Enter / Space; a dock card gives up only the arrows.
     const t = e.target as HTMLElement | null;
-    const row = !!t?.closest?.('.rl-sel-rail');
+    const row = !!t?.closest?.('.rl-sel-dock');
     if (isTyping(t as HTMLInputElement | null) || (t?.tagName === 'BUTTON' && (!row || k === 'enter'))) return false;
     if ([...layers.keys()].some((id) => id !== 'software' && id !== 'stale' && id !== 'countdown')) return false;
     selectKeyFns.forEach((fn) => fn(k));
@@ -453,12 +453,10 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     e.preventDefault();
     lastPressCss = cssPoint(e);
     pressCtrl = e.ctrlKey || e.metaKey;
-    // Boss select: a left or middle drag turns the ring, a click is the app's to read (onSelectPointer).
+    // Boss select: a left click is the app's to read (onSelectPointer); nothing drags.
     if (mode === 'lobby') {
-      if (e.button !== 0 && e.button !== 1) return;
-      selectDragging = true;
-      gameCanvas.classList.add('rl-grabbing');
-      gameCanvas.setPointerCapture?.(e.pointerId);
+      if (e.button !== 0) return;
+      selectPressed = true;
       selectPointer({ kind: 'down', x: lastPressCss.x, y: lastPressCss.y, t: performance.now() });
       return;
     }
@@ -481,39 +479,34 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     mouse = css;
     altHeld = e.altKey;
     const s = scale();
-    if (mode === 'lobby') {
-      selectPointer({ kind: selectDragging ? 'move' : 'hover', x: css.x, y: css.y, t: performance.now() });
-      return;
-    }
+    if (mode === 'lobby') return;
     if (mover.dragging) return mover.move(css.x / s, css.y / s);
     hoverRow = menu.pointerMove(css.x / s, css.y / s);
     layer.move(css.x / s, css.y / s, eventTime(e.timeStamp, performance.now()), e.ctrlKey || e.metaKey);
     // The drag turns the camera per client cycle in update(), from the latest mouse point.
     if (drag) drag = css;
   };
-  /** End a boss select drag: pointer up at `at`, or a cancel / lost capture (no position: never a click). */
-  const endSelectDrag = (at?: { x: number; y: number }): void => {
-    if (!selectDragging) return;
-    selectDragging = false;
-    gameCanvas.classList.remove('rl-grabbing');
+  /** End a boss select press: pointer up at `at`, or a cancel (no position: never a click). */
+  const endSelectPress = (at?: { x: number; y: number }): void => {
+    if (!selectPressed) return;
+    selectPressed = false;
     selectPointer({ kind: 'up', x: at ? at.x : NaN, y: at ? at.y : NaN, t: performance.now() });
   };
   const onPointerUp = (e: PointerEvent): void => {
     if (mover.dragging) return mover.release();
-    endSelectDrag(cssPoint(e));
+    endSelectPress(cssPoint(e));
     drag = null;
     pressCtrl = e.ctrlKey || e.metaKey;
     if (mode !== 'lobby') layer.release(pressOf(e));
   };
   const onCancel = (): void => {
-    endSelectDrag();
+    endSelectPress();
     mover.release();
     drag = null;
     layer.cancel();
   };
   const onLeave = (): void => {
     mouse = null;
-    if (mode === 'lobby') selectPointer({ kind: 'leave', x: NaN, y: NaN, t: performance.now() });
   };
   const onWheel = (e: WheelEvent): void => {
     e.preventDefault();
@@ -656,8 +649,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     setMode(m) {
       mode = m;
       topBar.setFight(m !== 'lobby');
-      gameCanvas.classList.toggle('rl-grab', m === 'lobby');
-      if (m !== 'lobby') endSelectDrag();
+      if (m !== 'lobby') endSelectPress();
       if (m === 'lobby') {
         menu.close();
         drag = null;

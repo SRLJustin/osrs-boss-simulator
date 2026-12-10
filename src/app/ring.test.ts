@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { JAU14, type NpcDef } from '../shared';
 import { ENCOUNTERS } from '../content';
 import { PITCH_MAX, PITCH_MIN } from '../render/camera';
-import { railLayout, stageLayout } from '../ui/screens/bossSelectLayout';
+import { dockLayout, estimateLabel, stageLayout } from '../ui/screens/bossSelectLayout';
 import { LOBBY_BASE, LOBBY_ORDER, LOBBY_SIZE, RING_CENTRE, selectGroups, showcaseModels, type LobbyExtent } from './lobby';
 import { EXTENT, SIZE } from './lobbyExtents.fixture';
 import {
-  RING, RING_DISTANCE, RING_FILL, SWAY_MAX, SWING_MIN_SCALE, blendView, cameraYaw, createRingTurn, cylinderBox, fitDistance, groupStep,
+  RING, RING_DISTANCE, RING_FILL, SWING_MIN_SCALE, blendView, cameraYaw, createRingTurn, cylinderBox, fitDistance, groupStep,
   ringFocus, ringLayout, ringPitch, ringPoint, ringView, slotOf, visibleSlots, yawAt, type RingView,
 } from './ring';
 
@@ -15,8 +15,8 @@ const registered = () => showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => d
 const SIZES: readonly (readonly [number, number])[] = [[1000, 720], [1280, 720], [1600, 900], [1920, 1080]];
 /** The stage the select screen fits a boss into at a window size. */
 const stageAt = (w: number, h: number) => {
-  const groups = selectGroups(ENCOUNTERS.map((e) => e.info)).map((g) => ({ count: g.items.length }));
-  return stageLayout(w, h, railLayout(w, h, groups).box).stage;
+  const groups = selectGroups(ENCOUNTERS.map((e) => e.info)).map((g) => ({ count: g.items.length, label: estimateLabel(g.name) }));
+  return stageLayout(w, h, dockLayout(w, h, groups).view).stage;
 };
 const TAU = 2 * Math.PI;
 /** Signed JAU14 difference, -8192..8191. */
@@ -131,44 +131,22 @@ describe('ring turn', () => {
     return to;
   };
 
-  it('follows a drag 1:1 (one boss per pxPerSlot, dragging right brings the left one in) and settles on a slot', () => {
-    const r = createRingTurn(n, 4, 0);
-    r.grab(500, 0);
-    r.drag(500 + RING.pxPerSlot * 0.4, 50);
-    expect(r.u).toBeCloseTo(3.6, 9);
-    expect(r.dragging).toBe(true);
-    // Held still for a while: no speed at release, back to the nearest slot.
-    r.drag(500 + RING.pxPerSlot * 0.4, 400);
-    r.release(400);
-    expect(r.target).toBe(4);
-    run(r, 400, 2400);
-    expect([r.u, r.settled, r.speed]).toEqual([4, true, 0]);
+  it('has nothing to drag: only steps and jumps move it', () => {
+    const r = createRingTurn(n, 4, 0) as unknown as Record<string, unknown>;
+    for (const k of ['grab', 'drag', 'release', 'dragging']) expect(k in r, k).toBe(false);
   });
 
-  it('coasts after a fling and settles on the slot the coast reaches, eased, without overshooting it', () => {
+  it('eases a step to the next slot without overshooting it', () => {
     const r = createRingTurn(n, 10, 0);
-    r.grab(800, 0);
-    for (let t = 10; t <= 60; t += 10) r.drag(800 + (t / 10) * 60, t);
-    r.release(60);
-    expect(r.speed).toBeLessThan(0);
-    const stop = r.target;
-    expect(stop).toBeLessThan(10 - 1);
-    let last = r.u, min = r.u;
-    for (let t = 76; t < 3000; t += 16) {
+    r.step(-1, 0);
+    let last = r.u;
+    for (let t = 16; t < 3000; t += 16) {
       r.update(t);
       expect(r.u).toBeLessThanOrEqual(last + 1e-9);
+      expect(r.u).toBeGreaterThanOrEqual(9 - 1e-9);
       last = r.u;
-      min = Math.min(min, r.u);
     }
-    expect(r.settled).toBe(true);
-    expect(r.u).toBe(stop);
-    expect(min).toBeGreaterThanOrEqual(stop - 1e-6);
-    // The release speed is capped.
-    const f = createRingTurn(n, 0, 0);
-    f.grab(0, 0);
-    f.drag(5000, 10);
-    f.release(10);
-    expect(Math.abs(f.speed)).toBe(RING.maxSpeed);
+    expect([r.u, r.settled, r.speed]).toEqual([9, true, 0]);
   });
 
   it('runs the same at any frame rate', () => {
@@ -180,7 +158,7 @@ describe('ring turn', () => {
     expect(a.u).toBeCloseTo(b.u, 6);
   });
 
-  it('steps one boss per wheel notch or arrow, adding up repeated steps', () => {
+  it('steps one boss per wheel notch, arrow key or side button, adding up repeated steps', () => {
     const r = createRingTurn(n, 3, 0);
     r.step(1, 0);
     r.step(1, 10);
@@ -222,6 +200,41 @@ describe('ring turn', () => {
     expect([far.u, far.opacity, far.settled]).toEqual([12, 1, true]);
   });
 
+  it('a dock card jump ends with that boss at the front, the dock\'s selection, from anywhere, the short way', () => {
+    for (let from = 0; from < n; from += 3) {
+      for (let to = 0; to < n; to++) {
+        const r = createRingTurn(n, from, 0);
+        r.jump(to, 0);
+        expect(r.target).toBe(to);
+        // The front the dock marks each frame is slotOf(u): never more than half the ring away on the way.
+        let fronts = 0, last = slotOf(r.u, n);
+        for (let t = 16; t < 4000; t += 16) {
+          r.update(t);
+          const f = slotOf(r.u, n);
+          if (f !== last && r.opacity > 0) fronts++;
+          last = f;
+        }
+        expect(slotOf(r.u, n), `${from} -> ${to}`).toBe(to);
+        expect(r.settled).toBe(true);
+        expect(fronts).toBeLessThanOrEqual(RING.farJump);
+      }
+    }
+  });
+
+  it('a step mid-turn and a jump mid-fade still end on the asked boss', () => {
+    const r = createRingTurn(n, 0, 0);
+    r.jump(10, 0);
+    r.update(60);
+    r.step(1, 60);
+    run(r, 60, 4000);
+    expect(slotOf(r.u, n)).toBe(11);
+    r.jump(3, 4000);
+    r.update(4060);
+    r.jump(20, 4060);
+    run(r, 4060, 8000);
+    expect([slotOf(r.u, n), r.opacity, r.settled]).toEqual([20, 1, true]);
+  });
+
   it('fades in when the screen opens', () => {
     const r = createRingTurn(n, 7, 0, true);
     expect(r.opacity).toBe(0);
@@ -245,18 +258,19 @@ describe('ring camera', () => {
     expect(new Set(models.map((m) => m.pitch)).size).toBeGreaterThanOrEqual(3);
   });
 
-  it('fits each registered boss to RING_FILL of the stage (or the nearest it may), centred, at every window size', () => {
+  it('fits every registered boss to 40% of the stage, centred, at every window size, clear of the distance limits', () => {
+    expect(RING_FILL).toBe(0.4);
     for (const [w, h] of SIZES) {
       const stage = stageAt(w, h);
       const distances = new Set<number>();
       for (const m of models) {
         const v = ringView(m.extent, m.extent, m.pitch, stage, w, h);
         distances.add(Math.round(v.distance));
-        expect(v.distance).toBeGreaterThanOrEqual(RING_DISTANCE.min);
-        expect(v.distance).toBeLessThanOrEqual(RING_DISTANCE.max);
+        expect(v.distance, `${m.info.id} at ${w}x${h}`).toBeGreaterThan(RING_DISTANCE.min);
+        expect(v.distance, `${m.info.id} at ${w}x${h}`).toBeLessThan(RING_DISTANCE.max);
         const b = cylinderBox(m.extent, v.pitch, v.distance, w, h);
         const fill = Math.max(b.w / stage.w, b.h / stage.h);
-        if (v.distance > RING_DISTANCE.min && v.distance < RING_DISTANCE.max) expect(fill, `${m.info.id} at ${w}x${h}`).toBeCloseTo(RING_FILL, 2);
+        expect(fill, `${m.info.id} at ${w}x${h}`).toBeCloseTo(RING_FILL, 2);
         // Centred on the stage by the lens shift.
         expect(b.x + v.shiftX + b.w / 2).toBeCloseTo(stage.x + stage.w / 2, 6);
         expect(b.y + v.shiftY + b.h / 2).toBeCloseTo(stage.y + stage.h / 2, 6);
@@ -297,13 +311,11 @@ describe('ring camera', () => {
     const n = ring.slots.length;
     const limit = (35 / 360) * JAU14;
     for (let u = -3; u <= n + 3; u += 0.05) {
-      for (const sway of [-5000, -SWAY_MAX, 0, SWAY_MAX, 5000]) {
-        const front = ring.slots[slotOf(u, n)]!;
-        // The camera faces the boss's front when it looks opposite the boss's facing: yawAt(angle).
-        const want = yawAt(front.angle);
-        expect(Math.abs(dYaw(cameraYaw(ring, u, sway), want)), `u ${u.toFixed(2)} sway ${sway}`).toBeLessThanOrEqual(limit);
-      }
+      const front = ring.slots[slotOf(u, n)]!;
+      // The camera faces the boss's front when it looks opposite the boss's facing: yawAt(angle).
+      const want = yawAt(front.angle);
+      expect(Math.abs(dYaw(cameraYaw(ring, u), want)), `u ${u.toFixed(2)}`).toBeLessThanOrEqual(limit);
     }
-    expect(SWAY_MAX).toBeLessThan(limit / 2);
+    for (let i = 0; i < n; i++) expect(cameraYaw(ring, i)).toBe(yawAt(ring.slots[i]!.angle));
   });
 });

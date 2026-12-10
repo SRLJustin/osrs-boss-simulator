@@ -1,6 +1,6 @@
 // Boss select ring (docs/ux.md 2), pure: every boss stands on one ring in the void, facing outward, and the camera
 // looks in at the front of it from outside. Layout (each boss's place and facing from its bounding cylinder), the
-// ring's turn (drag, coast, settle, steps, jumps) on a continuous slot coordinate u (slot i at u = i, the next one
+// ring's turn (steps and jumps, eased to rest; nothing drags it) on a continuous slot coordinate u (slot i at u = i, the next one
 // to the right on screen), and the camera for any u (each boss's own fit, blended between neighbours). Times in ms,
 // so it runs the same at any frame rate. Own values throughout.
 
@@ -13,14 +13,8 @@ export const RING = {
   gap: 180,
   /** Extra space between the last boss of a group and the first of the next, units. */
   groupGap: 260,
-  /** Drag distance (CSS px) that turns the ring one boss. */
-  pxPerSlot: 220,
-  /** Fastest release speed, bosses per second. */
-  maxSpeed: 12,
-  /** Settle spring rate, 1/s (critically damped: no overshoot when released at the speed it would decay with). */
+  /** Settle spring rate, 1/s (critically damped: no overshoot). */
   omega: 9,
-  /** Pointer samples older than this (ms) say nothing about the release speed. */
-  sampleMs: 90,
   /** A jump of more than this many bosses fades the ring out, cuts most of the way and fades it back in. */
   farJump: 3,
   fadeOutMs: 140,
@@ -142,13 +136,9 @@ export function yawAt(angle: number): number {
   return ((Math.round((-angle * JAU14) / TAU) % JAU14) + JAU14) % JAU14;
 }
 
-/** Most the pointer sways the camera off the ring's radial line, JAU14 (about 8 degrees). */
-export const SWAY_MAX = 364;
-
-/** Camera yaw at u with a sway (clamped to SWAY_MAX). */
-export function cameraYaw(l: RingLayout, u: number, sway: number): number {
-  const s = Math.max(-SWAY_MAX, Math.min(SWAY_MAX, sway));
-  return (((yawAt(ringPoint(l, u).angle) + Math.round(s)) % JAU14) + JAU14) % JAU14;
+/** Camera yaw at u: straight in at the ring there. */
+export function cameraYaw(l: RingLayout, u: number): number {
+  return yawAt(ringPoint(l, u).angle);
 }
 
 /** Slots within `maxAngle` (radians) of the ring angle at u: the front arc, the only ones drawn. */
@@ -178,16 +168,12 @@ export interface RingTurn {
   readonly u: number;
   /** Speed, slots per second. */
   readonly speed: number;
-  /** The slot it is turning to (or held at), wrapped. */
+  /** The slot it is turning to, wrapped. */
   readonly target: number;
-  readonly dragging: boolean;
-  /** At rest on a slot (not held, not moving). */
+  /** At rest on a slot (not moving, not fading). */
   readonly settled: boolean;
   /** Ring opacity 0..1 (below 1 during a far jump). */
   readonly opacity: number;
-  grab(x: number, now: number): void;
-  drag(x: number, now: number): void;
-  release(now: number): void;
   /** Turn `delta` bosses from where it is heading (repeated steps add up). */
   step(delta: number, now: number): void;
   /** Turn to a slot the short way round; a far one fades through. */
@@ -199,18 +185,8 @@ export interface RingTurn {
 /** A ring of `n` slots resting on `start`; `fadeIn`: it starts hidden and fades in (entering the screen). */
 export function createRingTurn(n: number, start = 0, now = 0, fadeIn = false): RingTurn {
   let u = start, v = 0, T = start, last = now;
-  let dragging = false, grabX = 0, grabU = 0;
   // Fade-through jump: 'out' fades to 0, then cuts close to the target; 'in' fades back.
   let warp: 'out' | 'in' | null = fadeIn ? 'in' : null, level = fadeIn ? 0 : 1, dest = start;
-  const N = 8;
-  const st = new Float64Array(N), su = new Float64Array(N);
-  let head = 0, count = 0;
-  const sample = (t: number): void => {
-    st[head] = t;
-    su[head] = u;
-    head = (head + 1) % N;
-    count = Math.min(N, count + 1);
-  };
   /** Nearest unwrapped u of a slot index. */
   const near = (i: number): number => i + n * Math.round((u - i) / n);
   const advance = (t: number): void => {
@@ -231,8 +207,8 @@ export function createRingTurn(n: number, start = 0, now = 0, fadeIn = false): R
         warp = null;
       }
     }
-    // Holds still while it fades out (a turn there would smear the models), and while held by a drag.
-    if (dragging || warp === 'out') return;
+    // Holds still while it fades out (a turn there would smear the models).
+    if (warp === 'out') return;
     const w = RING.omega, e = Math.exp(-w * dt), x = u - T;
     u = T + (x + (v + w * x) * dt) * e;
     v = (v - w * (v + w * x) * dt) * e;
@@ -245,52 +221,17 @@ export function createRingTurn(n: number, start = 0, now = 0, fadeIn = false): R
     get u() { return u; },
     get speed() { return v; },
     get target() { return n > 0 ? ((Math.round(T) % n) + n) % n : 0; },
-    get dragging() { return dragging; },
-    get settled() { return !dragging && !warp && u === T && v === 0; },
+    get settled() { return !warp && u === T && v === 0; },
     get opacity() { return level; },
-    grab(x, t) {
-      advance(t);
-      dragging = true;
-      grabX = x;
-      grabU = u;
-      v = 0;
-      count = 0;
-      // A drag ends a fade-through where it is: fade back in from here.
-      if (warp === 'out') warp = 'in';
-      sample(t);
-    },
-    drag(x, t) {
-      if (!dragging) return;
-      last = t;
-      u = grabU - (x - grabX) / RING.pxPerSlot;
-      sample(t);
-    },
-    release(t) {
-      if (!dragging) return;
-      dragging = false;
-      last = t;
-      // Speed over the recent samples.
-      let speed = 0;
-      for (let k = 1; k < count; k++) {
-        const j = (head - 1 - k + N * 2) % N;
-        if (t - st[j]! > RING.sampleMs) break;
-        const dtS = (t - st[j]!) / 1000;
-        if (dtS > 0) speed = (u - su[j]!) / dtS;
-      }
-      v = Math.max(-RING.maxSpeed, Math.min(RING.maxSpeed, speed));
-      // A critically damped spring started at -omega * x decays with no push: aim where the coast would end.
-      T = Math.round(u + v / RING.omega);
-    },
     step(delta, t) {
       advance(t);
-      if (dragging) return;
       T = Math.round(T) + delta;
       // Mid fade-out the cut lands by the new target instead.
       if (warp === 'out') dest = T;
     },
     jump(index, t) {
       advance(t);
-      if (dragging || n === 0) return;
+      if (n === 0) return;
       const to = near(index);
       if (Math.abs(to - u) > RING.farJump) {
         warp = 'out';
@@ -307,11 +248,11 @@ export function createRingTurn(n: number, start = 0, now = 0, fadeIn = false): R
 /** The lens on the ring: one zoom (clientscript value) for every boss; the fit moves the camera instead. */
 export const RING_ZOOM = 520;
 /** Share of the stage's limiting side the front boss's cylinder fills. */
-export const RING_FILL = 0.58;
+export const RING_FILL = 0.4;
 /** Least share of its stand-only screen size a boss keeps when its showcase seqs widen the fit. */
 export const SWING_MIN_SCALE = 0.75;
-/** Camera distance range (eye to focus), units: close enough to see the boss, far enough to see its neighbours. */
-export const RING_DISTANCE = { min: 1900, max: 4600 } as const;
+/** Camera distance range (eye to focus), units: wide enough that every boss reaches RING_FILL (ring.test.ts). */
+export const RING_DISTANCE = { min: 1200, max: 14000 } as const;
 
 /**
  * Pitch per boss from its stand cylinder's shape (top / radius): `tall` and over from `low` (a view from low down),
@@ -376,14 +317,17 @@ export interface RingView {
 }
 
 /**
- * A boss's camera at a viewport: fitted to `swing` (its stand pose and showcase seqs) but never farther than
- * its stand-only fit over SWING_MIN_SCALE (a longer swing overflows instead), within RING_DISTANCE; the lens
- * shift centres the swing cylinder on the stage.
+ * A boss's camera at a viewport: fitted to `swing` (its stand pose and showcase seqs) to `fill` of the stage but
+ * never farther than its stand-only fit over SWING_MIN_SCALE (a longer swing overflows instead), within `range`;
+ * the lens shift centres the swing cylinder on the stage. Portrait cards pass their own fill and an open range.
  */
-export function ringView(stand: LobbyExtent, swing: LobbyExtent, pitch: number, stage: Rect, w: number, h: number): RingView {
-  const base = fitDistance(stand, pitch, stage, w, h);
-  const want = Math.min(fitDistance(swing, pitch, stage, w, h), base / SWING_MIN_SCALE);
-  const distance = Math.min(RING_DISTANCE.max, Math.max(RING_DISTANCE.min, want));
+export function ringView(
+  stand: LobbyExtent, swing: LobbyExtent, pitch: number, stage: Rect, w: number, h: number,
+  fill = RING_FILL, range: { readonly min: number; readonly max: number } = RING_DISTANCE,
+): RingView {
+  const base = fitDistance(stand, pitch, stage, w, h, fill);
+  const want = Math.min(fitDistance(swing, pitch, stage, w, h, fill), base / SWING_MIN_SCALE);
+  const distance = Math.min(range.max, Math.max(range.min, want));
   const b = cylinderBox(swing, pitch, distance, w, h);
   return { pitch, distance, shiftX: stage.x + stage.w / 2 - (b.x + b.w / 2), shiftY: stage.y + stage.h / 2 - (b.y + b.h / 2) };
 }

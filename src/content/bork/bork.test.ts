@@ -8,10 +8,11 @@ import {
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import {
-  BEAT2, BEAT_PRAYED, BOMB_LAND, BOMB_SAY, BORK_GONE, BORK_HP, ENRAGE, FIRST_GONG, FIRST_SHOT, FLOOR, MISS, NAPALM_SAY, OIL_AT, OIL_TICKS,
-  NAPALM_BLOBS, SHOT_END, SLAMS, SMORKS_DEATH_SPOTS, SMORKS_HP, SPEEDS, START_TICK, STUN, STUN_SMORKS, afterBomb, afterNapalm,
+  BEAT2, BEAT_PRAYED, BOMB_LAND, BOMB_SAY, BORK_GONE, BORK_HP, ENRAGE, FIRE_DELAY_PER_TILE, FIRST_GONG, FIRST_SHOT, FLOOR, GONG_AFTER_STOMP, MISS, NAPALM_SAY,
+  NAPALM_VOICES, OIL_AT, OIL_TICKS, SHOT_END, SLAMS, SMORKS_DEATH_SPOTS, SMORKS_HOLD_FROM, SMORKS_HP, SPEEDS, START_TICK, STUN, WIN_AFTER, afterBomb,
+  afterNapalm,
 } from './data';
-import { beatDelay, createFight, edgeDistance, napalmTiles, onFloor, sheltered, slamFoot, type BorkInstance } from './fight';
+import { beatDelay, bombTiles, createFight, edgeDistance, napalmTiles, onFloor, sheltered, slamFoot, type BorkInstance } from './fight';
 import { borkEncounter } from '.';
 
 /** The open floor (cache collision of region 16727 and every recorded slam); everything else blocks. */
@@ -68,6 +69,9 @@ function start(options: Record<string, boolean | string> = { invincible: true },
 }
 
 const run = (e: ReturnType<typeof createEngine>, n: number, packets: InputPacket[] = []): TickReport[] => Array.from({ length: n }, (_, i) => e.runTick(i === 0 ? packets : []));
+/** As run, with the player topped up each tick so no roll is capped at his hitpoints. */
+const runFull = (e: ReturnType<typeof createEngine>, n: number): TickReport[] =>
+  Array.from({ length: n }, () => { Object.assign(e.world.player.skills.hitpoints, { current: 99 }); return e.runTick([]); });
 type Hit = Extract<CombatEvent, { kind: 'hit' }>;
 const hitsOnPlayer = (rs: TickReport[]): (Hit & { at: number })[] =>
   rs.flatMap((r) => r.events.filter((ev): ev is Hit => ev.kind === 'hit' && ev.target.kind === 'player').map((h) => ({ ...h, at: r.tick })));
@@ -101,16 +105,36 @@ describe('bork and the smorks', () => {
     expect(shotTicks(inst())[0]).toBe(START_TICK + FIRST_SHOT);
   });
 
-  it('beats twice: on the gong and BEAT2 later, 8 at most through Protect from Melee', () => {
+  it('beats twice: on the gong and BEAT2 later, always 4-8 through Protect from Melee', () => {
     const { e, inst } = start({ invincible: true, quickPrayersOn: true });
-    const rs = run(e, 80);
+    const rs = runFull(e, 80);
     const gongs = ticksOf(inst(), 'gong');
     const beats = hitsOnPlayer(rs).filter((h) => h.label === 'Bork drum beat' || h.label === 'Bork second beat');
     expect(beats.filter((h) => h.label === 'Bork drum beat').map((h) => h.at)).toEqual(gongs);
     const second = beats.filter((h) => h.label === 'Bork second beat').map((h) => h.at);
     expect(second.length).toBeGreaterThan(0);
     for (const t of second) expect(gongs).toContain(t - BEAT2);
-    expect(Math.max(...beats.map((h) => h.damage))).toBeLessThanOrEqual(BEAT_PRAYED);
+    for (const h of beats) expect(h.damage >= BEAT_PRAYED[0] && h.damage <= BEAT_PRAYED[1], `${h.damage}`).toBe(true);
+  });
+
+  it('unprayed beats always hit 15-31', () => {
+    const { e } = start({ invincible: true, quickPrayersOn: false });
+    const beats = hitsOnPlayer(runFull(e, 200)).filter((h) => h.label === 'Bork drum beat');
+    expect(beats.length).toBeGreaterThan(5);
+    for (const h of beats) expect(h.damage >= 15 && h.damage <= 31, `${h.damage}`).toBe(true);
+  });
+
+  it('the first beat skips the tiles the Smorks hide: a player there is not hit', () => {
+    const { e, inst, ctx } = start();
+    run(e, START_TICK + FIRST_GONG - 1);
+    // Bork east of the Smorks, the player in their shadow 3 west of them.
+    ctx().moveNpc(inst().state.bork, T(4194, 5598), 'teleport');
+    const p = T(4187, 5599);
+    expect(sheltered(T(4194, 5598), p)).toBe(true);
+    ctx().placePlayer(p);
+    const rs = run(e, 1);
+    expect(ticksOf(inst(), 'gong')).toEqual([e.world.tick]);
+    expect(hitsOnPlayer(rs).filter((h) => h.label === 'Bork drum beat')).toEqual([]);
   });
 
   it('a player two tiles off at the end of gong + 1 takes no second beat', () => {
@@ -152,13 +176,13 @@ describe('bork and the smorks', () => {
     const [o] = [...inst().state.oil.values()];
     expect(o!.until).toBe(shot + OIL_AT + OIL_TICKS);
     ctx().placePlayer(o!.tile);
-    const rs = run(e, 3);
+    const rs = runFull(e, 3);
     const burns = hitsOnPlayer(rs).filter((h) => h.label === 'Napalm oil');
     expect(burns.length).toBeGreaterThan(0);
     for (const b of burns) expect(b.damage === 6 || b.damage === 7).toBe(true);
   });
 
-  it('a big bomb on Bork stuns him: angry 14, stomp 16, slams 1/4/7/10 on, beats again 33 after; the Smorks wait 33 + speed', () => {
+  it('a big bomb on Bork stuns him: angry 14, stomp 16, slams 1/4/7/10 on, beats again 15 after the stomp (solo); the Smorks one beat later', () => {
     const { e, inst, ctx } = start();
     run(e, 3);
     // Under him the target tile is in his 4x4 and he does not move.
@@ -172,24 +196,42 @@ describe('bork and the smorks', () => {
     const stomp = ticksOf(inst(), 'stomp')[0]!;
     expect(stomp).toBe(stun + STUN.stomp);
     expect(ticksOf(inst(), 'slam').slice(0, 4)).toEqual(SLAMS.map((k) => stomp + k));
-    expect(ticksOf(inst(), 'gong').find((t) => t > stun)).toBe(stun + STUN.gong);
-    expect(shotTicks(inst()).find((t) => t > shot)).toBe(stun + STUN_SMORKS + SPEEDS[0]);
+    expect(ticksOf(inst(), 'gong').find((t) => t > stun)).toBe(stomp + GONG_AFTER_STOMP);
+    expect(shotTicks(inst()).find((t) => t > shot)).toBe(stomp + GONG_AFTER_STOMP + SPEEDS[0]);
     expect(inst().state.armourOffUntil).toBe(stun + 32);
   });
 
-  it('a missed big bomb: stomp MISS.stomp after the shot, the Smorks keep shooting', () => {
+  it('a stun drops the pending second beat', () => {
+    const { e, inst, ctx } = start();
+    // Practice on tick 2: said on 3, shot on 3 + BOMB_SAY, lands BOMB_LAND later = the tick after the first gong.
+    run(e, 2);
+    ctx().placePlayer(T(inst().state.bork.tile.x + 1, inst().state.bork.tile.y + 1));
+    inst().practice!('bomb', ctx());
+    const rs = run(e, 12);
+    const g = ticksOf(inst(), 'gong')[0]!;
+    expect(ticksOf(inst(), 'stun')).toEqual([g + 1]);
+    expect(hitsOnPlayer(rs).filter((h) => h.label === 'Bork second beat')).toEqual([]);
+  });
+
+  it('a missed big bomb: he beats and walks until the line 7 after the shot, stomps 10 after; the Smorks wait from stomp + 11 to one beat after his', () => {
     const { e, inst, ctx } = start();
     run(e, 3);
     ctx().placePlayer(T(FLOOR.x0 + 1, FLOOR.y0));
     inst().practice!('bomb', ctx());
     run(e, 4);
     const shot = ticksOf(inst(), 'bomb')[0]!;
-    run(e, 30);
+    run(e, BOMB_LAND + 1);
+    expect(inst().state.mode).toBe('chase');
+    run(e, 40);
     expect(ticksOf(inst(), 'stun')).toEqual([]);
     expect(ticksOf(inst(), 'bomb-miss')).toEqual([shot + BOMB_LAND]);
-    expect(ticksOf(inst(), 'stomp')[0]).toBe(shot + MISS.stomp);
+    const stomp = ticksOf(inst(), 'stomp')[0]!;
+    expect(stomp).toBe(shot + MISS.stomp);
     expect(shotTicks(inst()).find((t) => t > shot)).toBe(shot + afterBomb(SPEEDS[0]));
-    expect(ticksOf(inst(), 'gong').find((t) => t > shot + BOMB_LAND)).toBe(shot + MISS.gong);
+    const gong = ticksOf(inst(), 'gong').find((t) => t > shot + MISS.say)!;
+    expect(gong).toBe(stomp + GONG_AFTER_STOMP);
+    expect(shotTicks(inst()).filter((t) => t >= stomp + SMORKS_HOLD_FROM && t < gong + SPEEDS[0])).toEqual([]);
+    expect(shotTicks(inst()).find((t) => t >= stomp + SMORKS_HOLD_FROM)).toBe(gong + SPEEDS[0]);
   });
 
   it('a missed big bomb splashes fire within 1 of its tile and leaves oil a tick later', () => {
@@ -211,49 +253,68 @@ describe('bork and the smorks', () => {
     for (const t of oil) expect(Math.max(Math.abs(t.x - target.x), Math.abs(t.y - target.y))).toBeLessThanOrEqual(1);
   });
 
-  it('the stomp shelter never calls a recorded dusted tile safe and finds most recorded safe tiles', () => {
-    let found = 0;
-    let total = 0;
+  it('a missed big bomb splashes its tile and 2-5 more of the 3x3 round it', () => {
+    let seed = 3;
+    const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const sizes = new Set<number>();
+    for (let i = 0; i < 200; i++) {
+      const target = T(4192, 5604);
+      const tiles = bombTiles(target, rnd);
+      expect(tiles[0]).toEqual(target);
+      sizes.add(tiles.length);
+      for (const t of tiles) expect(Math.max(Math.abs(t.x - target.x), Math.abs(t.y - target.y))).toBeLessThanOrEqual(1);
+    }
+    expect([...sizes].sort()).toEqual([3, 4, 5, 6]);
+  });
+
+  it('the shelter is exact on the recorded slams', () => {
     for (const c of RECORDED_SAFE) {
       const safe = new Set(c.safe.split(' ').map((p) => p.split(',').map(Number)).map(([x, y]) => `${4184 + x!},${5591 + y!}`));
       for (let x = FLOOR.x0; x <= FLOOR.x1; x++) {
         for (let y = FLOOR.y0; y <= FLOOR.y1; y++) {
           const t = T(x, y);
           if (!onFloor(t) || edgeDistance(c.bork, 4, t) === 0) continue;
-          if (sheltered(c.bork, t)) expect(safe.has(`${x},${y}`), `${x},${y} vs bork ${c.bork.x},${c.bork.y}`).toBe(true);
-          if (safe.has(`${x},${y}`)) { total++; if (sheltered(c.bork, t)) found++; }
+          expect(sheltered(c.bork, t), `${x},${y} vs bork ${c.bork.x},${c.bork.y}`).toBe(safe.has(`${x},${y}`));
         }
       }
     }
-    expect(found / total).toBeGreaterThan(0.8);
   });
 
   it('a slam hits only off the shelter', () => {
     const { e, inst, ctx } = start({ invincible: true });
     run(e, 3);
     inst().practice!('stomp', ctx());
+    // He walks on until the stomp line, then stands.
+    run(e, 3);
+    expect(inst().state.mode).toBe('stomping');
     const b = inst().state.bork.tile;
     const safe = [...Array(15).keys()].flatMap((dx) => [...Array(17).keys()].map((dy) => T(FLOOR.x0 + dx, FLOOR.y0 + dy)))
       .find((t) => onFloor(t) && edgeDistance(b, 4, t) > 1 && sheltered(b, t))!;
     ctx().placePlayer(safe);
-    const rs = run(e, 16);
+    const rs = run(e, 13);
     expect(ticksOf(inst(), 'slam')).toHaveLength(4);
     expect(hitsOnPlayer(rs).filter((h) => h.label === 'Bork stomp')).toEqual([]);
   });
 
-  it('napalm splashes its tile and 2x2 clumps within 3 of it, on the floor only', () => {
-    let seed = 1;
-    const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 200; i++) {
-      const target = T(4186 + (i % 9), 5594 + (i % 11));
-      if (!onFloor(target)) continue;
-      const tiles = napalmTiles(target, rnd);
-      expect(tiles).toContainEqual(target);
-      expect(tiles.length).toBeLessThanOrEqual(1 + 4 * NAPALM_BLOBS.max);
-      for (const t of tiles) {
-        expect(onFloor(t)).toBe(true);
-        expect(Math.max(Math.abs(t.x - target.x), Math.abs(t.y - target.y))).toBeLessThanOrEqual(3);
-      }
+  it('napalm splashes a streak along its flight: the recorded splash of Moia-2raids-03 t1205 (target 4190,5603)', () => {
+    const target = T(4190, 5603);
+    const keys = (ts: readonly Tile[]): string[] => ts.map((t) => `${t.x},${t.y}`).sort();
+    // Recorded fire tiles and delays (cycles).
+    const rec = '4190,5603:0 4191,5602:3 4190,5602:3 4189,5602:3 4191,5601:6 4190,5601:6 4189,5601:6 4191,5603:3 4189,5604:3 4190,5604:3 '
+      + '4189,5605:6 4190,5605:6 4191,5605:6 4189,5606:9 4190,5606:9 4191,5606:9';
+    const recTiles = rec.split(' ').map((p) => { const [xy, d] = p.split(':'); const [x, y] = xy!.split(',').map(Number); return { t: T(x!, y!), d: Number(d) }; });
+    const core = keys(napalmTiles(target, () => 0.999));
+    const all = keys(napalmTiles(target, () => 0));
+    for (const k of core) expect(keys(recTiles.map((r) => r.t))).toContain(k);
+    for (const r of recTiles) {
+      expect(all).toContain(`${r.t.x},${r.t.y}`);
+      expect(FIRE_DELAY_PER_TILE * Math.max(Math.abs(r.t.x - target.x), Math.abs(r.t.y - target.y))).toBe(r.d);
+    }
+    // Oiled tiles are not splashed again; everything stays on the floor.
+    expect(keys(napalmTiles(target, () => 0, new Set(['4190,5604'])))).not.toContain('4190,5604');
+    for (let i = 0; i < 99; i++) {
+      const t = T(4184 + (i % 15), 5591 + ((i * 7) % 17));
+      if (onFloor(t)) for (const s of napalmTiles(t, () => 0)) expect(onFloor(s)).toBe(true);
     }
   });
 
@@ -306,7 +367,7 @@ describe('bork and the smorks', () => {
     {
       name: '-01', bombPos: 4, until: 49,
       gong: [8, 15, 22, 29, 36, 43], shots: '13:14554 21:14554 34:14554 43:14555', says: [20, 41, 48], stun: 48,
-      sounds: '8:10051 10:10051 15:10051 17:10051 21:12240 22:10051 24:10051 25:12239 29:10051 31:10051 36:10051 38:10051 43:10051 43:12248 45:10051',
+      sounds: '0:12769 8:10051 10:10051 15:10051 17:10051 20:voice 21:12240 22:10051 24:10051 25:12239 29:10051 31:10051 36:10051 38:10051 43:10051 43:12248 45:10051',
     },
     {
       name: '-03', bombPos: 5, until: 51,
@@ -325,7 +386,7 @@ describe('bork and the smorks', () => {
       const rel = (): number => c0.now - START_TICK;
       Object.assign(c0, {
         playSeq: (r: never, id: number) => { if (id === 14554 || id === 14555) seqs.push(`${rel()}:${id}`); orig.playSeq(r, id); },
-        soundAt: (t: Tile, id: number, r: number, d?: number) => { sounds.push(`${rel()}:${id}`); orig.soundAt(t, id, r, d); },
+        soundAt: (t: Tile, id: number, r: number, d?: number) => { sounds.push(`${rel()}:${NAPALM_VOICES.includes(id) ? 'voice' : id}`); orig.soundAt(t, id, r, d); },
         say: (n: never, text: string) => { if ((n as { index: number }).index === inst().state.smorks.index) says.push(rel()); orig.say(n, text); },
       });
       let oilAt = -1;
@@ -367,6 +428,28 @@ describe('bork and the smorks', () => {
     ctx().damageNpc(inst().state.smorks, inst().state.smorks.hp, { kind: 'player', pid: 0 });
     run(e, 5);
     expect(at).toEqual([inst().state.smorksDeath + SMORKS_DEATH_SPOTS]);
+  });
+
+  it('Bork dies with spot 4036 and his line; the room won, the oil goes with its despawn splats', () => {
+    const { e, inst, ctx, emitted } = start();
+    run(e, 5);
+    inst().practice!('napalm', ctx());
+    run(e, 10);
+    expect(inst().state.oil.size).toBeGreaterThan(0);
+    const c0 = ctx();
+    const says: string[] = [];
+    const say = c0.say.bind(c0);
+    Object.assign(c0, { say: (n: never, text: string) => { says.push(text); say(n, text); } });
+    ctx().damageNpc(inst().state.smorks, inst().state.smorks.hp, { kind: 'player', pid: 0 });
+    run(e, 1);
+    ctx().damageNpc(inst().state.bork, inst().state.bork.hp, { kind: 'player', pid: 0 });
+    run(e, 1);
+    expect(emitted.spots.has(4036)).toBe(true);
+    expect(says).toContain('Smorks... avenge... Bork.');
+    expect(emitted.sounds.has(12761)).toBe(true);
+    run(e, WIN_AFTER);
+    expect(inst().state.oil.size).toBe(0);
+    expect([4051, 4052, 4053, 4054].some((id) => emitted.spots.has(id))).toBe(true);
   });
 
   it('every 25% the Smorks lose: the tier lines and one tick faster', () => {

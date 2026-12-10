@@ -24,7 +24,7 @@ export const SEQ = {
   stompIn: 14549, // [REC] with "Bork very angry!!"
   stomp: 14550, // [REC] first slam 1 tick on
   stompOut: 14551, // [REC] stomp + 6
-  death: 14541, // [REC] on Bork's death tick, gone 7 ticks later
+  death: 14541, // [REC] on Bork's death tick with spot 4036, gone 7 ticks later
   smorksIdle: 14553, // [CACHE]
   cannon: 14554, // [REC] ranged, magic and napalm shots
   bigCannon: 14555, // [REC] the big bomb
@@ -38,9 +38,13 @@ export const SPOT = {
   magicHit: 4058, // [REC] on the player, delay = the flight
   napalm: 4045, // [REC] projectile at a tile
   napalmFire: 4046, // [REC] map anim on each splashed tile on landing
-  napalmSplat: [4047, 4048, 4049, 4050], // [REC] with 4046, one of four turns per tile
+  napalmSplat: [4047, 4048, 4049, 4050], // [REC] with 4046: 4047 + the oil loc's rotation on that tile (2,797 of 2,797)
+  oilGone: [4051, 4052, 4053, 4054], // [REC] on every oil tile left when the room is won, 4051 + its rotation (OcellusP1-01 t885)
   bigBomb: 4440, // [REC] projectile at a tile
+  napalmShadow: 1447, // [REC] map anim on the napalm's target tile at the shot (01 t797)
+  bombShadow: 1448, // [REC] map anim on the big bomb's target tile at the shot (01 t819)
   dust: 4395, // [REC] 'tfa_wave_dust_short' map anims, the beats' and slams' hit area
+  borkDeath: 4036, // [REC] on Bork with 14541 (OcellusP1-01 t855)
   smorksDeath: [4060, 4061, 4062], // [CACHE] 'vfx_smork_tower_death' / 'goblins_death' / 'death_explosion'; [REC 9 of 9] 2 ticks after "Uh oh.", no delay
 } as const;
 
@@ -65,7 +69,14 @@ export const SOUND = {
   stunCrash: [3201, 20],
   stunVoice: [12273, 15],
   stunRumble: [12758, 15], // 46 of 46 stuns
+  start: [12769, 30], // with "Challenge started", at Bork's SW + 2 (01 t776)
+  smorksDeath: [12761, 15], // with "Uh oh." (OcellusP1-01 t876)
+  smorksCollapse: [12251, 15], // with the death graphics, 2 later (OcellusP1-01 t878)
 } as const;
+/** The Smorks' voice with every napalm line, one of these at their centre, range 15 [REC 01 t796 12747, Moia-2raids-03 t1200 12748, OcellusP1-01 t872 12754]. */
+export const NAPALM_VOICES: readonly number[] = [12747, 12748, 12749, 12750, 12751, 12752, 12753, 12754, 12755, 12756];
+/** Synths to the shot's target: 12245 ranged / 12241 magic at the shot, 24 delayed by the flight [REC 01 t789, OcellusP1-01 t866]. */
+export const SHOT_SYNTH = { ranged: 12245, magic: 12241, impact: 24 } as const;
 
 export const BORK_SIZE = 4; // [CACHE]
 export const SMORKS_SIZE = 3; // [CACHE]
@@ -110,16 +121,28 @@ export const BOMB_SAY = 2;
 export const afterNapalm = (s: number): number => 2 * s - 1;
 export const afterBomb = (s: number): number => 2 * s - 2;
 /**
- * Napalm splash [REC 70 napalms]: always its target tile, every other tile within 3 of it, 3 to 16 tiles (mean 8.5)
- * in 2x2 clumps. The sim adds 2-4 2x2 blocks with their SW at -3..+2 from the target (mean 8.2) - a fit, UNVERIFIED
- * as the game's rule.
+ * Napalm splash, a streak along the flight from the Smorks' centre tile (SW + 1,1) to the target, snapped to one of 8
+ * directions; offsets [x, y] below are for a flight going north (straight) or north-east (diagonal), turned a quarter
+ * clockwise per two directions. The core always splashes; each side tile on its own roll (percent). Tiles off the
+ * floor, on the Smorks, on a corner or already oiled drop out [REC 300 of 300 napalm landings in every recording:
+ * core all splashed, nothing outside core + sides; W "a 3-tile-wide line pointing toward the Smorks"]. The side
+ * percents are UNVERIFIED fits (straight 53 of 89 and 16 of 59, diagonal 105 of 325).
  */
-export const NAPALM_BLOBS = { min: 2, max: 4, lo: -3, hi: 2 } as const;
+export const NAPALM_CORE = {
+  straight: [[0, 0], [0, 1], ...[-2, -1, 2, 3].flatMap((y) => [-1, 0, 1].map((x) => [x, y] as const))],
+  diagonal: [[0, 0], [1, 1], [-1, -1], [-2, -1], [-1, -2], [-2, -2], [2, 2], [3, 2], [2, 3], [3, 3]],
+} as const satisfies Record<string, readonly (readonly [number, number])[]>;
+export const NAPALM_SIDES = {
+  straight: [[-1, 0, 60], [1, 0, 60], [-1, 1, 27], [1, 1, 27]],
+  diagonal: [[-1, 0, 32], [0, -1, 32], [1, 0, 32], [0, 1, 32], [1, 2, 32], [2, 1, 32]],
+} as const satisfies Record<string, readonly (readonly [number, number, number])[]>;
+/** Napalm fire map-anim delay in cycles = 3 x the Chebyshev distance from the target tile [REC 300 of 300 landings]. */
+export const FIRE_DELAY_PER_TILE = 3;
 /**
- * A missed big bomb splashes like the napalm on landing (fire 4046 + splats, oil next tick) [REC 13 of 13 misses, oil
- * 12 of 13]: 1-6 tiles within 1 of its tile. The sim: its tile + one 2x2 at -1..0 (a fit, UNVERIFIED).
+ * A missed big bomb splashes on landing (fire 4046 at delay 0 + splats, oil next tick): its tile and random free tiles
+ * of the 3x3 round it, 3 to 6 tiles in all [REC 22 distinct misses: 3 x4, 4 x5, 5 x11, 6 x2; one of 1 left out].
  */
-export const BOMB_SPLASH = { min: 1, max: 1, lo: -1, hi: 0 } as const;
+export const BOMB_SPLASH_SIZES: readonly (readonly [number, number])[] = [[3, 4], [4, 5], [5, 11], [6, 2]];
 /** Napalm lands 4 ticks on (fire on the tiles), its oil appears 5 on and lasts 199 [REC 140 of 140; 381 oil tiles]. */
 export const NAPALM_LAND = 4;
 export const OIL_AT = 5;
@@ -132,14 +155,25 @@ export const NAPALM_POS = 2;
 export const BOMB_POS: readonly number[] = [4, 5];
 /**
  * Big bomb on a tile of Bork's 4x4 at the landing: stunned on the landing (51 of 51; every miss was off his 4x4, 13 of 13;
- * the wiki's "3x3" does not fit); "Bork very angry!!" + 14549 14 later, stomp 16, out 22 (47 of 47 that got there),
- * "Bork smash" 29, beat 33 (39 of 39) [REC].
+ * the wiki's "3x3" does not fit); "Bork very angry!!" + 14549 14 later, stomp 16, out 22 (47 of 47 that got there) [REC].
+ * In a team "Bork smash <name> now." 13 after the stomp and the beats again 17 after it (170 of 170 stomps with the
+ * line); with his target the only player left, no line and the beats again 15 after the stomp (3 of 3, 01 t1373 ->
+ * t1388) [REC] - the sim is solo, so 15.
  */
-export const STUN = { angry: 14, stomp: 16, out: 22, smash: 29, gong: 33 } as const;
-/** The Smorks hold fire while he is stunned: next shot 33 + speed after the stun [REC 45 / 44 / 43 / 42 after the shot, 44 of 47]. */
-export const STUN_SMORKS = 33;
-/** Big bomb missed: "It stomp time!" 7 after the shot, stomp 10, out 16 (13 of 13), "Bork smash" 23, beat 27 (11 of 11); the Smorks keep shooting [REC]. */
-export const MISS = { say: 7, stomp: 10, out: 16, smash: 23, gong: 27 } as const;
+export const STUN = { angry: 14, stomp: 16, out: 22 } as const;
+export const GONG_AFTER_STOMP = 15;
+/**
+ * Big bomb missed: he still walks and beats until "It stomp time!" 7 after the shot, stomp 10, out 16 [REC 13 of 13;
+ * beats on the landing tick 6, the next 1]. The stun and that line drop a pending second beat [REC 80 of 80 with the
+ * gong 1 or 2 ticks before].
+ */
+export const MISS = { say: 7, stomp: 10, out: 16 } as const;
+/**
+ * The Smorks still fire up to 10 ticks into a stomp, then wait: their next shot is one beat after his beats come back
+ * [REC every stomp: after a miss shots at +0/+2 and +6/+9, then gong + speed (17 + 7 = 24); after a stun gong + speed;
+ * lone target 01 t1373: gong +15, shot +19 at speed 4; W "who will not attack during this period"].
+ */
+export const SMORKS_HOLD_FROM = 11;
 /** Slams 1, 4, 7 and 10 ticks after 14550 [REC 103 of 105], each with area sound 10051 [REC 219 of 220]. */
 export const SLAMS: readonly number[] = [1, 4, 7, 10];
 /** Bork dead: despawns 7 later; the Smorks shout 7 later, shoot 11 later, then every 2 (napalm gap 3, after it 3) [REC 9 kills]. */
@@ -153,17 +187,26 @@ export const SMORKS_DEATH_SPOTS = 2;
 export const WIN_AFTER = 9;
 
 // ---- damage ----
-/** Beat: up to 31 [W]; 8 through Protect from Melee [W; REC 209 prayed hits, none above 8]. */
+/**
+ * Beat: always hits a player on its dust, 15-31; Protect from Melee leaves a quarter, rounded up, 4-8 [REC the
+ * recorder's lone splats on dust: 79 unprayed 15-31, 639 prayed 4-8, no zero in either].
+ */
+export const BEAT_MIN = 15;
 export const BEAT_MAX = 31;
-export const BEAT_PRAYED = 8;
-/** Slam: up to 52 [W]; Protect from Melee leaves up to 33 [REC 18 prayed hits 17-33, 9 unprayed 7-49; the rule UNVERIFIED]. */
+export const BEAT_PRAYED: readonly [number, number] = [4, 8];
+/** Slam: always hits off the shelter, 28-52 [REC 14 unprayed 28-51; W 52]; Protect from Melee leaves 17-33 [REC 40 prayed 17-33, one 9; the rule UNVERIFIED]. */
+export const SLAM_MIN = 28;
 export const SLAM_MAX = 52;
-export const SLAM_PRAYED = 33;
-/** Smork shot unprayed: UNVERIFIED 30 [REC most seen 29 magic, 23 ranged]; prayed 0-1 [REC 165 x 0, 63 x 1 of 234]; enraged prayed up to 7 [W][REC]. */
-export const SHOT_MAX = 30;
-export const SHOT_PRAYED = 1;
+export const SLAM_PRAYED: readonly [number, number] = [17, 33];
+/**
+ * Smork shot: rolled, up to 29 [REC most seen 29 magic, 28 ranged]; the protection prayer leaves up to 7 (a quarter),
+ * enraged too [REC 710 prayed shots 0-7, 398 of them 0; W "up to 7 through prayers" once Bork dies].
+ */
+export const SHOT_MAX = 29;
+export const SHOT_PRAYED = 7;
 export const ENRAGED_PRAYED = 7;
-/** Napalm blast on any splashed tile: up to 30 [W; REC 6 of 6 hit, 23-28, 5 of them off the target tile]; oil 6-7 a tick to a player on it at the end of the tick before [W; REC 38 of 50, 6-7]. */
+/** Napalm blast on any splashed tile: 19-30 [REC 19 of 19 hit, 19-28; W up to 30]; oil 6-7 a tick to a player on it at the end of the tick before [W; REC 38 of 50, 6-7]. */
+export const NAPALM_MIN = 19;
 export const NAPALM_MAX = 30;
 export const OIL_HIT: readonly [number, number] = [6, 7];
 /** Oil splashed onto Bork: 25-30 to him [W]. */
@@ -171,15 +214,12 @@ export const OIL_ON_BORK: readonly [number, number] = [25, 30];
 /** Big bomb on the player's tile: up to 30 [W]; 1-2 tiles off it no hit [REC 36 of 36]; on it never recorded. */
 export const BOMB_MAX = 30;
 
-// ---- stomp shadow ----
+// ---- shadow ----
 /**
- * The Smorks' 3x3 shelters a tile from a slam [W: "behind the Smorks"]; all four slams of a stomp leave the same
- * shelter [REC]. Neither a ray nor the game's tile line of sight from Bork's tiles fits the recorded dust; a tile
- * counts safe when its centre 0.4 x 0.4 square is hidden by the Smorks from two points 2 tiles behind Bork's centre
- * (away from the Smorks), 0.65 to either side [REC fit over 219 slams: 0 of 39,286 dusted tiles called safe, 8,785 of
- * 10,208 safe tiles found]. UNVERIFIED as the game's rule.
+ * The Smorks' 3x3 shelters a tile from a slam and from a beat's dust [W: "behind the Smorks"]: a tile is safe when no
+ * tile of Bork's middle 2x2 has the game's projectile line of sight to it, nor it to that tile, with the Smorks' 3x3 the
+ * only blocker [REC every distinct burst of 21+ dust tiles: 44 of 44 slams and 38 of 38 beats exact].
  */
-export const SHADOW = { back: 2.0, side: 0.65, half: 0.2 } as const;
 
 // ---- tiers ----
 /** Smorks below 75 / 50 / 25% of their hitpoints [REC say ticks at 74 / 51 / 26%]: the next speed, and Bork's flat armour +2 [W]. */
@@ -196,7 +236,7 @@ export const LINES = {
   smorksSorry: ['No! Fearless leader!', 'That you fault!', 'Bork! We sorry! No go!'],
   angry: 'Bork very angry!!',
   stompTime: 'It stomp time!',
-  smash: 'Bork smash {name} now.',
+  borkDead: 'Smorks... avenge... Bork.', // on his death tick (OcellusP1-01 t855)
   avenge: 'Human die for that!',
   smorksDead: 'Uh oh.',
 } as const; // [REC]

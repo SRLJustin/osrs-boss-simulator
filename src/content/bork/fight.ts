@@ -1,14 +1,15 @@
 // The running Bork and the Smorks fight, solo (docs/bosses/bork.md). Bork walks after the player and beats his drum
 // twice per attack; the Smorks' cannon fires ranged / magic shots, a napalm (oil on the floor) and a big bomb in a
 // 6-shot cycle. A big bomb landing on Bork stuns him, then he stomps the room four times; missed, he stomps 10 ticks
-// after the shot. Only tiles the Smorks hide from him are safe. Every 25% the Smorks lose speeds both up.
+// after the shot. Tiles the Smorks hide from him are safe from beats and slams. Every 25% the Smorks lose speeds both up.
 
 import type { ActorRef, EncounterContext, EncounterInstance, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
-  BEAT2, BEAT_MAX, BEAT_ORIGIN, BEAT_PRAYED, BEAT_REACH, BOMB_FLIGHT, BOMB_SPLASH, FEET, NAPALM_BLOBS, SMORKS_DEATH_SPOTS, BOMB_LAND, BOMB_MAX, BOMB_POS, BOMB_SAY, BORK_GONE, BORK_SIZE, CYCLE, ENDLESS_STOMP_GAP,
-  ENRAGE, ENRAGED_PRAYED, FIRST_GONG, FIRST_SHOT, FLAT_ARMOUR, FLOOR, LINES, MISS, NAPALM_FLIGHT, NAPALM_LAND, NAPALM_MAX, NAPALM_POS, NAPALM_SAY,
-  NO_ARMOUR_TICKS, OIL_AT, OIL_HIT, OIL_LOC, OIL_ON_BORK, OIL_SHAPE, OIL_TICKS, PLAYER_START, SEQ, SHADOW, SHOT, SHOT_END, SHOT_MAX, SHOT_PRAYED,
-  SLAMS, SLAM_MAX, SLAM_PRAYED, SMORKS_FLAT_ARMOUR, SMORKS_SIZE, SMORKS_TILE, SOUND, SPEEDS, SPOT, START_TICK, STUN, STUN_SMORKS, TIER_AT,
+  BEAT2, BEAT_MAX, BEAT_MIN, BEAT_ORIGIN, BEAT_PRAYED, BEAT_REACH, BOMB_FLIGHT, BOMB_SPLASH_SIZES, FEET, FIRE_DELAY_PER_TILE, GONG_AFTER_STOMP, NAPALM_CORE,
+  NAPALM_SIDES, NAPALM_VOICES, SHOT_SYNTH, SMORKS_DEATH_SPOTS, SMORKS_HOLD_FROM, BOMB_LAND, BOMB_MAX, BOMB_POS, BOMB_SAY, BORK_GONE, BORK_SIZE, CYCLE,
+  ENDLESS_STOMP_GAP, ENRAGE, ENRAGED_PRAYED, FIRST_GONG, FIRST_SHOT, FLAT_ARMOUR, FLOOR, LINES, MISS, NAPALM_FLIGHT, NAPALM_LAND, NAPALM_MAX, NAPALM_MIN,
+  NAPALM_POS, NAPALM_SAY, NO_ARMOUR_TICKS, OIL_HIT, OIL_LOC, OIL_ON_BORK, OIL_SHAPE, OIL_TICKS, PLAYER_START, SEQ, SHOT, SHOT_END, SHOT_MAX,
+  SHOT_PRAYED, SLAMS, SLAM_MAX, SLAM_MIN, SLAM_PRAYED, SMORKS_FLAT_ARMOUR, SMORKS_SIZE, SMORKS_TILE, SOUND, SPEEDS, SPOT, START_TICK, STUN, TIER_AT,
   TIER_LINES, WIN_AFTER, afterBomb, afterNapalm, borkSpawn, smorksSpawn,
 } from './data';
 
@@ -34,58 +35,94 @@ const FLOOR_TILES: readonly Tile[] = (() => {
   return out;
 })();
 
-const BOX = { x0: SMORKS_TILE.x, y0: SMORKS_TILE.y, x1: SMORKS_TILE.x + SMORKS_SIZE, y1: SMORKS_TILE.y + SMORKS_SIZE };
+const onSmorks = (x: number, y: number): boolean =>
+  x >= SMORKS_TILE.x && x < SMORKS_TILE.x + SMORKS_SIZE && y >= SMORKS_TILE.y && y < SMORKS_TILE.y + SMORKS_SIZE;
 
-/** Segment p -> q crosses the Smorks' 3x3 (tile x spans [x, x + 1)). */
-function crossesSmorks(px: number, py: number, qx: number, qy: number): boolean {
-  let t0 = 0;
-  let t1 = 1;
-  for (const [d, lo, hi, s] of [[qx - px, BOX.x0, BOX.x1, px], [qy - py, BOX.y0, BOX.y1, py]] as const) {
-    if (Math.abs(d) < 1e-12) {
-      if (s < lo || s > hi) return false;
-      continue;
+/** The game's projectile line of sight from tile s to tile d (fixed-point ray, 16-bit fraction), the Smorks' 3x3 the only blocker. */
+export function lineOfSight(sx: number, sy: number, dx: number, dy: number): boolean {
+  if (sx === dx && sy === dy) return true;
+  if (onSmorks(sx, sy)) return false;
+  const blocks = (x: number, y: number): boolean => (x !== dx || y !== dy) && onSmorks(x, y);
+  const ddx = dx - sx;
+  const ddy = dy - sy;
+  // The major axis steps a tile at a time; the minor axis carries a 16.16 position started on the tile's middle.
+  const run = (major0: number, major1: number, minor0: number, dMajor: number, dMinor: number, at: (major: number, minor: number) => boolean): boolean => {
+    const step = dMajor >= 0 ? 1 : -1;
+    let scaled = minor0 * 65536 + 0x8000 + (dMinor >= 0 ? 0 : -1);
+    const tangent = Math.trunc((dMinor * 65536) / Math.abs(dMajor));
+    for (let m = major0; m !== major1;) {
+      m += step;
+      const c = scaled >>> 16;
+      if (at(m, c)) return false;
+      scaled += tangent;
+      const n = scaled >>> 16;
+      if (n !== c && at(m, n)) return false;
     }
-    let a = (lo - s) / d;
-    let b = (hi - s) / d;
-    if (a > b) [a, b] = [b, a];
-    t0 = Math.max(t0, a);
-    t1 = Math.min(t1, b);
-    if (t0 > t1) return false;
-  }
-  return true;
+    return true;
+  };
+  return Math.abs(ddx) > Math.abs(ddy)
+    ? run(sx, dx, sy, ddx, ddy, (x, y) => blocks(x, y))
+    : run(sy, dy, sx, ddy, ddx, (y, x) => blocks(x, y));
 }
 
-/** A slam misses this tile: the Smorks hide it from Bork standing on `bork` (data.ts SHADOW). */
+/** The Smorks hide tile t from Bork on `bork`: no line of sight either way between it and any tile of his middle 2x2 (data.ts shadow). */
 export function sheltered(bork: Tile, t: Tile): boolean {
-  const bx = bork.x + BORK_SIZE / 2;
-  const by = bork.y + BORK_SIZE / 2;
-  const vx = bx - (BOX.x0 + SMORKS_SIZE / 2);
-  const vy = by - (BOX.y0 + SMORKS_SIZE / 2);
-  const n = Math.hypot(vx, vy) || 1;
-  const ux = vx / n;
-  const uy = vy / n;
-  const cx = t.x + 0.5;
-  const cy = t.y + 0.5;
-  for (const s of [-SHADOW.side, SHADOW.side]) {
-    const px = bx + ux * SHADOW.back - uy * s;
-    const py = by + uy * SHADOW.back + ux * s;
-    for (const ax of [-SHADOW.half, SHADOW.half]) for (const ay of [-SHADOW.half, SHADOW.half]) if (!crossesSmorks(px, py, cx + ax, cy + ay)) return false;
+  for (let a = 1; a <= 2; a++) {
+    for (let b = 1; b <= 2; b++) {
+      const x = bork.x + a;
+      const y = bork.y + b;
+      if (lineOfSight(x, y, t.x, t.y) || lineOfSight(t.x, t.y, x, y)) return false;
+    }
   }
   return true;
 }
 
-/** Tiles a napalm splashes: its tile and a few 2x2 clumps within 3 of it, floor only (data.ts NAPALM_BLOBS; rnd in [0, 1)). */
-export function napalmTiles(target: Tile, rnd: () => number, blobs: typeof NAPALM_BLOBS | typeof BOMB_SPLASH = NAPALM_BLOBS): Tile[] {
-  const seen = new Map<string, Tile>([[key(target), target]]);
-  const add = (t: Tile): void => void (onFloor(t) && !seen.has(key(t)) && seen.set(key(t), t));
-  const span = blobs.hi - blobs.lo + 1;
-  const n = blobs.min + Math.floor(rnd() * (blobs.max - blobs.min + 1));
-  for (let i = 0; i < n; i++) {
-    const bx = target.x + blobs.lo + Math.floor(rnd() * span);
-    const by = target.y + blobs.lo + Math.floor(rnd() * span);
-    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) add(tile(bx + dx, by + dy));
+const cheb = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+/** The napalm's flight from the Smorks' centre tile to `target` as one of 8 directions, 0 = north, clockwise. */
+export function flightOctant(target: Tile): number {
+  const fx = SMORKS_TILE.x + 1;
+  const fy = SMORKS_TILE.y + 1;
+  return (((Math.round(Math.atan2(target.x - fx, target.y - fy) / (Math.PI / 4)) % 8) + 8) % 8);
+}
+
+/** Tiles a napalm splashes round `target` (data.ts NAPALM_CORE / NAPALM_SIDES; rnd in [0, 1)); `oiled` tiles drop out. */
+export function napalmTiles(target: Tile, rnd: () => number, oiled: ReadonlySet<string> = new Set()): Tile[] {
+  const o = flightOctant(target);
+  const diagonal = o % 2 === 1;
+  const offsets: (readonly [number, number])[] = [...(diagonal ? NAPALM_CORE.diagonal : NAPALM_CORE.straight)];
+  for (const [x, y, pct] of diagonal ? NAPALM_SIDES.diagonal : NAPALM_SIDES.straight) if (rnd() * 100 < pct) offsets.push([x, y]);
+  const out = new Map<string, Tile>();
+  for (const [ox, oy] of offsets) {
+    let x = ox;
+    let y = oy;
+    // A quarter turn clockwise per two directions.
+    for (let i = 0; i < o >> 1; i++) [x, y] = [y, -x];
+    const t = tile(target.x + x, target.y + y);
+    if (onFloor(t) && !oiled.has(key(t))) out.set(key(t), t);
   }
-  return [...seen.values()];
+  return [...out.values()];
+}
+
+/** A missed big bomb's splash: its tile and random free tiles of the 3x3 round it, 3-6 in all (data.ts BOMB_SPLASH_SIZES). */
+export function bombTiles(target: Tile, rnd: () => number, oiled: ReadonlySet<string> = new Set()): Tile[] {
+  const total = BOMB_SPLASH_SIZES.reduce((n, [, w]) => n + w, 0);
+  let roll = rnd() * total;
+  let size = BOMB_SPLASH_SIZES[BOMB_SPLASH_SIZES.length - 1]![0];
+  for (const [n, w] of BOMB_SPLASH_SIZES) {
+    if (roll < w) { size = n; break; }
+    roll -= w;
+  }
+  const ring: Tile[] = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const t = tile(target.x + dx, target.y + dy);
+    if ((dx || dy) && onFloor(t) && !oiled.has(key(t))) ring.push(t);
+  }
+  for (let i = ring.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [ring[i], ring[j]] = [ring[j]!, ring[i]!];
+  }
+  return [target, ...ring.slice(0, size - 1)];
 }
 
 /** Beat dust delay (cycles) on tile t for Bork standing on sw [REC]. */
@@ -118,8 +155,14 @@ export interface BorkState {
   announced: 'napalm' | 'bomb' | null;
   /** Bork's flat armour is 0 until this tick (stunned). */
   armourOffUntil: number;
+  /** The Smorks wait for his beats to come back (a stun, or 11+ ticks into a stomp). */
+  smorksHeld: boolean;
+  /** A missed big bomb's stomp is on its way. */
+  stompDue: boolean;
+  /** Bumped by a stun and the stomp line: a second beat queued before it is dropped. */
+  ringEpoch: number;
   enraged: boolean;
-  oil: Map<string, { readonly tile: Tile; readonly until: number }>;
+  oil: Map<string, { readonly tile: Tile; readonly until: number; readonly rotation: number }>;
   borkDeath: number;
   smorksDeath: number;
   /** Log of what happened, for the tests: tick and name. */
@@ -137,7 +180,7 @@ export function createFight(ctx: EncounterContext): BorkInstance {
   const smorks = ctx.spawnNpc(smorksSpawn());
   const s: BorkState = {
     bork, smorks, mode: 'chase', tier: 0, gongAt: Infinity, shotAt: Infinity, shots: 0, bombPos: BOMB_POS[0]!, announced: null, armourOffUntil: -1,
-    enraged: false, oil: new Map(), borkDeath: -1, smorksDeath: -1, log: [],
+    smorksHeld: false, stompDue: false, ringEpoch: 0, enraged: false, oil: new Map(), borkDeath: -1, smorksDeath: -1, log: [],
   };
 
   const rng = (c: EncounterContext) => c.world.rng;
@@ -174,12 +217,15 @@ export function createFight(ctx: EncounterContext): BorkInstance {
     c.face(s.bork, PLAYER);
     c.playSeq(refOf(s.bork), SEQ.gong);
     sound(c, mid(), SOUND.gong);
-    // First beat: every ring out to the player's distance (data.ts BEAT_REACH).
-    dust(c, around(Math.max(1, Math.min(dist, BEAT_REACH))), (t) => beatDelay(sw, t));
-    if (dist <= BEAT_REACH) beatHit(c, 'Bork drum beat');
+    // First beat: every ring out to the player's distance (data.ts BEAT_REACH), less the Smorks' shadow.
+    const tiles = around(Math.max(1, Math.min(dist, BEAT_REACH))).filter((t) => !sheltered(sw, t));
+    dust(c, tiles, (t) => beatDelay(sw, t));
+    // Under him counts as hit (UNVERIFIED, one recorded case).
+    if (dist === 0 || tiles.some((t) => t.x === p.x && t.y === p.y)) beatHit(c, 'Bork drum beat');
     s.gongAt = c.now + speed();
+    const epoch = s.ringEpoch;
     at(c.now + BEAT2, (cc) => {
-      if (!borkAlive()) return;
+      if (!borkAlive() || epoch !== s.ringEpoch) return;
       // Second beat: beside him only, read on the player's tile at the end of the tick before [REC].
       const q = cc.world.player.tile;
       const sw2 = s.bork.tile;
@@ -191,8 +237,8 @@ export function createFight(ctx: EncounterContext): BorkInstance {
 
   const beatHit = (c: EncounterContext, label: string): void =>
     hit(c, s.bork, {
-      style: 'melee', meleeType: 'crush', maxHit: BEAT_MAX, prayed: { minHit: 0, maxHit: BEAT_PRAYED }, prayerTick: c.now, applyTick: c.now,
-      accuracy: 'roll', blockedByPrayer: true, capped: true, label,
+      style: 'melee', meleeType: 'crush', minHit: BEAT_MIN, maxHit: BEAT_MAX, prayed: { minHit: BEAT_PRAYED[0], maxHit: BEAT_PRAYED[1] }, prayerTick: c.now,
+      applyTick: c.now, accuracy: 'always', blockedByPrayer: true, capped: true, label,
     });
 
   const stomp = (c: EncounterContext, shadow: boolean): void => {
@@ -206,6 +252,10 @@ export function createFight(ctx: EncounterContext): BorkInstance {
       cc.playSeq(refOf(b), SEQ.stompOut);
       cc.spotAnim(refOf(b), SPOT.stomp, 0);
     });
+    if (!shadow) return;
+    // The Smorks wait from 11 in; solo there is no new target and the beats come back 15 after the stomp.
+    at(c.now + SMORKS_HOLD_FROM, () => void (!s.enraged && (s.smorksHeld = true)));
+    at(c.now + GONG_AFTER_STOMP, (cc) => borkAlive() && smorksAlive() && chase(cc, cc.now));
   };
 
   const slam = (c: EncounterContext, shadow: boolean, i: number): void => {
@@ -221,8 +271,8 @@ export function createFight(ctx: EncounterContext): BorkInstance {
     const p = c.world.player.tile;
     if (shadow && sheltered(b, p) && edgeDistance(b, BORK_SIZE, p) > 0) return;
     hit(c, s.bork, {
-      style: 'melee', meleeType: 'crush', maxHit: SLAM_MAX, prayed: { minHit: 0, maxHit: SLAM_PRAYED }, prayerTick: c.now, applyTick: c.now,
-      accuracy: 'always', blockedByPrayer: true, capped: true, label: 'Bork stomp',
+      style: 'melee', meleeType: 'crush', minHit: SLAM_MIN, maxHit: SLAM_MAX, prayed: { minHit: SLAM_PRAYED[0], maxHit: SLAM_PRAYED[1] }, prayerTick: c.now,
+      applyTick: c.now, accuracy: 'always', blockedByPrayer: true, capped: true, label: 'Bork stomp',
     });
   };
 
@@ -231,15 +281,16 @@ export function createFight(ctx: EncounterContext): BorkInstance {
     log(c, 'stun');
     s.mode = 'stunned';
     s.gongAt = Infinity;
+    s.ringEpoch++;
     s.armourOffUntil = c.now + NO_ARMOUR_TICKS;
     c.playSeq(refOf(b), SEQ.stun);
     c.spotAnim(refOf(b), SPOT.stun, 0);
     c.say(b, LINES.stunned);
     if (smorksAlive()) c.say(s.smorks, pick(c, LINES.smorksSorry));
     for (const snd of [SOUND.stun, SOUND.stunCrash, SOUND.stunVoice, SOUND.stunRumble]) sound(c, mid(), snd);
-    // The Smorks hold fire until he is up again.
+    // The Smorks hold fire until his beats come back.
     if (smorksAlive() && !s.enraged) {
-      s.shotAt = c.now + STUN_SMORKS + speed();
+      s.smorksHeld = true;
       s.announced = null;
     }
     const t0 = c.now;
@@ -250,16 +301,22 @@ export function createFight(ctx: EncounterContext): BorkInstance {
       cc.playSeq(refOf(b), SEQ.stompIn);
     });
     at(t0 + STUN.stomp, (cc) => borkAlive() && stomp(cc, smorksAlive()));
-    at(t0 + STUN.smash, (cc) => borkAlive() && smorksAlive() && chase(cc, t0 + STUN.gong));
   };
 
-  /** A missed big bomb: he stomps 10 ticks after the shot. */
+  /** A missed big bomb: he walks and beats on until the line 7 after the shot, and stomps 10 after it. */
   const missStomp = (c: EncounterContext, shot: number): void => {
-    s.mode = 'stomping';
-    s.gongAt = Infinity;
-    at(shot + MISS.say, (cc) => borkAlive() && cc.say(s.bork, LINES.stompTime));
-    at(shot + MISS.stomp, (cc) => borkAlive() && stomp(cc, smorksAlive()));
-    at(shot + MISS.smash, (cc) => borkAlive() && smorksAlive() && chase(cc, shot + MISS.gong));
+    s.stompDue = true;
+    at(shot + MISS.say, (cc) => {
+      if (!borkAlive()) return;
+      cc.say(s.bork, LINES.stompTime);
+      s.gongAt = Infinity;
+      s.ringEpoch++;
+    });
+    at(shot + MISS.say + 1, () => void (s.mode = 'stomping'));
+    at(shot + MISS.stomp, (cc) => {
+      s.stompDue = false;
+      if (borkAlive()) stomp(cc, smorksAlive());
+    });
   };
 
   const chase = (c: EncounterContext, gongAt: number): void => {
@@ -267,6 +324,13 @@ export function createFight(ctx: EncounterContext): BorkInstance {
     s.gongAt = gongAt;
     c.setTarget(s.bork, PLAYER);
     c.face(s.bork, PLAYER);
+    if (!s.smorksHeld) return;
+    // The Smorks' next shot is one beat after his.
+    s.smorksHeld = false;
+    if (smorksAlive() && !s.enraged) {
+      s.shotAt = gongAt + speed();
+      s.announced = null;
+    }
   };
 
   /** The Smorks are dead and he is not: one stomp after another, no shelter [W]. */
@@ -291,7 +355,7 @@ export function createFight(ctx: EncounterContext): BorkInstance {
   const nextPos = (): number => (s.shots % CYCLE) + 1;
 
   const smorksTurn = (c: EncounterContext): void => {
-    if (!smorksAlive() || c.now < s.shotAt || c.world.player.dead) return;
+    if (!smorksAlive() || s.smorksHeld || c.now < s.shotAt || c.world.player.dead) return;
     const pos = nextPos();
     if (pos === 1 && s.announced === null) s.bombPos = pick(c, BOMB_POS);
     const special = pos === NAPALM_POS ? 'napalm' : pos === s.bombPos && !s.enraged && borkAlive() ? 'bomb' : null;
@@ -299,6 +363,7 @@ export function createFight(ctx: EncounterContext): BorkInstance {
       s.announced = special;
       if (special === 'napalm') {
         c.say(s.smorks, pick(c, LINES.napalm));
+        sound(c, centre, [pick(c, NAPALM_VOICES), 15]);
         s.shotAt = c.now + NAPALM_SAY;
       } else {
         c.say(s.smorks, LINES.bomb);
@@ -326,6 +391,8 @@ export function createFight(ctx: EncounterContext): BorkInstance {
       endCycle: end, startHeight: SHOT.startHeight, endHeight: SHOT.endHeight, slope: SHOT.slope, progress: SHOT.progress,
     });
     if (magic) c.spotAnim(PLAYER, SPOT.magicHit, 0, end);
+    c.sound(magic ? SHOT_SYNTH.magic : SHOT_SYNTH.ranged);
+    c.sound(SHOT_SYNTH.impact, end);
     const land = c.now + Math.floor(end / 30);
     hit(c, s.smorks, {
       style: magic ? 'magic' : 'ranged', maxHit: SHOT_MAX, prayed: { minHit: 0, maxHit: s.enraged ? ENRAGED_PRAYED : SHOT_PRAYED }, prayerTick: land,
@@ -343,35 +410,51 @@ export function createFight(ctx: EncounterContext): BorkInstance {
       startHeight: NAPALM_FLIGHT.startHeight, endHeight: NAPALM_FLIGHT.endHeight, slope: NAPALM_FLIGHT.slope, progress: NAPALM_FLIGHT.progress,
     });
     sound(c, centre, SOUND.napalmLaunch);
-    const splash = napalmTiles(target, () => rng(c).next());
+    c.mapAnim(target, SPOT.napalmShadow, 0);
     at(c.now + NAPALM_LAND, (cc) => {
+      const splash = napalmTiles(target, () => rng(cc).next(), new Set(s.oil.keys()));
+      at(cc.now + 1, (c2) => oil(c2, splash));
       sound(cc, target, SOUND.napalmLand);
-      fire(cc, splash);
+      fire(cc, splash, (t) => FIRE_DELAY_PER_TILE * cheb(t, target));
       // The blast: a player on any splashed tile, read at the end of the tick before [REC].
       const p = cc.world.player.tile;
       if (splash.some((t) => t.x === p.x && t.y === p.y)) {
         hit(cc, s.smorks, {
-          style: 'typeless', maxHit: NAPALM_MAX, prayerTick: cc.now, applyTick: cc.now, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Smorks napalm',
+          style: 'typeless', minHit: NAPALM_MIN, maxHit: NAPALM_MAX, prayerTick: cc.now, applyTick: cc.now, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Smorks napalm',
         });
       }
       if (borkAlive() && splash.some((t) => edgeDistance(s.bork.tile, BORK_SIZE, t) === 0)) cc.damageNpc(s.bork, Math.min(s.bork.hp, between(cc, OIL_ON_BORK)), refOf(s.smorks));
     });
-    at(c.now + OIL_AT, (cc) => oil(cc, splash));
     s.shotAt = c.now + (s.enraged ? ENRAGE.afterNapalm : afterNapalm(speed()));
   };
 
-  /** Fire and a splat on each splashed tile. */
-  const fire = (c: EncounterContext, tiles: readonly Tile[]): void => {
+  /** Each splashed tile's turn, picked with its fire; its oil loc keeps it. */
+  const turns = new Map<string, number>();
+
+  /** Fire and the splat of the tile's turn on each splashed tile. */
+  const fire = (c: EncounterContext, tiles: readonly Tile[], delayOf: (t: Tile) => number = () => 0): void => {
     for (const t of tiles) {
-      c.mapAnim(t, SPOT.napalmFire, 0);
-      c.mapAnim(t, pick(c, SPOT.napalmSplat), 0);
+      const r = rng(c).int(3);
+      turns.set(key(t), r);
+      c.mapAnim(t, SPOT.napalmFire, 0, delayOf(t));
+      c.mapAnim(t, SPOT.napalmSplat[r]!, 0, delayOf(t));
     }
   };
 
   const oil = (c: EncounterContext, tiles: readonly Tile[]): void => {
     for (const t of tiles) {
-      if (!s.oil.has(key(t))) c.addLoc({ id: OIL_LOC, tile: t, shape: OIL_SHAPE, rotation: rng(c).int(3) });
-      s.oil.set(key(t), { tile: t, until: c.now + OIL_TICKS });
+      const rotation = turns.get(key(t)) ?? 0;
+      if (!s.oil.has(key(t))) c.addLoc({ id: OIL_LOC, tile: t, shape: OIL_SHAPE, rotation });
+      s.oil.set(key(t), { tile: t, until: c.now + OIL_TICKS, rotation });
+    }
+  };
+
+  /** The room is won: every oil tile left goes with the despawn splat of its turn [REC]. */
+  const clearOil = (c: EncounterContext): void => {
+    for (const [k, o] of s.oil) {
+      c.mapAnim(o.tile, SPOT.oilGone[o.rotation]!, 0);
+      c.removeLoc(o.tile, OIL_SHAPE);
+      s.oil.delete(k);
     }
   };
 
@@ -385,13 +468,14 @@ export function createFight(ctx: EncounterContext): BorkInstance {
       startHeight: BOMB_FLIGHT.startHeight, endHeight: BOMB_FLIGHT.endHeight, slope: BOMB_FLIGHT.slope, progress: BOMB_FLIGHT.progress,
     });
     sound(c, centre, SOUND.bombLaunch, 15);
+    c.mapAnim(target, SPOT.bombShadow, 0);
     s.shotAt = c.now + afterBomb(speed());
     at(shot + BOMB_LAND, (cc) => {
       if (!borkAlive()) return;
       if (edgeDistance(s.bork.tile, BORK_SIZE, target) === 0) return stun(cc);
       log(cc, 'bomb-miss');
-      // Missed, it splashes like a small napalm and leaves oil a tick later [REC].
-      const splash = napalmTiles(target, () => rng(cc).next(), BOMB_SPLASH);
+      // Missed, it splashes round its tile and leaves oil a tick later [REC].
+      const splash = bombTiles(target, () => rng(cc).next(), new Set(s.oil.keys()));
       sound(cc, target, SOUND.stun);
       sound(cc, target, SOUND.bombMissEcho, 30);
       fire(cc, splash);
@@ -402,7 +486,7 @@ export function createFight(ctx: EncounterContext): BorkInstance {
           style: 'typeless', maxHit: BOMB_MAX, prayerTick: cc.now, applyTick: cc.now, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Smorks big bomb',
         });
       }
-      if (s.mode === 'chase') missStomp(cc, shot);
+      if (s.mode === 'chase' && !s.stompDue) missStomp(cc, shot);
     });
   };
 
@@ -440,9 +524,12 @@ export function createFight(ctx: EncounterContext): BorkInstance {
     s.gongAt = Infinity;
     log(c, 'bork-dead');
     c.playSeq(refOf(s.bork), SEQ.death);
+    c.spotAnim(refOf(s.bork), SPOT.borkDeath, 0);
+    c.say(s.bork, LINES.borkDead);
     at(c.now + BORK_GONE, (cc) => cc.world.npc(s.bork.index) && cc.despawnNpc(s.bork));
-    if (!smorksAlive()) return;
+    if (!smorksAlive()) return void at(c.now + WIN_AFTER, clearOil);
     s.enraged = true;
+    s.smorksHeld = false;
     s.announced = null;
     at(c.now + ENRAGE.say, (cc) => smorksAlive() && cc.say(s.smorks, LINES.avenge));
     s.shotAt = c.now + ENRAGE.first;
@@ -453,10 +540,13 @@ export function createFight(ctx: EncounterContext): BorkInstance {
     s.shotAt = Infinity;
     log(c, 'smorks-dead');
     c.say(s.smorks, LINES.smorksDead);
+    sound(c, centre, SOUND.smorksDeath);
     at(c.now + SMORKS_DEATH_SPOTS, (cc) => {
       for (const id of SPOT.smorksDeath) cc.spotAnim(refOf(s.smorks), id, 0);
+      sound(cc, centre, SOUND.smorksCollapse);
     });
     if (borkAlive()) at(c.now + 1, endlessStomp);
+    else at(c.now + WIN_AFTER, clearOil);
   };
 
   // ---- controllers ----
@@ -491,6 +581,7 @@ export function createFight(ctx: EncounterContext): BorkInstance {
     onTickStart(c) {
       if (c.now === START_TICK) {
         log(c, 'start');
+        sound(c, tile(s.bork.tile.x + BEAT_ORIGIN, s.bork.tile.y + BEAT_ORIGIN), SOUND.start);
         chase(c, c.now + FIRST_GONG);
         s.shotAt = c.now + FIRST_SHOT;
       }
@@ -521,7 +612,7 @@ export function createFight(ctx: EncounterContext): BorkInstance {
         s.announced = null;
         s.shotAt = c.now + 1;
       }
-      if (id === 'stomp' && borkAlive() && s.mode === 'chase') missStomp(c, c.now - MISS.say + 1);
+      if (id === 'stomp' && borkAlive() && s.mode === 'chase' && !s.stompDue) missStomp(c, c.now - MISS.say + 1);
       if (id === 'enrage' && borkAlive()) c.setNpcHp(s.bork, 1);
     },
   };

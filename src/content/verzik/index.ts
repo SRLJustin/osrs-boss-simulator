@@ -58,6 +58,7 @@ export const verzikEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Verzik_Vitur',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.p3,
+    showcase: { seqs: [SEQ.p3Melee, SEQ.p3Magic, SEQ.p3Ranged] },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

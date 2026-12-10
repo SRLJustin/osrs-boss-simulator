@@ -28,8 +28,8 @@ covered by this project's licence.
   maths, prayers, consumables, weapon specials, combat spells.
 - Interface: side panel, minimap, chatbox, right-click menus, a gear setup screen with item search, keybinds
   and settings.
-- Encounters: a boss select screen with each boss live in 3D and a portrait card per boss; each boss is a
-  self-contained module under `src/content/`. Practice jumps to a phase or triggers one mechanic.
+- Encounters: a boss select screen with every boss live in 3D on one turning ring, the front one playing its
+  attacks; each boss is a self-contained module under `src/content/`. Practice jumps to a phase or triggers one mechanic.
 - Replays: every fight is recorded as a seed plus inputs and can be played back, scrubbed, exported and
   imported ([docs/replay.md](docs/replay.md)).
 

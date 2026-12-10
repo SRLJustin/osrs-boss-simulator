@@ -41,6 +41,7 @@ export const hydraEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Alchemical_Hydra',
     tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC.serpentine,
+    showcase: { seqs: [SEQ.ranged[0], SEQ.magic[0], SEQ.special[0]] },
     options: [...SETUP_OPTIONS],
     presets: PRESETS,
     practice: [

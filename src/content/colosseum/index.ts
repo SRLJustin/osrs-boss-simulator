@@ -51,6 +51,7 @@ export const colosseumEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Fortis_Colosseum',
     tags: ['Minigame', 'Available'],
     lobbyNpcId: MONSTERS.minotaur.npcId,
+    showcase: { seqs: [MONSTERS.minotaur.seq.attack!, MONSTERS.minotaur.seq.extra!] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: 'offers', section: 'preparation', label: 'Modifier offers', help: 'Before each wave Minimus offers three modifiers; take one from the Actions menu. Off = the waves run with no modifiers.', default: true },

@@ -39,6 +39,7 @@ export const yamaEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Yama',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.yama,
+    showcase: { seqs: [SEQ.melee, SEQ.cast, SEQ.special, SEQ.stomp] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'contract', section: 'preparation', label: 'Contract', help: 'Normal, or the contract you show Yama: his stats and the rules it adds.', choices: [NORMAL, ...CONTRACTS], default: NORMAL },

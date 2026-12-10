@@ -1,5 +1,6 @@
 // Boss select stage shader pair (own). uMode 0: vertex colour with alpha (pool, sigil, motes), the sigil turned
-// on the ground by uSpin (centre x / z, cos, sin; identity for the rest). uMode 1: the backdrop, aPos.xy taken as
+// on the ground by uSpin (centre x / z, cos, sin; identity for the rest), its alpha scaled by uGain (a stand
+// fading into the dark). uMode 1: the backdrop, aPos.xy taken as
 // clip space and coloured per pixel - near black with a vignette, a soft haze round the boss and a fainter column
 // of it rising behind (uBack: the boss's axis x, ground y and top y in clip space, and width / height), in the
 // group's tint; uVeil is its alpha (1 as the backdrop, less as the veil that fades the stage between bosses).
@@ -34,12 +35,13 @@ uniform int uMode;
 uniform vec4 uBack;
 uniform vec3 uTint;
 uniform float uVeil;
+uniform float uGain;
 in vec4 vColor;
 in vec2 vClip;
 out vec4 outColor;
 void main() {
   if (uMode != 1) {
-    outColor = vColor;
+    outColor = vec4(vColor.rgb, vColor.a * uGain);
   } else {
     float h = max(uBack.z - uBack.y, 0.1);
     vec2 q = vec2((vClip.x - uBack.x) * uBack.w, vClip.y - uBack.y) / h;

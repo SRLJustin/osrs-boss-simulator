@@ -1,0 +1,309 @@
+import { describe, expect, it } from 'vitest';
+import { JAU14, type NpcDef } from '../shared';
+import { ENCOUNTERS } from '../content';
+import { PITCH_MAX, PITCH_MIN } from '../render/camera';
+import { railLayout, stageLayout } from '../ui/screens/bossSelectLayout';
+import { LOBBY_BASE, LOBBY_ORDER, LOBBY_SIZE, RING_CENTRE, selectGroups, showcaseModels, type LobbyExtent } from './lobby';
+import { EXTENT, SIZE } from './lobbyExtents.fixture';
+import {
+  RING, RING_DISTANCE, RING_FILL, SWAY_MAX, SWING_MIN_SCALE, blendView, cameraYaw, createRingTurn, cylinderBox, fitDistance, groupStep,
+  ringFocus, ringLayout, ringPitch, ringPoint, ringView, slotOf, visibleSlots, yawAt, type RingView,
+} from './ring';
+
+const def = (size: number): NpcDef => ({ size, standSeq: 1, walkSeq: -1, name: 'n', combatLevel: 1 }) as unknown as NpcDef;
+const registered = () => showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => def(SIZE[id]!), (i) => EXTENT[i.lobbyNpcId]);
+const SIZES: readonly (readonly [number, number])[] = [[1000, 720], [1280, 720], [1600, 900], [1920, 1080]];
+/** The stage the select screen fits a boss into at a window size. */
+const stageAt = (w: number, h: number) => {
+  const groups = selectGroups(ENCOUNTERS.map((e) => e.info)).map((g) => ({ count: g.items.length }));
+  return stageLayout(w, h, railLayout(w, h, groups).box).stage;
+};
+const TAU = 2 * Math.PI;
+/** Signed JAU14 difference, -8192..8191. */
+const dYaw = (a: number, b: number): number => ((((a - b) % JAU14) + JAU14 + 8192) % JAU14) - 8192;
+
+describe('ring layout', () => {
+  const { models, ring } = registered();
+
+  it('places every registered boss once, in group order, round the ring centre inside the stage square', () => {
+    expect(ring.slots.map((s) => s.id)).toEqual(LOBBY_ORDER.filter((id) => ENCOUNTERS.some((e) => e.info.id === id)));
+    expect(ring.slots).toHaveLength(ENCOUNTERS.length);
+    expect([ring.cx, ring.cy]).toEqual([RING_CENTRE.x, RING_CENTRE.y]);
+    models.forEach((m, i) => {
+      const s = ring.slots[i]!;
+      expect(m.spawn.tile).toEqual({ x: s.tile.x, y: s.tile.y, plane: 0 });
+      expect([s.cx, s.cy]).toEqual([s.tile.x + m.spawn.size / 2, s.tile.y + m.spawn.size / 2]);
+      // The whole cylinder stays in the stage's square.
+      const r = m.extent.radius / 128;
+      expect(s.cx - r).toBeGreaterThan(LOBBY_BASE.x);
+      expect(s.cy - r).toBeGreaterThan(LOBBY_BASE.y);
+      expect(s.cx + r).toBeLessThan(LOBBY_BASE.x + LOBBY_SIZE);
+      expect(s.cy + r).toBeLessThan(LOBBY_BASE.y + LOBBY_SIZE);
+    });
+  });
+
+  it('never overlaps two bosses\' cylinders, with a wider gap between groups', () => {
+    const d = (i: number, j: number): number => Math.hypot(ring.slots[i]!.cx - ring.slots[j]!.cx, ring.slots[i]!.cy - ring.slots[j]!.cy) * 128;
+    const n = models.length;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) expect(d(i, j), `${models[i]!.info.id} / ${models[j]!.info.id}`).toBeGreaterThan(models[i]!.extent.radius + models[j]!.extent.radius + 60);
+    }
+    // Clear space between neighbours: wider where the group changes (both after rounding to tiles).
+    const clear = (i: number): number => d(i, (i + 1) % n) - models[i]!.extent.radius - models[(i + 1) % n]!.extent.radius;
+    const inside = models.flatMap((m, i) => (models[(i + 1) % n]!.group === m.group ? [clear(i)] : []));
+    const between = models.flatMap((m, i) => (models[(i + 1) % n]!.group !== m.group ? [clear(i)] : []));
+    expect(between.length).toBe(new Set(models.map((m) => m.group)).size);
+    const mean = (a: number[]): number => a.reduce((x, y) => x + y, 0) / a.length;
+    expect(mean(between) - mean(inside)).toBeGreaterThan(RING.groupGap * 0.7);
+  });
+
+  it('turns each boss to face straight out from the ring centre, the next one to its right as seen from outside', () => {
+    for (const s of ring.slots) {
+      const a = (s.orientation / 2048) * TAU;
+      // JAU11 facing (0 south, 512 west): (-sin, -cos) in x east, y north.
+      const fx = -Math.sin(a), fy = -Math.cos(a);
+      const ox = (s.cx - ring.cx) / s.dist, oy = (s.cy - ring.cy) / s.dist;
+      expect(fx * ox + fy * oy).toBeGreaterThan(0.9999);
+    }
+    // Angles fall slot by slot, once round.
+    let turned = 0;
+    for (let i = 0; i < ring.slots.length; i++) {
+      const a = ring.slots[i]!.angle, b = ring.slots[(i + 1) % ring.slots.length]!.angle;
+      const step = (((a - b) % TAU) + TAU) % TAU;
+      expect(step).toBeGreaterThan(0);
+      turned += step;
+    }
+    expect(turned).toBeCloseTo(TAU, 9);
+  });
+
+  it('runs the camera path through every slot and once round in n slots', () => {
+    const n = ring.slots.length;
+    for (let i = 0; i < n; i++) {
+      const f = ringFocus(ring, i), s = ring.slots[i]!;
+      expect(f.x).toBeCloseTo(s.cx, 9);
+      expect(f.y).toBeCloseTo(s.cy, 9);
+      const g = ringFocus(ring, i - 2 * n);
+      expect(g.x).toBeCloseTo(s.cx, 9);
+      expect(ringPoint(ring, i + n).angle).toBeCloseTo(ringPoint(ring, i).angle - TAU, 9);
+    }
+    expect(slotOf(-1, n)).toBe(n - 1);
+    expect(slotOf(n + 0.4, n)).toBe(0);
+    expect(slotOf(2.6, n)).toBe(3);
+  });
+
+  it('lays out one boss and two without failing', () => {
+    expect(ringLayout([{ id: 'a', group: 'g', size: 3, radius: 200 }], 100, 100).slots).toHaveLength(1);
+    const two = ringLayout([{ id: 'a', group: 'g', size: 3, radius: 200 }, { id: 'b', group: 'h', size: 5, radius: 300 }], 100, 100);
+    expect(Math.hypot(two.slots[0]!.cx - two.slots[1]!.cx, two.slots[0]!.cy - two.slots[1]!.cy) * 128).toBeGreaterThan(500);
+  });
+
+  it('steps Up / Down to the first boss of the previous / next group', () => {
+    const g = ring.groupStarts;
+    expect(g[0]).toBe(0);
+    expect(groupStep(ring, 0, 1)).toBe(g[1]);
+    expect(groupStep(ring, g[1]!, -1)).toBe(0);
+    // Inside a group Up goes to its first boss, then to the previous group's.
+    expect(groupStep(ring, g[3]! + 1, -1)).toBe(g[3]);
+    expect(groupStep(ring, 0, -1)).toBe(g.at(-1));
+    expect(groupStep(ring, g.at(-1)! + 2, 1)).toBe(0);
+  });
+
+  it('draws only the front arc of the ring', () => {
+    const n = ring.slots.length;
+    for (const u of [0, 5.5, 17, n - 1]) {
+      const v = visibleSlots(ring, u, 1.25);
+      expect(v).toContain(slotOf(u, n));
+      expect(v.length).toBeLessThan(n / 2);
+      // The slot across the ring is never drawn.
+      const across = ring.slots.findIndex((s) => Math.abs(Math.abs(((s.angle - ringPoint(ring, u).angle) % TAU + TAU) % TAU - Math.PI)) < 0.25);
+      if (across >= 0) expect(v).not.toContain(across);
+    }
+  });
+});
+
+describe('ring turn', () => {
+  const n = 29;
+  /** Runs `t` from `from` to `to` ms in `dt` steps. */
+  const run = (r: ReturnType<typeof createRingTurn>, from: number, to: number, dt = 16): number => {
+    let t = from;
+    for (; t < to; t += dt) r.update(t);
+    r.update(to);
+    return to;
+  };
+
+  it('follows a drag 1:1 (one boss per pxPerSlot, dragging right brings the left one in) and settles on a slot', () => {
+    const r = createRingTurn(n, 4, 0);
+    r.grab(500, 0);
+    r.drag(500 + RING.pxPerSlot * 0.4, 50);
+    expect(r.u).toBeCloseTo(3.6, 9);
+    expect(r.dragging).toBe(true);
+    // Held still for a while: no speed at release, back to the nearest slot.
+    r.drag(500 + RING.pxPerSlot * 0.4, 400);
+    r.release(400);
+    expect(r.target).toBe(4);
+    run(r, 400, 2400);
+    expect([r.u, r.settled, r.speed]).toEqual([4, true, 0]);
+  });
+
+  it('coasts after a fling and settles on the slot the coast reaches, eased, without overshooting it', () => {
+    const r = createRingTurn(n, 10, 0);
+    r.grab(800, 0);
+    for (let t = 10; t <= 60; t += 10) r.drag(800 + (t / 10) * 60, t);
+    r.release(60);
+    expect(r.speed).toBeLessThan(0);
+    const stop = r.target;
+    expect(stop).toBeLessThan(10 - 1);
+    let last = r.u, min = r.u;
+    for (let t = 76; t < 3000; t += 16) {
+      r.update(t);
+      expect(r.u).toBeLessThanOrEqual(last + 1e-9);
+      last = r.u;
+      min = Math.min(min, r.u);
+    }
+    expect(r.settled).toBe(true);
+    expect(r.u).toBe(stop);
+    expect(min).toBeGreaterThanOrEqual(stop - 1e-6);
+    // The release speed is capped.
+    const f = createRingTurn(n, 0, 0);
+    f.grab(0, 0);
+    f.drag(5000, 10);
+    f.release(10);
+    expect(Math.abs(f.speed)).toBe(RING.maxSpeed);
+  });
+
+  it('runs the same at any frame rate', () => {
+    const a = createRingTurn(n, 0, 0), b = createRingTurn(n, 0, 0);
+    a.step(2, 0);
+    b.step(2, 0);
+    run(a, 0, 300, 8);
+    run(b, 0, 300, 33);
+    expect(a.u).toBeCloseTo(b.u, 6);
+  });
+
+  it('steps one boss per wheel notch or arrow, adding up repeated steps', () => {
+    const r = createRingTurn(n, 3, 0);
+    r.step(1, 0);
+    r.step(1, 10);
+    expect(r.target).toBe(5);
+    run(r, 10, 3000);
+    expect(r.u).toBe(5);
+    r.step(-1, 3000);
+    run(r, 3000, 6000);
+    expect(r.u).toBe(4);
+    // Steps past the end wrap round the ring.
+    const w = createRingTurn(n, n - 1, 0);
+    w.step(1, 0);
+    run(w, 0, 3000);
+    expect(slotOf(w.u, n)).toBe(0);
+  });
+
+  it('jumps the short way round, and fades a far jump out, cuts and fades it back in', () => {
+    const near = createRingTurn(n, 1, 0);
+    near.jump(n - 1, 0);
+    run(near, 0, 3000);
+    // Two slots back, not 27 forward.
+    expect(near.u).toBe(-1);
+    expect(slotOf(near.u, n)).toBe(n - 1);
+    expect(near.opacity).toBe(1);
+
+    const far = createRingTurn(n, 0, 0);
+    far.jump(12, 0);
+    let hidden = false, maxStep = 0, last = far.u;
+    for (let t = 16; t < 4000; t += 16) {
+      far.update(t);
+      if (far.opacity === 0) hidden = true;
+      // Any step bigger than a boss per frame happens only while the ring is hidden.
+      if (Math.abs(far.u - last) > 1) expect(far.opacity).toBe(0);
+      if (far.opacity > 0) maxStep = Math.max(maxStep, Math.abs(far.u - last));
+      last = far.u;
+    }
+    expect(hidden).toBe(true);
+    expect(maxStep).toBeLessThan(0.5);
+    expect([far.u, far.opacity, far.settled]).toEqual([12, 1, true]);
+  });
+
+  it('fades in when the screen opens', () => {
+    const r = createRingTurn(n, 7, 0, true);
+    expect(r.opacity).toBe(0);
+    run(r, 0, RING.fadeInMs + 20);
+    expect([r.opacity, r.u, r.settled]).toEqual([1, 7, true]);
+  });
+});
+
+describe('ring camera', () => {
+  const { models } = registered();
+
+  it('picks a lower pitch for tall narrow bosses than for wide flat ones, inside the vanilla limits', () => {
+    const tall = ringPitch({ radius: 100, top: 600 }), flat = ringPitch({ radius: 600, top: 300 }), mid = ringPitch({ radius: 300, top: 400 });
+    expect(tall).toBeLessThan(mid);
+    expect(mid).toBeLessThan(flat);
+    expect(ringPitch({ radius: 300, top: 400 }, 1500)).toBe(1500);
+    for (const m of models) {
+      expect(m.pitch).toBeGreaterThanOrEqual(PITCH_MIN);
+      expect(m.pitch).toBeLessThanOrEqual(PITCH_MAX);
+    }
+    expect(new Set(models.map((m) => m.pitch)).size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('fits each registered boss to RING_FILL of the stage (or the nearest it may), centred, at every window size', () => {
+    for (const [w, h] of SIZES) {
+      const stage = stageAt(w, h);
+      const distances = new Set<number>();
+      for (const m of models) {
+        const v = ringView(m.extent, m.extent, m.pitch, stage, w, h);
+        distances.add(Math.round(v.distance));
+        expect(v.distance).toBeGreaterThanOrEqual(RING_DISTANCE.min);
+        expect(v.distance).toBeLessThanOrEqual(RING_DISTANCE.max);
+        const b = cylinderBox(m.extent, v.pitch, v.distance, w, h);
+        const fill = Math.max(b.w / stage.w, b.h / stage.h);
+        if (v.distance > RING_DISTANCE.min && v.distance < RING_DISTANCE.max) expect(fill, `${m.info.id} at ${w}x${h}`).toBeCloseTo(RING_FILL, 2);
+        // Centred on the stage by the lens shift.
+        expect(b.x + v.shiftX + b.w / 2).toBeCloseTo(stage.x + stage.w / 2, 6);
+        expect(b.y + v.shiftY + b.h / 2).toBeCloseTo(stage.y + stage.h / 2, 6);
+      }
+      // Views differ per boss.
+      expect(distances.size).toBeGreaterThan(models.length / 2);
+    }
+  });
+
+  it('widens the fit for a boss\'s showcase swing, but never past SWING_MIN_SCALE of its stand fit', () => {
+    const stage = stageAt(1280, 720);
+    const stand: LobbyExtent = { radius: 300, top: 450 };
+    const small = ringView(stand, { radius: 330, top: 480 }, 1400, stage, 1280, 720);
+    expect(small.distance).toBeCloseTo(fitDistance({ radius: 330, top: 480 }, 1400, stage, 1280, 720), 6);
+    const huge = ringView(stand, { radius: 1200, top: 1300 }, 1400, stage, 1280, 720);
+    expect(huge.distance).toBeCloseTo(fitDistance(stand, 1400, stage, 1280, 720) / SWING_MIN_SCALE, 6);
+    expect(ringView(stand, stand, 1400, stage, 1280, 720).distance).toBeLessThan(small.distance);
+  });
+
+  it('blends the camera between two bosses\' views as the ring turns', () => {
+    const views: RingView[] = [
+      { pitch: 1200, distance: 2000, shiftX: 10, shiftY: 0 },
+      { pitch: 1800, distance: 4000, shiftX: 30, shiftY: 20 },
+    ];
+    const out = { pitch: 0, distance: 0, shiftX: 0, shiftY: 0 };
+    blendView(views, 0, out);
+    expect(out).toEqual(views[0]);
+    blendView(views, 1, out);
+    expect(out).toEqual(views[1]);
+    blendView(views, 0.5, out);
+    expect(out).toEqual({ pitch: 1500, distance: 3000, shiftX: 20, shiftY: 10 });
+    blendView(views, 2, out);
+    expect(out).toEqual(views[0]);
+  });
+
+  it('keeps the front boss facing the camera: the view never turns more than 35 degrees off its front', () => {
+    const { ring } = registered();
+    const n = ring.slots.length;
+    const limit = (35 / 360) * JAU14;
+    for (let u = -3; u <= n + 3; u += 0.05) {
+      for (const sway of [-5000, -SWAY_MAX, 0, SWAY_MAX, 5000]) {
+        const front = ring.slots[slotOf(u, n)]!;
+        // The camera faces the boss's front when it looks opposite the boss's facing: yawAt(angle).
+        const want = yawAt(front.angle);
+        expect(Math.abs(dYaw(cameraYaw(ring, u, sway), want)), `u ${u.toFixed(2)} sway ${sway}`).toBeLessThanOrEqual(limit);
+      }
+    }
+    expect(SWAY_MAX).toBeLessThan(limit / 2);
+  });
+});

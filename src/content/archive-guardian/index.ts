@@ -45,6 +45,7 @@ export const archiveGuardianEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Archive_Guardian',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.flying,
+    showcase: { seqs: [SEQ.rocks, SEQ.chase, SEQ.mushrooms] },
     options: [
       ...SETUP_OPTIONS,
     ],

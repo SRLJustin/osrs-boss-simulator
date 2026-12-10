@@ -1,0 +1,27 @@
+// Test data for the boss select tests (lobby.test.ts, ring.test.ts): every registered boss's lobby npc size and
+// posed extent, measured from the cache. A new boss fails lobby.test.ts until it is listed here.
+
+import type { LobbyExtent } from './lobby';
+
+/** Lobby npc size in tiles (cache, each boss's data.ts). */
+export const SIZE: Readonly<Record<number, number>> = {
+  7706: 7, 3127: 5, 16674: 3, 12821: 5, 8340: 5, 8374: 7, 7554: 5, 12191: 7, 12214: 7, 12204: 3, 12223: 2, 14176: 5, 11762: 5,
+  16652: 3, 16659: 5, 12812: 3, 9416: 5, 9036: 5, 2042: 5, 8615: 6, 13668: 7, 2215: 4, 7222: 3, 14707: 5, 15742: 5, 16305: 3, 2668: 1,
+  11730: 9, 8061: 7,
+};
+
+/**
+ * The same npcs posed (render standingExtent over cache 2746: up to 40 frames of the stand seq, drawn faces only,
+ * at the def's widthScale / heightScale; the Olm with its head loc 29881 on its anim, half a tile north of the
+ * npc's centre): bounding cylinder about the footprint centre, radius and top, units.
+ */
+export const EXTENT: Readonly<Record<number, LobbyExtent>> = {
+  8340: { radius: 332, top: 607 }, 8374: { radius: 459, top: 556 }, 7554: { radius: 604, top: 705 }, 11762: { radius: 237, top: 523 },
+  11730: { radius: 578, top: 453 }, 16652: { radius: 219, top: 287 }, 16674: { radius: 189, top: 324 }, 16659: { radius: 258, top: 752 },
+  12204: { radius: 221, top: 495 }, 12223: { radius: 141, top: 236 }, 12191: { radius: 634, top: 928 }, 12214: { radius: 451, top: 531 },
+  3127: { radius: 330, top: 530 }, 7706: { radius: 451, top: 595 }, 12812: { radius: 187, top: 496 }, 12821: { radius: 433, top: 786 },
+  13668: { radius: 499, top: 375 }, 8615: { radius: 372, top: 544 }, 2042: { radius: 388, top: 513 }, 8061: { radius: 591, top: 439 },
+  2215: { radius: 215, top: 458 }, 9416: { radius: 333, top: 725 }, 9036: { radius: 441, top: 339 }, 14176: { radius: 475, top: 719 },
+  14707: { radius: 285, top: 293 }, 7222: { radius: 244, top: 331 }, 15742: { radius: 385, top: 425 }, 16305: { radius: 127, top: 446 },
+  2668: { radius: 81, top: 212 },
+};

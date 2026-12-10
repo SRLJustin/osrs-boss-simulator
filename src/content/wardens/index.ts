@@ -36,6 +36,7 @@ export const wardensEncounter: Encounter = {
     wikiUrl: "https://oldschool.runescape.wiki/w/Tumeken's_Warden",
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.Tumeken.warden,
+    showcase: { seqs: [SEQ.slamWest[0], SEQ.slamCentre[0], SEQ.slamEast[0]] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'stage', section: 'preparation', label: 'Stage', help: 'Whole fight: P3, then P4 from the enrage at 5%, as in game. Phase 3 ends at the enrage; Phase 4 starts at it.', choices: [...STAGES], default: 'Whole fight' },

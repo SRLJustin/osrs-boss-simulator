@@ -40,6 +40,7 @@ export const olmEncounter: Encounter = {
     tags: ['Boss', 'Raid'],
     lobbyNpcId: LOBBY.npc,
     lobbyLocId: LOBBY.loc,
+    showcase: { seqs: [HEAD_SEQ.normal.attack.F, HEAD_SEQ.enraged.attack.F], pitch: 1300 },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'firstSide', section: 'preparation', label: 'First rise', help: 'The wall Olm rises from first (west in 6 of 7 recordings); it swaps every rise.', choices: ['West', 'East', 'Random'], default: 'West' },

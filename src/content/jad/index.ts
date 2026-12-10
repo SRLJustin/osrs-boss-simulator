@@ -42,6 +42,7 @@ export const jadEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/TzTok-Jad',
     tags: ['Boss', 'Available'],
     lobbyNpcId: JAD_ID,
+    showcase: { seqs: [SEQ.magic, SEQ.ranged, SEQ.melee] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'spawn', section: 'preparation', label: 'Jad spawn', help: 'Where Jad spawns (the five points seen in recordings).', choices: ['Random', ...Object.keys(SPAWNS)], default: 'Random' },

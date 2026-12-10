@@ -13,6 +13,7 @@ export const scurriusEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Scurrius',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.solo,
+    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.stomp] },
     options: [
       ...SETUP_OPTIONS,
       {

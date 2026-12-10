@@ -56,6 +56,7 @@ export const ezekielEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Ezekiel',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.boss,
+    showcase: { seqs: [SEQ.cleave, SEQ.magic, SEQ.special, SEQ.strengthen] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: LAST_PHASE_OPTION, section: 'mechanics', label: 'Start at his last phase', help: 'He starts a point under 35%: the middle 3x3 closes and the lightning begins.', default: false },

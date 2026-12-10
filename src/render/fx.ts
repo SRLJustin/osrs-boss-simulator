@@ -1,11 +1,12 @@
-// Boss select stage (`LobbyDecor`, own design): no floor, a dark backdrop with a soft haze behind the boss and a
-// vignette (drawn per pixel by the fx shader), and on the ground under the boss a soft pool of light inside a faint
-// engraved sigil (three thin rings, tick marks and rune-like strokes, all generated here) that slowly turns, with
-// a few motes drifting up round the boss. Everything is sized from the boss's bounding cylinder and takes the
-// group's tint. Geometry is built on the CPU in local units (x east, y down, z north) as FX_FLOATS floats per vertex.
+// Boss select stage (`LobbyStage`, own design): no floor, a dark backdrop with a soft haze behind the front boss
+// and a vignette (drawn per pixel by the fx shader), and on the ground under every boss a soft pool of light
+// inside a faint engraved sigil (three thin rings, tick marks and rune-like strokes, all generated here) that
+// slowly turns, with a few motes drifting up round the front boss. Each stand is sized from its boss's bounding
+// cylinder and takes its group's tint. Geometry is built on the CPU in local units (x east, y down, z north) as
+// FX_FLOATS floats per vertex.
 
 /** The stage under one boss (local units; colours 0..1 rgb). */
-export interface LobbyDecor {
+export interface LobbyStand {
   /** Ground centre: the boss's vertical axis (footprint centre). */
   readonly x: number;
   readonly z: number;
@@ -15,7 +16,11 @@ export interface LobbyDecor {
   readonly top: number;
   /** The group's hue: sigil, pool, motes and haze. */
   readonly tint: readonly [number, number, number];
-  /** Motes drifting up round the boss, 0 = none (portraits). */
+}
+
+/** Every boss's stand, and the motes drifting up round the front one (renderer stageFocus). */
+export interface LobbyStage {
+  readonly stands: readonly LobbyStand[];
   readonly motes: number;
 }
 
@@ -74,6 +79,19 @@ export const MOTE_ALPHA = 0.5;
 export const SIGIL_SPIN = (2 * Math.PI) / 150;
 /** Lift over the ground (local units, up is negative) so the decals never fight the boss's own ground faces. */
 export const DECAL_LIFT = 1;
+
+/**
+ * The dark past the front boss: linear fog from just behind its stand (eye distance to its axis plus its sigil
+ * radius, so the front boss is never touched) over `depth` units, toward the backdrop's base colour. Own value.
+ */
+export const STAGE_FOG = { depth: 3400 } as const;
+
+/** The backdrop's base colour for a tint (the fx shader's backdrop before vignette and haze), into `out`. */
+export function stageFogColor(r: number, g: number, b: number, out: [number, number, number]): void {
+  out[0] = r * 0.05 + 0.012;
+  out[1] = g * 0.05 + 0.011;
+  out[2] = b * 0.05 + 0.014;
+}
 
 /** One stroke of the sigil in unit polar coordinates (radius 1 = sigil radius): a ring, or a straight line. */
 export type SigilStroke =
@@ -156,7 +174,7 @@ export const glow = (c: readonly [number, number, number]): [number, number, num
   [Math.min(1, c[0] * 0.8 + 0.25), Math.min(1, c[1] * 0.8 + 0.25), Math.min(1, c[2] * 0.8 + 0.25)];
 
 /** The sigil, unturned (the shader turns it by SIGIL_SPIN about the stage centre). */
-export function emitSigil(d: LobbyDecor, w: FxWriter, seed = 1): void {
+export function emitSigil(d: LobbyStand, w: FxWriter, seed = 1): void {
   const R = d.radius, y = -DECAL_LIFT - 1, c = glow(d.tint);
   for (const s of sigilStrokes(seed)) {
     const a = SIGIL_ALPHA * s.alpha, half = (s.width * R) / 2;
@@ -180,7 +198,7 @@ export function poolAlpha(f: number): number {
 }
 
 /** Additive pool of light filling the sigil. */
-export function emitPool(d: LobbyDecor, w: FxWriter): void {
+export function emitPool(d: LobbyStand, w: FxWriter): void {
   const y = -DECAL_LIFT;
   for (let i = 0; i < POOL_RINGS; i++) {
     const f0 = i / POOL_RINGS, f1 = (i + 1) / POOL_RINGS;
@@ -202,7 +220,7 @@ export interface Mote {
 }
 
 /** Where mote `i` is at `seconds`, written into `out`: a pure function of time and index. */
-export function moteAt(d: LobbyDecor, i: number, seconds: number, out: Mote): Mote {
+export function moteAt(d: LobbyStand, i: number, seconds: number, out: Mote): Mote {
   const seed = i * 7919 + 17;
   const life = MOTE_LIFE * (0.75 + 0.5 * hash01(seed + 1));
   const phase = (seconds / life + hash01(seed + 2)) % 1;
@@ -227,11 +245,11 @@ const CY = [-1, 0, 1, 0] as const;
  * The motes at `seconds` as soft camera-facing diamonds (centre alpha, corners 0; right = the camera's right
  * vector in world axes), written straight into `w` with no per-frame allocation.
  */
-export function emitMotes(d: LobbyDecor, seconds: number, right: readonly [number, number, number], w: FxWriter): void {
+export function emitMotes(d: LobbyStand, count: number, seconds: number, right: readonly [number, number, number], w: FxWriter): void {
   const rx = right[0], ry = right[1], rz = right[2];
   const t = d.tint;
   const cr = Math.min(1, t[0] * 0.8 + 0.25), cg = Math.min(1, t[1] * 0.8 + 0.25), cb = Math.min(1, t[2] * 0.8 + 0.25);
-  for (let i = 0; i < d.motes; i++) {
+  for (let i = 0; i < count; i++) {
     const m = moteAt(d, i, seconds, mote);
     if (m.a <= 0.002) continue;
     const s = m.size, x = m.x, y = m.y, z = m.z, a = m.a;

@@ -37,6 +37,7 @@ export const whispererEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/The_Whisperer',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
+    showcase: { seqs: [SEQ.melee, SEQ.ranged[0], SEQ.magic[0], SEQ.leeches] },
     options: [
       ...SETUP_OPTIONS,
     ],

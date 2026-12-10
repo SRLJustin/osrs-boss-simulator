@@ -34,6 +34,7 @@ export const doomEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl',
     tags: ['Boss', 'Delve'],
     lobbyNpcId: NPC.doom,
+    showcase: { seqs: [SEQ.orb, SEQ.rockThrow, SEQ.tongue] },
     options: [
       ...SETUP_OPTIONS,
       {

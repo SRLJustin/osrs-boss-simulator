@@ -72,6 +72,7 @@ export const ocellusEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Ocellus',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.p1,
+    showcase: { seqs: [SEQ.volley, SEQ.charge, SEQ.explode, SEQ.expend] },
     options: OPTION_DEFS,
     presets: SETUPS,
     practice: [

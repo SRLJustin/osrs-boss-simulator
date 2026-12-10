@@ -1,7 +1,7 @@
 // createUi: the overlay canvas HUD, the one input layer and the HTML chrome (docs/ux.md).
 // HUD drawing is in ui units (CSS px / uiScale); world overlays use game-canvas CSS px like the renderer.
 
-import { type CreateUi, type EncounterInfo, type KeyAction, type Loadout, type MenuEntry, type SideTab, type StartRequest, type Tile, type Ui, type UiDeps, type UiFrame, type WorldSnapshot, trackDevicePixels, visibleOptions } from '../shared';
+import { type CreateUi, type EncounterInfo, type KeyAction, type Loadout, type MenuEntry, type SelectPointer, type SideTab, type StartRequest, type Tile, type Ui, type UiDeps, type UiFrame, type WorldSnapshot, trackDevicePixels, visibleOptions } from '../shared';
 import { FONT, uiSpriteIds } from './draw/ids';
 import { createSpriteCache } from './draw/sprites';
 import { createTextRenderer } from './draw/text';
@@ -369,8 +369,9 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
 
   /** Arrow keys and Enter on the boss select screen (only while no layer, menu or text field has them). */
   const selectKeyFns = new Set<(key: 'left' | 'right' | 'up' | 'down' | 'enter') => void>();
-  /** Boss select stage drags (onSelectDrag) and whether one is held. */
-  const selectDragFns = new Set<(kind: 'down' | 'move' | 'up', x: number, t: number) => void>();
+  /** Boss select stage pointer listeners (onSelectPointer) and whether a drag is held. */
+  const selectPointerFns = new Set<(e: SelectPointer) => void>();
+  const selectPointer = (e: SelectPointer): void => selectPointerFns.forEach((fn) => fn(e));
   let selectDragging = false;
   const SELECT_KEYS: Readonly<Record<string, 'left' | 'right' | 'up' | 'down' | 'enter'>> = {
     ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'enter',
@@ -378,9 +379,10 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
   const selectKey = (e: KeyboardEvent): boolean => {
     const k = SELECT_KEYS[e.key];
     if (mode !== 'lobby' || !k || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || menu.open || allSettings.isOpen) return false;
-    // A focused button other than a card keeps its own Enter / Space.
+    // A focused button keeps its own Enter / Space; an index row gives up only the arrows.
     const t = e.target as HTMLElement | null;
-    if (isTyping(t as HTMLInputElement | null) || (t?.tagName === 'BUTTON' && !t.classList.contains('rl-sel-card'))) return false;
+    const row = !!t?.closest?.('.rl-sel-rail');
+    if (isTyping(t as HTMLInputElement | null) || (t?.tagName === 'BUTTON' && (!row || k === 'enter'))) return false;
     if ([...layers.keys()].some((id) => id !== 'software' && id !== 'stale' && id !== 'countdown')) return false;
     selectKeyFns.forEach((fn) => fn(k));
     return true;
@@ -451,13 +453,13 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     e.preventDefault();
     lastPressCss = cssPoint(e);
     pressCtrl = e.ctrlKey || e.metaKey;
-    // Boss select: nothing in the scene is clickable; a left or middle drag turns the boss (the app's turntable).
+    // Boss select: a left or middle drag turns the ring, a click is the app's to read (onSelectPointer).
     if (mode === 'lobby') {
       if (e.button !== 0 && e.button !== 1) return;
       selectDragging = true;
       gameCanvas.classList.add('rl-grabbing');
       gameCanvas.setPointerCapture?.(e.pointerId);
-      selectDragFns.forEach((fn) => fn('down', lastPressCss!.x, performance.now()));
+      selectPointer({ kind: 'down', x: lastPressCss.x, y: lastPressCss.y, t: performance.now() });
       return;
     }
     if (e.altKey && !menu.open) {
@@ -480,7 +482,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     altHeld = e.altKey;
     const s = scale();
     if (mode === 'lobby') {
-      if (selectDragging) selectDragFns.forEach((fn) => fn('move', css.x, performance.now()));
+      selectPointer({ kind: selectDragging ? 'move' : 'hover', x: css.x, y: css.y, t: performance.now() });
       return;
     }
     if (mover.dragging) return mover.move(css.x / s, css.y / s);
@@ -489,16 +491,16 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     // The drag turns the camera per client cycle in update(), from the latest mouse point.
     if (drag) drag = css;
   };
-  /** End a boss select drag (pointer up, cancel or capture lost). */
-  const endSelectDrag = (): void => {
+  /** End a boss select drag: pointer up at `at`, or a cancel / lost capture (no position: never a click). */
+  const endSelectDrag = (at?: { x: number; y: number }): void => {
     if (!selectDragging) return;
     selectDragging = false;
     gameCanvas.classList.remove('rl-grabbing');
-    selectDragFns.forEach((fn) => fn('up', 0, performance.now()));
+    selectPointer({ kind: 'up', x: at ? at.x : NaN, y: at ? at.y : NaN, t: performance.now() });
   };
   const onPointerUp = (e: PointerEvent): void => {
     if (mover.dragging) return mover.release();
-    endSelectDrag();
+    endSelectDrag(cssPoint(e));
     drag = null;
     pressCtrl = e.ctrlKey || e.metaKey;
     if (mode !== 'lobby') layer.release(pressOf(e));
@@ -509,10 +511,17 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     drag = null;
     layer.cancel();
   };
-  const onLeave = (): void => void (mouse = null);
+  const onLeave = (): void => {
+    mouse = null;
+    if (mode === 'lobby') selectPointer({ kind: 'leave', x: NaN, y: NaN, t: performance.now() });
+  };
   const onWheel = (e: WheelEvent): void => {
     e.preventDefault();
     const css = cssPoint(e);
+    if (mode === 'lobby') {
+      if (e.deltaY !== 0) selectPointer({ kind: 'wheel', x: css.x, y: css.y, t: performance.now(), dy: Math.sign(e.deltaY) });
+      return;
+    }
     if (allSettings.wheel(css.x / scale(), css.y / scale(), e.deltaY)) return;
     // One step per wheel event, applied at once; zoomSpeed 25 is the client's increment (RuneLite
     // CameraPlugin only overrides scrollWheelZoomIncrement when it differs from 25).
@@ -557,7 +566,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
 
   const moveCamera = (now: number): void => {
     const cam = settings.get().plugins.camera;
-    // Boss select: the arrows pick bosses and the app's turntable owns the camera (the motion still runs, idle).
+    // Boss select: the arrows pick bosses and the app's ring owns the camera (the motion still runs, idle).
     const select = mode === 'lobby';
     const yaw = select ? 0 : held.has('camera.left') ? -1 : held.has('camera.right') ? 1 : 0;
     const pitch = select ? 0 : held.has('camera.up') ? 1 : held.has('camera.down') ? -1 : 0;
@@ -696,9 +705,9 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
       selectKeyFns.add(fn);
       return () => void selectKeyFns.delete(fn);
     },
-    onSelectDrag(fn) {
-      selectDragFns.add(fn);
-      return () => void selectDragFns.delete(fn);
+    onSelectPointer(fn) {
+      selectPointerFns.add(fn);
+      return () => void selectPointerFns.delete(fn);
     },
     onKey(action, fn) {
       const set = listeners.get(action) ?? new Set<() => void>();

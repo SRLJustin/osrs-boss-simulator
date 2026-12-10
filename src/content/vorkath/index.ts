@@ -62,6 +62,7 @@ export const vorkathEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Vorkath',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
+    showcase: { seqs: [SEQ.melee, SEQ.breath, SEQ.high], pitch: 1500 },
     options: [
       ...SETUP_OPTIONS,
       {

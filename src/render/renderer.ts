@@ -11,7 +11,7 @@ import {
 import { NEAR, OrbitCamera, pixelRay, projectPoint, viewProjection, type ViewState } from './camera';
 import { DynamicEmitter, type Placement } from './dynamic';
 import { PickBuffer } from './pick';
-import { FX_FLOATS, FxWriter, SIGIL_SPIN, emitBackdrop, emitMotes, emitPool, emitSigil, type LobbyDecor } from './fx';
+import { FX_FLOATS, FxWriter, SIGIL_SPIN, STAGE_FOG, emitBackdrop, emitMotes, emitPool, emitSigil, stageFogColor, type LobbyStage } from './fx';
 import { ICON_BRIGHTNESS, ICON_H, ICON_W, iconRgba, rasterIcon, stackDef } from './icon';
 import type { LitModel } from './lighting';
 import { ModelStore } from './models';
@@ -54,8 +54,8 @@ function compile(gl: WebGLRenderingContext, type: number, src: string): WebGLSha
 
 /** Scene spec plus the lobby look (render-local until SceneSpec carries it). */
 export type SimSceneSpec = SceneSpec & {
-  /** Boss select stage: backdrop, pool, sigil and motes (fx.ts). */
-  readonly lobby?: LobbyDecor;
+  /** Boss select stage: backdrop, every boss's pool and sigil, motes (fx.ts). */
+  readonly lobby?: LobbyStage;
   /** Lobby grid side in tiles when it has no regions (picking and heights), default 64. */
   readonly size?: number;
   /** Map locs left out (locKey); the renderer rebuilds with the snapshot's removedLocs. */
@@ -79,6 +79,11 @@ export type SimRenderer = Renderer & {
    * at 1 - this, so they fade into it together. Ignored outside the boss select stage.
    */
   stageFade: number;
+  /**
+   * Boss select: the front stand's index. The backdrop haze and the motes are round it, and everything past it
+   * fades into the dark (STAGE_FOG).
+   */
+  stageFocus: number;
 };
 
 /** Seconds the backdrop's haze and tint take to ease (1 / e) to a new boss's (own value). */
@@ -228,15 +233,14 @@ export function paletteRgba(words: Uint32Array): Uint8Array {
   return out;
 }
 
-/** Vertex ranges (first, count) of the static boss select fx buffer. */
+/** Vertex ranges (first, count) of the static boss select fx buffer: the backdrop, then each stand's pool and sigil. */
 export interface FxRanges {
   readonly backdrop: readonly [number, number];
-  readonly pool: readonly [number, number];
-  readonly sigil: readonly [number, number];
+  readonly stands: readonly { readonly pool: readonly [number, number]; readonly sigil: readonly [number, number] }[];
 }
 
-/** Build the static boss select fx stream (backdrop quad, pool, sigil) and its draw ranges. */
-export function buildLobbyFx(d: LobbyDecor): { readonly floats: Float32Array; readonly ranges: FxRanges } {
+/** Build the static boss select fx stream (backdrop quad, every stand's pool and sigil) and its draw ranges. */
+export function buildLobbyFx(stage: LobbyStage): { readonly floats: Float32Array; readonly ranges: FxRanges } {
   const w = new FxWriter(8192);
   const mark = (f: () => void): [number, number] => {
     const start = w.count;
@@ -244,9 +248,17 @@ export function buildLobbyFx(d: LobbyDecor): { readonly floats: Float32Array; re
     return [start, w.count - start];
   };
   const backdrop = mark(() => emitBackdrop(w));
-  const pool = mark(() => emitPool(d, w));
-  const sigil = mark(() => emitSigil(d, w));
-  return { floats: w.floats().slice(), ranges: { backdrop, pool, sigil } };
+  // Each stand its own sigil (seeded by its index).
+  const stands = stage.stands.map((d, i) => ({ pool: mark(() => emitPool(d, w)), sigil: mark(() => emitSigil(d, w, i + 1)) }));
+  return { floats: w.floats().slice(), ranges: { backdrop, stands } };
+}
+
+/**
+ * How much of a stand at `dist` (eye to its axis, units, on the ground plane) shows through the stage's dark, 0..1,
+ * with the fog starting at `start`: the main shader's linear fog over STAGE_FOG.depth.
+ */
+export function stageGain(dist: number, start: number): number {
+  return 1 - Math.min(1, Math.max(0, (dist - start) / STAGE_FOG.depth));
 }
 
 /**
@@ -288,17 +300,20 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
   const fxProg = program(gl, gl1, FX_VERT, FX_FRAG, ['aPos', 'aNormal', 'aColor']);
   const fu = (n: string): WebGLUniformLocation | null => gl.getUniformLocation(fxProg, n);
   const fxViewProj = fu('uViewProj'), fxMode = fu('uMode'), fxSpin = fu('uSpin');
-  const fxBack = fu('uBack'), fxTint = fu('uTint'), fxVeil = fu('uVeil');
+  const fxBack = fu('uBack'), fxTint = fu('uTint'), fxVeil = fu('uVeil'), fxGain = fu('uGain');
   const fxStaticBuf = gl.createBuffer()!;
   const fxDynBuf = gl.createBuffer()!;
   const fxStaticVao = vaos.make(fxLayout(gl, fxStaticBuf));
   const fxDynVao = vaos.make(fxLayout(gl, fxDynBuf));
   const motes = new FxWriter(4096);
-  let lobby: { readonly decor: LobbyDecor; readonly ranges: FxRanges } | null = null;
+  let lobby: { readonly stage: LobbyStage; readonly ranges: FxRanges } | null = null;
   /** Backdrop uniforms as drawn (eased toward `backWant`; backdropTarget layout) and the last frame's time. */
   const backNow = new Float32Array(7), backWant = new Float32Array(7);
   let backSnap = true;
   let lastNow = 0;
+  /** Where the stage's fog starts this frame (eye to the front stand plus its radius), units. */
+  let fogStart = 0;
+  const fogColor: [number, number, number] = [0, 0, 0];
   /** Sigil turn this frame, radians; the camera's right vector for the motes (reused, no per-frame array). */
   let spin = 0;
   const moteRight: [number, number, number] = [1, 0, 0];
@@ -469,6 +484,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     software,
     context: ctx.version,
     stageFade: 1,
+    stageFocus: 0,
 
     setOptions(o) {
       const rescale = o.renderScale !== opts.renderScale;
@@ -490,10 +506,9 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         const fx = buildLobbyFx(spec.lobby);
         gl.bindBuffer(gl.ARRAY_BUFFER, fxStaticBuf);
         gl.bufferData(gl.ARRAY_BUFFER, fx.floats, gl.STATIC_DRAW);
-        // A swap under the fade's veil eases the backdrop to the new boss; any other scene change (into the
-        // stage, a portrait) starts it where it belongs.
-        if (!lobby || renderer.stageFade >= 1) backSnap = true;
-        lobby = { decor: spec.lobby, ranges: fx.ranges };
+        // Entering the stage starts the backdrop where it belongs; from there it eases after the front boss.
+        backSnap = true;
+        lobby = { stage: spec.lobby, ranges: fx.ranges };
       } else lobby = null;
       gl.bindBuffer(gl.ARRAY_BUFFER, staticBuf);
       const data = new Uint8Array(next.opaqueBytes.length + next.alphaBytes.length);
@@ -604,7 +619,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
         const [x, z] = locCentre(l.tile.x, l.tile.y, l.shape, l.rotation, def.sizeX, def.sizeY, bx, by);
         const pose = posed(m, l.seq, l.seq ? -1 : def.anim, frame.cycle, false, false, l.rotation);
-        const at: Placement = { x, y: groundAt(x, z, l.tile.plane), z, orientation: 0, pitch: 0, scaleXZ: 128, scaleY: 128, tint: null, textureColor, textureLayer };
+        const at: Placement = { x, y: groundAt(x, z, l.tile.plane), z, orientation: l.orientation ?? 0, pitch: 0, scaleXZ: 128, scaleY: 128, tint: null, textureColor, textureLayer };
         emitter.emit(m, pose, at, view, opaque, alpha, null, -1);
       }
 
@@ -632,16 +647,19 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
 
       for (const inst of instances) emitter.emit(inst.model, inst.pose, inst.at, view, opaque, alpha, null, inst.owner);
       motes.reset();
-      if (lobby) {
-        const d = lobby.decor, s = frame.now / 1000;
+      const d = lobby && lobby.stage.stands[Math.min(lobby.stage.stands.length - 1, Math.max(0, renderer.stageFocus))];
+      if (lobby && d) {
+        const s = frame.now / 1000;
         moteRight[0] = cos14(view.yaw);
         moteRight[2] = sin14(view.yaw);
-        if (d.motes > 0) emitMotes(d, s, moteRight, motes);
+        emitMotes(d, lobby.stage.motes, s, moteRight, motes);
         spin = (s * SIGIL_SPIN) % (2 * Math.PI);
         backdropTarget(projectPoint(view, d.x, 0, d.z), projectPoint(view, d.x, -d.top, d.z), cssW, cssH, d.tint, backWant);
         if (backSnap) backNow.set(backWant);
         else easeToward(backNow, backWant, (frame.now - lastNow) / 1000, BACKDROP_EASE);
         backSnap = false;
+        fogStart = Math.hypot(d.x - view.eyeX, d.z - view.eyeZ) + d.radius;
+        stageFogColor(backNow[4]!, backNow[5]!, backNow[6]!, fogColor);
       }
       lastNow = frame.now;
       draw();
@@ -794,12 +812,19 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     gl.uniform1i(uTextures, 1);
     gl.uniform1f(uBrightness, opts.brightness);
     gl.uniform3f(uEye, view.eyeX, view.eyeY, view.eyeZ);
-    const fogDepth = opts.fogDepth * TILE_UNITS;
-    const dd = (opts.drawDistance > 0 ? opts.drawDistance : 64) * TILE_UNITS;
-    gl.uniform1f(uFogStart, dd - fogDepth);
-    gl.uniform1f(uFogDepth, fogDepth);
+    if (lobby) {
+      // The stage: everything past the front boss fades into the backdrop's dark.
+      gl.uniform1f(uFogStart, fogStart);
+      gl.uniform1f(uFogDepth, STAGE_FOG.depth);
+      gl.uniform3f(uFogColor, fogColor[0], fogColor[1], fogColor[2]);
+    } else {
+      const fogDepth = opts.fogDepth * TILE_UNITS;
+      const dd = (opts.drawDistance > 0 ? opts.drawDistance : 64) * TILE_UNITS;
+      gl.uniform1f(uFogStart, dd - fogDepth);
+      gl.uniform1f(uFogDepth, fogDepth);
+      gl.uniform3f(uFogColor, back[0], back[1], back[2]);
+    }
     gl.uniform1i(uBanded, opts.banding === 'game' ? 1 : 0);
-    gl.uniform3f(uFogColor, back[0], back[1], back[2]);
     gl.uniform1f(uContrast, opts.contrast);
     gl.uniform1f(uSaturation, opts.saturation);
 
@@ -819,7 +844,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       dynVao.bind();
       gl.drawArrays(gl.TRIANGLES, 0, dynOpaque);
     }
-    // The ground light before the alpha pass, so a boss's own translucent ground shadow darkens it.
+    // The ground light and the motes before the alpha pass: a boss's translucent faces (a ground shadow, the
+    // Great Olm's layered back) cover them as they cover anything behind, instead of motes showing through.
     if (lobby) drawStageGround(vp);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
@@ -832,7 +858,6 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       dynVao.bind();
       gl.drawArrays(gl.TRIANGLES, dynOpaque, alpha.count);
     }
-    if (lobby) drawMotes(vp);
     const fade = Math.min(1, Math.max(0, renderer.stageFade));
     if (lobby && fade < 1) drawBackdrop(vp, 1 - fade);
     gl.depthMask(true);
@@ -872,33 +897,39 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     gl.depthMask(true);
   }
 
-  /** Additive pool and turning sigil on the ground, depth tested; leaves the scene program bound, blending off. */
+  /**
+   * Every stand's additive pool and turning sigil on the ground, dimmed by its distance into the dark (stands lost
+   * in it are skipped), then the front boss's motes; depth tested. Leaves the scene program bound, blending off.
+   */
   function drawStageGround(vp: Float32Array): void {
-    const r = lobby!.ranges, d = lobby!.decor;
+    const { ranges, stage } = lobby!;
     useFx(vp, 0);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
     fxStaticVao.bind();
-    gl.drawArrays(gl.TRIANGLES, r.pool[0], r.pool[1]);
-    gl.uniform4f(fxSpin, d.x, d.z, Math.cos(spin), Math.sin(spin));
-    gl.drawArrays(gl.TRIANGLES, r.sigil[0], r.sigil[1]);
+    const c = Math.cos(spin), s = Math.sin(spin);
+    for (let i = 0; i < stage.stands.length; i++) {
+      const d = stage.stands[i]!, r = ranges.stands[i]!;
+      const g = stageGain(Math.hypot(d.x - view.eyeX, d.z - view.eyeZ), fogStart);
+      if (g <= 0.01) continue;
+      gl.uniform1f(fxGain, g);
+      gl.uniform4f(fxSpin, 0, 0, 1, 0);
+      gl.drawArrays(gl.TRIANGLES, r.pool[0], r.pool[1]);
+      gl.uniform4f(fxSpin, d.x, d.z, c, s);
+      gl.drawArrays(gl.TRIANGLES, r.sigil[0], r.sigil[1]);
+    }
+    if (motes.count > 0) {
+      gl.uniform1f(fxGain, 1);
+      gl.uniform4f(fxSpin, 0, 0, 1, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, fxDynBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, motes.floats(), gl.STREAM_DRAW);
+      fxDynVao.bind();
+      gl.drawArrays(gl.TRIANGLES, 0, motes.count);
+    }
     gl.disable(gl.BLEND);
     gl.enable(gl.CULL_FACE);
     gl.depthMask(true);
     gl.useProgram(prog);
-  }
-
-  /** Additive motes after the alpha pass, depth tested (the boss hides those behind it). */
-  function drawMotes(vp: Float32Array): void {
-    if (motes.count === 0) return;
-    useFx(vp, 0);
-    gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
-    gl.bindBuffer(gl.ARRAY_BUFFER, fxDynBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, motes.floats(), gl.STREAM_DRAW);
-    fxDynVao.bind();
-    gl.drawArrays(gl.TRIANGLES, 0, motes.count);
-    gl.enable(gl.CULL_FACE);
   }
 
   return renderer;

@@ -49,6 +49,7 @@ export const hunllefEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Corrupted_Hunllef',
     tags: ['Boss', 'Minigame', 'Available'],
     lobbyNpcId: NPC.ranged,
+    showcase: { seqs: [SEQ.attack, SEQ.special] },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

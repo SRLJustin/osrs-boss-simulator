@@ -1,30 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DECAL_LIFT, FX_FLOATS, FxWriter, MOTE_ALPHA, POOL_ALPHA, SIGIL, SIGIL_ALPHA, emitMotes, moteAt, poolAlpha, sigilRadius, sigilStrokes,
-  type LobbyDecor, type Mote,
+  DECAL_LIFT, FX_FLOATS, FxWriter, MOTE_ALPHA, POOL_ALPHA, SIGIL, SIGIL_ALPHA, STAGE_FOG, emitMotes, moteAt, poolAlpha, sigilRadius, sigilStrokes,
+  stageFogColor, type LobbyStage, type LobbyStand, type Mote,
 } from './fx';
-import { backdropTarget, buildLobbyFx, easeToward, lobbyScene } from './renderer';
+import { backdropTarget, buildLobbyFx, easeToward, lobbyScene, stageGain } from './renderer';
 
-const decor: LobbyDecor = { x: 4096, z: 4160, radius: 500, top: 600, tint: [0.66, 0.24, 0.22], motes: 26 };
+const decor: LobbyStand = { x: 4096, z: 4160, radius: 500, top: 600, tint: [0.66, 0.24, 0.22] };
+const MOTES = 26;
+const stage: LobbyStage = { stands: [decor], motes: MOTES };
 const at = (f: Float32Array, v: number, k: number): number => f[v * FX_FLOATS + k]!;
 const fromAxis = (f: Float32Array, v: number): number => Math.hypot(at(f, v, 0) - decor.x, at(f, v, 2) - decor.z);
 
 describe('boss select stage fx', () => {
   it('builds one backdrop quad in clip space, then the pool and the sigil on the ground round the boss', () => {
-    const { floats, ranges } = buildLobbyFx(decor);
+    const { floats, ranges } = buildLobbyFx(stage);
     expect(ranges.backdrop).toEqual([0, 6]);
     for (let v = 0; v < 6; v++) expect(Math.abs(at(floats, v, 0)) + Math.abs(at(floats, v, 1))).toBe(2);
-    expect(ranges.pool[0]).toBe(6);
-    expect(ranges.sigil[0]).toBe(ranges.pool[0] + ranges.pool[1]);
-    expect(floats.length).toBe((ranges.sigil[0] + ranges.sigil[1]) * FX_FLOATS);
+    expect(ranges.stands[0]!.pool[0]).toBe(6);
+    expect(ranges.stands[0]!.sigil[0]).toBe(ranges.stands[0]!.pool[0] + ranges.stands[0]!.pool[1]);
+    expect(floats.length).toBe((ranges.stands[0]!.sigil[0] + ranges.stands[0]!.sigil[1]) * FX_FLOATS);
     // Every decal vertex lies just over the ground, inside the sigil's reach, in the tint (lifted toward white).
-    for (let v = ranges.pool[0]; v < ranges.sigil[0] + ranges.sigil[1]; v++) {
+    for (let v = ranges.stands[0]!.pool[0]; v < ranges.stands[0]!.sigil[0] + ranges.stands[0]!.sigil[1]; v++) {
       expect(at(floats, v, 1)).toBeLessThan(0);
       expect(at(floats, v, 1)).toBeGreaterThanOrEqual(-DECAL_LIFT - 1);
       expect(fromAxis(floats, v)).toBeLessThanOrEqual(decor.radius * (1 + SIGIL.rings[0].width) + 1e-3);
       expect(at(floats, v, 9)).toBeGreaterThanOrEqual(0);
     }
-    expect(at(floats, ranges.pool[0], 6)).toBeCloseTo(decor.tint[0], 6);
+    expect(at(floats, ranges.stands[0]!.pool[0], 6)).toBeCloseTo(decor.tint[0], 6);
   });
 
   it('fades the pool from its centre to nothing at the edge with no step (no visible rim)', () => {
@@ -39,9 +41,9 @@ describe('boss select stage fx', () => {
     expect(poolAlpha(1)).toBe(0);
     // Flat at the edge: the last tenth adds almost nothing.
     expect(poolAlpha(0.9)).toBeLessThan(POOL_ALPHA * 0.05);
-    const { floats, ranges } = buildLobbyFx(decor);
+    const { floats, ranges } = buildLobbyFx(stage);
     let edge = 0;
-    for (let v = ranges.pool[0]; v < ranges.pool[0] + ranges.pool[1]; v++) if (fromAxis(floats, v) > decor.radius - 1) edge = Math.max(edge, at(floats, v, 9));
+    for (let v = ranges.stands[0]!.pool[0]; v < ranges.stands[0]!.pool[0] + ranges.stands[0]!.pool[1]; v++) if (fromAxis(floats, v) > decor.radius - 1) edge = Math.max(edge, at(floats, v, 9));
     expect(edge).toBe(0);
   });
 
@@ -87,7 +89,7 @@ describe('boss select stage fx', () => {
 
   it('rises motes slowly round the boss over time, faint at birth and death, inside the stage', () => {
     const m: Mote = { x: 0, y: 0, z: 0, a: 0, size: 0 };
-    for (let i = 0; i < decor.motes; i++) {
+    for (let i = 0; i < MOTES; i++) {
       for (let t = 0; t < 30; t += 0.37) {
         moteAt(decor, i, t, m);
         const r = Math.hypot(m.x - decor.x, m.z - decor.z);
@@ -104,15 +106,15 @@ describe('boss select stage fx', () => {
     const a = moteAt(decor, 3, 10, { ...m }), b = moteAt(decor, 3, 10.1, { ...m });
     if (b.y < a.y) expect(a.y - b.y).toBeLessThan(decor.top * 0.05);
     const w1 = new FxWriter(), w2 = new FxWriter();
-    emitMotes(decor, 1, [1, 0, 0], w1);
-    emitMotes(decor, 1.5, [1, 0, 0], w2);
+    emitMotes(decor, MOTES, 1, [1, 0, 0], w1);
+    emitMotes(decor, MOTES, 1.5, [1, 0, 0], w2);
     expect(w1.count % 12).toBe(0);
     expect(w1.count).toBeGreaterThan(0);
     expect(Array.from(w1.floats())).not.toEqual(Array.from(w2.floats()));
     // Soft: the centre carries the alpha, the corners none.
     for (let v = 0; v < w1.count; v++) if (v % 3 !== 0) expect(at(w1.floats(), v, 9)).toBe(0);
     const none = new FxWriter();
-    emitMotes({ ...decor, motes: 0 }, 1, [1, 0, 0], none);
+    emitMotes(decor, 0, 1, [1, 0, 0], none);
     expect(none.count).toBe(0);
   });
 
@@ -133,11 +135,36 @@ describe('boss select stage fx', () => {
   });
 
   it('gives the stage a flat pickable grid with no floor', () => {
-    const s = lobbyScene({ regions: [], planes: [0], baseX: 6400, baseY: 6400, terrainPaint: null, size: 64, lobby: decor });
+    const s = lobbyScene({ regions: [], planes: [0], baseX: 6400, baseY: 6400, terrainPaint: null, size: 64, lobby: stage });
     expect(s.grid.width).toBe(64);
     expect(s.grid.height).toBe(64);
     expect(s.grid.heightAt(4000, 4000, 0)).toBe(0);
     expect(s.opaqueCount).toBe(0);
     expect(s.alphaCount).toBe(0);
+  });
+
+  it('builds a pool and a sigil of its own per stand, each round its own axis', () => {
+    const other: LobbyStand = { x: 9000, z: 2000, radius: 300, top: 400, tint: [0.3, 0.58, 0.56] };
+    const { floats, ranges } = buildLobbyFx({ stands: [decor, other], motes: 0 });
+    expect(ranges.stands).toHaveLength(2);
+    expect(ranges.stands[1]!.pool[0]).toBe(ranges.stands[0]!.sigil[0] + ranges.stands[0]!.sigil[1]);
+    const r = ranges.stands[1]!;
+    for (let v = r.pool[0]; v < r.sigil[0] + r.sigil[1]; v++) {
+      expect(Math.hypot(at(floats, v, 0) - other.x, at(floats, v, 2) - other.z)).toBeLessThanOrEqual(other.radius * 1.02);
+    }
+    expect(at(floats, r.pool[0], 6)).toBeCloseTo(other.tint[0], 6);
+  });
+
+  it('fades stands past the front one into the dark over STAGE_FOG.depth, toward the backdrop base colour', () => {
+    expect(stageGain(1000, 2000)).toBe(1);
+    expect(stageGain(2000, 2000)).toBe(1);
+    expect(stageGain(2000 + STAGE_FOG.depth / 2, 2000)).toBeCloseTo(0.5, 9);
+    expect(stageGain(2000 + STAGE_FOG.depth * 2, 2000)).toBe(0);
+    const c: [number, number, number] = [0, 0, 0];
+    stageFogColor(0.66, 0.24, 0.22, c);
+    expect(c[0]).toBeCloseTo(0.66 * 0.05 + 0.012, 9);
+    // The same base colour as the fx shader's backdrop.
+    const shader = import.meta.glob<string>('./shaders/fx.ts', { query: '?raw', import: 'default', eager: true })['./shaders/fx.ts']!;
+    expect(shader).toContain('uTint * 0.05 + vec3(0.012, 0.011, 0.014)');
   });
 });

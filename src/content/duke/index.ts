@@ -50,6 +50,7 @@ export const dukeEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Duke_Sucellus',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.awake,
+    showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.spit, SEQ.gaze] },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

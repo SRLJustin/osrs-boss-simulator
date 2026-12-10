@@ -45,6 +45,7 @@ export const solEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Sol_Heredit',
     tags: ['Boss', 'Available'],
     lobbyNpcId: SOL_ID,
+    showcase: { seqs: [SEQ.spear, SEQ.shield, SEQ.grapple, SEQ.tripleShort] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: 'intro', section: 'preparation', label: 'Throne jump', help: 'Sol jumps from his throne and lands 6 ticks later; off = he starts in the arena.', default: true },

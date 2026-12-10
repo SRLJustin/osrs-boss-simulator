@@ -4,7 +4,7 @@
 // The boss select screen is the phase still named 'lobby' in code.
 
 import {
-  DEFAULT_CACHE_ID, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, fightOptions, startOptions, trackDevicePixels,
+  DEFAULT_CACHE_ID, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, fightOptions, startOptions, trackDevicePixels,
   type CollisionMap, type CombatEvent, type Encounter, type EncounterInfo, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
   type AddonFight, type RenderOptions, type RunSummary, type Settings, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
 } from '../shared';
@@ -21,11 +21,14 @@ import { achievementStore, createTracker } from '../achievements';
 import type { AchievementOutcome } from '../shared/achievements';
 import { createLoadingScreen } from './loading';
 import {
-  LOBBY_BASE, LOBBY_LOADOUT, PORTRAIT_FILL, SHOWCASE, SHOWCASE_ZOOM, lobbyLocOffset, showcaseBox, showcaseCentre, showcaseEncounter, showcaseFit,
-  showcaseModels, showcaseScene, showcaseShift, type Rect, type ShowcaseModel,
+  LOBBY_BASE, LOBBY_LOADOUT, LOBBY_SIZE, lobbyLocOffset, showcaseEncounter, showcaseModels, showcaseScene,
+  type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
 } from './lobby';
-import { createTurntable } from './turntable';
-import { createStageFade } from './stageFade';
+import {
+  RING_ZOOM, SWAY_MAX, blendView, cameraYaw, createRingTurn, groupStep, ringFocus, ringView, slotOf, visibleSlots, type RingView,
+} from './ring';
+import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
+import { ORBIT_DISTANCE } from '../render/camera';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
 import { createOverlayLayer, type GroundMark } from './overlayLayer';
 import { argbOf, cssOf, groundMarkerStore, visibleMarkers } from '../ui/settings/groundMarkers';
@@ -45,11 +48,15 @@ const SUMMARY_DELAY = 3;
 /** Fight camera zoom (clientscript value, fov 300) and pitch (JAU14): zoomed out, looking down across the arena (our choice). */
 const FIGHT_ZOOM = 315;
 const FIGHT_PITCH = 2200;
-/** Boss portraits: side in px, drawn once at boot. */
-const PORTRAIT = 192;
-/** Wheel zoom on the boss select stage: this far out from / in past the fitted zoom (clientscript units). */
-const SHOWCASE_ZOOM_OUT = 160;
-const SHOWCASE_ZOOM_IN = 240;
+/** Boss select: bosses drawn within this ring angle of the front (radians); past it they are off screen or dark. */
+const RING_ARC = 1.25;
+/** Boss select pointer: a press that moves less than this (CSS px) within CLICK_MS is a click; wheel steps at most every WHEEL_MS. */
+const CLICK_PX = 6;
+const CLICK_MS = 450;
+const WHEEL_MS = 90;
+/** Time constants (s) of the pointer sway and of the camera easing to a new fit. Own values. */
+const SWAY_TAU = 0.25;
+const CAM_TAU = 0.2;
 
 function renderOptions(s: Settings): RenderOptions {
   const g = s.graphics;
@@ -76,7 +83,7 @@ async function boot(): Promise<void> {
   const limiter = createFrameLimiter(settings.get().graphics.fpsCap);
 
   // The player's kits and movement seqs come from the engine's appearance; a throwaway start reads them.
-  engine.start({ encounter: showcaseEncounter(null), options: {}, loadout: LOBBY_LOADOUT, collision: createCollisionMap(0, 0, 0, 0), items, assets, seed: 1 });
+  engine.start({ encounter: showcaseEncounter([]), options: {}, loadout: LOBBY_LOADOUT, collision: createCollisionMap(0, 0, 0, 0), items, assets, seed: 1 });
   const me = engine.snapshot().actors.find((a) => a.kind === 'player')!.appearance!;
   const manifest = bootManifest({ encounters: ENCOUNTERS, player: me, playerAssets: playerAssets(), itemIds: items.ids() });
   try {
@@ -97,22 +104,53 @@ async function boot(): Promise<void> {
     console.warn('[sim] item index', e);
   }
 
-  // Boss select: one boss at a time on the renderer's fx stage (no map). Each boss's posed bounding cylinder (its
-  // stand seq, and the lobby loc drawn over it) frames the camera.
-  const lobbyModels = showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => assets.npc(id), (info, spawn) => {
+  // Boss select: every boss on one ring on the renderer's fx stage (no map), spaced and framed by its posed
+  // bounding cylinder (its stand seq, and the lobby loc drawn over it).
+  const showcase = showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => assets.npc(id), (info, spawn) => {
     const loc = info.lobbyLocId === undefined ? undefined : assets.loc(info.lobbyLocId);
     return standingExtent(assets, info.lobbyNpcId, info.lobbyLocId, loc && lobbyLocOffset(spawn, loc));
   });
-  const lobbyMap = createCollisionMap(LOBBY_BASE.x, LOBBY_BASE.y, REGION_SIZE, REGION_SIZE);
-  // Hero scenes (with motes) and portrait scenes (without), built once per boss.
-  const showcaseSpecs = new Map<string, SimSceneSpec>();
-  const specOf = (m: ShowcaseModel, portrait = false): SimSceneSpec => {
-    const key = `${portrait ? 'portrait' : 'select'}:${m.info.id}`;
-    let s = showcaseSpecs.get(key);
-    if (!s) showcaseSpecs.set(key, (s = portrait ? showcaseScene(m, 0) : showcaseScene(m)));
-    return s;
+  const lobbyModels = showcase.models, ring = showcase.ring;
+  const lobbyMap = createCollisionMap(LOBBY_BASE.x, LOBBY_BASE.y, LOBBY_SIZE, LOBBY_SIZE);
+  const lobbySpec = showcaseScene(lobbyModels);
+  const indexOf = (id: string): number => Math.max(0, lobbyModels.findIndex((m) => m.info.id === id));
+  // Showcase seqs load when a boss first comes to the front (not at boot): until then it idles. Each loaded boss
+  // gets its camera fit over the stand pose and those seqs.
+  const readySeqs = new Set<number>();
+  const swingExtent = new Map<string, LobbyExtent>();
+  const warming = new Map<string, Promise<void>>();
+  const warm = (m: ShowcaseModel): Promise<void> => {
+    let p = warming.get(m.info.id);
+    if (p) return p;
+    const seqs = m.info.showcase?.seqs ?? [];
+    p = (seqs.length ? assets.require({ seqs }) : Promise.resolve()).then(() => {
+      for (const s of seqs) readySeqs.add(s);
+      const loc = m.info.lobbyLocId === undefined ? undefined : assets.loc(m.info.lobbyLocId);
+      const e = standingExtent(assets, m.info.lobbyNpcId, m.info.lobbyLocId, loc && lobbyLocOffset(m.spawn, loc), seqs);
+      if (e) swingExtent.set(m.info.id, e);
+      viewsKey = '';
+    }, (e: unknown) => console.warn('[sim] showcase seqs', m.info.id, e));
+    warming.set(m.info.id, p);
+    return p;
   };
-  const modelOf = (id: string): ShowcaseModel => lobbyModels.find((m) => m.info.id === id) ?? lobbyModels[0]!;
+  // The front boss's seq cycle, asked once a tick by the stage's encounter on the engine's timeline; `performer`
+  // is the model playing it (-1 = none: turning, or held for still shots).
+  const seqr = createShowcaseSequencer();
+  const seqDuration = (id: number): number | undefined => {
+    const s = readySeqs.has(id) ? assets.seq(id) : undefined;
+    return s && seqMs(s);
+  };
+  let performer = -1;
+  let holdShow = false;
+  const driver: ShowcaseDriver = {
+    get focus() {
+      return performer;
+    },
+    cue: (t) => (performer < 0 ? CUE_NONE : seqr.step(t, seqDuration)),
+  };
+  // Each boss's camera at the current window size (ringView), redone when the size or a swing extent changes.
+  let views: RingView[] = [];
+  let viewsKey = '', sizeKey = '';
 
   // Arenas by region list and planes: the scene spec (base = SW corner of the regions) and collision, built
   // once. The collision is shared by every run of the arena; the engine layers each run's changes over it.
@@ -263,7 +301,7 @@ async function boot(): Promise<void> {
   // ---- boss select ----
   const detailOf = (m: ShowcaseModel): string =>
     [m.info.subtitle, m.spawn.combatLevel > 0 ? `Combat level ${m.spawn.combatLevel}` : ''].filter(Boolean).join(' - ');
-  // The models come in dock order, group by group.
+  // The models come in ring order, group by group.
   const selectGroups: { name: string; entries: SelectEntry[] }[] = [];
   for (const m of lobbyModels) {
     const entry: SelectEntry = { id: m.info.id, name: m.info.name, detail: detailOf(m) };
@@ -280,76 +318,136 @@ async function boot(): Promise<void> {
       if (req) void startFight(req);
     });
   };
-  // The stage's turntable (drag, inertia, idle turn) and the fade between bosses (the latest hover wins).
-  const turn = createTurntable(performance.now());
+  const n = lobbyModels.length;
   const selectView = createBossSelect(selectGroups, {
-    select: (id) => fade.request(id),
-    setup: (id) => setupFight(modelOf(id).info, false),
-    quick: (id) => setupFight(modelOf(id).info, true),
-    hoverDock: (on) => turn.hold(on, performance.now()),
+    focus: (id) => turn.jump(indexOf(id), performance.now()),
+    setup: (id) => setupFight(lobbyModels[indexOf(id)]!.info, false),
+    quick: (id) => setupFight(lobbyModels[indexOf(id)]!.info, true),
+    step: (d) => turn.step(d, performance.now()),
   });
-  const fade = createStageFade(selectView.selected, performance.now());
+  // The ring's turn: drag, coast and settle, steps and jumps (ring.ts).
+  let turn = createRingTurn(n, indexOf(selectView.selected), performance.now());
+  let front = indexOf(selectView.selected);
   // Under the top bar and every layer the ui opens later.
   root.prepend(selectView.el);
-  ui.onSelectKey((k) => selectView.key(k));
-  ui.onSelectDrag((kind, x, t) => {
-    if (phase !== 'lobby') return;
-    if (kind === 'down') turn.grab(x, t);
-    else if (kind === 'move') renderer.camera.rotate(turn.drag(x, t), 0);
-    else turn.release(t);
+  ui.onSelectKey((k) => {
+    const t = performance.now();
+    if (k === 'enter') setupFight(lobbyModels[front]!.info, false);
+    else if (k === 'left' || k === 'right') turn.step(k === 'left' ? -1 : 1, t);
+    else turn.jump(groupStep(ring, turn.target, k === 'up' ? -1 : 1), t);
   });
-  let hero = modelOf(selectView.selected);
-  /** A boss on the stage (its own scene and engine run; the camera is refitted on the next frame). */
-  const showBoss = (id: string): void => {
-    hero = modelOf(id);
-    if (phase !== 'lobby') return;
-    engine.start({ encounter: showcaseEncounter(hero), options: {}, loadout: LOBBY_LOADOUT, collision: lobbyMap, items, assets, seed: 1 });
-    showScene(`select:${hero.info.id}`, specOf(hero));
+  // Pointer: drags turn the ring, a click on the front boss sets up its fight (on another, turns to it), the
+  // wheel steps one boss a notch, the hover point sways the camera.
+  let press: { x: number; y: number; t: number } | null = null;
+  let pointer: { x: number; y: number } | null = null;
+  let lastWheel = -Infinity;
+  const clickAt = (x: number, y: number): void => {
+    for (const k of renderer.pick({ x, y }).actors) {
+      const i = k[0] === 'n' ? Number(k.slice(1)) : -1;
+      if (i < 0 || i >= n || !shown.includes(i)) continue;
+      if (i === front && turn.settled) setupFight(lobbyModels[i]!.info, false);
+      else turn.jump(i, performance.now());
+      return;
+    }
   };
-  /** The showcase never draws the engine's player. */
-  const heroSnapshot = (s: WorldSnapshot): WorldSnapshot => ({ ...s, actors: s.actors.filter((a) => a.kind !== 'player') });
-  let stage: Rect = { x: 0, y: 0, w: 1, h: 1 };
-  let fitSize = '';
-  let fitBossId = '';
-  let fitZoom: number = SHOWCASE_ZOOM.min;
-  let shiftKey = '';
-  /**
-   * Boss select camera for a viewport (CSS px). A new boss starts at the showcase yaw and pitch with the
-   * turntable stopped; a new boss or size refits the zoom (showcaseFit of its bounding cylinder), wheel zoom stays
-   * near the fit, and the lens shift centres the cylinder on the stage. None of these depend on the yaw, so they
-   * are worked out only when the boss, size or zoom changes and the framing holds still while the boss turns.
-   */
-  const showcaseCamera = (w: number, h: number, now: number): void => {
-    const cam = renderer.camera;
-    const size = `${w}x${h}`;
-    if (size !== fitSize) stage = selectView.layout(w, h);
-    if (size !== fitSize || fitBossId !== hero.info.id) {
-      if (fitBossId !== hero.info.id) {
-        cam.rotate(SHOWCASE.yaw - cam.yaw, SHOWCASE.pitch - cam.pitch);
-        turn.stop(now);
+  ui.onSelectPointer((e) => {
+    if (phase !== 'lobby') return;
+    if (e.kind === 'down') {
+      press = { x: e.x, y: e.y, t: e.t };
+      turn.grab(e.x, e.t);
+    } else if (e.kind === 'move') {
+      pointer = e;
+      turn.drag(e.x, e.t);
+    } else if (e.kind === 'up') {
+      turn.release(e.t);
+      const p = press;
+      press = null;
+      if (p && Math.hypot(e.x - p.x, e.y - p.y) < CLICK_PX && e.t - p.t < CLICK_MS) clickAt(e.x, e.y);
+    } else if (e.kind === 'hover') pointer = e;
+    else if (e.kind === 'leave') pointer = null;
+    else if (e.kind === 'wheel' && e.t - lastWheel >= WHEEL_MS) {
+      lastWheel = e.t;
+      turn.step(e.dy ?? 0, e.t);
+    }
+  });
+  /** Models drawn this frame (the front arc of the ring), and each lobby loc's model by its tile. */
+  let shown: number[] = [];
+  const locOwner = new Map<string, number>();
+  const ringSnapshot = (s: WorldSnapshot): WorldSnapshot => {
+    if (locOwner.size === 0) {
+      for (const l of s.locs ?? []) {
+        const i = lobbyModels.findIndex((m) => m.info.lobbyLocId === l.id);
+        if (i >= 0) locOwner.set(`${l.tile.x},${l.tile.y}`, i);
       }
-      fitZoom = showcaseFit(hero.extent, h, stage);
-      cam.zoomBy(fitZoom - cam.zoom);
-      fitSize = size;
-      fitBossId = hero.info.id;
     }
-    const lo = Math.max(SHOWCASE_ZOOM.min, fitZoom - SHOWCASE_ZOOM_OUT), hi = Math.min(SHOWCASE_ZOOM.max, fitZoom + SHOWCASE_ZOOM_IN);
-    if (cam.zoom < lo || cam.zoom > hi) cam.zoomBy(Math.min(hi, Math.max(lo, cam.zoom)) - cam.zoom);
-    const key = `${size}:${hero.info.id}:${cam.zoom}`;
-    if (key !== shiftKey) {
-      shiftKey = key;
-      const s = showcaseShift(showcaseBox(hero.extent, w, h, cam.pitch, cam.zoom), stage);
-      cam.setShift(s.x, s.y);
+    return {
+      ...s,
+      // The engine's player is never drawn; npc index = model index.
+      actors: s.actors.filter((a) => a.kind === 'npc' && shown.includes(Number(a.key.slice(1)))),
+      locs: (s.locs ?? []).filter((l) => shown.includes(locOwner.get(`${l.tile.x},${l.tile.y}`) ?? -1)),
+    };
+  };
+  let stage: Rect = { x: 0, y: 0, w: 1, h: 1 };
+  // The camera's fit as drawn, eased toward the blend (a boss's seqs loading refits it): snapped on entering.
+  const want = { pitch: 0, distance: 0, shiftX: 0, shiftY: 0 }, cam = { ...want };
+  let camSnap = true;
+  let sway = 0, lastFrame = performance.now();
+  /**
+   * Boss select camera for a viewport (CSS px): each boss's fit (ringView: pitch, distance, lens shift) worked out
+   * when the size or a swing extent changes, blended between the two slots either side of the ring's position;
+   * the yaw looks straight in at the ring there, swayed a little toward the pointer.
+   */
+  const ringCamera = (w: number, h: number, now: number): void => {
+    const key = `${w}x${h}`;
+    if (key !== viewsKey) {
+      viewsKey = key;
+      stage = selectView.layout(w, h);
+      views = lobbyModels.map((m) => ringView(m.extent, swingExtent.get(m.info.id) ?? m.extent, m.pitch, stage, w, h));
+      if (key !== sizeKey) camSnap = true;
+      sizeKey = key;
     }
-    const d = turn.step(now);
-    if (d) cam.rotate(d, 0);
+    turn.update(now);
+    const f = slotOf(turn.u, n);
+    if (f !== front) {
+      front = f;
+      selectView.setFront(lobbyModels[f]!.info.id);
+    }
+    // The front boss performs once the ring rests on it.
+    const rest = turn.settled && !holdShow ? front : -1;
+    if (rest !== performer) {
+      performer = rest;
+      if (rest >= 0) {
+        void warm(lobbyModels[rest]!);
+        seqr.reset(lobbyModels[rest]!.info.showcase?.seqs ?? [], engine.world.tick * TICK_MS);
+      }
+    }
+    renderer.stageFocus = front;
+    renderer.stageFade = turn.opacity;
+    visibleSlots(ring, turn.u, RING_ARC, shown);
+    const dt = Math.max(0, now - lastFrame) / 1000;
+    lastFrame = now;
+    const lean = pointer && !turn.dragging && !holdShow ? Math.max(-1, Math.min(1, (pointer.x - (stage.x + stage.w / 2)) / (stage.w / 2))) : 0;
+    const k = camSnap ? 1 : 1 - Math.exp(-dt / CAM_TAU);
+    camSnap = false;
+    sway += (lean * SWAY_MAX - sway) * (1 - Math.exp(-dt / SWAY_TAU));
+    blendView(views, turn.u, want);
+    cam.pitch += (want.pitch - cam.pitch) * k;
+    cam.distance += (want.distance - cam.distance) * k;
+    cam.shiftX += (want.shiftX - cam.shiftX) * k;
+    cam.shiftY += (want.shiftY - cam.shiftY) * k;
+    const c = renderer.camera;
+    c.distance = cam.distance;
+    c.zoomBy(RING_ZOOM - c.zoom);
+    c.rotate(cameraYaw(ring, turn.u, sway) - c.yaw, Math.round(cam.pitch) - c.pitch);
+    c.setShift(cam.shiftX, cam.shiftY);
   };
   /** Leaving the select screen for a fight or a replay. */
   const leaveSelect = (): void => {
     selectView.show(false);
     renderer.camera.setShift(0, 0);
+    renderer.camera.distance = ORBIT_DISTANCE;
     renderer.stageFade = 1;
-    shiftKey = '';
+    performer = -1;
   };
 
   // ---- replays ----
@@ -439,7 +537,7 @@ async function boot(): Promise<void> {
     const arena = await prepare(enc, options, rec.loadout);
     closeList();
     stopWatching();
-    const fromLobby = sceneKey.startsWith('select:');
+    const fromLobby = sceneKey === 'select';
     leaveSelect();
     lastReq = { encounterId: rec.encounterId, loadout: rec.loadout, options };
     ui.setEncounter(enc.info.id);
@@ -498,7 +596,7 @@ async function boot(): Promise<void> {
   ui.onKey('replay.start', replayKey(() => seekTo(0)));
   ui.onKey('replay.end', replayKey((w) => seekTo(w.runner.length)));
 
-  /** The boss select screen (the phase named 'lobby'): the selected boss on the stage, at the showcase angle. */
+  /** The boss select screen (the phase named 'lobby'): the ring, the remembered boss at the front, fading in. */
   function startLobby(): void {
     endRecording();
     stopWatching();
@@ -508,46 +606,16 @@ async function boot(): Promise<void> {
     audio.stopAll();
     cameraLimits(settings.get());
     selectView.show(true);
-    fitBossId = '';
-    // The boss fades in from the backdrop (set after the scene, so the backdrop starts where it belongs).
-    const now = performance.now();
-    fade.reset(selectView.selected, now, 0);
-    turn.hold(false, now);
-    showBoss(selectView.selected);
+    front = indexOf(selectView.selected);
+    turn = createRingTurn(n, front, performance.now(), true);
+    performer = -1;
+    camSnap = true;
+    press = null;
+    engine.start({ encounter: showcaseEncounter(lobbyModels, driver), options: {}, loadout: LOBBY_LOADOUT, collision: lobbyMap, items, assets, seed: 1 });
+    showScene('select', lobbySpec);
     renderer.stageFade = 0;
     ui.setMode('lobby');
     clock.start(performance.now());
-  }
-
-  /**
-   * Each boss once through the renderer at PORTRAIT px (the showcase scene framed on the model, SHOWCASE angle),
-   * copied off the canvas in the same task (the drawing buffer is still valid) while the loading screen covers it.
-   */
-  async function drawPortraits(): Promise<void> {
-    const box: Rect = { x: 0, y: 0, w: PORTRAIT, h: PORTRAIT };
-    const cam = renderer.camera;
-    cameraLimits(settings.get());
-    renderer.resize(PORTRAIT, PORTRAIT, 1);
-    renderer.stageFade = 1;
-    for (const [i, m] of lobbyModels.entries()) {
-      loading.progress('Drawing boss portraits', { done: i, total: lobbyModels.length, bytes: 0 });
-      await new Promise((r) => setTimeout(r, 0));
-      engine.start({ encounter: showcaseEncounter(m), options: {}, loadout: LOBBY_LOADOUT, collision: lobbyMap, items, assets, seed: 1 });
-      showScene(`portrait:${m.info.id}`, specOf(m, true));
-      cam.rotate(SHOWCASE.yaw - cam.yaw, SHOWCASE.pitch - cam.pitch);
-      cam.zoomBy(showcaseFit(m.extent, PORTRAIT, box, PORTRAIT_FILL) - cam.zoom);
-      const s = showcaseShift(showcaseBox(m.extent, PORTRAIT, PORTRAIT, cam.pitch, cam.zoom), box);
-      cam.setShift(s.x, s.y);
-      const snap = engine.snapshot();
-      renderer.render({ snapshot: heroSnapshot(snap), now: performance.now(), cycle: snap.cycleBase, alpha: 0, focus: showcaseCentre(m) });
-      const c = document.createElement('canvas');
-      c.width = c.height = PORTRAIT;
-      c.getContext('2d')?.drawImage(gameCanvas, 0, 0, gameCanvas.width, gameCanvas.height, 0, 0, PORTRAIT, PORTRAIT);
-      selectView.setPortrait(m.info.id, c);
-    }
-    // Back to the window's size on the next frame.
-    sized = { w: 0, h: 0, dpr: 0 };
-    resize();
   }
 
   async function startFight(req: StartRequest): Promise<void> {
@@ -559,7 +627,7 @@ async function boot(): Promise<void> {
     endRecording();
     stopWatching();
     closeList();
-    const fromLobby = sceneKey.startsWith('select:');
+    const fromLobby = sceneKey === 'select';
     leaveSelect();
     lastReq = req;
     ui.setEncounter(enc.info.id);
@@ -653,7 +721,8 @@ async function boot(): Promise<void> {
     const r = engine.runTick(packets);
     lastReport = r;
     const snap = engine.snapshot();
-    audio.play(snap, frameTime(clock, snap.cycleBase, performance.now()).cycle);
+    // The select screen is silent (its seqs' frame sounds included).
+    if (phase !== 'lobby') audio.play(snap, frameTime(clock, snap.cycleBase, performance.now()).cycle);
     // Home teleport: back to boss select.
     if (r.homeTeleport) return startLobby();
     if (phase === 'lobby') return;
@@ -678,7 +747,7 @@ async function boot(): Promise<void> {
   };
 
   const cameraLimits = (s: Settings): void => {
-    // Boss select: the expanded inner zoom limit (SHOWCASE_ZOOM) whatever the Camera plugin says, vanilla pitch.
+    // Boss select: the ring sets its own zoom and pitch (ring.ts) inside these, whatever the Camera plugin says.
     if (phase === 'lobby') return renderer.camera.setLimits({ expandPitch: false, innerLimit: true, outerLimit: 0 });
     const c = s.plugins.camera;
     renderer.camera.setLimits(c.on ? { expandPitch: c.expandPitch, innerLimit: c.innerLimit, outerLimit: c.outerLimit } : { expandPitch: false, innerLimit: false, outerLimit: 0 });
@@ -722,19 +791,12 @@ async function boot(): Promise<void> {
     if (limiter.shouldRender(now)) {
       resize();
       const select = phase === 'lobby';
-      if (select) {
-        // The fade first: a swap starts the new boss's run and scene before this frame takes its snapshot.
-        const f = fade.step(now);
-        if (f.swap) showBoss(f.swap);
-        renderer.stageFade = f.opacity;
-        selectView.hero(fade.shown, f.opacity);
-        showcaseCamera(sized.w / sized.dpr, sized.h / sized.dpr, now);
-      }
+      if (select) ringCamera(sized.w / sized.dpr, sized.h / sized.dpr, now);
       const snapshot = engine.snapshot();
       // Drawn time on the engine's timeline: countdown ticks advance the clock but not the engine.
       const { cycle, alpha } = frameTime(clock, snapshot.cycleBase, now);
-      const focus = phase === 'replay' ? watching?.free ?? undefined : select ? showcaseCentre(hero) : undefined;
-      const res = renderer.render({ snapshot: select ? heroSnapshot(snapshot) : snapshot, now, cycle, alpha, focus });
+      const focus = phase === 'replay' ? watching?.free ?? undefined : select ? ringFocus(ring, turn.u) : undefined;
+      const res = renderer.render({ snapshot: select ? ringSnapshot(snapshot) : snapshot, now, cycle, alpha, focus });
       if (fitBoss && !select) fitBossStep(sized.w / sized.dpr, sized.h / sized.dpr);
       overlayLayer.draw(snapshot, res.anchors, select ? [] : groundMarks(snapshot), !select);
       ui.update({ snapshot, frame: res, now, cycle, fps: limiter.fps });
@@ -743,8 +805,9 @@ async function boot(): Promise<void> {
   };
   setInterval(() => runDueTicks(performance.now()), 50);
 
-  // Portraits before the page hook appears, so a headless check waiting for it finds the select screen ready.
-  await drawPortraits();
+  // The remembered boss's showcase seqs first, so its first camera fit already covers them.
+  loading.progress('Loading boss animations', { done: 0, total: 1, bytes: 0 });
+  await warm(lobbyModels[indexOf(selectView.selected)]!);
 
   // Read-only hook for the headless checks (docs/screens).
   (window as unknown as { __sim: unknown }).__sim = {
@@ -755,28 +818,44 @@ async function boot(): Promise<void> {
     get packets() { return packetLog; },
     get world() { return engine.world; },
     get audioStarted() { return audio.started; },
-    /** The selectable bosses, in dock order (info, the npc on the stage, its posed extent). */
+    /** The selectable bosses, in ring order (info, the npc on its slot, its posed extent, pitch). */
     lobbyModels,
-    /** The boss on the select screen. */
+    /** The front boss on the select screen. */
     get selected() { return selectView.selected; },
-    /** Select a boss as a card hover does (the stage fades to it); false for an unknown id. */
+    /** Turn the ring to a boss as an index row does (the short way; far ones fade through); false for an unknown id. */
     select: (id: string) => {
-      selectView.choose(id);
-      return selectView.selected === id;
+      const i = lobbyModels.findIndex((m) => m.info.id === id);
+      if (i >= 0) turn.jump(i, performance.now());
+      return i >= 0;
+    },
+    /** Turn the ring `steps` bosses (positive = next), as the arrow keys and the wheel do. */
+    turn: (steps: number) => turn.step(Math.round(steps), performance.now()),
+    /** Hold the showcase still (no attack seqs, no pointer sway) for still shots; idles still play. */
+    hold: (on: boolean) => {
+      holdShow = on;
     },
     /**
-     * The select stage: boss shown and asked for, fade opacity (0..1), camera yaw / zoom / lens shift, the stage
-     * rectangle, turntable speed (JAU14 per s) and whether a drag holds it.
+     * The ring: position u (slots), front and target slot, settled / dragging, speed (slots per s), opacity, the
+     * slots drawn, the camera (yaw, pitch, distance, zoom, lens shift), the stage rectangle, and the front boss's
+     * showcase seqs (the model playing them, the seq playing (-1 = idle), the next, when it is due (engine ms),
+     * swing extent loaded).
      */
-    get stage() {
-      const c = renderer.camera, v = c.view(1, 1);
+    get ring() {
+      const c = renderer.camera, v = c.view(1, 1), m = lobbyModels[front]!;
       return {
-        shown: fade.shown, target: fade.target, opacity: renderer.stageFade, yaw: c.yaw, zoom: c.zoom, fitZoom,
-        shift: { x: v.cx - 0.5, y: v.cy - 0.5 }, rect: stage, speed: turn.speed, dragging: turn.dragging,
+        u: turn.u, front, id: m.info.id, target: turn.target, settled: turn.settled, dragging: turn.dragging, speed: turn.speed,
+        opacity: turn.opacity, shown: [...shown], slots: ring.slots,
+        camera: { yaw: c.yaw, pitch: c.pitch, distance: c.distance, zoom: c.zoom, shift: { x: v.cx - 0.5, y: v.cy - 0.5 } }, rect: stage,
+        seq: { performer, playing: seqr.playing, next: seqr.next, dueAt: seqr.dueAt, engineMs: engine.world.tick * TICK_MS, loaded: swingExtent.has(m.info.id) },
       };
     },
-    /** Hold the idle turn off (as the pointer over the dock does), for still screenshots. */
-    holdTurn: (on: boolean) => turn.hold(on, performance.now()),
+    /** Play a seq on the front boss (or its lobby loc) at the next tick, then go on with its list; loads it first. */
+    showcasePlay: (seqId: number) =>
+      assets.require({ seqs: [seqId] }).then(() => {
+        readySeqs.add(seqId);
+        seqr.play(seqId, engine.world.tick * TICK_MS);
+        return true;
+      }),
     /** Start a fight with its defaults and one of its presets (headless checks; the modal does this for players). */
     start: (encounterId: string, preset = 0, options: EncounterOptions = {}) => {
       const enc = ENCOUNTERS.find((e) => e.info.id === encounterId);

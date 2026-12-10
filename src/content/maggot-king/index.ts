@@ -17,6 +17,7 @@ export const maggotKingEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Maggot_King',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.king,
+    showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.screech, SEQ.slam] },
     options: [
       ...SETUP_OPTIONS,
       {

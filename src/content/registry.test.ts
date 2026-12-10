@@ -24,4 +24,22 @@ describe('encounter registry', () => {
     expect(m.npcs).toContain(e.info.lobbyNpcId);
     for (const r of e.regions(o)) expect(m.regions).toContain(r);
   });
+
+  // Boss select showcase seqs (docs/adding-a-boss.md): every boss lists some unless its lobby npc has no seq to play.
+  const NO_SHOWCASE = ['sandbox'];
+  const data = import.meta.glob<string>('./*/data.ts', { query: '?raw', import: 'default', eager: true });
+  it.each(ENCOUNTERS.map((e) => [e.info.id, e] as const))('%s lists showcase seqs from its own data module', (id, e) => {
+    const s = e.info.showcase;
+    if (NO_SHOWCASE.includes(id)) return void expect(s).toBeUndefined();
+    expect(s, `${id} has a showcase block`).toBeDefined();
+    expect(s!.seqs.length).toBeGreaterThanOrEqual(1);
+    expect(s!.seqs.length).toBeLessThanOrEqual(5);
+    expect(unique(s!.seqs.map(String))).toBe(true);
+    const src = data[`./${id}/data.ts`];
+    expect(src, `${id}/data.ts`).toBeDefined();
+    for (const seq of s!.seqs) {
+      expect(Number.isInteger(seq) && seq >= 0, `${id} seq ${seq}`).toBe(true);
+      expect(src, `${id} seq ${seq} is in its data.ts`).toMatch(new RegExp(`\\b${seq}\\b`));
+    }
+  });
 });

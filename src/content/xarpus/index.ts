@@ -45,6 +45,7 @@ export const xarpusEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Xarpus',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.Normal.combat,
+    showcase: { seqs: [SEQ.spit] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'mode', section: 'preparation', label: 'Mode', help: 'Normal, Hard or Entry mode numbers.', choices: [...MODES], default: 'Normal' },

@@ -111,6 +111,16 @@ export interface UiDeps {
   readonly addon?: SimAddon | null;
 }
 
+/** One pointer event on the boss select stage (Ui.onSelectPointer). */
+export interface SelectPointer {
+  readonly kind: 'down' | 'move' | 'up' | 'hover' | 'leave' | 'wheel';
+  readonly x: number;
+  readonly y: number;
+  readonly t: number;
+  /** 'wheel': -1 up, 1 down. */
+  readonly dy?: number;
+}
+
 /** The ui. */
 export interface Ui {
   readonly menu: ContextMenu;
@@ -128,10 +138,11 @@ export interface Ui {
   /** Arrow keys and Enter on the boss select screen while nothing is open over it. */
   onSelectKey(fn: (key: 'left' | 'right' | 'up' | 'down' | 'enter') => void): Unsubscribe;
   /**
-   * A left or middle drag on the boss select stage (the pointer captured): 'down', each 'move' and 'up' with the
-   * pointer's x (CSS px) and the event time (ms, performance.now base). The camera is the listener's to turn.
+   * The pointer on the boss select stage: a left or middle drag (pointer captured) as 'down', each 'move' and
+   * 'up'; 'hover' moves with no button, 'leave' off the canvas, and 'wheel' with `dy` the wheel's sign. Positions
+   * in CSS px, `t` the event time (ms, performance.now base). The camera is the listener's to turn.
    */
-  onSelectDrag(fn: (kind: 'down' | 'move' | 'up', x: number, t: number) => void): Unsubscribe;
+  onSelectPointer(fn: (e: SelectPointer) => void): Unsubscribe;
   showCountdown(ticksLeft: number): void;
   showSummary(summary: RunSummary): void;
   /**

@@ -1,7 +1,7 @@
 // Zebak, Tombs of Amascut (docs/bosses/zebak.md). The content module's export: zebakEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { ALL_NPCS, ALL_LOCS, ALL_SEQS, ALL_SOUNDS, ALL_SPOTS, NPC, PLANES, REGION } from './data';
+import { ALL_NPCS, ALL_LOCS, ALL_SEQS, ALL_SOUNDS, ALL_SPOTS, NPC, PLANES, REGION, SEQ } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -45,6 +45,7 @@ export const zebakEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Zebak',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.head,
+    showcase: { seqs: [SEQ.melee, SEQ.spit, SEQ.roar], pitch: 1550 },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'path', section: 'mechanics', label: 'Path level', help: 'His attacks speed up, the wave gap narrows and his hitpoints and damage grow with each level.', choices: PATHS, default: '0' },

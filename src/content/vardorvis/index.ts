@@ -39,6 +39,7 @@ export const vardorvisEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Vardorvis',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
+    showcase: { seqs: [SEQ.melee, SEQ.dash] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: CAPTCHA_OPTION, section: 'mechanics', label: 'Blood captcha', help: 'Auto: the strangle spores are destroyed for you. Off: the tendrils tighten (the sim has no spore screen).', default: true },

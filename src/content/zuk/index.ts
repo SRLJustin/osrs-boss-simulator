@@ -42,6 +42,7 @@ export const zukEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/TzKal-Zuk',
     tags: ['Boss', 'Available'],
     lobbyNpcId: ZUK_ID,
+    showcase: { seqs: [SEQ.attack, SEQ.spawn] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: 'cutscene', section: 'preparation', label: 'Wave start messages', default: true },

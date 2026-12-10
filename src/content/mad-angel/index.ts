@@ -41,6 +41,7 @@ export const madAngelEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Mad_Angel',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
+    showcase: { seqs: [SEQ.melee, SEQ.smite, SEQ.blast] },
     options: [
       ...SETUP_OPTIONS,
       toggle(SPECIAL_OPTION.blast, 'Blast', 'The ball of light: stand on its shadow to bounce it back to her.'),

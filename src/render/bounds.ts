@@ -55,20 +55,28 @@ export function posedExtent(assets: Assets, m: LitModel, seqId: number, scaleXZ 
   return { radius, top: (top * scaleY) / 128 };
 }
 
+const join = (a: PosedExtent, b: PosedExtent): PosedExtent => ({ radius: Math.max(a.radius, b.radius), top: Math.max(a.top, b.top) });
+
 /**
  * An npc on its stand seq at its def scale, joined with a loc drawn over it (shape 10, its def anim; the loc's
  * def scale is baked into its model) whose centre sits `locOffset` (units, x east, z north) from the npc's.
- * Undefined until the npc's models are loaded.
+ * `seqs` (the boss select showcase seqs) widen it over their frames too: played by the loc when there is one,
+ * else by the npc; a seq not loaded counts as the rest pose. Undefined until the npc's models are loaded.
  */
-export function standingExtent(assets: Assets, npcId: number, locId?: number, locOffset = { x: 0, z: 0 }): PosedExtent | undefined {
+export function standingExtent(
+  assets: Assets, npcId: number, locId?: number, locOffset = { x: 0, z: 0 }, seqs: readonly number[] = [],
+): PosedExtent | undefined {
   const store = new ModelStore(assets);
   const def = assets.npc(npcId);
   const m = def && store.npc(npcId);
   if (!def || !m) return undefined;
-  const e = posedExtent(assets, m, def.standSeq, def.widthScale, def.heightScale);
   const loc = locId === undefined ? undefined : assets.loc(locId);
   const lm = loc && store.loc(locId!, 10, 0);
-  if (!loc || !lm) return e;
-  const l = posedExtent(assets, lm, loc.anim, 128, 128, locOffset.x, locOffset.z);
-  return { radius: Math.max(e.radius, l.radius), top: Math.max(e.top, l.top) };
+  let e = posedExtent(assets, m, def.standSeq, def.widthScale, def.heightScale);
+  if (!loc || !lm) {
+    for (const s of seqs) e = join(e, posedExtent(assets, m, s, def.widthScale, def.heightScale));
+    return e;
+  }
+  for (const s of [loc.anim, ...seqs]) e = join(e, posedExtent(assets, lm, s, 128, 128, locOffset.x, locOffset.z));
+  return e;
 }

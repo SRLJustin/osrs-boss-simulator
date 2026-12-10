@@ -51,6 +51,7 @@ export const leviathanEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/The_Leviathan',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
+    showcase: { seqs: [SEQ.bite, SEQ.orbSingle, SEQ.roar] },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

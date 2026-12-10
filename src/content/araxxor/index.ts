@@ -43,6 +43,7 @@ export const araxxorEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Araxxor',
     tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC.boss,
+    showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.ranged, SEQ.spray] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: EGG_OPTION, section: 'mechanics', label: 'Eggs', help: 'The colour of the first egg to hatch, which also chooses his special: green the acid ball, white the acid spray, red the acid drip.', choices: [...COLOURS], default: 'Any' },

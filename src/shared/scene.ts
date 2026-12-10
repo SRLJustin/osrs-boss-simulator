@@ -171,6 +171,8 @@ export interface LocView {
   readonly tile: Tile;
   readonly shape: number;
   readonly rotation: number;
+  /** DynamicLoc.orientation. */
+  readonly orientation?: number;
   /** Loc anim (locAnim), null = the def's own anim if any. */
   readonly seq: SeqPlay | null;
 }

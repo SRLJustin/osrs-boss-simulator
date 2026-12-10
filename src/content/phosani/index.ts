@@ -37,6 +37,7 @@ export const phosaniEncounter: Encounter = {
     wikiUrl: "https://oldschool.runescape.wiki/w/Phosani's_Nightmare",
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.forms[0]!.form,
+    showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.ranged, SEQ.spores] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: WAKE_OPTION, section: 'mechanics', label: 'Wake-up countdown', help: 'She sleeps for the first 27 ticks, as when you arrive in her dream. Off: she wakes at once.', default: true },

@@ -45,6 +45,7 @@ export const zulrahEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Zulrah',
     tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC.serpentine,
+    showcase: { seqs: [SEQ.spit, SEQ.tailLeft, SEQ.tailRight] },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: ROTATION_OPTION, section: 'mechanics', label: 'Rotation', help: 'Which of the four rotations the fight starts in (it picks another at random each time one ends).', choices: [...ROTATION_CHOICES], default: 'Random' },

@@ -1,10 +1,11 @@
-// The boss select screen (docs/ux.md 2): hero text over the stage (kicker, name, detail, Set up fight and
-// Quick start) and the thumbnail dock of portrait cards. The 3D boss on the stage is the app's; this is the DOM
-// over it. Geometry comes from bossSelectLayout.ts; the selected boss is kept in localStorage. Hovering a card
-// selects it after HOVER_INTENT_MS (sweeping across the dock selects nothing on the way); a click sets up its fight.
+// The boss select screen (docs/ux.md 2): the DOM over the ring of bosses - the index rail on the left (group
+// headings, a row per boss, the front one marked) and the caption under the front boss (kicker, name, detail, Set
+// up fight and Quick start, the position cue between previous / next buttons). The ring itself is the app's.
+// Geometry comes from bossSelectLayout.ts; the front boss is kept in localStorage. Resting the pointer on a row
+// for HOVER_INTENT_MS turns the ring to it (sweeping down the rail turns nothing on the way); a click sets up its fight.
 
 import { h } from './dom';
-import { dockLayout, estimateLabel, neighbour, stageLayout, type Box, type DockLayout } from './bossSelectLayout';
+import { railLayout, stageLayout, type Box } from './bossSelectLayout';
 
 /** One selectable boss. */
 export interface SelectEntry {
@@ -20,33 +21,28 @@ export interface SelectGroupView {
 }
 
 export interface BossSelectHandlers {
-  /** A boss was selected (hover, click, arrow key or the page hook): show it on the stage. */
-  select(id: string): void;
+  /** Turn the ring to a boss (a row hovered or clicked). */
+  focus(id: string): void;
   setup(id: string): void;
   quick(id: string): void;
-  /** The pointer entered (true) or left (false) the dock. */
-  hoverDock?(on: boolean): void;
+  /** Previous / next boss (the caption's chevrons). */
+  step(delta: -1 | 1): void;
 }
 
 export interface BossSelect {
   readonly el: HTMLElement;
+  /** The front boss. */
   readonly selected: string;
-  /** Select a boss as a hover or an arrow key does (ignored for an unknown id). */
-  choose(id: string): void;
-  /** Arrow keys and Enter. */
-  key(k: 'left' | 'right' | 'up' | 'down' | 'enter'): void;
-  /** Place the dock and text for a window (CSS px); returns the stage the boss is fitted into. */
+  /** The ring's front boss changed: mark its row, cross-fade the caption, remember it. */
+  setFront(id: string): void;
+  /** Place the rail and caption for a window (CSS px); returns the stage the front boss is fitted into. */
   layout(width: number, height: number): Box;
-  /** A boss's portrait (drawn once at boot); cards without one stay dark. */
-  setPortrait(id: string, image: HTMLCanvasElement): void;
-  /** The hero text: which boss it names (the one on the stage) and its opacity (the stage's fade). */
-  hero(id: string, opacity: number): void;
   show(on: boolean): void;
 }
 
-/** localStorage key of the selected boss. */
+/** localStorage key of the front boss. */
 export const SELECTED_KEY = 'sim.bossSelect';
-/** How long the pointer rests on a card before it is selected, ms. */
+/** How long the pointer rests on a row before the ring turns to it, ms. */
 export const HOVER_INTENT_MS = 100;
 
 /** The saved boss when it is still selectable, else the first. */
@@ -61,120 +57,103 @@ export function savedBoss(ids: readonly string[], read: () => string | null): st
 }
 
 export function createBossSelect(groups: readonly SelectGroupView[], handlers: BossSelectHandlers): BossSelect {
-  const entries = groups.flatMap((g, gi) => g.entries.map((e) => ({ ...e, group: g.name, gi })));
+  const entries = groups.flatMap((g) => g.entries.map((e) => ({ ...e, group: g.name })));
   const ids = entries.map((e) => e.id);
   let current = savedBoss(ids, () => localStorage.getItem(SELECTED_KEY));
-  let heroId = '', heroOpacity = '';
-  let dock: DockLayout | null = null;
   let intent: { id: string; timer: ReturnType<typeof setTimeout> } | null = null;
-
-  const kicker = h('div', { class: 'kicker' });
-  const name = h('h1', { class: 'name' });
-  const detail = h('div', { class: 'detail' });
-  const text = h('div', { class: 'text' }, kicker, name, detail);
-  const setup = h('button', { class: 'primary big', text: 'Set up fight', title: 'Pick gear and options (Enter)', onclick: () => handlers.setup(current) });
-  const quick = h('button', { class: 'big', text: 'Quick start', title: 'Start at once with the last setup', onclick: () => handlers.quick(current) });
-  const heroEl = h('div', { class: 'rl-sel-hero' }, text, h('div', { class: 'actions' }, setup, quick));
-
   const cancelIntent = (): void => {
     if (intent) clearTimeout(intent.timer);
     intent = null;
   };
-  const labels = groups.map((g) => h('div', { class: 'rl-sel-group', text: g.name }));
-  const cards = entries.map((e) =>
-    h('button', {
-      class: 'rl-sel-card', title: e.name, 'aria-label': `${e.name}: set up fight`,
-      onpointerenter: () => {
-        cancelIntent();
-        if (e.id !== current) intent = { id: e.id, timer: setTimeout(() => ((intent = null), choose(e.id)), HOVER_INTENT_MS) };
-      },
-      onpointerleave: () => {
-        if (intent?.id === e.id) cancelIntent();
-      },
-      onclick: () => {
-        cancelIntent();
-        choose(e.id);
-        handlers.setup(e.id);
-      },
-    }),
-  );
-  const inner = h('div', { class: 'inner' }, ...labels, ...cards);
-  const dockEl = h('div', {
-    class: 'rl-sel-dock', onpointerenter: () => handlers.hoverDock?.(true),
-    onpointerleave: () => {
-      cancelIntent();
-      handlers.hoverDock?.(false);
-    },
-  }, inner);
+
+  // Index rail: a heading per group, then a row per boss.
+  const rows = new Map<string, HTMLElement>();
+  const blocks = groups.map((g) =>
+    h('div', { class: 'rl-sel-group' },
+      h('div', { class: 'head', text: g.name, title: g.name }),
+      ...g.entries.map((e) => {
+        const row = h('button', {
+          class: 'row', text: e.name, 'aria-label': `${e.name}: set up fight`,
+          onpointerenter: () => {
+            cancelIntent();
+            if (e.id !== current) intent = { id: e.id, timer: setTimeout(() => ((intent = null), handlers.focus(e.id)), HOVER_INTENT_MS) };
+          },
+          onpointerleave: () => {
+            if (intent?.id === e.id) cancelIntent();
+          },
+          onclick: () => {
+            cancelIntent();
+            handlers.focus(e.id);
+            handlers.setup(e.id);
+          },
+        });
+        rows.set(e.id, row);
+        return row;
+      })));
+  const inner = h('div', { class: 'inner' }, ...blocks);
+  const rail = h('nav', { class: 'rl-sel-rail', 'aria-label': 'Bosses', onpointerleave: cancelIntent }, inner);
+
+  // Caption: two stacked text layers cross-fade; the buttons stay put.
+  const layer = (): { el: HTMLElement; kicker: HTMLElement; name: HTMLElement; detail: HTMLElement } => {
+    const kicker = h('div', { class: 'kicker' }), name = h('h1', { class: 'name' }), detail = h('div', { class: 'detail' });
+    return { el: h('div', { class: 'text' }, kicker, name, detail), kicker, name, detail };
+  };
+  const texts = [layer(), layer()];
+  let shown = 0;
+  const cue = h('span', { class: 'cue' });
+  const prev = h('button', { class: 'chev prev', title: 'Previous boss (Left)', 'aria-label': 'Previous boss', onclick: () => handlers.step(-1) });
+  const next = h('button', { class: 'chev next', title: 'Next boss (Right)', 'aria-label': 'Next boss', onclick: () => handlers.step(1) });
+  const setup = h('button', { class: 'primary big', text: 'Set up fight', title: 'Pick gear and options (Enter)', onclick: () => handlers.setup(current) });
+  const quick = h('button', { class: 'big', text: 'Quick start', title: 'Start at once with the last setup', onclick: () => handlers.quick(current) });
+  const caption = h('div', { class: 'rl-sel-caption' },
+    h('div', { class: 'texts' }, texts[0]!.el, texts[1]!.el),
+    h('div', { class: 'actions' }, setup, quick),
+    h('div', { class: 'nav' }, prev, cue, next));
   // The root lets the stage's drags through to the game canvas (inline beats the "#ui > *" rule).
-  const el = h('div', { class: 'rl-sel', style: 'pointer-events:none' }, heroEl, dockEl);
+  const el = h('div', { class: 'rl-sel', style: 'pointer-events:none' }, rail, caption);
 
-  const paintHero = (id: string): void => {
-    const e = entries[ids.indexOf(id)];
-    if (!e || id === heroId) return;
-    heroId = id;
-    kicker.textContent = e.group;
-    name.textContent = e.name;
-    detail.textContent = e.detail;
-  };
-  const paintCards = (): void => {
-    const i = ids.indexOf(current);
-    cards.forEach((c, k) => {
-      c.classList.toggle('on', k === i);
-      c.setAttribute('aria-pressed', k === i ? 'true' : 'false');
-    });
-  };
-
-  function choose(id: string): void {
-    if (!ids.includes(id)) return;
-    current = id;
-    try {
-      localStorage.setItem(SELECTED_KEY, id);
-    } catch {
-      // Not kept: fine.
+  const paint = (id: string, fade: boolean): void => {
+    const i = ids.indexOf(id);
+    const e = entries[i];
+    if (!e) return;
+    const t = texts[fade ? 1 - shown : shown]!;
+    t.kicker.textContent = e.group;
+    t.name.textContent = e.name;
+    t.detail.textContent = e.detail;
+    if (fade) shown = 1 - shown;
+    texts.forEach((x, k) => x.el.classList.toggle('on', k === shown));
+    cue.textContent = `${i + 1} / ${ids.length}`;
+    for (const [rid, row] of rows) {
+      row.classList.toggle('on', rid === id);
+      row.setAttribute('aria-current', rid === id ? 'true' : 'false');
     }
-    paintCards();
-    cards[ids.indexOf(id)]?.scrollIntoView?.({ block: 'nearest' });
-    handlers.select(id);
-  }
-  paintHero(current);
-  paintCards();
+  };
+  paint(current, false);
 
   return {
     el,
     get selected() {
       return current;
     },
-    choose,
-    key(k) {
-      if (k === 'enter') return handlers.setup(current);
-      if (!dock) return;
-      choose(ids[neighbour(dock, ids.indexOf(current), k)]!);
+    setFront(id) {
+      if (id === current || !ids.includes(id)) return;
+      current = id;
+      try {
+        localStorage.setItem(SELECTED_KEY, id);
+      } catch {
+        // Not kept: fine.
+      }
+      paint(id, true);
+      rows.get(id)?.scrollIntoView?.({ block: 'nearest' });
     },
     layout(width, height) {
-      // Label widths as drawn (0 while hidden: the estimate).
-      const specs = groups.map((g, i) => ({ count: g.entries.length, label: labels[i]!.scrollWidth || estimateLabel(g.name) }));
-      dock = dockLayout(width, height, specs);
-      const d = dock;
-      dockEl.style.height = `${d.view}px`;
-      dockEl.style.overflowY = d.scroll ? 'auto' : 'hidden';
-      inner.style.height = `${d.height}px`;
-      d.groups.forEach((g, i) => Object.assign(labels[i]!.style, { left: `${g.x}px`, top: `${g.y}px` }));
-      d.cards.forEach((c, i) => Object.assign(cards[i]!.style, { left: `${c.x}px`, top: `${c.y}px`, width: `${d.card}px`, height: `${d.card}px` }));
-      const { text: box, stage } = stageLayout(width, height, d.view);
-      Object.assign(heroEl.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px` });
+      const r = railLayout(width, height, groups.map((g) => ({ count: g.entries.length })));
+      Object.assign(rail.style, { left: `${r.box.x}px`, top: `${r.box.y}px`, width: `${r.box.w}px`, height: `${r.box.h}px`, overflowY: r.scroll ? 'auto' : 'hidden' });
+      inner.style.height = `${r.height}px`;
+      r.groups.forEach((g, i) => Object.assign(blocks[i]!.style, { left: `${g.x}px`, top: `${g.y}px` }));
+      const { caption: c, stage } = stageLayout(width, height, r.box);
+      Object.assign(caption.style, { left: `${c.x}px`, top: `${c.y}px`, width: `${c.w}px`, height: `${c.h}px` });
       return stage;
-    },
-    setPortrait(id, image) {
-      const card = cards[ids.indexOf(id)];
-      if (!card) return;
-      image.className = 'portrait';
-      card.replaceChildren(image);
-    },
-    hero(id, opacity) {
-      paintHero(id);
-      const o = opacity.toFixed(3);
-      if (o !== heroOpacity) text.style.opacity = heroOpacity = o;
     },
     show(on) {
       el.style.display = on ? '' : 'none';

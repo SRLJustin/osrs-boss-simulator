@@ -61,6 +61,7 @@ export const graardorEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/General_Graardor',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.graardor,
+    showcase: { seqs: [GRAARDOR_SEQ.melee, GRAARDOR_SEQ.ranged] },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

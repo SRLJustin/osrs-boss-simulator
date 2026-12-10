@@ -63,6 +63,8 @@ export class OrbitCamera implements Camera {
   yaw = 0;
   pitch = 1536;
   zoom = ZOOM_DEFAULT;
+  /** Eye distance from the focus, units (the boss select ring moves it; elsewhere ORBIT_DISTANCE). */
+  distance = ORBIT_DISTANCE;
   private focus: LocalPoint = { x: 0, y: 0, z: 0 };
   /** Lens shift, CSS px: moves the picture on screen without turning the view (the boss select stage). */
   private shift = { x: 0, y: 0 };
@@ -105,12 +107,12 @@ export class OrbitCamera implements Camera {
   /** Eye position and scale for a viewport (CSS px). */
   view(width: number, height: number): ViewState {
     const sy = sin14(this.yaw), cy = cos14(this.yaw), sp = sin14(this.pitch), cp = cos14(this.pitch);
-    // Forward (view +z) in world axes; the eye sits ORBIT_DISTANCE behind the focus.
+    // Forward (view +z) in world axes; the eye sits `distance` behind the focus.
     const fx = -cp * sy, fy = sp, fz = cp * cy;
     return {
-      eyeX: this.focus.x - fx * ORBIT_DISTANCE,
-      eyeY: this.focus.y - fy * ORBIT_DISTANCE,
-      eyeZ: this.focus.z - fz * ORBIT_DISTANCE,
+      eyeX: this.focus.x - fx * this.distance,
+      eyeY: this.focus.y - fy * this.distance,
+      eyeZ: this.focus.z - fz * this.distance,
       yaw: this.yaw,
       pitch: this.pitch,
       scale: (zoomFov(this.zoom) * height) / SCALE_REFERENCE_HEIGHT,

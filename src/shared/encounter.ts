@@ -13,6 +13,8 @@ export interface DynamicLoc {
   readonly tile: Tile;
   readonly shape: number;
   readonly rotation: number;
+  /** A further turn about the loc's centre, JAU11 like an npc's (the boss select ring; game locs have none). */
+  readonly orientation?: number;
 }
 
 /** Projectile flight fields shared by actor and tile projectiles; cycles are from now. */
@@ -108,6 +110,14 @@ export interface EncounterVariants {
   readonly list: readonly EncounterVariant[];
 }
 
+/** EncounterInfo.showcase. */
+export interface ShowcaseInfo {
+  /** Seqs it plays in turn between idles, ids from the encounter's data module. */
+  readonly seqs: readonly number[];
+  /** Camera pitch on it, JAU14 (else from its shape, ringPitch in src/app/ring.ts). */
+  readonly pitch?: number;
+}
+
 /** Static description for the boss select screen, encounters dialog and modal. */
 export interface EncounterInfo {
   readonly id: string;
@@ -122,6 +132,11 @@ export interface EncounterInfo {
    * drawn as locs (Great Olm), whose npc is an invisible pick box.
    */
   readonly lobbyLocId?: number;
+  /**
+   * Boss select ring (docs/ux.md 2): what it plays while it is the front boss - seqs of the lobby npc's own
+   * skeleton (as its stand seq), or the lobby loc's when there is one - and an optional pitch. Absent = idles only.
+   */
+  readonly showcase?: ShowcaseInfo;
   readonly options: readonly EncounterOptionDef[];
   readonly presets: readonly Loadout[];
   readonly practice: readonly PracticeAction[];

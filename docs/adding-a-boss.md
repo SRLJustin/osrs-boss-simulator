@@ -59,8 +59,14 @@ engine records them into the snapshot the renderer draws. Never reach into engin
   request carries the value, so Restart and replays keep it; the last loadout is kept per variant. Ocellus
   (`src/content/ocellus/index.ts`) is the example: Phase 1 / Phase 4 on keys 1 / 4. `encounter.test.ts` checks
   each variant's options fit at 1280x720.
-- `info.lobbyNpcId`: the npc on the boss select stage and in its portrait card (`info.lobbyLocId`: a loc drawn
-  over it, for a boss drawn as locs like the Great Olm).
+- `info.lobbyNpcId`: the npc on the boss select ring (`info.lobbyLocId`: a loc drawn over it, for a boss drawn as
+  locs like the Great Olm).
+- `info.showcase`: `{ seqs, pitch? }`, what it plays while it is the front boss on the boss select ring: two to
+  four of its attack seqs, ids taken from its own `data.ts` (`registry.test.ts` checks each id appears there), of
+  the lobby npc's own skeleton, or the lobby loc's when there is one (`SIM_NET=1 npx vitest run
+  src/content/showcase.net.test.ts` checks that against the cache). `pitch` (JAU14) overrides the camera pitch
+  worked out from its shape. Leave it out only for a boss with nothing to play, and add its id to `NO_SHOWCASE`
+  in `registry.test.ts`.
 - `regions(options)`: map squares to load and draw; `planes(options)` when not plane 0.
 - `assets(options)`: every npc, seq, spotanim, sound, loc and region the fight uses, so the loading screen fetches
   them before the countdown. The lobby npc and the regions must be in it.
@@ -68,14 +74,14 @@ engine records them into the snapshot the renderer draws. Never reach into engin
 ## 5. Register it
 
 Add the import and the export to `ENCOUNTERS` in `src/content/index.ts`; give its id a place in one of the named
-groups of `LOBBY_GROUPS` in `src/app/lobby.ts` (the dock's groups, in order; an id in no group goes in a last
-"More bosses" group). The boss select screen (docs/ux.md 2) shows it alone on a round floor at its def size and
-scale (the renderer applies the npc def's scale as in the fight; the showcase scales nothing) and fits the camera
-to its posed extent (`standingExtent` in `src/render/bounds.ts`: up to 40 frames of its stand seq plus any lobby
-loc over it, drawn faces only; `showcaseFit`). Its dock portrait is drawn from the same scene at boot. A new boss
-needs its group place and, in `lobby.test.ts`, its lobby npc's size and posed extent (`EXTENT`: reach and top,
-measured with a scratch SIM_NET vitest calling `standingExtent`); the test checks the grouping and that every
-boss fits the stage at 1000x720, 1280x720, 1600x900 and 1920x1080.
+groups of `LOBBY_GROUPS` in `src/app/lobby.ts` (the ring's and the index's groups, in order; an id in no group
+goes in a last "More bosses" group). The boss select screen (docs/ux.md 2) stands it on the ring at its def size
+and scale (the renderer applies the npc def's scale as in the fight; the stage scales nothing), spaced and framed
+by its posed extent (`standingExtent` in `src/render/bounds.ts`: up to 40 frames of its stand seq plus any lobby
+loc over it, drawn faces only; `ringView` in `src/app/ring.ts`). A new boss needs its group place and, in
+`src/app/lobbyExtents.fixture.ts`, its lobby npc's size and posed extent (`EXTENT`: reach and top, measured with
+a scratch SIM_NET vitest calling `standingExtent`); `lobby.test.ts` checks the grouping, `ring.test.ts` that no
+two bosses overlap and that every boss fits the stage at 1000x720, 1280x720, 1600x900 and 1920x1080.
 
 ## 6. Tests
 

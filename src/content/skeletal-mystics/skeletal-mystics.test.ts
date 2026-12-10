@@ -1,0 +1,299 @@
+// Skeletal Mystics on the real engine over the room's floor (docs/bosses/skeletal-mystics.md): each number of data.ts
+// pinned, a full clear and a death with Invincible off, and the asset manifest against every id the room emits.
+
+import { describe, expect, it } from 'vitest';
+import { Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type Tile, type TickReport } from '../../shared';
+import { createCollisionMap, createEngine, createItemTables } from '../../engine';
+import { NO_ASSETS } from '../../engine/state';
+import { loadout } from '../../engine/enginetest';
+import {
+  ATTACK_RANGE, ATTACK_SPEED, CAST_HEIGHT, COMBAT, CURSE_CHANCE, DESPAWN_AFTER_DEATH, FLIGHT, IMPACT_HEIGHT, LOC, MAX_HIT, NPC, PLANE,
+  PLAYER_START, PORTAL_DELAY, PRAYED_FACTOR, REGION, SEQ, SIZE, SPAWNS, SPOT, flightEnd, landTicks,
+} from './data';
+import { createFight, type MysticsInstance } from './fight';
+import { skeletalMysticsEncounter } from '.';
+
+/** Room walls on plane 1 (cache dump of region 13138, x 3262.., top row y 5281): '#' and 'o' blocked. */
+const MASK = [
+  '######o##oo####oo+.######oooo#######',
+  '##o############oo++o#####oo#######o#',
+  '##oooooooooooooo#ooooooooooooooooooo',
+  '###oooooooooooooooooooooooooo#oooooo',
+  '##oooo#####oooooooooo#####oooooooooo',
+  '##oooo##########oo##########oooooooo',
+  '##ooo#############o##########o#ooooo',
+  '##ooo########...##o#####...####ooooo',
+  '##ooo#######......###.......###ooooo',
+  '##ooo######........##.........##ooo#',
+  '##oooo#####..##....##....##...##oooo',
+  '##oooooo##...##..........##...##oooo',
+  '##oooooo###..##..........##..###oooo',
+  '##ooo#oo###..######...##.##..###oooo',
+  '##oooooo#+...##############..###oooo',
+  '##oooo#o#.....###............###oooo',
+  '##o#+###+....####............###oooo',
+  '##+.+###+....##.......###..####ooooo',
+  '##++#o#o#....##....############ooooo',
+  '##ooooooo######......###..#####ooooo',
+  '##ooooooo######............####ooooo',
+  '##oooooo#####..............####oooo#',
+  '##o#oo#######.....+++......###oooooo',
+  '##oooo####.....###ooo#.....###oooooo',
+  '##oooo####...###oooooo+...####oooooo',
+  '##oooo####...##ooooooo+..#####oooooo',
+  '##oooo####...##oooooo#...#####oooooo',
+  '##ooooo#....##o#ooo#+...###ooooooooo',
+  '##ooooo#######oooo#+....##oooooo#ooo',
+  '##ooooo####ooooo#+....+#oooooooooooo',
+  '##oooooooooooooo+...+#oooooooooooooo',
+  '##oooooooooooooo+..+#ooooooooooooooo',
+  '##oooooo#oooo#oo#..#oooooo#ooooooooo',
+  '##ooooooooooooooo++ooooooooooooooooo',
+  '####################################',
+  '####################################',
+];
+const X0 = 3262, Y_TOP = 5281;
+
+function room() {
+  const m = createCollisionMap(X0, Y_TOP - MASK.length + 1, MASK[0]!.length, MASK.length);
+  MASK.forEach((row, i) => {
+    for (let j = 0; j < row.length; j++) if (row[j] === '#' || row[j] === 'o') m.add(X0 + j, Y_TOP - i, PLANE, Collision.Object | Collision.LosFull);
+  });
+  return m;
+}
+
+/** Twisted bow (range 10) with dragon arrows: the recommended ranged kill. */
+const TBOW = loadout({ equipment: { weapon: { id: 20997, qty: 1 }, ammo: { id: 11212, qty: 2000 } }, styleIndex: 1 });
+const T = (x: number, y: number): Tile => ({ x, y, plane: PLANE });
+
+function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loadout = TBOW) {
+  let inst!: MysticsInstance;
+  let ctx!: EncounterContext;
+  const enc: Encounter = { ...skeletalMysticsEncounter, create: (c) => ((ctx = c), (inst = createFight(c))) };
+  const engine = createEngine();
+  engine.start({ encounter: enc, options: { invincible: true, ...options }, loadout: lo, collision: room(), items: createItemTables(), assets: NO_ASSETS, seed });
+  const heal = () => {
+    (engine.world.player.skills.hitpoints as { current: number }).current = 99;
+    (engine.world.player as { prayerPoints: number }).prayerPoints = 99;
+  };
+  return { engine, inst: () => inst, ctx: () => ctx, s: () => inst.state, heal };
+}
+type Run = ReturnType<typeof start>;
+
+function runN(r: Run, n: number, each?: () => InputPacket[], heal = true): TickReport[] {
+  const out: TickReport[] = [];
+  for (let i = 0; i < n; i++) {
+    if (heal) r.heal();
+    out.push(r.engine.runTick(each?.() ?? []));
+    if (out.at(-1)!.status !== 'running') break;
+  }
+  return out;
+}
+/** Attack the first live mystic whenever the player is not already on one. */
+const attackMystics = (r: Run) => {
+  let pt = 0;
+  return () => {
+    const p = r.engine.world.player;
+    const live = r.s().mystics.filter((m) => !m.npc.dead);
+    if (!live.length || (p.interaction && live.some((m) => m.npc.index === p.interaction!.npcIndex))) return [];
+    return [{ t: pt++, frameId: 0, kind: 'opnpc', index: live[0]!.npc.index, op: 2 } as InputPacket];
+  };
+};
+const hits = (rs: readonly TickReport[], label?: string) =>
+  rs.flatMap((x) => x.events).filter((e): e is Extract<CombatEvent, { kind: 'hit' }> => e.kind === 'hit' && e.target.kind === 'player' && (!label || e.label === label));
+const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+/** A floor tile south-west of mystic 7604's spawn, in its line of sight and range. */
+const NEAR_A = T(3273, 5258);
+/** Open floor north-east of mystic 7604: it can walk up to a side tile. */
+const OPEN = T(3280, 5261);
+
+describe('Skeletal Mystics: room and spawns (data.ts)', () => {
+  it('the player at the entrance and three 2x2 mystics with 160 hp on their tiles, the exit sigil up', () => {
+    const r = start();
+    expect(r.engine.world.player.tile).toEqual(PLAYER_START);
+    const ns = r.engine.world.npcs;
+    expect(ns.map((n) => n.spawn.npcId)).toEqual([NPC.a, NPC.b, NPC.c]);
+    expect(ns.map((n) => n.tile)).toEqual(SPAWNS.map((s) => s.tile));
+    for (const n of ns) {
+      expect([n.spawn.size, n.maxHp, n.spawn.standSeq, n.spawn.walkSeq]).toEqual([SIZE, 160, SEQ.stand, SEQ.walk]);
+      expect(r.engine.world.collision.flags(n.tile.x, n.tile.y, PLANE) & Collision.Object).toBe(0);
+    }
+    expect(r.engine.snapshot().locs?.some((l) => l.id === LOC.symbol.id)).toBe(true);
+    expect(REGION).toBe((PLAYER_START.x >> 6) * 256 + (PLAYER_START.y >> 6));
+  });
+
+  it('Challenge Mode gives 240 hp and the CM levels; the Mystics choice sets how many stand', () => {
+    const r = start({ challengeMode: true, mystics: '2' });
+    expect(r.engine.world.npcs.map((n) => n.maxHp)).toEqual([240, 240]);
+    expect(r.engine.world.npcs[0]!.spawn.combat).toBe(COMBAT.cm);
+    expect(start({ mystics: '1' }).engine.world.npcs.length).toBe(1);
+  });
+});
+
+describe('Skeletal Mystics: attacks', () => {
+  it('a mystic out of sight stays put; one in range and sight casts every 4 ticks', () => {
+    const r = start();
+    runN(r, 10);
+    expect(r.s().attacks.length).toBe(0);
+    r.ctx().placePlayer(NEAR_A);
+    runN(r, 40);
+    const a = r.s().attacks.filter((x) => x.npc === r.s().mystics[0]!.npc.index);
+    expect(a.length).toBeGreaterThan(5);
+    for (let i = 1; i < a.length; i++) expect(a[i]!.tick - a[i - 1]!.tick).toBe(ATTACK_SPEED);
+    expect(a.every((x) => x.kind !== 'melee')).toBe(true);
+  });
+
+  it('flight end = 46 + 10 per tile from the south-west tile, hitsplat on floor(end / 30)', () => {
+    expect([1, 2, 5, 10].map(flightEnd)).toEqual([56, 66, 96, 146]);
+    expect([56, 86, 96, 106].map(landTicks)).toEqual([1, 2, 3, 3]);
+    const r = start({ mystics: '1' });
+    r.ctx().placePlayer(NEAR_A);
+    const rs = runN(r, 30);
+    const d = cheb(SPAWNS[0]!.tile, NEAR_A);
+    for (const a of r.s().attacks) {
+      expect(a.end).toBe(flightEnd(d));
+      expect(a.land - a.tick).toBe(landTicks(flightEnd(d)));
+      expect(hits(rs.filter((x) => x.tick === a.land)).length).toBe(1);
+    }
+  });
+
+  it('the cast shows seq 5528, the cast glow, the projectile and the delayed impact', () => {
+    const r = start({ mystics: '1' });
+    r.ctx().placePlayer(NEAR_A);
+    for (let i = 0; i < 20 && !r.s().attacks.length; i++) runN(r, 1);
+    const a = r.s().attacks[0]!;
+    const snap = r.engine.snapshot();
+    const npc = snap.actors.find((x) => x.npcId === NPC.a)!;
+    expect(npc.actionSeq?.seqId).toBe(SEQ.cast);
+    const fire = a.kind === 'fire';
+    expect(npc.spotAnims.some((s) => s.spotAnimId === (fire ? SPOT.castFire : SPOT.castCurse) && s.height === CAST_HEIGHT)).toBe(true);
+    const p = snap.projectiles.find((x) => x.spotAnimId === (fire ? SPOT.fireProj : SPOT.curseProj))!;
+    expect([p.startHeight, p.endHeight, p.slope, p.progress, p.endCycle - p.startCycle]).toEqual([FLIGHT.startHeight, FLIGHT.endHeight, FLIGHT.slope, FLIGHT.progress, a.end - FLIGHT.start]);
+    const me = snap.actors.find((x) => x.key === snap.localPlayer)!;
+    expect(me.spotAnims.some((s) => s.spotAnimId === (fire ? SPOT.fireImpact : SPOT.curseImpact) && s.height === IMPACT_HEIGHT)).toBe(true);
+  });
+
+  it('about one cast in four is Vulnerability; none with the option off', () => {
+    const r = start({ mystics: '1' }, 7);
+    r.ctx().placePlayer(NEAR_A);
+    runN(r, 1600);
+    const casts = r.s().attacks;
+    const share = casts.filter((a) => a.kind === 'curse').length / casts.length;
+    expect(Math.abs(share - CURSE_CHANCE)).toBeLessThan(0.08);
+    const off = start({ mystics: '1', vulnerability: false }, 7);
+    off.ctx().placePlayer(NEAR_A);
+    runN(off, 200);
+    expect(off.s().attacks.every((a) => a.kind === 'fire')).toBe(true);
+  });
+
+  it('magic hits stay within the max; Protect from Magic halves the max', () => {
+    const r = start({ mystics: '1' });
+    r.ctx().placePlayer(NEAR_A);
+    const rs = runN(r, 800);
+    const all = hits(rs);
+    expect(all.some((h) => h.damage > MAX_HIT.normal.magic * PRAYED_FACTOR)).toBe(true);
+    expect(Math.max(...all.map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT.normal.magic);
+    // Prayed in the one-tile gap west of it, the 2x2 mystic cannot step closer and keeps casting at half the max.
+    const p = start({ mystics: '1', quickPrayersOn: true }, 1, { ...TBOW, quickPrayers: ['protect_from_magic'] });
+    p.ctx().placePlayer(NEAR_A);
+    const ps = hits(runN(p, 800));
+    expect(p.s().attacks.some((a) => a.kind === 'melee')).toBe(false);
+    expect(ps.length).toBeGreaterThan(20);
+    expect(Math.max(...ps.map((h) => h.damage))).toBeLessThanOrEqual(Math.floor(MAX_HIT.normal.magic * PRAYED_FACTOR));
+  });
+
+  it('Protect from Magic brings a mystic in to punch (seq 5487, crush, blocked by Protect from Melee)', () => {
+    const r = start({ mystics: '1', quickPrayersOn: true }, 1, { ...TBOW, quickPrayers: ['protect_from_magic'] });
+    r.ctx().placePlayer(OPEN);
+    const rs = runN(r, 60);
+    const melee = r.s().attacks.filter((a) => a.kind === 'melee');
+    expect(melee.length).toBeGreaterThan(3);
+    for (let i = 1; i < melee.length; i++) expect(melee[i]!.tick - melee[i - 1]!.tick).toBe(ATTACK_SPEED);
+    expect(hits(rs, 'Skeletal Mystic melee').length).toBe(melee.length);
+    const n = r.s().mystics[0]!.npc;
+    expect(r.engine.world.inMeleeRange({ ...n.tile, size: SIZE }, { ...r.engine.world.player.tile, size: 1 })).toBe(true);
+  });
+
+  it('never attacks with the Attacks option off', () => {
+    const r = start({ attacks: false });
+    r.ctx().placePlayer(NEAR_A);
+    expect(hits(runN(r, 60))).toEqual([]);
+  });
+
+  it('a mystic out of range walks toward the player, then casts from range 10 or less', () => {
+    const r = start({ mystics: '1' });
+    r.ctx().placePlayer(NEAR_A);
+    runN(r, 2);
+    r.ctx().placePlayer(T(3280, 5250));
+    runN(r, 40);
+    const n = r.s().mystics[0]!.npc;
+    expect(r.engine.world.distance({ ...n.tile, size: SIZE }, { ...r.engine.world.player.tile, size: 1 })).toBeLessThanOrEqual(ATTACK_RANGE);
+  });
+});
+
+describe('Skeletal Mystics: full room', () => {
+  it('clears the room with a twisted bow: each death seq, despawn after 5 ticks, then the portals', () => {
+    const r = start();
+    const rs = runN(r, 4000, attackMystics(r));
+    expect(rs.at(-1)!.status).toBe('won');
+    const ms = r.s().mystics;
+    expect(ms.every((m) => m.npc.dead && m.deathTick >= 0)).toBe(true);
+    for (let i = 0; i < 20; i++) r.engine.runTick([]);
+    for (const m of ms) expect(m.gone).toBe(true);
+    const lastGone = Math.max(...ms.map((m) => m.deathTick)) + DESPAWN_AFTER_DEATH;
+    expect(r.s().portalTick).toBe(lastGone + PORTAL_DELAY);
+    const locs = r.engine.snapshot().locs ?? [];
+    for (const p of LOC.portals) expect(locs.some((l) => l.id === p.id && l.tile.x === p.tile.x && l.tile.y === p.tile.y)).toBe(true);
+    expect(locs.some((l) => l.id === LOC.symbol.id)).toBe(false);
+  });
+
+  it('kills the player with Invincible off', () => {
+    const r = start({ invincible: false, challengeMode: true });
+    r.ctx().placePlayer(T(3280, 5262));
+    const rs = runN(r, 2000, undefined, false);
+    expect(rs.at(-1)!.status).toBe('lost');
+  });
+});
+
+describe('Skeletal Mystics: info and assets', () => {
+  it('the manifest holds every npc, seq, spotanim and loc the room emits', () => {
+    const m = skeletalMysticsEncounter.assets({});
+    const r = start();
+    r.ctx().placePlayer(T(3280, 5262));
+    const seqs = new Set<number>(), spots = new Set<number>(), locs = new Set<number>(), npcs = new Set<number>();
+    const tick = () => {
+      const s = r.engine.snapshot();
+      for (const a of s.actors) {
+        if (a.kind !== 'npc') { for (const x of a.spotAnims) spots.add(x.spotAnimId); continue; }
+        npcs.add(a.npcId!);
+        if (a.actionSeq) seqs.add(a.actionSeq.seqId);
+        for (const x of a.spotAnims) spots.add(x.spotAnimId);
+      }
+      for (const p of s.projectiles) if (p.source !== s.localPlayer) spots.add(p.spotAnimId);
+      for (const l of s.locs ?? []) locs.add(l.id);
+    };
+    const attack = attackMystics(r);
+    for (let i = 0; i < 4000; i++) {
+      r.heal();
+      const rep = r.engine.runTick(attack());
+      tick();
+      if (rep.status !== 'running') break;
+    }
+    for (let i = 0; i < 20; i++) r.engine.runTick([]);
+    tick();
+    for (const id of npcs) expect(m.npcs).toContain(id);
+    for (const id of seqs) expect(m.seqs).toContain(id);
+    const own = new Set<number>(Object.values(SPOT));
+    for (const id of spots) if (own.has(id)) expect(m.spotAnims).toContain(id);
+    for (const id of locs) expect(m.locs).toContain(id);
+    expect(m.regions).toContain(REGION);
+    expect(m.npcs).toContain(skeletalMysticsEncounter.info.lobbyNpcId);
+  });
+
+  it('showcase seqs come from data.ts; presets carry 28 slots', () => {
+    const info = skeletalMysticsEncounter.info;
+    for (const id of info.showcase!.seqs) expect(Object.values(SEQ)).toContain(id);
+    for (const p of info.presets) expect(p.inventory.length).toBe(28);
+    expect(info.tags).toContain('Unfinished');
+  });
+});

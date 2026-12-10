@@ -1,7 +1,7 @@
 // The Maggot King (Vampyrium, after The Blood Moon Rises; docs/bosses/maggot-king.md). The content module's export:
 // maggotKingEncounter.
 
-import { PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter } from '../../shared';
+import { SETUP_OPTIONS, type Encounter } from '../../shared';
 import { LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { POISON_IMMUNE_OPTION, createFight } from './fight';
 import { PRESETS } from './presets';
@@ -23,7 +23,6 @@ export const maggotKingEncounter: Encounter = {
         kind: 'toggle', id: POISON_IMMUNE_OPTION, section: 'mechanics', label: 'Poison immunity', default: true,
         help: 'Serpentine helm and anti-venom+: his ranged spit and the poisonous bile do not poison you (the bile still hits and wears the immunity).',
       },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The protection prayer for each spit and slam until it lands.', default: true },
     ],
     presets: PRESETS,
     practice: [

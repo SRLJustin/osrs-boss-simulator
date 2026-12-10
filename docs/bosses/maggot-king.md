@@ -106,8 +106,7 @@ after the kill).
 
 ## 10. Setup
 Presets: Zaryte crossbow + Scythe, harmonised Nightmare staff (Fire Surge autocast) + Scythe, Ascension crossbows +
-Obligator (the wiki's strategy gear; Bow of Faerdhinen in the inventory for larvae). Options: Poison immunity,
-prayer helper (the engine builds it from the queued spit and slam hits).
+Obligator (the wiki's strategy gear; Bow of Faerdhinen in the inventory for larvae). Options: Poison immunity.
 
 ## 11. Not in the sim
 Sticky bile drain and attack delay, elemental weakness damage, attacking while the weapon cools down to shoot a larva,

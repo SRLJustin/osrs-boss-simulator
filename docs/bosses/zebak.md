@@ -88,4 +88,3 @@ half (estimates, UNVERIFIED).
 - The wave skip (running back through a crest the tick it steps onto your row), the player's swim stance and walking
   pace in the water (seqs 773 / 772, no run), crocodiles in the water, blood trails and Bloody Waves, the knock-back
   of the Great Roar, the enrage roar and form change.
-- No assist overlays beyond the engine's prayer helper.

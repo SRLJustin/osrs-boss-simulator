@@ -1,6 +1,6 @@
 // Zebak, Tombs of Amascut (docs/bosses/zebak.md). The content module's export: zebakEncounter.
 
-import { INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { ALL_NPCS, ALL_LOCS, ALL_SEQS, ALL_SOUNDS, ALL_SPOTS, NPC, PLANES, REGION } from './data';
 import { createFight } from './fight';
 
@@ -53,9 +53,7 @@ export const zebakEncounter: Encounter = {
       { kind: 'toggle', id: 'blood', section: 'mechanics', label: 'Not Just a Head (+15)', help: 'He casts blood magic: a barrage that heals him, or a blood cloud.', default: false },
       { kind: 'toggle', id: 'spray', section: 'mechanics', label: 'Arterial Spray (+10)', help: 'His blood magic heals more. Needs Not Just a Head.', default: false },
       { kind: 'toggle', id: 'clouds', section: 'mechanics', label: 'Blood Thinners (+5)', help: 'Three blood clouds instead of one. Needs Not Just a Head.', default: false },
-      { kind: 'toggle', id: 'upset', section: 'mechanics', label: 'Upset Stomach (+15)', help: 'Acid spreads 5x5 and the jugs wash only 3x3.', default: false },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The prayer to have on for his next attack.', default: true },
-    ],
+      { kind: 'toggle', id: 'upset', section: 'mechanics', label: 'Upset Stomach (+15)', help: 'Acid spreads 5x5 and the jugs wash only 3x3.', default: false },    ],
     presets: PRESETS,
     practice: [
       { id: 'start', label: 'Start', kind: 'phase' },

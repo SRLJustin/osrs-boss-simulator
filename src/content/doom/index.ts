@@ -1,6 +1,6 @@
 // Doom of Mokhaiotl, delves 1-8 (docs/bosses/doom.md). The content module's export: doomEncounter.
 
-import { ATTACK_TILES_OPTION, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type AssetManifest, type Encounter, type EncounterOptions } from '../../shared';
+import { SETUP_OPTIONS, type AssetManifest, type Encounter, type EncounterOptions } from '../../shared';
 import { LOC, NPC, SEQ, SOUND, SPOT, regionFor } from './data';
 import { createFight } from './fight';
 import { PRESETS } from './presets';
@@ -40,8 +40,6 @@ export const doomEncounter: Encounter = {
         kind: 'choice', id: 'delve', section: 'preparation', label: 'Delve', choices: DELVES, default: '1',
         help: 'The delve level: more hitpoints, faster attacks, harder hits and more of his mechanics each level (the shield from 3, the burrow from 5).',
       },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The prayer for each orb, counted to its landing.', default: true },
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
     ],
     presets: PRESETS,
     practice: [

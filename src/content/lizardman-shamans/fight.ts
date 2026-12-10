@@ -3,9 +3,10 @@
 import { Collision } from '../../shared';
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile, World } from '../../shared';
 import {
-  ACID, ACID_DAMAGE, ATTACK_RANGE, ATTACK_SPEED, COMBAT, DESPAWN, EXPLOSION_DAMAGE, FIRST_ATTACK, JUMP, JUMP_DAMAGE,
-  MAX_HIT, MODES, PARTY, POISON, SANFEW, SEQ, SHAMAN_COUNT, SHAMAN_TILES, SOUND, SOUND_RANGE, SPAWN_SEQ, SPIT,
-  SPOT, START, SUMMON, WINDUP_SOUND_DELAY, flightEnd, landTicks, shamanSpawn, spawnSpawn, type Mode, type Party,
+  ACID, ACID_DAMAGE, ATTACK_RANGE, ATTACK_SPEED, BLOCKER, BLOCKER_TILES, COMBAT, DESPAWN, EXPLOSION_DAMAGE, FIRST_ATTACK,
+  JUMP, JUMP_DAMAGE, MAX_HIT, MODES, PARTY, POISON, SANFEW, SEQ, SHAMAN_COUNT, SHAMAN_TILES, SOUND, SOUND_RANGE,
+  SPAWN_SEQ, SPIT, SPOT, START, SUMMON, WINDUP_SOUND_DELAY, acidEnd, blockerSpawn, landTicks, shamanSpawn, spitEnd,
+  spawnSpawn, type Mode, type Party,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -47,6 +48,10 @@ export interface ShamanState {
   readonly deaths: Map<number, number>;
   /** Spawn explosions: tick and tile. */
   readonly explosions: { readonly tick: number; readonly tile: Tile }[];
+  /** Exit blockers shown once the last shaman died. */
+  readonly blockers: NpcState[];
+  /** Tick the exit blockers exploded, or -1. */
+  blockersGone: number;
   /** Poison counter (damage = ceil(counter / 5)); 0 = not poisoned. */
   poison: number;
   nextPoison: number;
@@ -82,7 +87,8 @@ export function createFight(ctx: EncounterContext): ShamanInstance {
   const max = MAX_HIT[o.mode];
   ctx.placePlayer(START);
   const s: ShamanState = {
-    shamans: [], spawns: [], attacks: [], deaths: new Map(), explosions: [], poison: 0, nextPoison: 0, immuneUntil: -1, force: null,
+    shamans: [], spawns: [], attacks: [], deaths: new Map(), explosions: [], blockers: [], blockersGone: -1, poison: 0,
+    nextPoison: 0, immuneUntil: -1, force: null,
   };
   const shamans = new Map<number, Shaman>();
   const spawns = new Map<number, Spawn>();
@@ -113,25 +119,31 @@ export function createFight(ctx: EncounterContext): ShamanInstance {
     }, () => !inside());
   }
 
+  /** Spit and melee poison on their attack tick by chance, prayed or not (data.ts POISON). */
+  function attackPoison(c: EncounterContext) {
+    if (c.world.rng.int(POISON.attackOneIn - 1) === 0) poison(c);
+  }
+
   function spit(n: NpcState, c: EncounterContext) {
     const p = c.world.player.tile;
-    const end = flightEnd(SPIT, cheb(centre(n), p));
+    const end = spitEnd(c.world.distance(area(n), playerArea(c.world)));
     const land = c.now + landTicks(end);
     c.projectile({
       spotAnimId: SPOT.spit, source: refOf(n), sourceTile: centre(n), target: PLAYER, startCycle: SPIT.start, endCycle: end,
       startHeight: SPIT.startHeight, endHeight: SPIT.endHeight, slope: SPIT.slope, progress: SPIT.progress,
     });
-    // Prayer and roll on the attack tick [CM t1990]; a spit that hits poisons at once.
+    // Prayer and roll on the attack tick [CM t1990].
     c.queueHit({
       source: refOf(n), target: PLAYER, style: 'ranged', maxHit: max.ranged, prayerTick: c.now, applyTick: land, accuracy: 'roll',
-      blockedByPrayer: true, capped: true, label: 'Lizardman shaman ranged', onRoll: (r) => { if (r.damage > 0) poison(c); },
+      blockedByPrayer: true, capped: true, label: 'Lizardman shaman ranged',
     });
+    attackPoison(c);
     s.attacks.push({ tick: c.now, npc: n.index, kind: 'spit', land, tile: p });
   }
 
   function acid(n: NpcState, c: EncounterContext) {
     const target = c.world.player.tile;
-    const end = flightEnd(ACID, cheb(centre(n), target));
+    const end = acidEnd(c.world.distance(area(n), { ...target, size: 1 }));
     const land = c.now + landTicks(end);
     c.projectileToTile({
       spotAnimId: SPOT.acid, source: refOf(n), sourceTile: centre(n), targetTile: target, startCycle: ACID.start, endCycle: end,
@@ -148,10 +160,12 @@ export function createFight(ctx: EncounterContext): ShamanInstance {
 
   function melee(n: NpcState, c: EncounterContext) {
     c.playSeq(refOf(n), SEQ.melee);
+    c.soundAt(centre(n), SOUND.melee, SOUND_RANGE.melee);
     c.queueHit({
       source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: max.melee, prayerTick: c.now, applyTick: c.now,
       accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Lizardman shaman melee',
     });
+    attackPoison(c);
     s.attacks.push({ tick: c.now, npc: n.index, kind: 'melee', land: c.now, tile: c.world.player.tile });
   }
 
@@ -270,9 +284,27 @@ export function createFight(ctx: EncounterContext): ShamanInstance {
       onDeath(n, c) {
         s.deaths.set(n.index, c.now);
         c.playSeq(refOf(n), SEQ.death);
-        if (s.shamans.every((x) => x.dead)) for (const m of [...s.spawns]) removeSpawn(m, c);
+        // Live spawns run out their fuses; the exit blockers show and blow (data.ts BLOCKER).
+        if (s.shamans.every((x) => x.dead)) at(c.now + BLOCKER.show, showBlockers);
       },
     };
+  }
+
+  function showBlockers(c: EncounterContext) {
+    for (const tile of BLOCKER_TILES) {
+      const b = c.spawnNpc(blockerSpawn(tile));
+      c.playSeq(refOf(b), SPAWN_SEQ.windup);
+      c.soundAt(tile, SOUND.windup, BLOCKER.primeRange);
+      s.blockers.push(b);
+    }
+    at(c.now + BLOCKER.explode, (cc) => {
+      for (const b of s.blockers) {
+        cc.mapAnim(b.tile, SPOT.explode, 0);
+        cc.soundAt(b.tile, SOUND.explode, BLOCKER.explodeRange);
+        cc.despawnNpc(b);
+      }
+      s.blockersGone = cc.now;
+    });
   }
 
   function removeSpawn(m: NpcState, c: EncounterContext) {
@@ -337,8 +369,8 @@ export function createFight(ctx: EncounterContext): ShamanInstance {
     },
     status(c) {
       if (c.world.player.dead) return 'lost';
-      const done = s.shamans.every((n) => n.dead && c.now >= (s.deaths.get(n.index) ?? Infinity) + DESPAWN);
-      return done ? 'won' : 'running';
+      // Won once the exit blockers blew and the last spawn went off.
+      return s.blockersGone >= 0 && s.spawns.length === 0 ? 'won' : 'running';
     },
     practice(id, c) {
       if (id === 'start') c.placePlayer(START);

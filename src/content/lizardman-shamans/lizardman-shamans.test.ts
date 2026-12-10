@@ -7,8 +7,8 @@ import { collisionFromMask, createEngine, createItemTables } from '../../engine'
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ACID, ACID_DAMAGE, ATTACK_SPEED, COMBAT, DESPAWN, EXPLOSION_DAMAGE, JUMP, JUMP_DAMAGE, MAX_HIT, NPC, PLANE, POISON, SEQ,
-  SHAMAN_TILES, SOUND, SPAWN_SEQ, SPIT, SPOT, START, SUMMON, flightEnd, landTicks,
+  ACID, ACID_DAMAGE, ATTACK_SPEED, BLOCKER, BLOCKER_TILES, COMBAT, DESPAWN, EXPLOSION_DAMAGE, JUMP, JUMP_DAMAGE, MAX_HIT,
+  NPC, PLANE, POISON, SEQ, SHAMAN_TILES, SOUND, SPAWN_SEQ, SPIT, SPOT, START, SUMMON, acidEnd, landTicks, spitEnd,
 } from './data';
 import { createFight, jumpTile, type AttackKind, type ShamanInstance } from './fight';
 import { lizardmanShamansEncounter } from '.';
@@ -124,17 +124,32 @@ describe('Lizardman shamans: attack clock and spits (CM recordings)', () => {
     }
   });
 
-  it('spit flight 66 + 5 per tile (86 at 4, 106 at 8), acid 60 + 10 per tile (90 at 3, 150 at 9), landing floor(end / 30)', () => {
-    expect([4, 5, 8].map((d) => flightEnd(SPIT, d))).toEqual([86, 91, 106]);
-    expect([3, 9, 12].map((d) => flightEnd(ACID, d))).toEqual([90, 150, 180]);
+  it('spit end 66 + 5 per tile of edge distance (86 at 4, 106 at 8), acid 60 + 30 per two tiles (90 at 3, 150 at 7, 180 at 8), landing floor(end / 30)', () => {
+    expect([1, 4, 5, 8].map(spitEnd)).toEqual([71, 86, 91, 106]);
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map(acidEnd)).toEqual([60, 90, 90, 120, 120, 150, 150, 180]);
     expect([86, 91, 106, 90, 150, 180].map(landTicks)).toEqual([2, 3, 3, 3, 5, 6]);
     expect([SPIT.start, SPIT.startHeight, SPIT.endHeight, ACID.endHeight]).toEqual([61, 420, 146, 5]);
+  });
+
+  it('the projectiles end by the edge distance from the shaman', () => {
+    for (const kind of ['spit', 'acid'] as const) {
+      const r = start({ poison: false });
+      solo(r);
+      const n = r.s().shamans[0]!;
+      const d = r.engine.world.distance({ ...n.tile, size: 3 }, { ...MID, size: 1 });
+      expect(d).toBe(3);
+      r.inst().practice!(kind, r.ctx());
+      runN(r, 1, hold(r));
+      expect(r.s().attacks.at(-1)!.kind).toBe(kind);
+      const p = r.engine.snapshot().projectiles.find((x) => x.spotAnimId === (kind === 'spit' ? SPOT.spit : SPOT.acid))!;
+      expect(p.endCycle - p.startCycle + SPIT.start).toBe(kind === 'spit' ? spitEnd(d) : acidEnd(d));
+    }
   });
 
   it('a spit lands once on its landing tick, the prayer read on the attack tick', () => {
     const r = start({ poison: false });
     const rs = runN(r, 200, hold(r, WALL));
-    const spits = kindsOf(r, 'spit').filter((a) => a.land < r.engine.world.tick);
+    const spits = kindsOf(r, 'spit').filter((a) => a.land <= r.engine.world.tick);
     expect(spits.length).toBeGreaterThan(3);
     const hits = hitsBy(rs, 'Lizardman shaman ranged');
     expect(hits.length).toBe(spits.length);
@@ -163,6 +178,24 @@ describe('Lizardman shamans: attack clock and spits (CM recordings)', () => {
     expect(snap.actors.find((x) => x.npcId === NPC.shamanA)!.actionSeq?.seqId).toBe(SEQ.spit);
     expect(snap.projectiles.some((p) => p.spotAnimId === SPOT.acid)).toBe(true);
     expect(snap.sounds.map((s) => s.soundId)).toContain(SOUND.spit);
+  });
+});
+
+describe('Lizardman shamans: melee (surface shamans 4 of 4)', () => {
+  it('touching the footprint, the spit is the tail swipe 7158 with sound 2548 (range 6), hitting on its attack tick', () => {
+    const r = start({ poison: false });
+    solo(r);
+    const n = r.s().shamans[0]!;
+    const side = T(n.tile.x + 3, n.tile.y + 1);
+    r.inst().practice!('spit', r.ctx());
+    const rs = runN(r, 1, hold(r, side));
+    const a = r.s().attacks.at(-1)!;
+    expect(a.kind).toBe('melee');
+    expect(a.land).toBe(a.tick);
+    const snap = r.engine.snapshot();
+    expect(snap.actors.find((x) => x.npcId === n.spawn.npcId)!.actionSeq?.seqId).toBe(7158);
+    expect(snap.sounds.find((s) => s.soundId === SOUND.melee)?.range).toBe(6);
+    expect(hitsBy(rs, 'Lizardman shaman melee').length).toBe(1);
   });
 });
 
@@ -207,6 +240,22 @@ describe('Lizardman shamans: poison (CM t1990 -> t2021)', () => {
     for (let i = 1; i < ticks.length; i++) expect(ticks[i]! - ticks[i - 1]!).toBe(POISON.interval);
     // ceil(counter / 5) from 59: 12 four times, then 11 (only the first 12 is recorded).
     expect(pois.slice(0, 6).map((h) => h.damage)).toEqual([12, 12, 12, 12, 11, 11]);
+  });
+
+  it('spits poison on their attack tick by chance, even when Protect from Missiles blocks them', () => {
+    let poisoned = 0, clean = 0;
+    for (let seed = 1; seed <= 24; seed++) {
+      const r = start({ quickPrayersOn: true }, seed, { ...TBOW, quickPrayers: ['protect_from_missiles'] });
+      solo(r);
+      r.inst().practice!('spit', r.ctx());
+      runN(r, 1, hold(r, WALL));
+      const a = kindsOf(r, 'spit')[0]!;
+      expect(a.tick).toBe(r.engine.world.tick);
+      if (r.s().poison === POISON.counter) poisoned++;
+      else clean++;
+    }
+    expect(poisoned).toBeGreaterThan(4);
+    expect(clean).toBeGreaterThan(4);
   });
 
   it('a Sanfew serum cures it and keeps it off for 600 ticks', () => {
@@ -286,14 +335,33 @@ describe('Lizardman shamans: spawns (CM, CM2 4 summons)', () => {
 });
 
 describe('Lizardman shamans: death and the fight', () => {
-  it('a dead shaman plays 7196 and is gone 3 ticks later; the room is won when both are', () => {
+  it('a dead shaman plays 7196 and is gone 3 ticks later; the exit blockers show on +4 and blow 3 ticks after, winning the room', () => {
     const r = start({ poison: false });
     runN(r, 2);
     for (const n of r.s().shamans) r.ctx().damageNpc(n, 999, { kind: 'player', pid: 0 });
     const t = r.engine.world.tick;
-    const rs = runN(r, DESPAWN + 2);
-    expect(rs.find((x) => x.tick === t + DESPAWN)?.status).toBe('won');
+    const rs = runN(r, 12);
+    expect(r.s().shamans.every((n) => r.s().deaths.get(n.index) === t)).toBe(true);
+    expect(r.engine.world.npcs.some((n) => r.s().shamans.includes(n))).toBe(false);
+    const shown = t + BLOCKER.show;
+    expect(r.s().blockers.map((b) => b.tile)).toEqual([...BLOCKER_TILES]);
+    expect(r.s().blockersGone).toBe(shown + BLOCKER.explode);
+    expect(rs.find((x) => x.tick === shown + BLOCKER.explode - 1)?.status).toBe('running');
+    expect(rs.find((x) => x.tick === shown + BLOCKER.explode)?.status).toBe('won');
     expect(SEQ.death).toBe(7196);
+    expect(DESPAWN).toBe(3);
+  });
+
+  it('spawns outlive the last shaman and still explode (CM2 t1871 -> t1879 .. t1883)', () => {
+    const r = start({ poison: false });
+    solo(r);
+    r.inst().practice!('summon', r.ctx());
+    runN(r, 4, hold(r));
+    expect(r.s().spawns.length).toBe(3);
+    for (const n of r.s().shamans) r.ctx().damageNpc(n, 999, { kind: 'player', pid: 0 });
+    const rs = runN(r, 14, hold(r));
+    expect(r.s().explosions.length).toBe(3);
+    expect(rs.at(-1)!.status).toBe('won');
   });
 
   it('with Invincible off and no prayers the player dies and the run is lost', () => {

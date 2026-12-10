@@ -40,7 +40,7 @@ const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
   { kind: 'choice', id: MODE_OPTION, section: 'mechanics', label: 'Mode', help: 'Challenge Mode raises their hitpoints, levels and max hits.', choices: MODES, default: 'Normal' },
   { kind: 'choice', id: PARTY_OPTION, section: 'mechanics', label: 'Party size', help: 'The raid\'s party size sets how many shamans the room holds.', choices: PARTY, default: PARTY[0] },
-  { kind: 'toggle', id: POISON_OPTION, section: 'mechanics', label: 'Poison', help: 'Their spit and acid poison you (12) until you drink a Sanfew serum.', default: true },
+  { kind: 'toggle', id: POISON_OPTION, section: 'mechanics', label: 'Poison', help: 'Their spit, swipe and acid poison you (12) until you drink a Sanfew serum.', default: true },
 ];
 
 export const lizardmanShamansEncounter: Encounter = {
@@ -66,7 +66,7 @@ export const lizardmanShamansEncounter: Encounter = {
   },
   regions: () => [REGION],
   assets: () => ({
-    npcs: [NPC.shamanA, NPC.shamanB, NPC.spawn],
+    npcs: [NPC.shamanA, NPC.shamanB, NPC.spawn, NPC.blocker],
     seqs: [...Object.values(SEQ), ...Object.values(SPAWN_SEQ)],
     spotAnims: Object.values(SPOT),
     sounds: Object.values(SOUND),

@@ -8,7 +8,7 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
   ATTACK_RANGE, ATTACK_SPEED, CAST_HEIGHT, COMBAT, CURSE_CHANCE, DESPAWN_AFTER_DEATH, FLIGHT, IMPACT_HEIGHT, LOC, MAX_HIT, NPC, PLANE,
-  PLAYER_START, PORTAL_DELAY, PRAYED_FACTOR, REGION, SEQ, SIZE, SPAWNS, SPOT, flightEnd, landTicks,
+  PLAYER_START, PORTAL_DELAY, PRAYED_FACTOR, REGION, SEQ, SIZE, SOUND, SPAWNS, SPOT, flightEnd, landTicks,
 } from './data';
 import { createFight, type MysticsInstance } from './fight';
 import { skeletalMysticsEncounter } from '.';
@@ -101,7 +101,6 @@ const attackMystics = (r: Run) => {
 };
 const hits = (rs: readonly TickReport[], label?: string) =>
   rs.flatMap((x) => x.events).filter((e): e is Extract<CombatEvent, { kind: 'hit' }> => e.kind === 'hit' && e.target.kind === 'player' && (!label || e.label === label));
-const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 /** A floor tile south-west of mystic 7604's spawn, in its line of sight and range. */
 const NEAR_A = T(3273, 5258);
 /** Open floor north-east of mystic 7604: it can walk up to a side tile. */
@@ -143,13 +142,18 @@ describe('Skeletal Mystics: attacks', () => {
     expect(a.every((x) => x.kind !== 'melee')).toBe(true);
   });
 
-  it('flight end = 46 + 10 per tile from the south-west tile, hitsplat on floor(end / 30)', () => {
+  it('flight end = 46 + 10 per tile of footprint distance, hitsplat on floor(end / 30)', () => {
     expect([1, 2, 5, 10].map(flightEnd)).toEqual([56, 66, 96, 146]);
     expect([56, 86, 96, 106].map(landTicks)).toEqual([1, 2, 3, 3]);
+    // Recorded casts (CM t3657, t3669, t3673), mystic south-west tile = recorded tile - 1: end 56, 96, 146.
+    const world = start().engine.world;
+    const rec: [Tile, Tile, number][] = [[T(3275, 5258), T(3274, 5257), 56], [T(3273, 5267), T(3278, 5262), 96], [T(3273, 5264), T(3284, 5265), 146]];
+    for (const [sw, to, end] of rec) expect(flightEnd(world.distance({ ...sw, size: SIZE }, { ...to, size: 1 }))).toBe(end);
     const r = start({ mystics: '1' });
     r.ctx().placePlayer(NEAR_A);
     const rs = runN(r, 30);
-    const d = cheb(SPAWNS[0]!.tile, NEAR_A);
+    const d = r.engine.world.distance({ ...SPAWNS[0]!.tile, size: SIZE }, { ...NEAR_A, size: 1 });
+    expect(d).toBe(2);
     for (const a of r.s().attacks) {
       expect(a.end).toBe(flightEnd(d));
       expect(a.land - a.tick).toBe(landTicks(flightEnd(d)));
@@ -170,10 +174,43 @@ describe('Skeletal Mystics: attacks', () => {
     const p = snap.projectiles.find((x) => x.spotAnimId === (fire ? SPOT.fireProj : SPOT.curseProj))!;
     expect([p.startHeight, p.endHeight, p.slope, p.progress, p.endCycle - p.startCycle]).toEqual([FLIGHT.startHeight, FLIGHT.endHeight, FLIGHT.slope, FLIGHT.progress, a.end - FLIGHT.start]);
     const me = snap.actors.find((x) => x.key === snap.localPlayer)!;
-    expect(me.spotAnims.some((s) => s.spotAnimId === (fire ? SPOT.fireImpact : SPOT.curseImpact) && s.height === IMPACT_HEIGHT)).toBe(true);
+    const landed = me.spotAnims.find((s) => [SPOT.fireImpact, SPOT.curseImpact, SPOT.splash].includes(s.spotAnimId as never))!;
+    expect(landed.height).toBe(IMPACT_HEIGHT);
+    expect([fire ? SPOT.fireImpact : SPOT.curseImpact, SPOT.splash]).toContain(landed.spotAnimId);
   });
 
-  it('about one cast in four is Vulnerability; none with the option off', () => {
+  it('each cast sends its cast synth, then the impact synth on a hit or the splash 227 on a miss, at the end cycle', () => {
+    const r = start({ mystics: '1' }, 3);
+    r.ctx().placePlayer(NEAR_A);
+    let hitSeen = false, missSeen = false;
+    for (let i = 0; i < 400 && !(hitSeen && missSeen); i++) {
+      const before = r.s().attacks.length;
+      runN(r, 1);
+      const a = r.s().attacks[before];
+      if (!a || a.kind === 'melee') continue;
+      const snap = r.engine.snapshot();
+      const ids = snap.sounds.map((s) => s.soundId);
+      const fire = a.kind === 'fire';
+      expect(ids).toContain(fire ? SOUND.fireCast : SOUND.curseCast);
+      const me = snap.actors.find((x) => x.key === snap.localPlayer)!;
+      const spot = me.spotAnims
+        .filter((s) => [SPOT.fireImpact, SPOT.curseImpact, SPOT.splash].includes(s.spotAnimId as never))
+        .sort((x, y) => y.startCycle - x.startCycle)[0]!;
+      const late = snap.sounds.find((s) => [SOUND.fireHit, SOUND.curseHit, SOUND.splash].includes(s.soundId as never))!;
+      const cast = snap.sounds.find((s) => s.soundId === (fire ? SOUND.fireCast : SOUND.curseCast))!;
+      expect(late.startCycle - cast.startCycle).toBe(a.end);
+      if (spot.spotAnimId === SPOT.splash) {
+        missSeen = true;
+        expect(late.soundId).toBe(SOUND.splash);
+      } else {
+        hitSeen = true;
+        expect(late.soundId).toBe(fire ? SOUND.fireHit : SOUND.curseHit);
+      }
+    }
+    expect([hitSeen, missSeen]).toEqual([true, true]);
+  });
+
+  it('about one cast in three is Vulnerability; none with the option off', () => {
     const r = start({ mystics: '1' }, 7);
     r.ctx().placePlayer(NEAR_A);
     runN(r, 1600);
@@ -286,6 +323,7 @@ describe('Skeletal Mystics: info and assets', () => {
     const own = new Set<number>(Object.values(SPOT));
     for (const id of spots) if (own.has(id)) expect(m.spotAnims).toContain(id);
     for (const id of locs) expect(m.locs).toContain(id);
+    for (const id of Object.values(SOUND)) expect(m.sounds).toContain(id);
     expect(m.regions).toContain(REGION);
     expect(m.npcs).toContain(skeletalMysticsEncounter.info.lobbyNpcId);
   });

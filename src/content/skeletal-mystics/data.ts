@@ -20,13 +20,15 @@ export const NPC = { a: 7604, b: 7605, c: 7606 } as const;
 export const SIZE = 2;
 
 /**
- * Solo spawn tiles: where each id was first seen in CM (t3642 7604, t3644 7605, t3687 7606). All were created with
- * the room (same creationcycle); their true spawn tiles before first sight are UNVERIFIED.
+ * Solo spawn tiles (south-west tiles): where each id was first seen in CM (t3642 7604 at (3276, 5259), t3644 7605 at
+ * (3273, 5264), t3687 7606 at (3284, 5270)). The room's chunks are rotated 180 degrees in the instance, so a 2x2
+ * npc's recorded tile is the north-east tile of its footprint (the flight fit below holds 70/70 only that way).
+ * All were created with the room (same creationcycle); their true spawn tiles before first sight are UNVERIFIED.
  */
 export const SPAWNS: readonly { readonly id: number; readonly tile: Tile }[] = [
-  { id: NPC.a, tile: t(3276, 5259) },
-  { id: NPC.b, tile: t(3273, 5264) },
-  { id: NPC.c, tile: t(3284, 5270) },
+  { id: NPC.a, tile: t(3275, 5258) },
+  { id: NPC.b, tile: t(3272, 5263) },
+  { id: NPC.c, tile: t(3283, 5269) },
 ];
 /** Mystics per raid scale (wiki Strategies table): 3 at scale 1-2. The trio CM rooms held 4 (2/2: a, b, b, c), as the table gives for 3-5. */
 export const SOLO_COUNT = 3;
@@ -36,7 +38,8 @@ export const SEQ = { stand: 5483, walk: 5479, melee: 5487, cast: 5528, block: 54
 
 /**
  * Spotanims: cast glow on the mystic (height 164) - red 1322 with a Fire Blast, purple 1321 with Vulnerability
- * (39 and 13 of 52 casts in CM + CM2); projectiles 130 / 109; impacts on the target (height 124) 131 / 110, a splash 85.
+ * (CM + CM2); projectiles 130 / 109; on the target (height 124, sent at the cast with the end cycle as delay) the
+ * impact 131 / 110 on a hit, the splash 85 on a miss (CM3: 8 + 2 hits, 9 misses).
  */
 export const SPOT = { castFire: 1322, castCurse: 1321, fireProj: 130, curseProj: 109, fireImpact: 131, curseImpact: 110, splash: 85 } as const;
 export const CAST_HEIGHT = 164;
@@ -45,12 +48,19 @@ export const IMPACT_HEIGHT = 124;
 /** Projectile flight (every cast in CM + CM2): start 30 cycles, heights 340 -> 124, angle 0, progress 96. */
 export const FLIGHT = { start: 30, startHeight: 340, endHeight: 124, slope: 0, progress: 96 } as const;
 /**
- * End cycle = 46 + 10 * Chebyshev distance from the mystic's south-west tile to the target tile (45/71 exact; the
- * rest within 10-20 cycles, the target moving).
+ * End cycle = 46 + 10 * distance from the mystic's 2x2 footprint to the target's tile (nearest tile, 1 = adjacent):
+ * 70/70 casts in CM + CM2. From the south-west tile alone it fits 44/70.
  */
 export const flightEnd = (distance: number): number => 46 + 10 * distance;
-/** Hitsplat tick after the cast = floor(end cycle / 30) (CM3 hits on the recording player: 8/8, impact delays 56-106). */
+/** Hitsplat tick after the cast = floor(end cycle / 30) (CM3 Fire Blast hits on the recording player: 9/9, end 56-106). */
 export const landTicks = (endCycle: number): number => Math.floor(endCycle / 30);
+
+/**
+ * Synths the target hears (CM3, every cast on the recording player, 23/23): the cast sound at once, then the impact
+ * sound or the splash 227 with the flight's end cycle as delay. Fire Blast 155 then 156 (16 casts), Vulnerability 127
+ * then 3012 (7 casts).
+ */
+export const SOUND = { fireCast: 155, fireHit: 156, curseCast: 127, curseHit: 3012, splash: 227 } as const;
 
 /** Ticks between attacks (wiki infobox 4; 44 of 49 cast-to-cast gaps of one mystic in CM + CM2, the rest longer). */
 export const ATTACK_SPEED = 4;
@@ -58,8 +68,8 @@ export const ATTACK_SPEED = 4;
 export const FIRST_ATTACK = 2;
 /** Attack range (wiki: "an attack range of 10"). */
 export const ATTACK_RANGE = 10;
-/** Share of magic attacks that are Vulnerability: 13 of 52 recorded casts. */
-export const CURSE_CHANCE = 0.25;
+/** Share of magic attacks that are Vulnerability: 30 of 93 recorded casts (23 of 70 projectiles in CM + CM2, 7 of 23 cast sounds in CM3). */
+export const CURSE_CHANCE = 1 / 3;
 /** Death seq to despawn (7/7 in CM + CM2). */
 export const DESPAWN_AFTER_DEATH = 5;
 /** Portals after the last mystic: CM despawn t3890 -> t3891, CM2 t3642 -> t3645. The engine uses the first. */

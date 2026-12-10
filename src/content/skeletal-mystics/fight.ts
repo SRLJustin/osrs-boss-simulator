@@ -4,7 +4,7 @@
 import type { ActorRef, Area, EncounterContext, EncounterInstance, NpcController, NpcState } from '../../shared';
 import {
   ATTACK_RANGE, ATTACK_SPEED, CAST_HEIGHT, CURSE_CHANCE, DESPAWN_AFTER_DEATH, FIRST_ATTACK, FLIGHT, IMPACT_HEIGHT, LOC, MAX_HIT,
-  PLANE, PLAYER_START, PORTAL_DELAY, PRAYED_FACTOR, SEQ, SIZE, SOLO_COUNT, SPAWNS, SPOT, flightEnd, landTicks, mysticSpawn,
+  PLANE, PLAYER_START, PORTAL_DELAY, PRAYED_FACTOR, SEQ, SIZE, SOLO_COUNT, SOUND, SPAWNS, SPOT, flightEnd, landTicks, mysticSpawn,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -68,21 +68,25 @@ export function createFight(ctx: EncounterContext): MysticsInstance {
     const ref: ActorRef = { kind: 'npc', index: n.index };
     const curse = state.forceCurse || (curses && c.world.rng.next() < CURSE_CHANCE);
     state.forceCurse = false;
-    const d = Math.max(Math.abs(p.tile.x - n.tile.x), Math.abs(p.tile.y - n.tile.y));
-    const end = flightEnd(d);
+    const end = flightEnd(c.world.distance(areaOf(n), { ...p.tile, size: 1 }));
     c.playSeq(ref, SEQ.cast);
     c.spotAnim(ref, curse ? SPOT.castCurse : SPOT.castFire, CAST_HEIGHT);
+    c.sound(curse ? SOUND.curseCast : SOUND.fireCast);
     c.projectile({
       spotAnimId: curse ? SPOT.curseProj : SPOT.fireProj, source: ref, sourceTile: n.tile, target: PLAYER, startCycle: FLIGHT.start,
       endCycle: end, startHeight: FLIGHT.startHeight, endHeight: FLIGHT.endHeight, slope: FLIGHT.slope, progress: FLIGHT.progress,
     });
-    // The game sends the impact (or a splash, 85) at the cast with the flight as delay; the splash case is not told apart here.
-    c.spotAnim(PLAYER, curse ? SPOT.curseImpact : SPOT.fireImpact, IMPACT_HEIGHT, end);
     state.attacks.push({ tick: c.now, npc: n.index, kind: curse ? 'curse' : 'fire', end, land: c.now + landTicks(end) });
     c.queueHit({
       source: ref, target: PLAYER, style: 'magic', maxHit: max.magic, prayed: { minHit: 0, maxHit: Math.floor(max.magic * PRAYED_FACTOR) },
       prayerTick: c.now, applyTick: c.now + landTicks(end), accuracy: 'roll', blockedByPrayer: true, capped: true,
       label: curse ? 'Skeletal Mystic Vulnerability' : 'Skeletal Mystic Fire Blast',
+      // The impact or the splash and its sound go out at the cast, delayed to the flight's end.
+      onRoll: (roll) => {
+        const hit = roll.accuracy === 'hit';
+        c.spotAnim(PLAYER, hit ? (curse ? SPOT.curseImpact : SPOT.fireImpact) : SPOT.splash, IMPACT_HEIGHT, end);
+        c.sound(hit ? (curse ? SOUND.curseHit : SOUND.fireHit) : SOUND.splash, end);
+      },
     });
   };
 

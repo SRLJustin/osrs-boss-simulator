@@ -2,7 +2,7 @@
 // export: skeletalMysticsEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { LOC, NPC, PLANE, REGION, SEQ, SPOT } from './data';
+import { LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
 import { CM_OPTION, COUNT_CHOICES, COUNT_OPTION, CURSE_OPTION, MELEE_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -39,7 +39,7 @@ export const skeletalMysticsEncounter: Encounter = {
       { kind: 'toggle', id: CM_OPTION, section: 'preparation', label: 'Challenge Mode', help: 'Challenge Mode stats: 240 hitpoints and higher levels.', default: false },
       { kind: 'choice', id: COUNT_OPTION, section: 'preparation', label: 'Mystics', help: 'How many stand in the room; a solo raid has 3.', choices: COUNT_CHOICES, default: '3' },
       mech('attacks', 'Attacks', 'The mystics attack you.'),
-      mech(CURSE_OPTION, 'Vulnerability', 'About one cast in four is Vulnerability instead of Fire Blast.'),
+      mech(CURSE_OPTION, 'Vulnerability', 'About one cast in three is Vulnerability instead of Fire Blast.'),
       mech(MELEE_OPTION, 'Melee', 'A mystic that can reach you walks in and punches while you pray Protect from Magic.'),
     ],
     presets: PRESETS,
@@ -56,6 +56,7 @@ export const skeletalMysticsEncounter: Encounter = {
     seqs: Object.values(SEQ),
     spotAnims: Object.values(SPOT),
     locs: [LOC.symbol.id, ...LOC.portals.map((p) => p.id)],
+    sounds: Object.values(SOUND),
     regions: [REGION],
   }),
   create: (ctx) => createFight(ctx),

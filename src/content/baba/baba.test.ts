@@ -112,32 +112,90 @@ describe('her attacks', () => {
   it('melees first on tick 8, then every 6, and Protect from Melee blocks it', () => {
     const r = start();
     r.ctx.placePlayer(BESIDE);
-    const rs = [tick(r, [prayMelee]), ...run(r, 22)];
+    const rs = [tick(r, [prayMelee]), ...run(r, 25)];
     const m = hits(rs, 'Ba-Ba melee');
-    expect(m.map((h) => h.tick)).toEqual([8, 14, 20]);
+    // Her third attack, on 20, is the shockwave.
+    expect(m.map((h) => h.tick)).toEqual([8, 14]);
     expect(m.every((h) => h.hit.damage === 0)).toBe(true);
+    expect(hits(rs, 'Ba-Ba shockwave').map((h) => h.tick)).toEqual([20 + shockwaveShape(false).ticks]);
   });
 
-  it('drops a rockfall 3 ticks after her second melee: a rock on the player and two debris piles that block', () => {
+  it('drops a rockfall 2 ticks after her first melee (3431: spawn 954, melee 962, rocks 964): a rock on the player and two debris piles that block', () => {
     const r = start();
     r.ctx.placePlayer(BESIDE);
-    const rs = run(r, 14 + 3 + rockfallTiming(0).ticks);
-    expect(hits(rs, 'Falling rock').map((h) => h.tick)).toEqual([14 + 3 + rockfallTiming(0).ticks]);
+    const rs = run(r, 8 + 2 + rockfallTiming(0).ticks);
+    expect(hits(rs, 'Falling rock').map((h) => h.tick)).toEqual([8 + 2 + rockfallTiming(0).ticks]);
     expect(r.inst.state.rubble.length).toBe(2);
     const t = r.inst.state.rubble[0]!.tiles[4]!;
     expect(r.engine.world.collision.flags(t.x, t.y, 0) & Collision.Object).toBeTruthy();
   });
 
-  it('throws a rock with her 4th attack that lands 7 ticks later, unless debris shelters the player', () => {
+  it('throws on the 2nd attack after the first rockfall; a shockwave due there goes first; it lands 7 ticks on', () => {
     const r = start();
     r.ctx.placePlayer(BESIDE);
-    // Keep the player off the debris of her rockfall (tick 17) so nothing shelters them.
-    run(r, 26);
+    // Melee 8, rockfall 10, melee 14, the shockwave (her 3rd attack) at 20 lands 24, the throw on the next slot, 31.
+    const before = run(r, 31);
+    expect(hits(before, 'Ba-Ba shockwave').length + hits(before, 'Ba-Ba melee').length).toBe(3);
+    expect(r.inst.state.throwIn).toBe(0);
+    // Keep the player off the debris so nothing shelters them.
     const clear = (t: Tile) => r.inst.state.rubble.every((p) => p.tiles.every((u) => Math.max(Math.abs(u.x - t.x), Math.abs(u.y - t.y)) > 1));
     const spot = [local(38, 32), local(38, 28), local(30, 32), local(26, 30), local(34, 36)].find(clear)!;
     r.ctx.placePlayer(spot);
     const rs = run(r, 8);
-    expect(hits(rs, 'Ba-Ba thrown rock').map((h) => h.tick)).toEqual([26 + THROW_TICKS]);
+    expect(hits(rs, 'Ba-Ba thrown rock').map((h) => h.tick)).toEqual([31 + THROW_TICKS]);
+  });
+
+  it('a throw that breaks no debris brings a rockfall 2 ticks after her next swing, its throw due on the 4th attack', () => {
+    const r = start();
+    r.ctx.placePlayer(BESIDE);
+    r.inst.state.nextAttack = 10_000;
+    r.inst.practice!('throw', r.ctx);
+    run(r, THROW_TICKS + 1);
+    expect(r.inst.state.rubble.length).toBe(0);
+    // Her next swing, then the rockfall 2 ticks on (past her opening rockfall).
+    r.inst.state.stretch = 5;
+    r.inst.state.nextAttack = r.engine.world.tick + 1;
+    const rs = run(r, 1 + 2 + rockfallTiming(0).ticks);
+    expect(hits(rs, 'Falling rock').map((h) => h.tick)).toEqual([rs[0]!.tick + 2 + rockfallTiming(0).ticks]);
+    expect(r.inst.state.rubble.length).toBe(2);
+    // The swing and one more attack since: 4 - 1.
+    expect(r.inst.state.throwIn).toBe(3);
+  });
+});
+
+describe('the recorded order', () => {
+  /** Her attack kinds in order (M melee, W shockwave, T throw), read from her counters, the player kept beside her. */
+  function order(n: number, last = false): string {
+    const r = start();
+    if (last) r.inst.practice!('last', r.ctx);
+    const out: string[] = [];
+    let attacks = r.inst.state.attacks;
+    let rot = r.inst.state.rotation;
+    for (let i = 0; out.length < n && i < 600; i++) {
+      r.ctx.placePlayer({ x: r.inst.boss.tile.x - 1, y: r.inst.boss.tile.y + 2, plane: 0 });
+      r.ctx.setNpcHp(r.inst.boss, last ? Math.floor(r.inst.boss.maxHp / 4) : r.inst.boss.maxHp);
+      tick(r);
+      const s = r.inst.state;
+      if (s.attacks !== attacks) out.push(s.rotation === rot ? 'T' : rot % 3 === 2 ? 'W' : 'M');
+      attacks = s.attacks;
+      rot = s.rotation;
+    }
+    return out.join('');
+  }
+
+  it('melee, melee, shockwave; the first throw on the 2nd attack after the first rockfall (581: M M r W T)', () => {
+    // Rockfall after attack 2: attack 3 is a due shockwave, so the throw takes attack 4.
+    expect(order(4)).toBe('MMWT');
+  });
+
+  it('every third attack that is not a throw is a shockwave, and throws keep coming after each rockfall', () => {
+    const o = order(30);
+    expect(o).toBe('MMWTMMWMMWTMMWMMWTMMWMMWTMMWMM');
+    // Each throw brings a rockfall, which brings the next throw 4 attacks on [REC: 4 attacks between throws in 4 of
+    // 4 six-tick gaps after a broken pile or a shockwave swing]; here no pile breaks and the next swing is the melee
+    // after the landing, so 5, and 6 when a shockwave holds the slot.
+    const gaps = o.split('T').slice(1, -1).map((g) => g.length);
+    expect(gaps).toEqual([6, 6, 6]);
   });
 
   it('a debris pile next to the player takes the thrown rock and she drops another rockfall', () => {
@@ -336,7 +394,9 @@ describe('rolling boulders', () => {
     r.ctx.placePlayer(BESIDE);
     r.inst.state.nextAttack = 2;
     const m = hits(run(r, 12), 'Ba-Ba melee').map((h) => h.tick);
-    expect(m.slice(0, 3)).toEqual([2, 6, 10]);
+    // Melee, melee, then the shockwave on 10.
+    expect(m.slice(0, 2)).toEqual([2, 6]);
+    expect(r.inst.state.rotation).toBe(3);
   });
 });
 
@@ -347,6 +407,44 @@ describe('baboons and sarcophagi', () => {
     until(r, () => r.inst.state.baboons.length > 0, 80);
     expect(r.inst.state.attacks).toBe(BABOON.firstAfter);
     expect(r.inst.state.baboons.length).toBe(BABOON.count);
+  });
+
+  it('summons again after her 25th attack (every 19th after the 6th)', () => {
+    const r = start();
+    const at: number[] = [];
+    let n = 0;
+    for (let i = 0; i < 400 && at.length < 2; i++) {
+      r.ctx.placePlayer({ x: r.inst.boss.tile.x - 1, y: r.inst.boss.tile.y + 2, plane: 0 });
+      r.ctx.setNpcHp(r.inst.boss, r.inst.boss.maxHp);
+      tick(r);
+      const b = r.inst.state.baboons.length;
+      if (b > n) at.push(r.inst.state.attacks);
+      n = b;
+    }
+    expect(at).toEqual([BABOON.firstAfter, BABOON.firstAfter + BABOON.every]);
+    expect(BABOON.every).toBe(19);
+  });
+
+  it('drops debris on the recorded rows and columns only', () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const r = start({}, seed);
+      r.inst.state.nextAttack = 10_000;
+      r.ctx.placePlayer(local(26, 34));
+      for (let k = 0; k < 3; k++) {
+        r.inst.practice!('rockfall', r.ctx);
+        run(r, rockfallTiming(0).ticks + 1);
+      }
+      for (const p of r.inst.state.rubble) {
+        const x = p.npc.tile.x + 1 - BASE_X;
+        const y = p.npc.tile.y + 1 - BASE_Y;
+        seen.add(`${x},${y}`);
+        const wall = y === 26 || y === 38;
+        expect(wall || (y >= 31 && y <= 33)).toBe(true);
+        expect(x === 23 || x === 41 ? wall : x >= 28 && x <= 36).toBe(true);
+      }
+    }
+    expect(seen.size).toBeGreaterThan(10);
   });
 
   it('a baboon opens the nearest sarcophagus in three hits, which fires skulls every 3 ticks from 5 ticks on', () => {
@@ -369,8 +467,10 @@ describe('baboons and sarcophagi', () => {
     const b = r.inst.state.baboons.find((x) => x.coffin < 0)!;
     const ctl = r.inst.controller(b.npc) as NpcController;
     expect(ctl.modifyIncoming!(b.npc, { source: PLAYER, style: 'melee', damage: 1 }, r.ctx)).toBe(BABOON.hp);
-    const shots = hits(run(r, 20), 'Baboon').map((h) => h.tick);
-    expect(shots.length).toBeGreaterThan(2);
+    r.ctx.placePlayer({ x: Math.min(b.npc.tile.x, local(ARENA.x1, 0).x) - 3, y: b.npc.tile.y, plane: 0 });
+    const shots = hits(run(r, 20), 'Baboon').filter((h) => h.hit.source.kind === 'npc' && h.hit.source.index === b.npc.index).map((h) => h.tick);
+    expect(shots.length).toBeGreaterThan(4);
+    expect(shots.slice(1).map((t, i) => t - shots[i]!)).toEqual(Array(shots.length - 1).fill(BABOON.period));
   });
 });
 

@@ -4,10 +4,10 @@
 import type { ActorRef, Area, EncounterContext, EncounterInstance, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
   AREA, ARENA, ATTACK, BABOON, BOSS_TILE, BOULDER_END_X, BOULDER_KNOCK, BOULDER_KNOCK_DASH, BOULDER_SPAWN_X, COFFIN, COFFIN_COLUMNS,
-  COFFIN_ROWS, COFFIN_SHAPE, DESPAWN_AFTER_DEATH, FAITH_PER, KNOCK, LANES, LOC, MAX, NPC, PEEL, PHASE, PLAYER_START, ROCKFALL, ROCKFALL_AFTER,
-  ROTATION, SCREAM_MESSAGE, SEQ, SHELTER_DAMAGE, SHOCKWAVE, SKULL, SLAM, SOUND, SOUND_DELAY, SPOT, STOMP, THROW, THROW_MESSAGE, THROW_TICKS,
-  BASE_X, BASE_Y, baboonSpawn, bossCombat, bossSpawn, boulderSpawn, coffinSpawn, inShockwave, key, local, readSettings, rockfallTiming,
-  rubbleSpawn, scaled, shockwaveShape, type AttackKind, type Settings,
+  COFFIN_ROWS, COFFIN_SHAPE, DEBRIS, DESPAWN_AFTER_DEATH, FAITH_PER, FIRST_ROCKFALL, KNOCK, LANES, LOC, MAX, NPC, PEEL, PHASE, PLAYER_START,
+  ROCKFALL, SCREAM_MESSAGE, SEQ, SHELTER_DAMAGE, SHOCKWAVE, SHOCKWAVE_EVERY, SKULL, SLAM, SOUND, SOUND_DELAY, SPOT, STOMP, THROW,
+  THROW_MESSAGE, THROW_SLOT, THROW_TICKS, BASE_X, BASE_Y, baboonSpawn, bossCombat, bossSpawn, boulderSpawn, coffinSpawn, inShockwave, key,
+  local, readSettings, rockfallTiming, rubbleSpawn, scaled, shockwaveShape, type Settings,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -49,7 +49,12 @@ export interface BabaInstance extends EncounterInstance {
     readonly coffins: readonly Coffin[];
     readonly peels: ReadonlyMap<string, Tile>;
     attacks: number;
+    /** Attacks that were not a thrown rock: every third is a shockwave. */
     rotation: number;
+    /** Attacks since the start or the last boulder phase. */
+    stretch: number;
+    /** Attacks left until the thrown rock (1 = the next), 0 = none due. */
+    throwIn: number;
   };
 }
 
@@ -85,6 +90,11 @@ export function createFight(c0: EncounterContext): BabaInstance {
     lastKnock: -10,
     rotation: 0,
     attacks: 0,
+    /** Attacks since the fight start or the last boulder phase (the first rockfall follows the 2nd). */
+    stretch: 0,
+    throwIn: 0,
+    /** A thrown rock landed without breaking debris: rockfall 2 ticks after her next swing. */
+    rockfallOnSwing: false,
     jumpAt: -1,
     phasesStarted: 0,
     secondDue: false,
@@ -130,11 +140,13 @@ export function createFight(c0: EncounterContext): BabaInstance {
     c.despawnNpc(r.npc);
   }
   const rubbleAt = (t: { readonly x: number; readonly y: number }): Rubble | undefined => s.rubble.find((r) => inFoot(r.npc, t));
-  /** A debris centre whose 3x3 fits the floor clear of her, other rubble and the sarcophagus rows. */
+  const between = (r: readonly [number, number] | readonly number[]): number => r[0]! + roll(r[1]! - r[0]! + 1);
+  /** A debris centre on the recorded rows and columns whose 3x3 is clear of her, other rubble and the other rocks. */
   function debrisCentre(avoid: readonly Tile[]): Tile | null {
     for (let tries = 0; tries < 40; tries++) {
-      const x = ARENA.x0 + 1 + roll(ARENA.x1 - ARENA.x0 - 1);
-      const y = ARENA.y0 + 1 + roll(ARENA.y1 - ARENA.y0 - 1);
+      const wall = R() < DEBRIS.wallShare;
+      const y = wall ? DEBRIS.wallRows[roll(2)]! : between(DEBRIS.midRows);
+      const x = wall && R() < DEBRIS.cornerShare ? DEBRIS.cornerCols[roll(2)]! : between(DEBRIS.midCols);
       const t = local(x, y);
       let ok = true;
       for (let dx = -1; dx <= 1 && ok; dx++)
@@ -169,17 +181,27 @@ export function createFight(c0: EncounterContext): BabaInstance {
 
   // ---- her attacks ----
 
+  /** Her swing (melee, shockwave or stomp landing): a rockfall owed by a thrown rock comes 2 ticks after it. */
+  function swing(c: EncounterContext): void {
+    if (!s.rockfallOnSwing) return;
+    s.rockfallOnSwing = false;
+    at(c, c.now + ROCKFALL.afterSwing, (cc) => rockfall(cc, true), true);
+  }
+
   function melee(c: EncounterContext): void {
     c.face(boss, PLAYER);
     c.playSeq(bossRef, SEQ.melee);
+    swing(c);
     c.queueHit({
       source: bossRef, target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: max(MAX.melee),
       prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Ba-Ba melee',
     });
   }
 
-  function rockfall(c: EncounterContext): void {
+  /** `chain`: a rockfall that follows a thrown rock; its throw comes later than a first rockfall's. */
+  function rockfall(c: EncounterContext, chain = false): void {
     if (!active() || s.phase) return;
+    s.throwIn = chain ? (s.form === 'last' ? THROW_SLOT.chainLast : THROW_SLOT.chain) : THROW_SLOT.first;
     const { spot, ticks } = rockfallTiming(path);
     const land = c.now + ticks;
     const rock = player().tile;
@@ -207,9 +229,10 @@ export function createFight(c0: EncounterContext): BabaInstance {
     if (r) {
       c.spotAnim(refOf(r.npc), SPOT.rubbleBreak, 50);
       at(c, c.now + 1, (cc) => removeRubble(cc, r));
-      at(c, c.now + ROCKFALL.afterBreak, rockfall, true);
+      at(c, c.now + ROCKFALL.afterBreak, (cc) => rockfall(cc, true), true);
       return true;
     }
+    s.rockfallOnSwing = true;
     const cf = coffins.find((x) => !x.open && near(x.npc));
     if (cf) {
       c.damageNpc(cf.npc, Math.min(SHELTER_DAMAGE.coffin, cf.npc.hp), bossRef);
@@ -265,6 +288,7 @@ export function createFight(c0: EncounterContext): BabaInstance {
     at(c, land, (cc) => {
       cc.faceTile(boss, mid);
       cc.playSeq(bossRef, SEQ.melee);
+      swing(cc);
       cc.soundAt(mid, SOUND.waveLand, range);
       impacts(cc, mid, reach);
     }, true);
@@ -294,22 +318,26 @@ export function createFight(c0: EncounterContext): BabaInstance {
       return;
     }
     s.stompArmed = false;
-    const idx = s.rotation % ROTATION.length;
-    const kind: AttackKind = ROTATION[idx]!;
+    const wave = s.rotation % SHOCKWAVE_EVERY === SHOCKWAVE_EVERY - 1;
+    const kind = s.throwIn === 1 && !wave ? 'throw' : wave ? 'shockwave' : 'melee';
     if (kind === 'melee' && !c.world.inMeleeRange(areaOf(boss), playerArea())) return;
     s.lastStomp = false;
-    s.rotation++;
     s.attacks++;
+    s.stretch++;
+    if (kind !== 'throw') s.rotation++;
+    // A throw due on a shockwave's slot takes the next one.
+    if (s.throwIn > 1 || kind === 'throw') s.throwIn--;
     if (kind === 'melee') {
       melee(c);
       s.nextAttack = c.now + period();
-      if (idx === ROCKFALL_AFTER.index) at(c, c.now + ROCKFALL_AFTER.ticks, rockfall, true);
     } else if (kind === 'throw') {
       throwRock(c);
       s.nextAttack = c.now + period();
     } else {
       s.nextAttack = shockwave(c) + SHOCKWAVE.afterLanding;
     }
+    const first = s.phasesStarted === 0 ? FIRST_ROCKFALL.start : FIRST_ROCKFALL.afterPhase;
+    if (s.stretch === first.attack) at(c, c.now + first.ticks, (cc) => rockfall(cc), true);
     if (s.attacks === BABOON.firstAfter || (s.attacks > BABOON.firstAfter && (s.attacks - BABOON.firstAfter) % BABOON.every === 0))
       at(c, c.now + 1, summon, true);
   }
@@ -323,6 +351,10 @@ export function createFight(c0: EncounterContext): BabaInstance {
     s.secondDue = false;
     s.lastStomp = false;
     s.stompArmed = false;
+    // The phase drops a due rockfall or throw; the next stretch starts its own [REC].
+    s.stretch = 0;
+    s.throwIn = 0;
+    s.rockfallOnSwing = false;
     const gap = settings.dash ? PHASE.dashGap : PHASE.gap;
     s.phase = {
       jump: c.now, firstSlam: c.now + PHASE.firstSlam, gap, end: c.now + PHASE.firstSlam + PHASE.slams * gap,
@@ -453,7 +485,8 @@ export function createFight(c0: EncounterContext): BabaInstance {
 
   function freeTile(): Tile | null {
     for (let tries = 0; tries < 40; tries++) {
-      const t = local(ARENA.x0 + roll(ARENA.x1 - ARENA.x0 + 1), ARENA.y0 + roll(ARENA.y1 - ARENA.y0 + 1));
+      const th = BABOON.throneTiles[roll(BABOON.throneTiles.length)]!;
+      const t = R() < BABOON.throneShare ? local(th[0], th[1]) : local(ARENA.x0 + roll(ARENA.x1 - ARENA.x0 + 1), ARENA.y0 + roll(ARENA.y1 - ARENA.y0 + 1));
       const p = player().tile;
       if (!inFoot(boss, t) && !rubbleAt(t) && !(t.x === p.x && t.y === p.y)) return t;
     }
@@ -750,6 +783,10 @@ export function createFight(c0: EncounterContext): BabaInstance {
       set attacks(v: number) { s.attacks = v; },
       get rotation() { return s.rotation; },
       set rotation(v: number) { s.rotation = v; },
+      get stretch() { return s.stretch; },
+      set stretch(v: number) { s.stretch = v; },
+      get throwIn() { return s.throwIn; },
+      set throwIn(v: number) { s.throwIn = v; },
     },
     onTickStart(c) {
       cur = c;

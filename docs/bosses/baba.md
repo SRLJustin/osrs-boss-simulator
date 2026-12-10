@@ -9,7 +9,8 @@ Recordings: `replays/bosses/toa/OSRS-TOA-Expert-Deaths` (duo, raid 380, path 3, 
 on), `OSRS-toa-left-alex`, `OSRS-TOA-LEFT-JUSTIN`, `OSRS-toa-right-alex`, `OSRS-TOA-RIGHT-JUSTIN` (one duo raid 340,
 path 0, from both players), `replays/community/bosses/OSRS-ToA-581-rev227-LeaguesV` (trio, three kills),
 `OSRS-ToA-844-rev234-GridMaster` (solo, raid 750, path 5), `OSRS-ToA-3429-rev235-GridMaster` (solo, raid 500,
-path 6), `OSRS-ToA-3431-rev235-GridMaster` (solo, raid 500, path 4), and `replays/bosses/toa/OSRS-ZebakLVL4-1` (its Ba-Ba room has Boulderdash). The three solo kills are short; the long cycle
+path 6), `OSRS-ToA-3431-rev235-GridMaster` (solo, raid 500, path 4), `replays/bosses/toa/OSRS-ZebakLVL4-1` (its Ba-Ba room has Boulderdash) and
+`replays/community/bosses/OSRS-Araxxor-3280-rev234-GridMaster` (solo: one rock and two piles, Ba-Ba from tick 6171). The three solo kills are short; the long cycle
 facts come from the team fights.
 
 Raid order: Ba-Ba ends the Path of Apmeken, one of the four paths taken in any order before the Wardens.
@@ -48,9 +49,7 @@ modelled (the duo pools 1700 / 2150 fit +90% for a second player).
   581 2594 / 2602]; then every 6 ticks, 4 in her last form [REC]. She runs 2 tiles a tick [REC].
 - Melee: crush, the hitsplat on the swing tick [REC: player splat on the 9743 tick]; Protect from Melee blocks it
   fully [W, 25 June 2025].
-- Order of the clock's attacks: melee, melee, melee, thrown rock, shockwave, with a rockfall 3 ticks after the second
-  melee (UNVERIFIED as a fixed order: the recordings show throws 31-37 ticks apart, a shockwave next to most throws
-  and a rockfall 1-5 ticks after a melee, e.g. Expert 485..576).
+- Order of the clock's attacks (3.1 below): melee, melee, shockwave, with thrown rocks put on slots by her rockfalls.
 - Stomp: a player under her when an attack is due is stomped, a tick late: shadow 2111 on her centre (rings at 30 /
   60 cycles) 7 ticks after a melee (3 of 3) or 6 after a phase she ended early (4 of 4), the swipe 2 ticks later over
   5x5 + the 4 tiles 3 out [REC left-alex 466 / 468: 1103 impacts on exactly those 28 tiles]; while the player stays
@@ -76,7 +75,31 @@ modelled (the duo pools 1700 / 2150 fit +90% for a second player).
   sounds 5949, and 6014 a tick before the landing (delay 150, 90 when faster) [REC]. One rock per player, two piles
   whatever the party [REC: solo 3 rocks, duo 4, trio 5, always 2 Rubble adds]. A
   pile is a 3x3 Rubble npc around its tile that blocks [REC rubble SW = rock tile - 1, invisible loc 42838 3x3]; only
-  its centre hurts, the rest pushes the player aside [W]. Pile tiles are random (UNVERIFIED distribution).
+  its centre hurts, the rest pushes the player aside [W]. Pile centres [REC 72 piles in 41 rockfalls, duplicate duo
+  views left out]: rows 26 / 38 against the south / north wall (54) or the middle rows 31..33 (18), never between; on a
+  wall row column 23 or 41 (22 of 54) or 28..36, in the middle rows 28..36.
+
+### 3.1 The order, fitted over the recordings
+
+Each 9743 / 9744 seq, 1448 centre shadow, 2250 / 2251 rock and baboon add of the 11 recordings, split into stretches
+at her jumps (scripted scan of the transcripts; duo stomp loops on the other player left out).
+
+- Every third attack that is not a thrown rock is a shockwave; the count runs on through the boulder phases. The
+  581 trio kills fit it in 8 of 9 gaps (2602 M, 2608 M, 2614 W, 2632 M, 2707 M, 2713 W, ...; 8050 M, 8056 M, 8062 W,
+  8114 M, 8120 M, 8126 W, 8178 M, 8182 M, 8186 W); the duos show 3-4 attacks between shockwaves (Expert 631, 655,
+  675, 703, 723 in her last form; ZebakLVL4-1 462, 504, 575, 611).
+- The first rockfall of a solo fight: 2 ticks after her first attack (4 of 4 solo kills, +2 / +3 / +5 / +2: 3431
+  962 / 964, 844 1328 / 1331, 3429 1095 / 1100, Araxxor-3280 6178 / 6180). Of each stretch after a boulder phase: 3
+  ticks after her second attack (the median of the team stretches; seen 1-5 attacks and 1-7 ticks after one).
+- A first rockfall puts a thrown rock on her 2nd attack after it (11 of 13: Expert 378 / 386, 495 / 503, 639 / 647,
+  ZebakLVL4-1 472 / 480, 585 / 593, 711 / 719, 581 2803 / 2811, 5567 / 5578, 8059 / 8074, 5642 / 5656, 2713 / 2731);
+  a shockwave due on that slot goes first and the throw takes the next (581 2607 / 2614 W / 2626).
+- After each throw lands comes another rockfall: 2 ticks after the landing if the rock broke a pile (11 of 12; one
+  1 tick, LEFT-JUSTIN 699), else 2 ticks after her next swing (4 of 4: Expert 428 / 430, 514 / 516, 660 / 662,
+  ZebakLVL4-1 728 / 730). Its throw comes on her 4th attack after it, 5th in her last form (4 of 4: Expert 395 / 417,
+  516 / 539, 548 / 576, ZebakLVL4-1 602 / 629; 4 of 5: Expert 662 / 691, ZebakLVL4-1 765 / 792, 801 / 820, 829 / 856,
+  the other 730 / 756 the 6th). So throws run 31-37 ticks apart.
+- The rockfall swing is off her clock: the next attack keeps its tick (Expert 374 / 378 / 380).
 
 ## 4. Rolling boulders (at two thirds and one third)
 
@@ -106,10 +129,14 @@ modelled (the duo pools 1700 / 2150 fit +90% for a second player).
 
 ## 5. Baboons and sarcophagi
 
-- Baboons (11781, 10 hp, level 77): summoned the tick after her 6th attack and every 12th after; 2 solo (wiki 2-4 by
-  party size). Both UNVERIFIED: the recordings show 1-2 summons a fight, each 1 tick after an attack.
+- Baboons (11781, 10 hp, level 77): summoned the tick after her 6th attack and every 19th after, stomps not counted,
+  the count running on through the boulder phases [REC 10 summons in 7 fights: the 6th in 7 of 7 (Expert 393,
+  ZebakLVL4-1 481, LEFT-JUSTIN 701, RIGHT-JUSTIN 564, 581 2708 / 5591 / 8121); then the 25th (Expert 577), the 24th
+  and 43rd (ZebakLVL4-1 720 / 813)]. 2 solo [W Strategies 2-4 by party size; REC duo 2 in 4 of 5, trio 3 in 3 of 3].
+  Spawn tiles: anywhere on the floor, 7 of 22 on the two tiles beside her throne, (43, 28) and (43, 36) [REC].
 - They shoot every 3 ticks (wiki 4) from up to 7 tiles, projectile 2243 67..80 + 3 a tile cycles [REC]; player hits
-  on them are max hits [W]. Max hit 12 is UNVERIFIED (wiki "1?"; the standard formula on ranged 80 / +20 strength).
+  on them are max hits [W]. Max hit 12 before scaling (the standard formula on ranged 80 / +20 strength; wiki "1?"); the one
+  official hit, 12 at raid 380 path 3, is under it (section 6).
 - The first goes for the nearest closed sarcophagus, stands in front of it and hits it for 20 every 4 ticks [W 20,
   REC 9742 every 4]; at 0 it opens (loc 45753, sound 5977) [REC 581 2755].
 - An open sarcophagus fires 2-3 skulls every 3 ticks from 5 ticks after it opened [REC 581 2760, 2763, ...], each
@@ -117,22 +144,42 @@ modelled (the duo pools 1700 / 2150 fit +90% for a second player).
 - Jungle Japes: two banana peels (loc 45755) on the baboon's tile and a neighbour as it dies [REC]; a step on one
   stuns 3 seconds [W].
 
-## 6. UNVERIFIED
+## 6. Damage
 
-- Damage of the thrown rock (base 25, 75-100% of it), rock (20), shockwave and stomp (15), boulder (17), baboon (12),
-  sarcophagus skull (10), banana peel (1-3) and the Gotta Have Faith extra (+1 per 5 missing prayer points).
-- The attack order (section 3), the rockfall offset, the baboon count and summon cadence. In her last form the
-  recordings show melee, melee, shockwave with a thrown rock slipped in (Expert 623..723); before it, up to four
-  melees between shockwaves. Rockfall to throw is 8 ticks in 5 of 11 samples, else 5-19.
-- The small shockwave without Shaking Things Up (no recording shows one).
+Base max hits, scaled by raid and path level (section 2). Recorded splats on the recorder: official worlds Expert
+(raid 380, path 3) and the path 0 duo (raid 340); Leagues and Grid Master damage is boosted and is not used.
+
+- Melee 24 [W]; every recorded one under Protect from Melee was 0.
+- Thrown rock 25, 75-100% of the max: the duo's 59 = floor(25 x 2.36) [REC LEFT-JUSTIN 698].
+- Boulder 17: official 33 / 35 / 35 at raid 340 (max 40) and 34 at raid 380 path 3 (max 49) all fit under it.
+- Stomp 15: official 10 and 28 at raid 340 (max 35) [REC left-alex 677, right-alex 944].
+- Baboon 12: one official hit, 12 at raid 380 path 3, unprayed [REC Expert 583].
+
+## 7. UNVERIFIED
+
+Each line says what would settle it.
+
+- Damage of the falling rock (20), the shockwave (15, the stomp's), the sarcophagus skull (10), the banana peel (1-3)
+  and the Gotta Have Faith extra (+1 per 5 missing prayer points): an official-world recording of a player standing
+  in one (none of the 11 has one). The solo thrown rock may be higher than the duo's 59 (the wiki says a team takes
+  less): an official solo kill.
+- The first rockfall after a boulder phase in a solo fight (taken from the team stretches; no solo kill reached
+  one): a solo kill that melees her out of a phase.
+- Solo baboon count (2, the wiki): an official solo kill past her 6th attack.
+- The small shockwave without Shaking Things Up (no recording shows one; the recordings carry no invocation state):
+  a kill with the invocation known off.
 - A knocked player cannot be knocked again the next tick.
 - Stun after the scream (4 ticks; players moved 6 ticks later in 844 and 3431).
 - What path levels do to the sarcophagus blast area (the wiki: "increases"); the blast stays 1x1 at every level.
-- Debris and baboon spawn tiles (random on the floor).
 
-## 7. Not modelled
+## 8. Recordings searched
+
+The transcripts under `replays/_transcripts/poh/` (3237 files) grepped for "Challenge started: Ba-Ba" / "Challenge
+complete: Ba-Ba": the 11 files above, one of them named for another boss (Araxxor-3280). The scan stopped at a one
+hour limit before it covered every file, so a further Ba-Ba room may still be in a file named for something else.
+
+## 9. Not modelled
 
 - Party: aggression by hitpoints, more rocks and baboons, team hitpoints and the team damage split of the throw.
 - Baboons slip on peels, the "no attack delay between baboons" rule, the Apmeken path puzzle before the room.
-- Needs from the engine: none for what is modelled; a per-npc damage-taken immunity would let the rubble npc refuse
-  player damage instead of being unattackable.
+- Needs from the engine: none.

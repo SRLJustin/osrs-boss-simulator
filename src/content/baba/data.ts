@@ -148,8 +148,12 @@ export function bossHitpoints(raid: number, path: number): number {
 export const scaled = (base: number, raid: number, path: number): number => Math.floor((scaleDamage(base, raid) * pathPercent(path)) / 100);
 
 /**
- * Base max hits before scaling. Melee 24 [W]. The rest are UNVERIFIED: the recordings show thrown rocks of 59-60
- * (duo raid 340 path 0, 380 path 3), boulders of 42-52 (solo raid 750 path 5: 52 / 3.2 = 16.3) and stomps of 10 and 28.
+ * Base max hits before scaling. Melee 24 [W]. Thrown rock 25: the duo's 59 at raid 340 path 0 = floor(25 x 2.36)
+ * [REC LEFT-JUSTIN 698; the wiki says a team takes less than a solo player, so solo may be higher]. Boulder 17: every
+ * recorded knock fits under it (official worlds 33 / 35 / 35 at raid 340 path 0 = max 40, 34 at raid 380 path 3;
+ * Grid Master 52 at raid 750 path 5 = max 54). Stomp 15 covers the official 10 and 28 (raid 340 path 0, max 35).
+ * Baboon 12 covers the one official baboon hit, 12 at raid 380 path 3 [REC Expert-Deaths 583]. UNVERIFIED: falling
+ * rock 20, shockwave 15, sarcophagus skull 10, banana peel 3 (no official recording shows a player hit by them).
  */
 export const MAX = { melee: 24, throw: 25, rock: 20, shockwave: 15, boulder: 17, baboon: 12, skull: 10, peel: 3 } as const;
 
@@ -224,14 +228,24 @@ const UNIT: NpcCombat = {
  */
 export const ATTACK = { period: 6, lastPeriod: 4, first: 8, stepsPerTick: 2 } as const;
 
-export type AttackKind = 'melee' | 'throw' | 'shockwave';
 /**
- * Her attack order and the rockfall 3 ticks after the second melee: UNVERIFIED as a fixed order. The recordings
- * show throws 31-37 ticks apart, a shockwave next to most throws and a rockfall 1-5 ticks after a melee
- * (Expert-Deaths 485..576, 581 8050..8074).
+ * Her attack order, fitted over the 11 recordings (docs/bosses/baba.md 3.1). Stomps are outside it.
+ * - Every third attack that is not a thrown rock is a shockwave, the count running on through the boulder phases
+ *   [REC 581: 8 of 9 gaps in the trio kills; 3-4 in the duos].
+ * - The first rockfall of a solo fight: 2 ticks after her first attack [REC 4 of 4 solo kills after 1 attack, +2 / +3 /
+ *   +5 / +2: 3431 962, 844 1328, 3429 1095, Araxxor-3280 6178]. Of each stretch after a boulder phase: 3 ticks after
+ *   her second attack of it [REC median of the team stretches; range 1-5 attacks, 1-7 ticks].
+ * - A rockfall puts a thrown rock on her attack slots: the 2nd attack after a first rockfall [REC 11 of 13], the 4th
+ *   after any other (5th in her last form) [REC 4 of 4 and 4 of 5]; a shockwave due on that slot goes first and the
+ *   throw takes the next.
+ * - After each throw lands: a rockfall 2 ticks after the landing if the rock broke a debris pile, else 2 ticks after
+ *   her next swing [REC 11 of 12 breaks, 4 of 4 others: Expert-Deaths 428 / 430, 514 / 516, 660 / 662, ZebakLVL4-1
+ *   728 / 730].
+ * The rockfall swing is off her clock (the next attack keeps its tick) [REC].
  */
-export const ROTATION: readonly AttackKind[] = ['melee', 'melee', 'melee', 'throw', 'shockwave'];
-export const ROCKFALL_AFTER = { index: 1, ticks: 3 } as const;
+export const SHOCKWAVE_EVERY = 3;
+export const FIRST_ROCKFALL = { start: { attack: 1, ticks: 2 }, afterPhase: { attack: 2, ticks: 3 } } as const;
+export const THROW_SLOT = { first: 2, chain: 4, chainLast: 5 } as const;
 
 /**
  * Thrown rock: flight 90..210 cycles in every form, lands 7 ticks after [REC projectile 2244 on all 18 throws of the
@@ -250,7 +264,13 @@ export const THROW_MESSAGE = 'Ba-Ba throws a large boulder at you.';
  * 3..6]. A debris pile is a 3x3 Rubble npc around its tile [REC rubble SW = rock tile - 1]. After a thrown rock
  * breaks a pile she drops another rockfall 2 ticks after the landing [REC Expert 393 -> 395, 581 2633 -> 2635].
  */
-export const ROCKFALL = { graphicDelay: 20, debris: 2, afterBreak: 2 } as const;
+export const ROCKFALL = { graphicDelay: 20, debris: 2, afterBreak: 2, afterSwing: 2 } as const;
+/**
+ * Debris pile centres [REC 72 piles in 41 rockfalls, the duplicate duo views left out]: rows 26 / 38 against the
+ * south / north wall (54) or the middle rows 31..33 (18), never between; on a wall row the column is 23 or 41 (the
+ * corners, 22 of 54) or 28..36, in the middle 28..36.
+ */
+export const DEBRIS = { wallRows: [26, 38], midRows: [31, 33], wallShare: 54 / 72, cornerCols: [23, 41], cornerShare: 22 / 54, midCols: [28, 36] } as const;
 export const rockfallTiming = (path: number): { readonly spot: number; readonly ticks: number } =>
   path >= 2 ? { spot: SPOT.rockFallFaster, ticks: 4 } : { spot: SPOT.rockFall, ticks: 6 };
 /** Rubble: 10 hitpoints per player [W]; a 3x3 that blocks [CACHE invisible loc 42838 3x3 under it, REC]. */
@@ -331,14 +351,19 @@ export const rubbleSpawn = (tile: Tile): NpcSpawn => ({
 // ---- baboons and sarcophagi ----
 
 /**
- * Baboons: 2 solo (wiki 2-4 by party size; solo count UNVERIFIED), summoned the tick after her 6th attack and every
- * 12th after (UNVERIFIED: the recordings show 1-2 summons a fight, each 1 tick after an attack). 10 hitpoints, ranged
- * every 3 ticks (wiki 4; REC 9745 every 3), the shot 67..80+3/tile cycles [REC 2243]; the first goes for the nearest
- * closed sarcophagus and hits it for 20 every 4 ticks [W 20; REC 9742 every 4]. Player hits on them are max hits [W].
+ * Baboons: summoned the tick after her 6th attack and every 19th after, stomps not counted, the count running on
+ * through the boulder phases [REC 10 summons in 7 fights: the 6th in 7 of 7 (Expert-Deaths 393, ZebakLVL4-1 481,
+ * LEFT-JUSTIN 701, RIGHT-JUSTIN 564, 581 2708 / 5591 / 8121); then the 25th (Expert-Deaths 577), 24th and 43rd
+ * (ZebakLVL4-1 720, 813)]. 2 solo [W Strategies: 2-4 by party size; REC duo 2 in 4 of 5, trio 3 in 3 of 3]. Each
+ * stands on a floor tile, a third of them on the two tiles beside her throne, (43, 28) and (43, 36) [REC 7 of 22].
+ * 10 hitpoints, ranged every 3 ticks (wiki 4; REC 9745 every 3), the shot 67..80+3/tile cycles [REC 2243]; the
+ * first goes for the nearest closed sarcophagus and hits it for 20 every 4 ticks [W 20; REC 9742 every 4]. Player
+ * hits on them are max hits [W].
  */
 export const BABOON = {
-  count: 2, firstAfter: 6, every: 12, hp: 10, period: 3, range: 7, coffinPeriod: 4, coffinDamage: 20, despawn: 4, firstAttack: 3,
+  count: 2, firstAfter: 6, every: 19, hp: 10, period: 3, range: 7, coffinPeriod: 4, coffinDamage: 20, despawn: 4, firstAttack: 3,
   shot: { startCycle: 67, baseCycle: 80, perTile: 3, height: 146, slope: 8, progress: 128 },
+  throneTiles: [[43, 28], [43, 36]] as readonly (readonly [number, number])[], throneShare: 7 / 22,
 } as const;
 export const baboonSpawn = (tile: Tile): NpcSpawn => ({
   npcId: NPC.baboon, name: 'Baboon', combatLevel: 77, tile, size: 1, standSeq: SEQ.stand, walkSeq: SEQ.baboonWalk, orientation: 0,

@@ -39,7 +39,7 @@ export const babaEncounter: Encounter = {
     name: 'Ba-Ba',
     subtitle: 'Tombs of Amascut - Path of Apmeken',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Ba-Ba',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.baba,
     showcase: { seqs: [SEQ.melee, SEQ.throw, SEQ.slam] },
     options: [

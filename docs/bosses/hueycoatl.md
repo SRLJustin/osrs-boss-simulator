@@ -174,3 +174,5 @@ synths and splash tick, the hurt sounds, and symbols replacing a coil.
   recordings have neither: [REC] t1141, [G] 3399 t791). The replay check lands its killing hits before
   `onTickStart` to stand in for that.
 - Dragonbane weapons (the wiki's Draconic attribute).
+- A hitsplat kind for the shielded tail: its damaging splats are hitsplat 18 (134 of 134 in [REC]; its 0s stay
+  the block splat 12, the broken tail's are plain); the sim draws them as plain damage.

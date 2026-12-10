@@ -4,10 +4,11 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
-  AFTER_GAZE, AFTER_VOLLEY, BILE, BILE_PROJ, DAMAGE, DUKE_TILE, ENRAGE_HP, ENRAGED_SPEED, EYES, FIRST_ATTACK, FIRST_FLARE_AFTER, GAZE_CHECK,
-  GAZE_EVERY, GAZE_FREEZE, GAZE_HIT, HURT_SOUND_TILE, MAGIC, MELEE_SOUND_TILE, MESSAGES, MODES, ORB, ORB_ROW, PLAYER_START, POOL_LOC, POOL_SHAPE,
-  GAZE_SYNTH, SEQ, SLAM_DELAY, SOUND, SPEED, SPIKE_TILES, SPIT, SPIT_FROM, SPIT_GAPS, SPOT, VENT, VENT_RISE, dukeSpawn, flareEvery, gazeSafe, inIcicles,
-  inVent, nearestVent, onFrontRow, onSpikes, orbSpawn, spikeSpot, ventCentre, ventSpawn, volleySize, type Mode,
+  AFTER_GAZE, AFTER_VOLLEY, BILE, BILE_PROJ, DAMAGE, DUKE_SIZE, DUKE_TILE, ENRAGE_HP, ENRAGED_SPEED, EYES, FIRST_ATTACK, FIRST_FLARE_AFTER,
+  FLARE_BAND_READ, GAZE_CHECK, GAZE_EVERY, GAZE_FREEZE, GAZE_HIT, HURT_SOUND_TILE, MAGIC, MELEE_SOUND_TILE, MESSAGES, MODES, OFF_ROW_MELEE, ORB,
+  ORB_ROW, PLAYER_START, POOL_LOC, POOL_SHAPE, GAZE_SYNTH, SEQ, SLAM_DELAY, SOUND, SPEED, SPIKE_TILES, SPIT, SPIT_FROM, SPIT_GAPS, SPOT, SYNTH,
+  VENT, VENT_RISE, dukeSpawn, flareEvery, gazeSafe, inIcicles, inVent, nearestVent, onFrontRow, onSpikes, orbSpawn, spikeSpot, ventCentre,
+  ventPuffs, ventSpawn, volleySize, type Mode,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -38,6 +39,8 @@ export type Attack = 'melee' | 'magic' | 'gaze' | 'spit' | 'bile';
 export interface Vent {
   readonly tile: Tile;
   readonly rise: number;
+  /** Gas puffs it lets out (data.ts ventPuffs). */
+  readonly puffs: number;
   npc: NpcState | null;
 }
 
@@ -66,8 +69,10 @@ export interface DukeState {
   /** Gazes running: seq tick. */
   readonly gazes: number[];
   readonly vents: Vent[];
-  /** Spits in flight: target vent and its rise tick. */
-  readonly spits: { vent: Tile; rise: number }[];
+  /** Spits in flight: target vent, its rise tick and puffs. */
+  readonly spits: { vent: Tile; rise: number; puffs: number }[];
+  /** Tick the hp band for the next volley is read (-1 = none pending). */
+  bandReadAt: number;
   /** Bile: its tick (-1 = none), pools by tile key -> tick added. */
   bileTick: number;
   readonly pools: Map<string, { tile: Tile; added: number }>;
@@ -107,7 +112,7 @@ export function createFight(ctx: EncounterContext): DukeInstance {
 
   const s: DukeState = {
     mode: o.mode, boss, nextAttack: ctx.now + FIRST_ATTACK, sinceGaze: 0, sinceFlare: 0, flareAfter: null, lastWasGaze: false,
-    volleyLeft: 0, volleyIndex: 0, bilePending: false, attacks: [], slams: [], shots: [], gazes: [], vents: [], spits: [],
+    volleyLeft: 0, volleyIndex: 0, bilePending: false, attacks: [], slams: [], shots: [], gazes: [], vents: [], spits: [], bandReadAt: -1,
     bileTick: -1, pools: new Map(), orbWarn: Infinity, orbWarnTile: null, orb: null, orbPass: -1, orbWest: true, orbHit: false, deathTick: -1,
   };
 
@@ -125,7 +130,7 @@ export function createFight(ctx: EncounterContext): DukeInstance {
     c.spotAnim(refOf(n), SPOT.meleeNpc, 0);
     for (const tile of SPIKE_TILES) c.mapAnim(tile, spikeSpot(tile.x), 0);
     c.soundAt(MELEE_SOUND_TILE, SOUND.melee.id, SOUND.melee.range);
-    // Icicles: a crush roll on the tick, prayer lowers the cap (duke.md 3.1).
+    // Icicles: a crush roll on the tick, prayer swaps the cap (duke.md 3.1). An off-row swing deals none; its slam still counts.
     if (inIcicles(c.world.player.tile)) {
       hit({ style: 'melee', meleeType: 'crush', minHit: dmg.icicle[0], maxHit: dmg.icicle[1], prayed: { minHit: 0, maxHit: dmg.iciclePrayed }, prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Duke Sucellus icicles' }, c);
     }
@@ -136,22 +141,33 @@ export function createFight(ctx: EncounterContext): DukeInstance {
     c.playSeq(refOf(n), SEQ.magic);
     c.projectile({ spotAnimId: SPOT.magic, source: refOf(n), sourceTile: SPIT_FROM, target: PLAYER, startCycle: MAGIC.start, endCycle: MAGIC.end, startHeight: MAGIC.startHeight, endHeight: MAGIC.endHeight, slope: MAGIC.slope, progress: MAGIC.progress });
     c.spotAnim(PLAYER, SPOT.magicImpact, 0, MAGIC.end);
+    c.sound(SYNTH.magicImpact, MAGIC.end);
     const land = c.now + MAGIC.hitDelay;
     s.shots.push(land);
     // Read on the landing tick (UNVERIFIED).
     hit({ style: 'magic', maxHit: dmg.magic, prayed: { minHit: 0, maxHit: dmg.magicPrayed }, prayerTick: land, applyTick: land, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Duke Sucellus magic' }, c);
   };
 
-  const spit = (n: NpcState, c: EncounterContext): void => {
+  const spit = (n: NpcState, c: EncounterContext, index: number): void => {
     c.playSeq(refOf(n), SEQ.spit);
-    const vent = nearestVent(c.world.player.tile);
+    c.sound(SYNTH.spit);
+    const erupting = s.vents.filter((v) => v.rise < c.now).map((v) => v.tile);
+    const vent = nearestVent(c.world.player.tile, erupting);
     c.projectileToTile({ spotAnimId: SPOT.spit, source: refOf(n), sourceTile: SPIT_FROM, targetTile: ventCentre(vent), startCycle: SPIT.start, endCycle: SPIT.end, startHeight: SPIT.startHeight, endHeight: SPIT.endHeight, slope: SPIT.slope, progress: SPIT.progress });
-    s.spits.push({ vent, rise: c.now + VENT_RISE });
+    s.spits.push({ vent, rise: c.now + VENT_RISE, puffs: ventPuffs(o.mode, index, speed(n) === ENRAGED_SPEED) });
+  };
+
+  /** Tiles from his footprint to the player (Chebyshev). */
+  const fromFootprint = (p: Tile): number => {
+    const dx = Math.max(DUKE_TILE.x - p.x, 0, p.x - (DUKE_TILE.x + DUKE_SIZE - 1));
+    const dy = Math.max(DUKE_TILE.y - p.y, 0, p.y - (DUKE_TILE.y + DUKE_SIZE - 1));
+    return Math.max(dx, dy);
   };
 
   const bile = (n: NpcState, c: EncounterContext): void => {
     c.playSeq(refOf(n), SEQ.spit);
-    c.projectile({ spotAnimId: SPOT.bile, source: refOf(n), sourceTile: SPIT_FROM, target: PLAYER, startCycle: BILE_PROJ.start, endCycle: BILE_PROJ.end, startHeight: BILE_PROJ.startHeight, endHeight: BILE_PROJ.endHeight, slope: BILE_PROJ.slope, progress: BILE_PROJ.progress });
+    const end = BILE_PROJ.endBase + BILE_PROJ.endPerTile * fromFootprint(c.world.player.tile);
+    c.projectile({ spotAnimId: SPOT.bile, source: refOf(n), sourceTile: SPIT_FROM, target: PLAYER, startCycle: BILE_PROJ.start, endCycle: end, startHeight: BILE_PROJ.startHeight, endHeight: BILE_PROJ.endHeight, slope: BILE_PROJ.slope, progress: BILE_PROJ.progress });
     c.message(MESSAGES.bile);
     s.bileTick = c.now;
   };
@@ -172,11 +188,11 @@ export function createFight(ctx: EncounterContext): DukeInstance {
       s.volleyLeft--;
       const gaps = SPIT_GAPS[o.mode];
       const gap = gaps[Math.min(s.volleyIndex, gaps.length - 1)]!;
-      s.volleyIndex++;
+      const index = s.volleyIndex++;
       if (s.volleyLeft > 0) s.nextAttack = c.now + gap;
       else if (s.bilePending) s.nextAttack = c.now + BILE.afterSpit;
-      else s.nextAttack = c.now + sp + AFTER_VOLLEY;
-      spit(n, c);
+      else s.nextAttack = c.now + sp + (index > 0 ? AFTER_VOLLEY : 0);
+      spit(n, c, index);
     } else if (s.bilePending) {
       kind = 'bile';
       s.bilePending = false;
@@ -192,9 +208,9 @@ export function createFight(ctx: EncounterContext): DukeInstance {
       s.nextAttack = c.now + AFTER_GAZE;
       gaze(n, c);
     } else if (o.flares && s.flareAfter !== null && s.sinceFlare >= s.flareAfter && !s.lastWasGaze) {
-      // A volley: its size and the gap to the next from his hp now; the first spit is this attack.
+      // A volley: its size from his hp now, the gap to the next from his hp FLARE_BAND_READ ticks later; the first spit is this attack.
       const size = volleySize(o.mode, share(n));
-      s.flareAfter = flareEvery(share(n));
+      s.bandReadAt = c.now + FLARE_BAND_READ;
       s.sinceFlare = 0;
       s.volleyLeft = size;
       s.volleyIndex = 0;
@@ -202,7 +218,8 @@ export function createFight(ctx: EncounterContext): DukeInstance {
       attack(n, c);
       return;
     } else {
-      kind = onFrontRow(c.world.player.tile) ? 'melee' : 'magic';
+      // Off the row he mostly casts, sometimes swings anyway (duke.md 3.1).
+      kind = onFrontRow(c.world.player.tile) || c.world.rng.int(99) < OFF_ROW_MELEE * 100 ? 'melee' : 'magic';
       s.sinceGaze++;
       s.sinceFlare++;
       s.nextAttack = c.now + sp;
@@ -251,17 +268,19 @@ export function createFight(ctx: EncounterContext): DukeInstance {
       }
       const npc = c.spawnNpc(ventSpawn(sp.vent));
       c.spotAnim(refOf(npc), SPOT.ventSpawn, 0, 30);
-      s.vents.push({ tile: sp.vent, rise: c.now, npc });
+      s.vents.push({ tile: sp.vent, rise: c.now, puffs: sp.puffs, npc });
     }
     for (const v of [...s.vents]) {
       const age = c.now - v.rise;
-      if (age >= VENT.firstGas && age <= VENT.lastGas && (age - VENT.firstGas) % VENT.gasEvery === 0) {
+      const lastGas = VENT.firstGas + (v.puffs - 1) * VENT.gasEvery;
+      const despawn = lastGas + VENT.despawnAfter;
+      if (age >= VENT.firstGas && age <= lastGas && (age - VENT.firstGas) % VENT.gasEvery === 0) {
         if (v.npc) c.spotAnim(refOf(v.npc), SPOT.ventIdle, 0);
         c.soundAt(ventCentre(v.tile), SOUND.gas.id, SOUND.gas.range);
         if (inVent(v.tile, p)) hit({ style: 'typeless', minHit: dmg.gas[0], maxHit: dmg.gas[1], prayerTick: c.now, applyTick: c.now, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Duke Sucellus gas' }, c);
       }
-      if (age === VENT.despawnSpot && v.npc) c.spotAnim(refOf(v.npc), SPOT.ventDespawn, 0);
-      if (age >= VENT.gone) {
+      if (age === despawn && v.npc) c.spotAnim(refOf(v.npc), SPOT.ventDespawn, 0);
+      if (age >= despawn + VENT.goneAfter) {
         if (v.npc && c.world.npc(v.npc.index)) c.despawnNpc(v.npc);
         s.vents.splice(s.vents.indexOf(v), 1);
       }
@@ -347,6 +366,7 @@ export function createFight(ctx: EncounterContext): DukeInstance {
     tick(n, c) {
       if (n.dead) return;
       orbTick(n, c);
+      if (c.now === s.bandReadAt) s.flareAfter = flareEvery(share(n));
       if (c.world.player.dead) return;
       if (c.now >= s.nextAttack) attack(n, c);
     },

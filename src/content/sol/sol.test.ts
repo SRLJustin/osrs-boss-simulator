@@ -1,7 +1,7 @@
 // The Sol encounter's numbers (docs/bosses/sol.md), run on the real engine over the wave-12 arena mask.
 
 import { describe, expect, it } from 'vitest';
-import type { CombatEvent, Encounter, EncounterContext, HitSpec, InputPacket, NpcController, NpcState, OverlayItem, Tile, TickReport } from '../../shared';
+import type { CombatEvent, Encounter, EncounterContext, HitSpec, InputPacket, NpcController, NpcState, Tile, TickReport } from '../../shared';
 import { createEngine, createItemTables } from '../../engine';
 import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
@@ -14,8 +14,7 @@ import {
   SEATED_ID, SEQ, SOL_ID, SOL_LAND, SOUND, SPOT, TOTEM_ID, arenaTiles, inArena, shieldRing,
 } from './data';
 import { centreOf, cheb, directionOf, keyOf, patternTiles } from './patterns';
-import { TILE_OPTIONS, type SolFightState } from './fight';
-import { COLOUR } from './overlay';
+import type { SolFightState } from './fight';
 import { solEncounter } from '.';
 
 /** Wave-12 floor: the 192 tiles walkable, everything around blocked. */
@@ -85,11 +84,7 @@ const setHp = (n: NpcState, hp: number) => ((n as { hp: number }).hp = hp);
 /** South of Sol's landing footprint (1823..1827 x 3108..3112), side-touching. */
 const SOUTH: Tile = { x: 1825, y: 3107, plane: 0 };
 const t = (x: number, y: number): Tile => ({ x, y, plane: 0 });
-/** Every tile toggle on, as the setup defaults. */
-const TILES = Object.fromEntries(Object.values(TILE_OPTIONS).map((id) => [id, true]));
 const keys = (ts: Tile[]) => new Set(ts.map(keyOf));
-const markers = (items: readonly OverlayItem[], colour: string) =>
-  items.filter((o): o is Extract<OverlayItem, { kind: 'marker' }> => o.kind === 'marker' && o.color === colour);
 
 describe('arena (sol.md 2)', () => {
   it('has 192 walkable tiles and a 48-loc shield ring', () => {
@@ -627,133 +622,10 @@ describe('wave-5 audit fixes (recordings)', () => {
     expect(msgs(s.engine).some((m) => m.startsWith('Sol Heredit grabs hold of your'))).toBe(true);
   });
 
-  it('Show hit tiles re-aims the spear from the player tile after each tick until T+2', () => {
-    const s = start({ style: 'Spear', ...TILES, lasers: false, sand: false });
-    s.ctx().placePlayer(SOUTH);
-    runTo(s.engine, 5, {}, s.heal); // spear at 5
-    const sol = s.sol()!;
-    const aim = () => keys(markers(s.inst().overlay!(s.engine.world), COLOUR.boss).filter((m) => m.size === 1).map((m) => m.tile));
-    expect(aim()).toEqual(keys(patternTiles('spear', 1, sol.tile, directionOf(sol.tile, SOUTH))));
-    const west = t(sol.tile.x - 1, sol.tile.y + 2);
-    s.ctx().placePlayer(west);
-    expect(aim()).toEqual(keys(patternTiles('spear', 1, sol.tile, directionOf(sol.tile, west))));
-    runTo(s.engine, 8, {}, s.heal);
-    expect(aim()).toEqual(new Set());
-  });
-
   it('Totemic: a practice jump below 750 hp spawns the totem', () => {
     const s = start({ solAttacks: false, totemic: true, sand: false, lasers: false });
     s.inst().practice!('phase3', s.ctx());
     expect(s.engine.world.npcs.some((n) => n.spawn.npcId === TOTEM_ID)).toBe(true);
-  });
-});
-
-describe('Colosseum helper overlays', () => {
-  const ov = (s: ReturnType<typeof start>) => s.inst().overlay!(s.engine.world);
-  const counts = (items: readonly OverlayItem[], colour: string) => [...new Set(markers(items, colour).map((m) => m.count))];
-
-  it('spear tiles count to T+2, the tick whose end tile decides the hit', () => {
-    const s = start({ style: 'Spear', ...TILES, lasers: false, sand: false });
-    s.ctx().placePlayer(SOUTH);
-    const seen: (number | null)[][] = [];
-    runTo(s.engine, 7, {}, () => (s.heal(), seen.push(counts(ov(s).filter((o) => o.kind !== 'marker' || o.size === 1), COLOUR.boss))));
-    expect(seen.slice(4)).toEqual([[2], [1], []]); // ticks 5, 6, 7: gone after its 1
-    runTo(s.engine, 8, {}, s.heal);
-    expect(ov(s).some((o) => o.kind === 'tiles')).toBe(false); // no hit tiles after the count
-  });
-
-  it('prayer helper: Protect from Melee for each triple hit, 1 on the tick before it lands', () => {
-    const s = start({ lasers: false, sand: false });
-    s.ctx().placePlayer(t(1825, 3110));
-    s.s().phase = 1;
-    setHp(s.sol()!, 1300);
-    s.inst().practice!('nextTriple', s.ctx());
-    runTo(s.engine, 5, {}, s.heal); // triple on 5, hits 8, 11, 14
-    const pr = () => ov(s).filter((o): o is Extract<OverlayItem, { kind: 'prayer' }> => o.kind === 'prayer');
-    expect(pr().map((p) => [p.prayer, p.ticks])).toEqual([['protect_from_melee', 3], ['protect_from_melee', 6], ['protect_from_melee', 9]]);
-    runTo(s.engine, 7, {}, s.heal);
-    expect(pr().map((p) => p.ticks)).toEqual([1, 4, 7]);
-    expect(pr()[0]!.color).toBe('#ff0000');
-    runTo(s.engine, 14, {}, s.heal);
-    expect(pr()).toEqual([]);
-    const off = start({ lasers: false, sand: false, ovPrayer: false });
-    off.ctx().placePlayer(t(1825, 3110));
-    off.s().phase = 1;
-    setHp(off.sol()!, 1300);
-    off.inst().practice!('nextTriple', off.ctx());
-    runTo(off.engine, 5, {}, off.heal);
-    expect(ov(off).some((o) => o.kind === 'prayer')).toBe(false);
-  });
-
-  it('sand beams count to the tick they turn to sand', () => {
-    const s = start({ solAttacks: false, lasers: false, ...TILES });
-    s.ctx().placePlayer(t(1825, 3103));
-    s.s().nextAction = 1;
-    setHp(s.sol()!, PHASE_HP[0] - 1);
-    runTo(s.engine, 2); // beams on 2, sand on 7
-    const sand = markers(ov(s), COLOUR.sand);
-    expect(sand.length).toBeGreaterThan(0);
-    expect(sand.find((m) => m.tile.x === 1825 && m.tile.y === 3103)?.count).toBe(5);
-    runTo(s.engine, 6);
-    expect(counts(ov(s), COLOUR.sand)).toEqual([1]);
-    runTo(s.engine, 7);
-    expect(markers(ov(s), COLOUR.sand)).toEqual([]);
-  });
-
-  it('light beam lines count to the tick before they fire; the crystal is marked', () => {
-    const s = start({ solAttacks: false, sand: false, ...TILES });
-    s.ctx().placePlayer(t(1825, 3103));
-    s.s().nextAction = 1;
-    setHp(s.sol()!, PHASE_HP[1] + 10);
-    runTo(s.engine, 3);
-    expect(markers(ov(s), COLOUR.crystal)).toHaveLength(1);
-    s.s().nextCharge = 10;
-    runTo(s.engine, 10);
-    const lines = markers(ov(s), COLOUR.boss).filter((m) => m.size === 1);
-    expect(keys(lines.map((m) => m.tile))).toEqual(keys(s.s().crystals[0]!.beams));
-    expect(counts(ov(s), COLOUR.boss).filter((c) => c !== null)).toEqual([3]);
-    runTo(s.engine, 12);
-    expect(counts(ov(s), COLOUR.boss).filter((c) => c !== null)).toEqual([1]);
-    runTo(s.engine, 13);
-    expect(markers(ov(s), COLOUR.boss).filter((m) => m.size === 1)).toEqual([]);
-  });
-
-  it('Volatility II: the 9x9 blast square counts to death + 8', () => {
-    const s = start({ solAttacks: false, volatility: 'II', ...TILES });
-    const sol = s.sol()!;
-    s.inst().controller(sol)!.onDeath!(sol, s.ctx());
-    const blast = markers(ov(s), COLOUR.volatility);
-    // The helper marks walkable tiles only: the square's arena tiles, not the corners cut off the floor.
-    let floor = 0;
-    for (let x = 1821; x <= 1829; x++) for (let y = 3106; y <= 3114; y++) if (inArena(x, y)) floor++;
-    expect(floor).toBeLessThan(81);
-    expect(blast).toHaveLength(floor);
-    expect(counts(ov(s), COLOUR.volatility)).toEqual([DESPAWN_AFTER_DEATH - 1]);
-    runTo(s.engine, DESPAWN_AFTER_DEATH - 2);
-    expect(counts(ov(s), COLOUR.volatility)).toEqual([1]);
-    runTo(s.engine, DESPAWN_AFTER_DEATH - 1);
-    expect(markers(ov(s), COLOUR.volatility)).toEqual([]);
-  });
-
-  it('marks Sol on his 5x5 tiles while alive; with every tile toggle off it draws no markers', () => {
-    const s = start({ ...TILES });
-    expect(markers(ov(s), COLOUR.boss).filter((m) => m.size === 5).map((m) => m.tile)).toEqual([s.sol()!.tile]);
-    const off = start({ style: 'Spear' });
-    off.ctx().placePlayer(SOUTH);
-    runTo(off.engine, 5, {}, off.heal);
-    expect(ov(off).filter((o) => o.kind === 'marker')).toEqual([]);
-  });
-
-  it('gives each overlay its own toggle: Sol tile off keeps the spear tiles', () => {
-    const s = start({ ...TILES, [TILE_OPTIONS.sol]: false, style: 'Spear', lasers: false, sand: false });
-    s.ctx().placePlayer(SOUTH);
-    runTo(s.engine, 5, {}, s.heal);
-    const boss = markers(ov(s), COLOUR.boss);
-    expect(boss.some((m) => m.size === 5)).toBe(false);
-    expect(boss.some((m) => m.size === 1)).toBe(true);
-    const ids = solEncounter.info.options.filter((o) => o.section === 'extra').map((o) => o.id);
-    expect(ids).toEqual(expect.arrayContaining(Object.values(TILE_OPTIONS)));
-    expect(solEncounter.info.options.filter((o) => o.section === 'extra').every((o) => o.default === true)).toBe(true);
   });
 });
 

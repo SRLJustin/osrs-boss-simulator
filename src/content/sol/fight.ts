@@ -1,6 +1,6 @@
 // The running Sol Heredit fight (docs/bosses/sol.md 14): Sol's state machine, sand, crystals, adds and modifiers.
 
-import { PRAYER_HELPER_OPTION, type ActorRef, type Area, type EncounterContext, type EncounterInstance, type EncounterOptions, type HitSpec, type InputPacket, type NpcController, type NpcState, type OverlayItem, type Tile, type World } from '../../shared';
+import type { ActorRef, Area, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, NpcController, NpcState, Tile } from '../../shared';
 import {
   ADD_COMBAT, AOE_HIT, AOE_MAX, AOE_MIN, AOE_RING_DELAY, BEES, BEES_ID, BEES_SEQ, BLASPHEMY_DRAIN, COOLDOWN, CRYSTAL_CRAWL_EVERY,
   CRYSTAL_DESPAWN, CRYSTAL_ID, CRYSTAL_SEQ, CRYSTAL_SPAWNS, DEATH_LINES, DESPAWN_AFTER_DEATH, DOOM_LIMIT, EAGER_MESSAGE, EDGE_SPAN,
@@ -12,7 +12,6 @@ import {
   TOTEM_SEQ, TRANSITION_COOLDOWN, TRANSITION_FACE_TICKS, TRIPLE, VOLATILITY_MAX, VOLATILITY_MIN, addSpawn, arenaTiles, inArena, shieldRing, solSpawn,
   tierOf, type Edge,
 } from './data';
-import { solOverlay } from './overlay';
 import { centreOf, cheb, directionOf, keyOf, patternTiles, type Style, type Variant } from './patterns';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -27,10 +26,6 @@ export interface SolOptions {
   readonly lasers: boolean;
   readonly sand: boolean;
   readonly style: 'Random' | 'Spear' | 'Shield';
-  /** Helper tile markers (overlay.ts), one setup toggle each. */
-  readonly tiles: { readonly [K in keyof typeof TILE_OPTIONS]: boolean };
-  /** Prayer helper (overlay.ts), absent = on. */
-  readonly prayerHelper: boolean;
   readonly relentless: 0 | 1 | 2 | 3;
   readonly blasphemy: 0 | 1 | 2 | 3;
   readonly doom: 0 | 1 | 2 | 3;
@@ -45,22 +40,13 @@ export interface SolOptions {
 const FRAILTY_PERCENT = [0, 10, 20, 40] as const;
 const MYOPIA_TILES = [0, 2, 4, 6] as const;
 
-/** Option id of each marker kind; absent = off, so tests start plain (the setup defaults are on). */
-export const TILE_OPTIONS = {
-  spear: 'ovSpearTiles', sand: 'ovSand', beams: 'ovBeams', volatility: 'ovVolatility', sol: 'ovSolTile', crystals: 'ovCrystals', bees: 'ovBees',
-} as const;
-
-const tileOptions = (o: EncounterOptions): SolOptions['tiles'] =>
-  Object.fromEntries(Object.entries(TILE_OPTIONS).map(([k, id]) => [k, o[id] === true])) as unknown as SolOptions['tiles'];
-
 export function readOptions(o: EncounterOptions): SolOptions {
   const style = o.style === 'Spear' || o.style === 'Shield' ? o.style : 'Random';
   return {
     intro: o.intro !== false, attacks: o.solAttacks !== false, specials: o.specials !== false, lasers: o.lasers !== false,
-    sand: o.sand !== false, style, tiles: tileOptions(o), relentless: tierOf(o.relentless), blasphemy: tierOf(o.blasphemy),
+    sand: o.sand !== false, style, relentless: tierOf(o.relentless), blasphemy: tierOf(o.blasphemy),
     doom: tierOf(o.doom), volatility: tierOf(o.volatility), bees: tierOf(o.bees), totemic: o.totemic === true,
     frailty: tierOf(o.frailty), myopia: tierOf(o.myopia),
-    prayerHelper: o[PRAYER_HELPER_OPTION] !== false,
   };
 }
 
@@ -107,11 +93,11 @@ export interface SolFightState {
   /** Tick each sand tile appeared (absent = earlier); it burns from the tick after. */
   sandAt: Map<string, number>;
   pendingSand: Set<string>;
-  /** Sand beams still falling: the tile and the tick it turns to sand (assist overlay). */
+  /** Sand beams still falling: the tile and the tick it turns to sand. */
   sandFalls: { tile: Tile; at: number }[];
-  /** Ticks the current triple attack's hits land on (prayer helper). */
+  /** Ticks the current triple attack's hits land on. */
   tripleHits: number[];
-  /** A spear / shield attack whose hit tiles are still decided by the player's tile (assist overlay). */
+  /** A spear / shield attack whose hit tiles are still decided by the player's tile. */
   pendingAoe: { tick: number; style: Style; variant: Variant } | null;
   crystals: Crystal[];
   nextCharge: number;
@@ -123,7 +109,7 @@ export interface SolFightState {
   totem: Add | null;
   totemRespawn: number;
   bees: Add[];
-  /** Last regular attack's hit tiles (debug / assists). */
+  /** Last regular attack's hit tiles. */
   lastTiles: Tile[];
   log: { tick: number; action: Action | 'transition'; variant?: Variant }[];
 }
@@ -213,7 +199,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     c.playSeq(refOf(sol), style === 'spear' ? SEQ.spear : SEQ.shield);
     s.nextAction = c.now + cooldown(style === 'spear' ? COOLDOWN.spear : COOLDOWN.shield);
     s.moveLockUntil = c.now + (style === 'spear' ? MOVE_LOCK.spear : MOVE_LOCK.shield);
-    // T..T+1: the overlay re-aims the tiles from the player's tile after each tick; T+3 hits the real ones.
+    // T..T+1: the hit tiles follow the player's tile after each tick; T+3 hits the real ones.
     s.pendingAoe = { tick: c.now, style, variant };
     at(c.now + AOE_HIT, (cc) => resolveAoe(cc, style, variant));
   };
@@ -620,7 +606,6 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
       return n.spawn.combat === ADD_COMBAT ? addController : undefined;
     },
     status: () => (s.gone ? 'won' : 'running'),
-    overlay: (w: World): readonly OverlayItem[] => solOverlay(s, w, opts),
     practice(id, c) {
       if (id === 'nextSpear') s.forced = 'spear';
       if (id === 'nextShield') s.forced = 'shield';

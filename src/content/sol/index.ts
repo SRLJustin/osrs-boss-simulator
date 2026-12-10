@@ -1,10 +1,10 @@
 // Sol Heredit, Fortis Colosseum wave 12 (docs/bosses/sol.md). The content module's export: solEncounter.
 
-import { ATTACK_TILES_OPTION, INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
 import {
   BEES_ID, BEES_SEQ, CRYSTAL_ID, CRYSTAL_SEQ, GIB_ID, LOC, REGION, SEATED_ID, SEQ, SOL_ID, SOUND, SPOT, TIERS, TOTEM_ID, TOTEM_SEQ,
 } from './data';
-import { createFight, TILE_OPTIONS } from './fight';
+import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, prayer: 99, hitpoints: 99, agility: 99 };
@@ -61,15 +61,6 @@ export const solEncounter: Encounter = {
       { kind: 'toggle', id: 'lasers', section: 'mechanics', label: 'Light beams', help: 'A crystal joins at each phase and fires along its row or column.', default: true },
       { kind: 'toggle', id: 'sand', section: 'mechanics', label: 'Molten sand', help: 'Sand around you at each phase and every 3 ticks in the enrage.', default: true },
       { kind: 'choice', id: 'style', section: 'mechanics', label: 'Regular attacks', help: 'Force every regular attack to one style.', choices: ['Random', 'Spear', 'Shield'], default: 'Random' },
-      { kind: 'toggle', id: TILE_OPTIONS.spear, section: 'extra', label: 'Spear and shield', help: 'The spear and shield hit tiles, counted to the last tick to step off.', default: true },
-      { kind: 'toggle', id: TILE_OPTIONS.sand, section: 'extra', label: 'Falling sand', help: 'The tiles the sand beams turn to sand, counted to it.', default: true },
-      { kind: 'toggle', id: TILE_OPTIONS.beams, section: 'extra', label: 'Light beams', help: 'The charged light beam lines, counted to the last tick to step off.', default: true },
-      { kind: 'toggle', id: TILE_OPTIONS.volatility, section: 'extra', label: 'Volatility blast', help: 'The Volatility blast square on his death, counted to it.', default: true },
-      { kind: 'toggle', id: TILE_OPTIONS.sol, section: 'extra', label: 'Sol tile', help: 'Sol marked on his tiles.', default: true },
-      { kind: 'toggle', id: TILE_OPTIONS.crystals, section: 'extra', label: 'Crystal tiles', help: 'The light beam crystals marked on their tiles.', default: true },
-      { kind: 'toggle', id: TILE_OPTIONS.bees, section: 'extra', label: 'Bee tiles', help: 'The bee swarms marked on their tiles.', default: true },
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under Sol to attack him, instead of his clickbox.', default: true },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'Protect from Melee for each triple attack hit, clicked on 1 and off again after; on a tick early is punished.', default: true },
     ],
     presets: PRESETS,
     practice: [

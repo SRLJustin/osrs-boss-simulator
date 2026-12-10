@@ -3,7 +3,8 @@
 import type { ActorRef, Area, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, NpcController, NpcState, Tile } from '../../shared';
 import {
   ADD_COMBAT, AOE_HIT, AOE_MAX, AOE_MIN, AOE_RING_DELAY, BEES, BEES_ID, BEES_SEQ, BLASPHEMY_DRAIN, COOLDOWN, CRYSTAL_CRAWL_EVERY,
-  CRYSTAL_DESPAWN, CRYSTAL_ID, CRYSTAL_SEQ, CRYSTAL_SPAWNS, DEATH_LINES, DESPAWN_AFTER_DEATH, DOOM_LIMIT, EAGER_MESSAGE, EDGE_SPAN,
+  CRYSTAL_DESPAWN, CRYSTAL_ID, CRYSTAL_SEQ, CRYSTAL_SPAWNS, DEATH_LINES, DEATH_SAY_DELAY, DESPAWN_AFTER_DEATH, DOOM_LIMIT, EAGER_MESSAGE, EDGE_SPAN,
+  PARRY_MESSAGE, defendMessage, grabMessage, killCountMessage,
   ENRAGE_PHASE, ENRAGE_SAND_EVERY, FIRST_CHARGE, GIB_ID, GRAPPLE_CALLS, GRAPPLE_MAX, GRAPPLE_RESOLVE, GRAPPLE_SEQ_DELAY, GRAPPLE_VARBIT,
   INJURED_MESSAGE, JUMP_LAND, JUMP_REMOVE, LAND_FACE, LAND_SAY, LAND_SPOT_DELAY, LASER_CHARGE_DELAY, LASER_CYCLE, LASER_FIRE, LASER_MAX,
   LASER_MIN, LOC, MOVE_LOCK, PARRY_BUFF_TICKS, PHASE_HP, PHASE_LINES, PLAYER_DEATH_LINES, PLAYER_START, RELENTLESS_BONUS,
@@ -226,7 +227,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     const min = s.specialsDone === 0 ? SPECIAL_MIN_REGULAR.first : s.phase <= 2 ? SPECIAL_MIN_REGULAR.high : SPECIAL_MIN_REGULAR.low;
     if (s.regularsSinceSpecial < min) return false;
     if (c.now - s.lastSpecialTick < (s.phase === 1 ? SPECIAL_MIN_TICKS.phase1 : SPECIAL_MIN_TICKS.later)) return false;
-    return s.regularsSinceSpecial >= SPECIAL_MIN_REGULAR.max || c.world.rng.next() < SPECIAL_CHANCE;
+    return (s.specialsDone > 0 && s.regularsSinceSpecial >= SPECIAL_MIN_REGULAR.max) || c.world.rng.next() < SPECIAL_CHANCE;
   };
 
   const startSpecial = (c: EncounterContext): void => {
@@ -284,19 +285,19 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     if (off < 1 || off > GRAPPLE_RESOLVE) return false;
     if (off === GRAPPLE_RESOLVE) {
       g.defended = 'perfect';
-      c.message("You perfectly parry Sol Heredit's grapple!");
+      c.message(PARRY_MESSAGE);
       c.playSeq(PLAYER, SEQ.parry);
       c.boostNextPlayerHit(tick + PARRY_BUFF_TICKS);
     } else {
       g.defended = 'early';
-      c.message(`You successfully defend your ${g.call.name} from Sol Heredit's grapple!`);
+      c.message(defendMessage(g.call.name));
     }
     return true;
   };
 
   const grappleDamage = (c: EncounterContext, g: Grapple): void => {
     const item = g.worn !== undefined ? c.assets.obj(g.worn)?.name : undefined;
-    c.message(`Sol Heredit grabs hold of your ${item ?? g.call.name.toLowerCase()} and deals massive damage!`);
+    c.message(grabMessage(item ?? g.call.name));
   };
 
   /** T+4: the hit lands unless this tick's click parries (queueHitIf reads it after the tick's packets). */
@@ -330,6 +331,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     c.faceTile(sol, { ...c.world.player.tile });
     at(c.now + TRANSITION_FACE_TICKS, (cc) => alive() && cc.face(s.sol!, PLAYER));
     s.nextAction = c.now + TRANSITION_COOLDOWN;
+    s.moveLockUntil = c.now + MOVE_LOCK.transition;
     s.forceSpear = true;
     const phase = s.phase;
     if (opts.sand) at(c.now + 1, (cc) => alive() && sandBeams(cc, SAND_BEAMS, true));
@@ -546,8 +548,9 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
       s.deathTick = c.now;
       c.playSeq(refOf(n), SEQ.death);
       c.spotAnim(refOf(n), SPOT.death, 0);
-      c.message('Your Sol Heredit kill count is: 1.');
-      say(c, n, DEATH_LINES[c.world.rng.int(DEATH_LINES.length - 1)]!);
+      c.message(killCountMessage(1));
+      const line = DEATH_LINES[c.world.rng.int(DEATH_LINES.length - 1)]!;
+      at(c.now + DEATH_SAY_DELAY, (cc) => say(cc, n, line));
       for (const cr of s.crystals) c.playSeq(refOf(cr.npc), CRYSTAL_SEQ.despawn);
       at(c.now + CRYSTAL_DESPAWN, (cc) => s.crystals.forEach((cr) => cc.despawnNpc(cr.npc)));
       at(c.now + DESPAWN_AFTER_DEATH, (cc) => {

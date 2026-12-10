@@ -77,7 +77,8 @@ HP checked [REC]: hpbar_hud varbits 6099/6100 = 1500/1500 when he lands (20 of 2
   (14 of 20) or later when the player is not adjacent (4-7).
 - Movement: Sol chases with walk (1 tile, 476 steps) or run (2 tiles, 216 steps). Earliest step after an attack:
   shield `T+4` (153 of 239 first steps), grapple `T+5`, spear `T+6` (188 of 270), after landing `+6`. He moves
-  during the triple attack (first step from T+0). The step rule (when he runs) is UNVERIFIED; use the engine chase
+  during the triple attack (first step from T+0). After a phase line his first step is at **S+5** (53 of 57
+  lines followed by a step within 8 ticks, the rest at S+6/S+7; none sooner). The step rule (when he runs) is UNVERIFIED; use the engine chase
   with a 5x5 footprint and allow 2 steps per tick.
 - Wiki: an AoE needs the player adjacent at the start of the tick; walking away delays it. Recorded gaps
   longer than the cooldown (section 5.1) match this; the exact adjacency test is UNVERIFIED.
@@ -183,17 +184,21 @@ Evidence: transitions (which ignore the player's position) always land exactly o
   558 beams). A tile that already has sand gets no beam (counts of 3-5 seen) [WIKI agrees].
 - Enrage: from S+7 one beam every 3 ticks (S+7, S+10, S+13 ...) on a free tile in the player's 9x9, sand 5 ticks
   after each beam.
-- Death lines: `A worthy... opponent..`, `My compliments, champion...`, `Your light shines... brightly...`,
-  `Ralos has smiled upon...`; on the player's death `Pathetic, really...`, `You had me excited for...`,
-  `Your lack of coordinat...`.
+- Death lines (verbatim, overhead + `Sol Heredit|...` npc chat line, the tick after the death seq in 13 of 14):
+  `A worthy... opponent...`, `My compliments, champion...`, `Your light shines... brightly...`,
+  `Ralos has smiled upon you...`; on the player's death `Pathetic, really...`, `You had me excited for a moment.`,
+  `Your lack of coordination is concerning.` (one each recorded).
 
 ### 5.3 Special attack schedule [REC 82 specials]
 
 Not fixed: between two specials 3-11 regular attacks (mode 5; >= 4 above 50% HP, >= 3 below) and 29-88 ticks
 (phase 1 min 38, phases 2-5 min 29). The first special of a fight comes in phase 1 (5-8 regular attacks after the
 start). Below 75% the choice triple vs grapple is about even (phase 2: 11 / 12, phase 3: 13 / 10) with no
-alternation. A special can be the 2nd action after a transition (S+13/14). UNVERIFIED model for the sim: after
-the minimum count, each regular attack slot has a chance (~1/3) to be a special.
+alternation. A special can be the 2nd action after a transition (S+13/14). Recount over 14 files: the fight's
+first special after 5..17 regular attacks counted from the fight start (17 of 17 >= 5; 4 above 11), 65 later
+gaps of 4..10 regulars in phases 1-2 and 3..11 below 50%, no gap under 38 ticks in phase 1 or 29 later.
+UNVERIFIED model for the sim: after the minimum count, each regular attack slot has a chance (~1/3) to be a
+special, forced after 11 between specials (never for the first one).
 
 ## 6. Special attacks
 
@@ -230,7 +235,12 @@ the minimum count, each regular attack slot has a chance (~1/3) to be a special.
   | `I'LL BREAK YOUR LEGS!` | legs | 21 |
   | `I'LL CUT YOUR FEET OFF!` | boots | 23 UNVERIFIED (no defended feet call recorded) |
 
-  (Overhead form `<col=ff0000>I'LL BREAK YOUR <col=ffffff>BACK<col=FF0000>!`.)
+  (Overhead form `<col=ff0000>I'LL BREAK YOUR <col=ffffff>BACK<col=FF0000>!`; the chat line is a game message
+  `Sol Heredit: <col=ff3045>I'LL BREAK YOUR <col=ffffff>BACK<col=FF0000>!`, 26 of 26.)
+- Messages verbatim: `<col=229628>You perfectly parry Sol Heredit's grapple!` (9),
+  `<col=229628>You successfully defend your Legs from Sol Heredit's grapple!</col>` (1), and
+  `<col=ff3045>Sol Heredit grabs hold of your <col=00e6e6>Infernal cape</col> <col=ff3045>and deals massive damage!</col>`
+  (16: the worn item's name, or the part name `Feet` on an empty slot).
 - Click (op 1 on the slot) processed on T+1..T+3: `You successfully defend your Legs from Sol Heredit's
   grapple!` (1 case at T+3); on **T+4: `You perfectly parry Sol Heredit's grapple!`** (9 of 9 perfect parries
   were at T+4), player seq 4177 `warguild_parry_defend`, varbit 9800 -> 0. The next player attack within 5 ticks
@@ -286,7 +296,7 @@ the minimum count, each regular attack slot has a chance (~1/3) to be a special.
 ## 10. Death [REC 16]
 
 Death seq 10888 + spotanim 2680 `npc_colossi_finalboss_01_death` on the killing tick; kill count message
-`Your Sol Heredit kill count is: ...`, then a death line (5.2); **npc removed at death+9** (16 of 16); reward loc
+`Your Sol Heredit kill count is: <col=ff0000>N</col>.` on the death tick (13 of 13), then a death line on the next (5.2); **npc removed at death+9** (16 of 16); reward loc
 50741 `colosseum_reward` at death+7..11. Wiki (24 April 2024): the grapple no longer damages after his HP hits 0.
 
 ## 11. Seqs and spotanims for the renderer (skeletal status)
@@ -331,7 +341,17 @@ Death seq 10888 + spotanim 2680 `npc_colossi_finalboss_01_death` on the killing 
 4. Totemic heal on Sol: the modifier table says 30% of max HP; the Sol section says 75 every 4.2 s; recorded
    +75 every 6 ticks (3.6 s).
 5. Not measured: the special-attack trigger (5.3), the exact laser deciding tick (7), Sol's run/walk rule and
-   adjacency test (3), why 40 spear lines stop short (4.2), the Solarflare path, the feet slot component.
+   adjacency test (3), why 40 spear lines stop short (4.2), the Solarflare path, the feet slot component,
+   whether a click on the wrong slot during a grapple uses up the defend (no recorded case), and the 0 vs 1
+   floor of the grapple roll (recorded 4..43).
+6. The spear's side is the player's tile at the end of T+2: the recorded tile sets match that tile in 353 of
+   355 spears, the attack-tick tile in only 277.
+
+### Needs from the engine
+
+- An overhead-only npc say (no chat line): the grapple call's chat line is a coloured game message
+  (`Sol Heredit: <col=ff3045>...`, 6.2), but `ctx.say` adds its own plain npc chat line, so the sim shows the
+  call once as an npc line instead. Does not change how the fight plays.
 
 ## 14. State machine for an implementer
 
@@ -358,7 +378,7 @@ TRANSITION:  phase += 1; say(LINE[phase]); seq none
   now+1: pick up to 6 free tiles in the player's 9x9 (one = player's tile), mapanim 2698 (delay 30)
   now+2: if phase <= 4: add crystal on a free edge spawn tile, seq 10798
   now+6: add loc 50746 on those tiles (sand)
-  nextAction = now + 7 (always a spear; keep prev)
+  nextAction = now + 7 (always a spear; keep prev); no step before now+5
   phase 5: from now+7 every 3 ticks one beam on a free tile in the player's 9x9, sand 5 ticks later
 
 REGULAR:
@@ -390,7 +410,7 @@ CRYSTALS (all together):
 
 SAND: player on a 50746 tile at the end of the previous tick -> 6..8 (wiki: every tick; recordings: often no splat, UNVERIFIED)
 
-ON HIT ON SOL: hp -= dmg (varbit 6099); hp <= 0 -> seq 10888 + spot 2680, death line, deathTick = now
+ON HIT ON SOL: hp -= dmg (varbit 6099); hp <= 0 -> seq 10888 + spot 2680, kill count, deathTick = now; death line at now+1
 ```
 
 Sources: replay index (event, position and file tables) and the local transcripts under

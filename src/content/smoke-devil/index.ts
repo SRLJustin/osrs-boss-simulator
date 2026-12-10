@@ -39,8 +39,7 @@ export const smokeDevilEncounter: Encounter = {
     name: 'Thermonuclear smoke devil',
     subtitle: 'Smoke Devil Dungeon',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Thermonuclear_smoke_devil',
-    // Unfinished: no recording, every timing UNVERIFIED, and the no-mask stat drains need the engine (smoke-devil.md 6, 7).
-    tags: ['Boss', 'Slayer', 'Unfinished'],
+    tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC_ID,
     // Its one attack seq and its defend seq, both of framemap 1619 like its stand seq.
     showcase: { seqs: [SEQ.attack, SEQ.defend] },

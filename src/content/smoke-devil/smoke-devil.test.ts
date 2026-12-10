@@ -1,17 +1,18 @@
-// Thermonuclear smoke devil on the real engine (docs/bosses/smoke-devil.md). No recording has the boss fighting: the wiki numbers
-// are pinned as [W], the rest as the UNVERIFIED values the doc lists.
+// Thermonuclear smoke devil on the real engine (docs/bosses/smoke-devil.md). [W] = wiki, [K] = the 49 recorded kills
+// (replays/_transcripts/poh/community_bosses_OSRS-Gauntlet-1158-rev237-LeaguesVI.txt), the rest the UNVERIFIED values the doc lists.
 
 import { describe, expect, it } from 'vitest';
 import type {
-  CombatEvent, Encounter, EncounterContext, EncounterInstance, EncounterOptions, InputPacket, ItemStack, Loadout, NpcController, Prayer,
-  TickReport, Tile,
+  CombatEvent, Encounter, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, ItemStack, Loadout, NpcController,
+  PlayerLaunch, Prayer, TickReport, Tile,
 } from '../../shared';
 import { createEngine, createItemTables } from '../../engine';
 import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  ATTACK_RANGE, ATTACK_SPEED, BOSS_TILE, DEATH_TICKS, MAX_HIT, NPC_ID, PLAYER_START, REGION, SEQ, SOUND, SPOT, UNMASKED_HIT, landTicks, smokeEnd,
+  ATTACK_RANGE, ATTACK_SPEED, BOSS_TILE, DEATH_TICKS, MAX_HIT, NPC_ID, PLAYER_START, REGION, SEQ, SMOKE_DAMAGE, SMOKE_EVERY, SOUND, SPOT,
+  UNMASKED_HIT, WANDER_RANGE, landTicks, smokeEnd,
 } from './data';
 import { LABEL, masked, type SmokeDevilInstance } from './fight';
 import { smokeDevilEncounter } from '.';
@@ -52,7 +53,7 @@ const MASK = [
   '################################....', // 9435
 ];
 
-interface Emitted { seqs: Set<number>; spots: Set<number>; sounds: Set<number>; npcs: Set<number> }
+interface Emitted { seqs: Set<number>; spots: Set<number>; sounds: Set<number>; npcs: Set<number>; hits: HitSpec[] }
 
 function wrapCtx(c: EncounterContext, e: Emitted): EncounterContext {
   return new Proxy(c, {
@@ -66,6 +67,7 @@ function wrapCtx(c: EncounterContext, e: Emitted): EncounterContext {
         if (key === 'projectile' || key === 'projectileToTile') e.spots.add((a[0] as { spotAnimId: number }).spotAnimId);
         if (key === 'sound' || key === 'soundAt') e.sounds.add(a[key === 'sound' ? 0 : 1] as number);
         if (key === 'spawnNpc') e.npcs.add((a[0] as { npcId: number }).npcId);
+        if (key === 'queueHit') e.hits.push(a[0] as HitSpec);
         return f.apply(target, a);
       };
     },
@@ -85,7 +87,9 @@ const MASKED = loadout({ equipment: { head: one(11865) } });
 function start(options: EncounterOptions = {}, seed = 1, l: Loadout = MASKED) {
   let ctx!: EncounterContext;
   let inst!: SmokeDevilInstance;
-  const emitted: Emitted = { seqs: new Set(), spots: new Set(), sounds: new Set(), npcs: new Set() };
+  const emitted: Emitted = { seqs: new Set(), spots: new Set(), sounds: new Set(), npcs: new Set(), hits: [] };
+  /** Runs before the fight's own onTickStart (replay drives). */
+  const hooks: { tickStart?: (c: EncounterContext) => void } = {};
   const enc: Encounter = {
     ...smokeDevilEncounter,
     create: (c) => {
@@ -97,7 +101,11 @@ function start(options: EncounterOptions = {}, seed = 1, l: Loadout = MASKED) {
           const ctl = inst.controller(n);
           return ctl ? wrapController(ctl, emitted) : undefined;
         },
-        onPlayerAttack: (t, c2, spell) => inst.onPlayerAttack!(t, wrapCtx(c2, emitted), spell),
+        onTickStart: (c2) => {
+          hooks.tickStart?.(c2);
+          inst.onTickStart!(wrapCtx(c2, emitted));
+        },
+        onPlayerAttack: (t, c2, spell, launch) => inst.onPlayerAttack!(t, wrapCtx(c2, emitted), spell, launch),
         onPlayerHit: (d, label, c2, hit) => inst.onPlayerHit!(d, label, wrapCtx(c2, emitted), hit),
         practice: (id, c2) => inst.practice!(id, wrapCtx(c2, emitted)),
       };
@@ -110,7 +118,7 @@ function start(options: EncounterOptions = {}, seed = 1, l: Loadout = MASKED) {
     collision: collisionFromMask(MASK, 2346, 9435), items: createItemTables(), assets: NO_ASSETS, seed,
   });
   const boss = engine.world.npcs.find((n) => n.spawn.npcId === NPC_ID)!;
-  return { engine, ctx: () => ctx, s: () => inst.state, inst: () => inst, boss, emitted };
+  return { engine, ctx: () => ctx, s: () => inst.state, inst: () => inst, boss, emitted, hooks };
 }
 type Run = ReturnType<typeof start>;
 
@@ -118,22 +126,51 @@ function tick(r: Run, packets: InputPacket[] = [], topUp = true): TickReport {
   if (topUp) r.ctx().healPlayer(99, false);
   return r.engine.runTick(packets);
 }
-/** Engage it as the player's first attack would, without the player walking anywhere. */
-const engage = (r: Run): void => r.inst().onPlayerAttack!(r.boss, r.ctx());
+const launch = (applyTick: number): PlayerLaunch => ({ style: 'melee', maxHit: 40, damage: 0, accuracy: 'miss', applyTick });
+/** Engage it as a player hit landing now would, without the player walking anywhere: it attacks on the next tick. */
+const engage = (r: Run): void => r.inst().onPlayerAttack!(r.boss, r.ctx(), undefined, launch(r.ctx().now));
 const playerHits = (rep: TickReport) =>
   rep.events.filter((e): e is Extract<CombatEvent, { kind: 'hit' }> => e.kind === 'hit' && e.target.kind === 'player');
 const dist = (r: Run): number => r.engine.world.distance({ ...r.boss.tile, size: 4 }, { ...r.engine.world.player.tile, size: 1 });
 
 describe('Thermonuclear smoke devil', () => {
-  it('spawns at its tile, the player at the crevice, and it waits until attacked [W not aggressive]', () => {
+  it('spawns on (2360, 9452), the player at the crevice, and it wanders by its spawn until attacked [K, W not aggressive]', () => {
     const r = start();
     expect(r.engine.world.player.tile).toEqual(PLAYER_START);
+    expect(BOSS_TILE).toEqual(T(2360, 9452));
     expect(r.boss.tile).toEqual(BOSS_TILE);
     expect(r.boss.spawn.size).toBe(4);
-    const reps = Array.from({ length: 30 }, () => tick(r));
-    expect(reps.flatMap(playerHits)).toEqual([]);
-    expect(r.boss.tile).toEqual(BOSS_TILE);
+    const seen = new Set<string>();
+    for (let i = 0; i < 300; i++) {
+      expect(playerHits(tick(r))).toEqual([]);
+      expect(Math.abs(r.boss.tile.x - BOSS_TILE.x)).toBeLessThanOrEqual(WANDER_RANGE);
+      expect(Math.abs(r.boss.tile.y - BOSS_TILE.y)).toBeLessThanOrEqual(WANDER_RANGE);
+      seen.add(`${r.boss.tile.x},${r.boss.tile.y}`);
+    }
+    expect(seen.size).toBeGreaterThan(3);
     expect(r.s().log).toEqual([]);
+  });
+
+  it('attacks 1 tick after the first hit lands, and plays its defend seq as a player attack launches [K 49 of 49]', () => {
+    const r = start();
+    r.ctx().placePlayer(T(2364, 9450));
+    tick(r);
+    const now = r.ctx().now;
+    r.inst().onPlayerAttack!(r.boss, wrapCtx(r.ctx(), r.emitted), undefined, launch(now + 1));
+    expect(r.emitted.seqs.has(SEQ.defend)).toBe(true);
+    tick(r);
+    expect(r.s().log).toEqual([]);
+    tick(r);
+    expect(r.s().log[0]!.tick).toBe(now + 2);
+  });
+
+  it('a hit landing on it wakes it too', () => {
+    const r = start();
+    r.ctx().placePlayer(T(2364, 9450));
+    r.ctx().damageNpc(r.boss, 5, { kind: 'player', pid: 0 });
+    const at = r.ctx().now;
+    tick(r);
+    expect(r.s().log[0]!.tick).toBe(at + 1);
   });
 
   it('walks in until the player is within 8 tiles, then attacks every 2 ticks [W range 8, speed 2]', () => {
@@ -147,7 +184,7 @@ describe('Thermonuclear smoke devil', () => {
     for (let i = 1; i < log.length; i++) expect(log[i]!.tick - log[i - 1]!.tick).toBe(ATTACK_SPEED);
   });
 
-  it('throws the smoke projectile 46 + 10 cycles a tile and lands floor(end / 30) ticks later (UNVERIFIED)', () => {
+  it('throws the smoke projectile 46 + 10 cycles a tile and lands floor(end / 30) ticks later [K, SD]', () => {
     const r = start();
     r.ctx().placePlayer(T(2369, 9452));
     engage(r);
@@ -157,7 +194,7 @@ describe('Thermonuclear smoke devil', () => {
     const d = dist(r);
     const p = r.engine.snapshot().projectiles.find((x) => x.spotAnimId === SPOT.smoke)!;
     expect(p).toBeDefined();
-    expect([p.startHeight, p.endHeight, p.slope, p.progress]).toEqual([61, 40, 5, 0]);
+    expect([p.startHeight, p.endHeight, p.slope, p.progress]).toEqual([246, 160, 5, 0]);
     expect(at.land - at.tick).toBe(landTicks(smokeEnd(d)));
     expect(smokeEnd(d)).toBe(46 + 10 * d);
     expect([smokeEnd(1), smokeEnd(2), smokeEnd(3), smokeEnd(6)]).toEqual([56, 66, 76, 106]);
@@ -177,6 +214,21 @@ describe('Thermonuclear smoke devil', () => {
     expect(hits.length).toBeGreaterThan(100);
     expect(Math.max(...hits.map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT);
     expect(hits.some((h) => h.damage > 0)).toBe(true);
+    // Magical ranged [W]: its Ranged roll against the player's Magic defence.
+    const spec = r.emitted.hits.find((h) => h.label === LABEL.masked)!;
+    expect([spec.style, spec.defenceStyle, spec.accuracy, spec.blockedByPrayer]).toEqual(['ranged', 'magic', 'roll', false]);
+  });
+
+  it('rolls against Magic defence: magic-defence gear is hit less often than ranged-defence gear', () => {
+    const rate = (equipment: Loadout['equipment']): number => {
+      const r = start({}, 9, loadout({ equipment: { head: one(11865), ...equipment } }));
+      r.ctx().placePlayer(T(2364, 9450));
+      engage(r);
+      const hits = Array.from({ length: 1200 }, () => tick(r)).flatMap(playerHits).filter((h) => h.label === LABEL.masked);
+      return hits.filter((h) => h.damage > 0).length / hits.length;
+    };
+    // Armadyl (magic defence +110, ranged +90) vs Torva (magic -20, ranged +244): Torva is hit more.
+    expect(rate({ body: one(11828), legs: one(11830) })).toBeLessThan(rate({ body: one(26384), legs: one(26386) }));
   });
 
   it('counts a facemask, a gas mask and slayer helmets as masks [W Smoke_Devil_Dungeon]', () => {
@@ -185,7 +237,7 @@ describe('Thermonuclear smoke devil', () => {
     expect(masked(10828)).toBe(false);
   });
 
-  it('without a mask hits a fixed 15 and halves prayer points (UNVERIFIED numbers)', () => {
+  it('without a mask hits a fixed 15, drains combat stats and Agility to 1 [W] and halves prayer points (UNVERIFIED)', () => {
     const r = start({}, 2, loadout());
     r.ctx().placePlayer(T(2368, 9452));
     engage(r);
@@ -194,6 +246,26 @@ describe('Thermonuclear smoke devil', () => {
     for (let i = 0; i < 10 && !hit; i++) hit = playerHits(tick(r)).find((h) => h.label === LABEL.unmasked);
     expect(hit?.damage).toBe(UNMASKED_HIT);
     expect(r.engine.world.player.prayerPoints).toBeLessThanOrEqual(Math.ceil(before / 2));
+    const sk = r.engine.world.player.skills;
+    expect([sk.attack, sk.strength, sk.defence, sk.ranged, sk.magic, sk.agility].map((x) => x.current)).toEqual([1, 1, 1, 1, 1, 1]);
+  });
+
+  it('the dungeon smoke hurts a player with no mask every 20 ticks, never below 1 hp (UNVERIFIED numbers)', () => {
+    const r = start({ invincible: false }, 2, loadout());
+    const smoke = Array.from({ length: 200 }, () => tick(r, [], false)).flatMap((rep) =>
+      playerHits(rep).filter((h) => h.label === LABEL.smoke)
+        .map((h) => ({ tick: rep.tick, damage: h.damage, hp: r.engine.world.player.skills.hitpoints.current })));
+    expect(smoke.length).toBeGreaterThan(5);
+    for (let i = 1; i < smoke.length; i++) expect(smoke[i]!.tick - smoke[i - 1]!.tick).toBe(SMOKE_EVERY);
+    expect(smoke.slice(0, 4).map((h) => h.damage)).toEqual([SMOKE_DAMAGE, SMOKE_DAMAGE, SMOKE_DAMAGE, SMOKE_DAMAGE]);
+    // Down to 1 hp, never 0 (natural regeneration adds the odd point between).
+    expect(smoke.every((h) => h.hp >= 1)).toBe(true);
+    expect(Math.min(...smoke.map((h) => h.hp))).toBeLessThanOrEqual(2);
+    expect(r.engine.world.player.dead).toBe(false);
+    // A mask keeps it out.
+    const m = start({ invincible: false }, 2);
+    const masked = Array.from({ length: 100 }, () => tick(m, [], false)).flatMap(playerHits);
+    expect(masked).toEqual([]);
   });
 
   it('the practice action makes the next attack the no-mask one', () => {
@@ -271,7 +343,63 @@ describe('Thermonuclear smoke devil: full fights', () => {
     expect(m.npcs).toContain(NPC_ID);
     expect(m.regions).toContain(REGION);
     expect(r.emitted.seqs.has(SEQ.attack)).toBe(true);
-    expect(r.emitted.seqs.has(SEQ.defend)).toBe(true);
     expect(smokeDevilEncounter.info.showcase!.seqs.every((s) => (Object.values(SEQ) as number[]).includes(s))).toBe(true);
   });
+});
+
+/**
+ * Two recorded kills [K t381-t405 (its first) and t844-t866 (its 13th)], per tick: tick, the recorder's tile and the
+ * boss's south-west tile at the end of the tick, damage splatted on the boss, boss attack seq (1/0), death seq, removed.
+ */
+type Row = readonly [number, number, number, number, number, number, number, number, number];
+const KILL_1: readonly Row[] = [
+  [381, 2372, 9452, 2360, 9452, 0, 0, 0, 0], [382, 2370, 9452, 2360, 9452, 0, 0, 0, 0], [383, 2368, 9452, 2360, 9452, 0, 0, 0, 0],
+  [384, 2366, 9452, 2360, 9452, 0, 0, 0, 0], [385, 2364, 9450, 2360, 9452, 0, 0, 0, 0], [386, 2364, 9450, 2360, 9452, 0, 0, 0, 0],
+  [387, 2364, 9450, 2360, 9452, 0, 0, 0, 0], [388, 2364, 9450, 2360, 9452, 0, 0, 0, 0], [389, 2364, 9452, 2361, 9453, 0, 0, 0, 0],
+  [390, 2364, 9452, 2361, 9453, 15, 0, 0, 0], [391, 2364, 9452, 2361, 9453, 0, 1, 0, 0], [392, 2364, 9452, 2361, 9453, 0, 0, 0, 0],
+  [393, 2364, 9452, 2361, 9453, 81, 1, 0, 0], [394, 2364, 9452, 2361, 9453, 0, 0, 0, 0], [395, 2364, 9452, 2361, 9453, 22, 1, 0, 0],
+  [396, 2364, 9452, 2361, 9453, 69, 0, 0, 0], [397, 2364, 9452, 2361, 9453, 48, 1, 0, 0], [398, 2364, 9452, 2361, 9453, 0, 0, 0, 0],
+  [399, 2364, 9452, 2361, 9453, 5, 0, 1, 0], [400, 2364, 9452, 2361, 9453, 0, 0, 0, 0], [401, 2364, 9452, 2361, 9453, 0, 0, 0, 0],
+  [402, 2364, 9452, 2361, 9453, 0, 0, 0, 0], [403, 2364, 9452, 2361, 9453, 0, 0, 0, 0], [404, 2364, 9452, 2361, 9453, 0, 0, 0, 1],
+  [405, 2364, 9452, 2361, 9453, 0, 0, 0, 0],
+];
+const KILL_13: readonly Row[] = [
+  [844, 2364, 9453, 2360, 9452, 0, 0, 0, 0], [845, 2364, 9453, 2360, 9452, 0, 0, 0, 0], [846, 2364, 9453, 2360, 9452, 0, 0, 0, 0],
+  [847, 2364, 9453, 2360, 9452, 7, 0, 0, 0], [848, 2364, 9453, 2360, 9452, 0, 1, 0, 0], [849, 2364, 9453, 2360, 9452, 0, 0, 0, 0],
+  [850, 2364, 9453, 2360, 9452, 41, 1, 0, 0], [851, 2364, 9453, 2360, 9452, 0, 0, 0, 0], [852, 2364, 9453, 2360, 9452, 48, 1, 0, 0],
+  [853, 2364, 9453, 2360, 9452, 16, 0, 0, 0], [854, 2364, 9453, 2360, 9452, 22, 1, 0, 0], [855, 2364, 9453, 2360, 9452, 0, 0, 0, 0],
+  [856, 2364, 9453, 2360, 9452, 53, 1, 0, 0], [857, 2364, 9453, 2360, 9452, 0, 0, 0, 0], [858, 2364, 9453, 2360, 9452, 48, 1, 0, 0],
+  [859, 2364, 9453, 2360, 9452, 0, 0, 0, 0], [860, 2364, 9453, 2360, 9452, 5, 0, 1, 0], [861, 2364, 9453, 2360, 9452, 0, 0, 0, 0],
+  [862, 2364, 9453, 2360, 9452, 0, 0, 0, 0], [863, 2364, 9453, 2360, 9452, 0, 0, 0, 0], [864, 2364, 9453, 2360, 9452, 0, 0, 0, 0],
+  [865, 2364, 9453, 2360, 9452, 0, 0, 0, 1], [866, 2364, 9453, 2360, 9452, 0, 0, 0, 0],
+];
+
+describe('Thermonuclear smoke devil: recorded kills', () => {
+  for (const [name, rows] of [['first kill', KILL_1], ['13th kill', KILL_13]] as const) {
+    it(`${name}: attacks, flights, splat delay, death and removal tick for tick [K]`, () => {
+      const r = start();
+      const base = rows[0]![0] - r.ctx().now - 1;
+      const at = (t: number): Row | undefined => rows.find((x) => x[0] === t + base);
+      r.hooks.tickStart = (c) => {
+        // The recorded tiles at the end of the last tick (npcs act first), then this tick's splats on the boss.
+        const prev = at(c.now - 1);
+        if (prev) {
+          c.placePlayer(T(prev[1], prev[2]));
+          if (!r.boss.dead) c.moveNpc(r.boss, T(prev[3], prev[4]), 'teleport');
+        }
+        const row = at(c.now);
+        if (row && row[5] > 0) c.damageNpc(r.boss, row[5], { kind: 'player', pid: 0 });
+      };
+      const removedAt: number[] = [];
+      for (let i = 0; i < rows.length; i++) {
+        const rep = tick(r);
+        if (!r.engine.world.npcs.includes(r.boss) && removedAt.length === 0) removedAt.push(rep.tick + base);
+      }
+      expect(r.s().log.map((a) => a.tick + base)).toEqual(rows.filter((x) => x[6]).map((x) => x[0]));
+      expect(r.s().log.every((a) => a.land - a.tick === 1 && a.what === 'masked')).toBe(true);
+      expect(r.s().deathTick + base).toBe(rows.find((x) => x[7])![0]);
+      expect(removedAt).toEqual([rows.find((x) => x[8])![0]]);
+      expect(smokeEnd(1)).toBe(56);
+    });
+  }
 });

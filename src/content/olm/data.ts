@@ -89,8 +89,13 @@ export const FIRE_SEQ = 6646;
  */
 export const SOUND = {
   magic: 3749, ranged: 1784, riseFall: 3405, sign: 1551, lightning: 3887, shatter: 3821, explode: 1021, rain: 3834,
-  swap: 200, burn: 585, fireWall: 3750, pool: 3308,
+  swap: 200, burn: 585, fireWall: 3750, pool: 3308, cry: 324, bombTick: 3120,
 } as const;
+/**
+ * Area sound ranges (sound_area range=, 4 files): pool 3 (320), lightning 3 (9,944), falling-crystal shatter 3
+ * (242 = 22 drops x 11), burst shatter 2 (306), rain explosion 4 (1,222), bomb explosion and bomb tick 10 (105, 88).
+ */
+export const SOUND_RANGE = { pool: 3, lightning: 3, fallingShatter: 3, burstShatter: 2, rainExplode: 4, bomb: 10 } as const;
 /** Head projectile sounds start 12 cycles in (378/378 magic, 290/290 ranged). */
 export const LAUNCH_SOUND_DELAY = 12;
 
@@ -184,7 +189,10 @@ export const SOURCE: { readonly [S in Side]: { readonly [F in Facing]: Tile } } 
 export const PHASE_SPECIAL = { firstAfter: 3, gap: 2, chance: 1 / 3, chanceLast: 1 / 2 } as const;
 /** Spheres: 38 of 628 normal-phase head attacks (6%), never two in a row (0 of 27 phases). */
 export const SPHERE_CHANCE = 0.06;
-/** Sphere flight: end 180 (impact +6, damage +7) or 120 (+4, +5). */
+/**
+ * Sphere flight: end 180 (impact +6, damage +7) on the first target of a cast; a second target in the same cast gets
+ * 120 (+4, +5). Every one-sphere cast flew 180 (14/14 CM trio + solo); 120 only on the second sphere (11/11, party of 4).
+ */
 export const SPHERE_FLIGHTS = [{ end: 180, impact: 6, hit: 7 }, { end: 120, impact: 4, hit: 5 }] as const;
 export const SPHERE = {
   magic: { spot: SPOT.sphereMagic, impact: SPOT.sphereHitMagic, style: 'magic', msg: '<col=3366ff>The Great Olm fires a sphere of magical power your way.</col> Your prayers have been sapped.' },
@@ -225,7 +233,11 @@ export const FALLING_MSG = {
   hit: 'The falling crystal shatters into you.',
 } as const;
 
-/** Crystal bombs: 1-2 solo (wiki: two for smaller groups), explode on launch + 10; 15 per tile closer within 3 (wiki, UNVERIFIED). */
+/**
+ * Crystal bombs: 1-2 solo (wiki: two for smaller groups; CM trio 1-2 in 7 casts), explode on launch + 10 (89/89);
+ * 15 per tile closer within 3 (wiki, UNVERIFIED). Each bomb's cast carries sound 3120 at its tile, delayed to the
+ * landing, loops 5 (87/87; the sim plays it once).
+ */
 export const BOMB = { min: 1, max: 2, explode: 10, endBase: 46, perTile: 10, radius: 3, perRing: 15 } as const;
 
 /**

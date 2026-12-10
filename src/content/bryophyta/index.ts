@@ -4,7 +4,7 @@ import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
 import { BRYO_SEQ, GROWTHLING_SEQ, NPC, PRUNE, REGION, SOUND, SPAWN_SOUND, SPOT } from './data';
-import { GROWTHLINGS_OPTION, createFight } from './fight';
+import { GROWTHLINGS_OPTION, POISON_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const many = (id: number, n: number): number[] => Array<number>(n).fill(id);
@@ -49,6 +49,11 @@ const OPTIONS: readonly EncounterOptionDef[] = [
     help: 'Once she has lost a quarter of her hitpoints, your attacks can make her summon three growthlings. Wield an axe or magic secateurs to cut them down.',
     default: true,
   },
+  {
+    kind: 'toggle', id: POISON_OPTION, section: 'mechanics', label: 'Poison',
+    help: 'On members worlds her hits can poison you, starting at 8. Turn it off for a free-to-play world.',
+    default: true,
+  },
 ];
 
 export const bryophytaEncounter: Encounter = {
@@ -57,7 +62,7 @@ export const bryophytaEncounter: Encounter = {
     name: 'Bryophyta',
     subtitle: "Bryophyta's lair, Varrock Sewers",
     wikiUrl: 'https://oldschool.runescape.wiki/w/Bryophyta',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.bryophyta,
     showcase: { seqs: [BRYO_SEQ.melee, BRYO_SEQ.magic] },
     options: OPTIONS,

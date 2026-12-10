@@ -2,9 +2,9 @@
 
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  ATTACK_SPEED, BRYO_SEQ, CUTTERS, DESPAWN, FIRST_ATTACK, FLIGHT, GROWTHLINGS, GROWTHLING_SEQ, IMPACT_HEIGHT, LAIR_BOX, MAGIC_RANGE,
-  MAX_HIT, MELEE_ONE_IN, NPC, PLAYER_START, PRUNE, SMOKE_HEIGHT, SOUND, SPAWN_SOUND, SPOT, bryophytaSpawn, flightEnd, flightTicks,
-  growthlingSpawn,
+  ATTACK_SPEED, AXES, BRYO_SEQ, CUT_HINT, CUTTERS, DESPAWN, FIRST_ATTACK, FLIGHT, GROWTHLINGS, GROWTHLING_SEQ, IMPACT_HEIGHT, LAIR_BOX, LOGS, MAGIC_RANGE,
+  MAX_HIT, MELEE_ONE_IN, NO_ROOM, NPC, PLAYER_START, POISON, PRUNE, SMOKE_HEIGHT, SOUND, SPAWN_SOUND, SPOT, USE_CUTTERS, bryophytaSpawn,
+  flightEnd, flightTicks, growthlingSpawn,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -12,12 +12,16 @@ const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 
 /** Option ids (index.ts lists them). */
 export const GROWTHLINGS_OPTION = 'growthlings';
+export const POISON_OPTION = 'poison';
 
-export interface BryophytaOptions { readonly growthlings: boolean }
+/** Hit labels (achievements read them). */
+export const LABEL = { melee: 'Bryophyta melee', magic: 'Bryophyta magic', growthling: 'Growthling' } as const;
+
+export interface BryophytaOptions { readonly growthlings: boolean; readonly poison: boolean }
 
 /** A missing value is the default, so tests start plain. */
 export function readOptions(o: EncounterOptions): BryophytaOptions {
-  return { growthlings: o[GROWTHLINGS_OPTION] !== false };
+  return { growthlings: o[GROWTHLINGS_OPTION] !== false, poison: o[POISON_OPTION] !== false };
 }
 
 /** One attack for the tests. */
@@ -53,8 +57,11 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
   ctx.face(boss, PLAYER);
   const s: BryophytaState = { boss, growthlings: [], spawns: [], deaths: new Map(), attacks: [], nextAttack: ctx.now + FIRST_ATTACK, cooldownUntil: -1 };
   let attackedAt = -1;
-  /** Growthling index -> whether the attack on it was made with a cutter worn. */
-  const cut = new Map<number, boolean>();
+  /** Growthling index -> tick its prune kills it (no hitsplat). */
+  const pruneAt = new Map<number, number>();
+  /** Tick the cut hint prints; -1 once printed this batch, null while unsent. */
+  let hintAt: number | null = null;
+  ctx.setLocClickable({ id: LOGS.id, tile: LOGS.tile }, true);
   const nextGrowthling = new Map<number, number>();
   const controllers = new Map<number, NpcController>();
 
@@ -88,6 +95,16 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
       controllers.set(g.index, growthlingController);
     }
     s.spawns.push(c.now);
+    hintAt = null;
+  }
+
+  /** A prune: its own seq, message and sounds; dies next tick with no hitsplat; the next action may come next tick (REC t107, t108). */
+  function prune(g: NpcState, c: EncounterContext): void {
+    if (g.dead || pruneAt.has(g.index)) return;
+    c.playSeq(PLAYER, PRUNE.seq);
+    c.message(PRUNE.message);
+    for (const id of PRUNE.sounds) c.sound(id);
+    pruneAt.set(g.index, c.now + 1);
   }
 
   const bossController: NpcController = {
@@ -110,7 +127,7 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
         c.sound(SOUND.melee);
         c.queueHit({
           source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: MAX_HIT.melee,
-          prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Bryophyta melee',
+          prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: LABEL.melee,
         });
       } else {
         c.playSeq(refOf(n), BRYO_SEQ.magic);
@@ -121,9 +138,10 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
           startHeight: FLIGHT.startHeight, endHeight: FLIGHT.endHeight, slope: FLIGHT.slope, progress: FLIGHT.progress,
         });
         // Prayer is not read on the landing tick (REC t84 -> 87): rolled at the cast, which also picks impact or splash.
+        // Under Protect from Magic the game still rolls (REC: 140 and 85 both shown while prayed), for 0.
         c.queueHit({
-          source: refOf(n), target: PLAYER, style: 'magic', maxHit: MAX_HIT.magic,
-          prayerTick: c.now, applyTick: c.now + flightTicks(d), accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Bryophyta magic',
+          source: refOf(n), target: PLAYER, style: 'magic', maxHit: MAX_HIT.magic, prayed: { minHit: 0, maxHit: 0 },
+          prayerTick: c.now, applyTick: c.now + flightTicks(d), accuracy: 'roll', blockedByPrayer: true, capped: true, label: LABEL.magic,
           onRoll: (roll) => {
             const miss = roll.accuracy === 'miss';
             c.spotAnim(PLAYER, miss ? SPOT.splash : SPOT.impact, IMPACT_HEIGHT, end);
@@ -135,8 +153,9 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
       s.nextAttack = c.now + ATTACK_SPEED.bryophyta;
       attackedAt = c.now;
     },
+    // Poison and venom still hurt her [W Strategy; docs 4: a recorded venom 6 with growthlings up].
     modifyIncoming(_n, hit) {
-      return s.growthlings.length > 0 ? 0 : hit.damage;
+      return s.growthlings.length > 0 && hit.style !== 'typeless' ? 0 : hit.damage;
     },
     onHit(_n, _damage, _hpBefore, c, source) {
       if (source.kind === 'player') c.sound(SOUND.hurt);
@@ -166,15 +185,20 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
       c.sound(SOUND.growthlingAttack);
       c.queueHit({
         source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'slash', maxHit: MAX_HIT.growthling,
-        prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Growthling',
+        prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: LABEL.growthling,
       });
       s.attacks.push({ tick: c.now, who: 'growthling', kind: 'melee' });
       nextGrowthling.set(n.index, c.now + ATTACK_SPEED.growthling);
     },
-    // A worn axe or magic secateurs finishes it in one hit; anything else leaves it on 1 hp [W Growthling].
-    modifyIncoming(n, hit) {
-      if (hit.source.kind === 'player' && cut.get(n.index)) return n.hp;
+    // Only a prune kills it; any other damage leaves it on 1 hp [W Growthling], with a hint once a batch (data CUT_HINT).
+    modifyIncoming(n, hit, c) {
+      if (hit.source.kind === 'player' && hit.damage >= n.hp && hintAt === null) hintAt = c.now + 1;
       return Math.min(hit.damage, n.hp - 1);
+    },
+    // An axe or secateurs used from the inventory prunes it too [W Growthling].
+    onItemUse(n, item, c) {
+      if (USE_CUTTERS.has(item.id)) prune(n, c);
+      else c.message('Nothing interesting happens.');
     },
     onDeath(n, c) {
       s.deaths.set(n.index, c.now);
@@ -201,15 +225,38 @@ export function createFight(ctx: EncounterContext): BryophytaInstance {
       }
       if (target.spawn.npcId !== NPC.growthling) return;
       const w = c.world.player.equipment.weapon?.id;
-      const cutter = w !== undefined && CUTTERS.has(w);
-      cut.set(target.index, cutter);
       c.playSeq(refOf(target), GROWTHLING_SEQ.block);
-      if (!cutter) return;
-      // A prune, not a swing: its own seq, message and sounds, and the next action may come next tick (REC t107, t108).
-      c.playSeq(PLAYER, PRUNE.seq);
-      c.message(PRUNE.message);
-      for (const id of PRUNE.sounds) c.sound(id);
+      // A worn axe or magic secateurs prunes it (one click kills) [W Growthling, 2 July 2025].
+      if (w === undefined || !CUTTERS.has(w)) return;
+      prune(target, c);
       c.readyPlayerAttack();
+    },
+    onTickStart(c) {
+      if (hintAt !== null && hintAt >= 0 && c.now >= hintAt) {
+        c.message(CUT_HINT);
+        hintAt = -1;
+      }
+      for (const [index, at] of pruneAt) {
+        if (c.now < at) continue;
+        pruneAt.delete(index);
+        const g = s.growthlings.find((x) => x.index === index);
+        if (g && !g.dead) c.damageNpc(g, g.hp, PLAYER, { splat: false });
+      }
+    },
+    onPlayerHit(_damage, label, c, hit) {
+      // Members-world poison as an accurate earth blast lands, prayed or not (docs 3; the 1 in 3 is UNVERIFIED).
+      if (!o.poison || label !== LABEL.magic || hit?.accuracy !== 'hit') return;
+      if (c.world.rng.int(POISON.oneIn - 1) !== 0) return;
+      const before = c.world.player.effects?.poison?.severity ?? 0;
+      c.poisonPlayer(POISON.damage);
+      if ((c.world.player.effects?.poison?.severity ?? 0) > before) c.message(POISON.message);
+    },
+    onLocOp(loc, op, c) {
+      if (loc.id !== LOGS.id || op !== LOGS.op) return;
+      const p = c.world.player;
+      const carried = [...p.inventory.map((x) => x?.id), p.equipment.weapon?.id];
+      if (carried.some((id) => id !== undefined && AXES.has(id))) c.message(LOGS.have);
+      else if (!c.giveItem(LOGS.axe)) c.message(NO_ROOM);
     },
     status(c) {
       if (c.world.player.dead) return 'lost';

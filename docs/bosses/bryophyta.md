@@ -1,11 +1,16 @@
 # Bryophyta
 
 The moss giantess, in her instanced lair under the Varrock Sewers (a giant boss, like Obor). Code:
-`src/content/bryophyta/` (`data.ts` numbers, `fight.ts`, `bryophyta.test.ts`). Sources:
+`src/content/bryophyta/` (`data.ts` numbers, `fight.ts`, `achievements.ts`, `bryophyta.test.ts`). Sources:
 
 - [REC] `replays/bosses/OSRS-Bryophitabin` (rev 239): 8 kills by one player with a Scythe of Vitur, switching to a
   2h axe for the growthlings. Ticks below are that transcript's tick headers. Kills start at t25, 83, 136, 182, 227,
   258, 314, 348; growthlings appear in kills 2, 5 and 8.
+- [L1] `replays/community/agility/Other/OSRS-Agility-Other-20241212T2148-rev227-Leagues` (2 kills, t382-435 and
+  t505-; growthlings, Take-axe, use-an-axe prunes, poison) and [L2] `.../OSRS-Agility-Other-20241226T1522-rev227-Leagues`
+  (2 kills around t5663-6170, poison). Leagues worlds (boosted damage; only timings, ids, lines and poison used) and
+  before the 2 July 2025 growthling update.
+- Search: every transcript was grepped for npc lines of 8194 / 8195 (any name form); only these three hold her.
 - [W] the OSRS wiki as fetched 2026-12-10: Bryophyta (oldid 15406491, infobox and Strategy), Growthling (oldid
   15365125, incl. its Mod Ash quotes of 18 and 19 May 2023).
 - [CACHE] npc defs, seq lengths and the collision of region 12955 (scratch dumps).
@@ -44,9 +49,15 @@ growthling stand 3259, walk 3261, attack 3262, block 3260, death 3263. All of he
   the cast [REC t26 -> 29, t32 -> 33, t183 -> 186, t259 -> 262]. Impact 140 (accurate) or splash 85 (miss) is sent on the
   player at the cast, delay = end, height 124.
 - Prayer for magic is read before the landing tick: in kill 2 Protect from Magic went on at t87, the cast of t84 (impact
-  140) landed at t87 for 4 [REC]. The sim reads it at the cast tick (where the impact / splash is picked). With the prayer
-  blocked (no roll) the sim shows the impact 140; the recording shows both 140 and 85 under prayer (the game still rolls).
-- Protection prayers block fully [W]. Poison [W: 8, members]: not modelled (see 7).
+  140) landed at t87 for 4 [REC]. The sim reads it at the cast tick (where the impact / splash is picked).
+- Protection prayers block fully [W]. Under Protect from Magic the cast still rolls: 140 and 85 both show while prayed
+  [REC; L1 t517-607 overhead 2]; the sim rolls it with a 0..0 prayed range, so the impact / splash and the poison below
+  follow the roll.
+- Poison [W infobox: 8, members worlds only]: on the landing tick of an accurate cast (impact 140), prayed or not, the
+  player is poisoned for 8 (varp 102 0 -> 40) with "You have been poisoned!" [REC t84 -> 87; L1 t541 -> 543 for 0 under
+  Protect from Magic; L2 t5928 -> 5930]. 3 poisonings over the 9 accurate casts that met an unpoisoned, non-immune
+  player: the sim's 1 in 3 is that ratio (UNVERIFIED). No accurate melee met an unpoisoned player in the recordings, so
+  her melee does not poison in the sim (UNVERIFIED). Option Poison (on) = members world; off = free-to-play.
 
 ## 4. Growthlings
 
@@ -61,7 +72,7 @@ growthling stand 3259, walk 3261, attack 3262, block 3260, death 3263. All of he
   the roll the spawning hit falls on is unsettled (2 of 3 nullified); the sim nullifies it. Odds: 3 batches over about 16
   player attacks below 75% with none alive and no lock, which fits the wiki's 1/5.
 - She takes no damage while a growthling is up, its death anim included [REC t103, t278, t372: 0 splats; t372 had a
-  growthling on its death seq].
+  growthling on its death seq], except poison and venom [W Strategy; L1 t414 venom 6 with growthlings up].
 - Spawn: three tiles, smoke puff 188 on each, area sound 1930 (range 5) at her tile once per growthling [REC]. Recorded
   tiles were within -5..+3 x and -5..+5 y of her SW tile; the sim picks free tiles within 5 of it (UNVERIFIED spread).
   Her own footprint is not excluded: at t272 one spawned on (3221, 9936) under her 3x3 on (3219, 9934) and never moved.
@@ -73,10 +84,17 @@ growthling stand 3259, walk 3261, attack 3262, block 3260, death 3263. All of he
   felling axes and both magic secateurs (`CUTTERS`); the blessed axe and the zombie axe do not work [W].
 - A cut is a prune, not a swing [REC t107, 108, 110, 282, 284, 286, 366, 367, 369]: the player plays 405, the game
   says "You prune the Growthling.", synths 2497 and 2567, and no hitsplat shows on the growthling. Prunes came on
-  consecutive ticks (t107 / t108, t366 / t367), so the sim readies the player's next attack after one. The sim still
-  draws a splat for the killing hit (see 7).
-- Not modelled: using an axe or secateurs from the inventory on a growthling, and taking the bronze axe from the Logs
-  (see 7).
+  consecutive ticks (t107 / t108, t366 / t367), so the sim readies the player's next attack after one. The sim kills it
+  the next tick with no splat (its death seq then, as recorded).
+- Used from the inventory [W Growthling; L1 t416 / 420 / 426: adamant axe used on a growthling, the prune line, 405 and
+  the death 3263 the tick after arrival]: any axe of `AXES`, magic secateurs or plain secateurs 5329 prunes it the same
+  way; another item says "Nothing interesting happens.".
+- A hit that leaves one on 1 hp: "Cut the growthling down with an axe or secateurs." the tick after [L1 t403 -> 404],
+  once for three such hits, so the sim says it once a batch (UNVERIFIED). L1's splat showed the full 10 with the bar
+  empty (before the July 2025 update); the sim's splat shows the damage taken (down to 1 hp).
+- Logs [CACHE loc 32536 at (3228, 9932), op 1 Take-axe; W Strategy]: a bronze axe 1351 into the inventory; with an axe
+  carried "You already have an axe." [L1 t396 click -> t401]. A worn axe counting and the full-inventory line ("You don't
+  have enough inventory space.") are UNVERIFIED.
 
 ## 5. Sounds
 
@@ -92,20 +110,20 @@ death seq tick (9 of 9). Area sound 1930 per growthling (section 4).
 - Her defend 4657 shows on each player attack tick unless she attacked that tick [REC].
 - Presets: F2P rune scimitar (rune full helm and kiteshield, green d'hide, amulet of power) and F2P Fire Blast with a staff
   of fire, both with a rune axe [W Strategy]; Scythe of Vitur with a dragon axe [REC weapon; other gear UNVERIFIED].
-- Options: Growthlings (on). Practice: back to the start, Summon growthlings, Heal Bryophyta.
-- Combat achievements [W]: Quick Cutter (all three growthlings within 3 seconds of the first dying) and Protection from
-  Moss (kill with Protect from Magic on) fit the existing pattern; not added yet.
+- Options: Growthlings (on), Poison (on). Practice: back to the start, Summon growthlings, Heal Bryophyta.
+- Combat achievements [W] (`achievements.ts`, registered by the integrator in `src/content/achievements.ts`):
+  Preparation Is Key (no poison damage), A Slow Death (her last damage poison or venom), Quick Cutter (the third of a
+  batch dies within 5 ticks of the first). Left out: the chest tasks (no chest), Fighting as Intended II (no world
+  type), Protection from Moss (a run keeps no prayer state at the kill).
 
-## 7. UNVERIFIED and needs from the engine
+## 7. UNVERIFIED
 
-UNVERIFIED: the 1/2 melee / magic pick in reach, the 75% line, the magic reach (10 tiles; she cast from 7), the growthling
-spawn spread, the magic prayer-read tick (before landing; the cast is assumed), the impact shown when the prayer blocks,
-the cooldown counted from the last death, whether the spawning attack itself is nullified (section 4).
+Each would be settled by more official-world kills (several attacks per kill in reach, prayer toggled mid-flight):
+- the 1/2 melee / magic pick in reach; the magic reach (10 tiles; she cast from 7);
+- the 75% line and the growthling spawn spread; the cooldown counted from the last death; whether the spawning attack
+  itself is nullified (section 4);
+- the magic prayer-read tick (before landing; the cast is assumed);
+- the poison odds (1 in 3) and that melee never poisons (section 3);
+- the cut hint once a batch, a worn axe at the Logs, the full-inventory line (section 4).
 
-Needs from the engine:
-- Player poison (status, damage every 30 ticks, antipoison): she poisons for 8 on members worlds [W].
-- A kill with no hitsplat (the prune): `damageNpc` and a player hit both draw one.
-- Item-on-npc (use an axe or secateurs from the inventory on a growthling) and loc ops (Take-axe on the Logs, the
-  Rock Pile quick exit).
-
-The encounter is tagged Unfinished until the list above is closed.
+Not modelled: the Rock Pile's Quick-exit (leaving the lair ends no fight mechanic; the run ends on her death).

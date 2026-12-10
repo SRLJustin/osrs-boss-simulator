@@ -66,7 +66,8 @@ export const SOUND = {
 /**
  * Cutting a growthling [REC t107, 108, 110, 282, 284, 286, 366, 367, 369]: the player plays 405, the game says
  * "You prune the Growthling.", synths 2497 and 2567; prunes came on consecutive ticks (t107, t108; t366, t367), so
- * a prune does not wait out the weapon's attack speed.
+ * a prune does not wait out the weapon's attack speed. No hitsplat on the growthling; its death seq comes the next
+ * tick.
  */
 export const PRUNE = { seq: 405, sounds: [2497, 2567], message: 'You prune the Growthling.' } as const;
 
@@ -121,11 +122,43 @@ export const MAGIC_RANGE = 10;
 export const GROWTHLINGS = { count: 3, oneIn: 5, hpFraction: 0.75, cooldown: 20, spawnReach: 5 } as const;
 
 /** Woodcutting and felling axes and magic secateurs one-shot a growthling when worn [W Growthling; cache names]. */
-export const CUTTERS: ReadonlySet<number> = new Set([
+export const AXES: ReadonlySet<number> = new Set([
   1351, 1349, 1353, 1361, 1355, 1357, 1359, 6739, 13241, 13242, 20011, 23279, 23673, 23675, 25066, 25378, // axes
   28196, 28199, 28202, 28205, 28208, 28211, 28214, 28217, 28220, 28223, 28226, // felling axes
-  7409, 11711, // magic secateurs
 ]);
+export const MAGIC_SECATEURS = [7409, 11711] as const;
+export const CUTTERS: ReadonlySet<number> = new Set([...AXES, ...MAGIC_SECATEURS]);
+
+/** Regular secateurs: not wieldable, so they cut only when used on a growthling [W Growthling; cache obj 5329]. */
+export const SECATEURS = 5329;
+/** Used from the inventory on a growthling, any cutter or plain secateurs prunes it [W Growthling]. */
+export const USE_CUTTERS: ReadonlySet<number> = new Set([...CUTTERS, SECATEURS]);
+
+/**
+ * The Logs (loc 32536, 1x1, rotation 0, op 1 "Take-axe") at (3228, 9932) hand out a bronze axe 1351 [CACHE region
+ * 12955, W Bryophyta Strategy: "players can take a bronze axe from the pile of logs"]. With an axe carried the game
+ * says "You already have an axe." [replays/community/agility/Other/OSRS-Agility-Other-20241212T2148-rev227-Leagues
+ * t396 click -> t401, adamant axe in the inventory]. Whether a worn axe counts and the full-inventory line are
+ * UNVERIFIED.
+ */
+export const LOGS = { id: 32536, tile: t(3228, 9932), op: 1, axe: 1351, have: 'You already have an axe.' } as const;
+export const NO_ROOM = "You don't have enough inventory space.";
+/**
+ * A growthling held on 1 hp by a hit that is not a prune: "Cut the growthling down with an axe or secateurs." the
+ * tick after [same recording t403 -> 404]; it came once for three such hits (t403, 406, 408), so the sim says it
+ * once a batch (UNVERIFIED). That recording predates the 2 July 2025 update (rev 227): its splat showed the full 10.
+ */
+export const CUT_HINT = 'Cut the growthling down with an axe or secateurs.';
+
+/**
+ * Poison [W Bryophyta infobox "Poisonous: Yes (8) (Members worlds only)"]: on the landing tick of an accurate earth
+ * blast (impact 140), prayed or not, varp 102 0 -> 40 (severity 40 = 8 damage) and "You have been poisoned!" [REC
+ * t84 -> 87; replays/community/agility/Other/OSRS-Agility-Other-20241212T2148-rev227-Leagues t541 -> 543 under Protect from Magic for 0,
+ * ...-20241226T1522-rev227-Leagues t5928 -> 5930]. 3 poisonings over the 9 accurate casts that met an unpoisoned, non-immune player
+ * in those recordings: the 1 in 3 is that ratio (UNVERIFIED). Melee never poisoned there (no accurate melee on an
+ * unpoisoned player was recorded), so the sim's melee does not poison.
+ */
+export const POISON = { damage: 8, oneIn: 3, message: 'You have been poisoned!' } as const;
 
 /** Death seq to removal [REC 8 of 8: death seq on T, gone on T + 6]; growthlings T + 2 [REC t108 -> 110, t367 -> 369]. */
 export const DESPAWN = { bryophyta: 6, growthling: 2 } as const;

@@ -8,6 +8,7 @@ import {
   HEAL, LOC, LOC_ANIM_DELAY, LOC_SHAPE, MESSAGES, MODES, ORB, P3_SHARE, PARTY_LABELS, PLAYER_START, POISON_INTERVAL, POOL_HIT_DELAY,
   PRE_POOL_TICKS, QUADRANTS, TEAM_HIT, SEQ, SOUND, SOUND_RANGE, SPIT, SPIT_EVERY, SPOT, STARE_EVERY, STARE_FACE, STARE_FIRST, START_HP,
   TWO_BOUNCE_CHANCE, VARBIT, BARRIER_TILE, P2_MELEE_TILE, P2_START_ORBS, arenaTiles, bounceTicks, cheb, hardPrePools, inArena, inQuadrant,
+  GUANO, GUANO_SOUND_DELAY, RETALIATE, retaliateDelay,
   maxFires, offBoss, orbHealDelay, p2StartHp, poolRotation, quadrantOf, retaliateEnd, retaliateHitDelay, spitTicks, underBoss, xarpusSpawn, type Mode, type Quadrant,
 } from './data';
 
@@ -169,12 +170,12 @@ export function createFight(ctx: EncounterContext): XarpusInstance {
     if (e.owner !== 0) s.mates[e.owner] = tile;
     c.addLoc({ id: LOC.exhume, tile, shape: LOC_SHAPE, rotation: 0 });
     c.locAnim(tile, SEQ.exhumeLoop, LOC_ANIM_DELAY);
-    c.soundAt(tile, SOUND.exhume, SOUND_RANGE);
+    c.soundAt(tile, SOUND.exhume, SOUND_RANGE.exhume);
     s.log.push({ tick: c.now, what: 'exhume', tile, target: e.owner });
     at(e.end, (cc) => {
       cc.removeLoc(tile, LOC_SHAPE);
       cc.mapAnim(tile, SPOT.exhumeEnd, 0);
-      cc.soundAt(tile, SOUND.exhumeEnd, SOUND_RANGE);
+      cc.soundAt(tile, SOUND.exhumeEnd, SOUND_RANGE.exhumeEnd);
     });
   };
 
@@ -190,11 +191,12 @@ export function createFight(ctx: EncounterContext): XarpusInstance {
       const d = cheb(e.tile, CENTRE);
       e.fires++;
       c.projectile({ spotAnimId: SPOT.orb, source: NO_ACTOR, sourceTile: e.tile, target: refOf(boss), startCycle: ORB.start, endCycle: ORB.perTile * d, startHeight: ORB.startHeight, endHeight: ORB.endHeight, slope: ORB.slope, progress: ORB.progress });
-      c.soundAt(e.tile, SOUND.orb, SOUND_RANGE);
+      c.soundAt(e.tile, SOUND.orb, SOUND_RANGE.orb);
       s.log.push({ tick: c.now, what: 'orb', tile: e.tile });
       at(c.now + orbHealDelay(d), (cc) => {
         if (s.phase !== 'p1' || !s.boss) return;
         cc.heal(s.boss, healPer, true);
+        cc.soundAt(CENTRE, SOUND.heal, SOUND_RANGE.heal);
         s.healed += healPer;
         e.healsLanded++;
         if (e.healsLanded === 3) cc.message(MESSAGES.overheal);
@@ -262,13 +264,13 @@ export function createFight(ctx: EncounterContext): XarpusInstance {
 
   const addPool = (c: EncounterContext, p: Tile, sound: boolean): void => {
     if (s.pools.has(key(p))) {
-      if (sound) c.soundAt(p, SOUND.splashOnPool, SOUND_RANGE);
+      if (sound) c.soundAt(p, SOUND.splashOnPool, SOUND_RANGE.splashOnPool);
       return;
     }
     s.pools.set(key(p), p);
     c.addLoc({ id: LOC.pool, tile: p, shape: LOC_SHAPE, rotation: poolRotation(p) });
     c.locAnim(p, SEQ.poolLoop, LOC_ANIM_DELAY);
-    if (sound) c.soundAt(p, SOUND.pool, SOUND_RANGE);
+    if (sound) c.soundAt(p, SOUND.pool, SOUND_RANGE.pool);
   };
 
   /** A spit or a splatter lands: splash 3x3 on start-of-tick tiles, a pool, and (spits only) 1-2 splatters. */
@@ -304,9 +306,10 @@ export function createFight(ctx: EncounterContext): XarpusInstance {
       poison(c);
     }
     if (underBoss(p) && s.boss) {
-      for (const [st, end] of [[0, 20], [10, 30]] as const) {
-        c.projectileToTile({ spotAnimId: SPOT.guano, source: refOf(s.boss), sourceTile: CENTRE, targetTile: p, startCycle: st, endCycle: end, startHeight: 0, endHeight: 0, slope: 0, progress: 0 });
+      for (const g of GUANO) {
+        c.projectileToTile({ spotAnimId: SPOT.guano, source: refOf(s.boss), sourceTile: CENTRE, targetTile: p, startCycle: g.start, endCycle: g.end, startHeight: g.startHeight, endHeight: g.endHeight, slope: 0, progress: 0 });
       }
+      c.soundAt(p, SOUND.guano, SOUND_RANGE.guano, GUANO_SOUND_DELAY);
       hit(c, 'Xarpus guano', dmg.guano, c.now + 1);
     }
   };
@@ -331,7 +334,7 @@ export function createFight(ctx: EncounterContext): XarpusInstance {
     s.nextAttack = s.nextStare;
     c.say(boss, MESSAGES.screechSay);
     c.message(MESSAGES.screech);
-    c.soundAt(CENTRE, SOUND.screech, SOUND_RANGE);
+    c.soundAt(CENTRE, SOUND.screech, SOUND_RANGE.screech);
     s.log.push({ tick: c.now, what: 'screech' });
   };
 
@@ -345,9 +348,12 @@ export function createFight(ctx: EncounterContext): XarpusInstance {
     const boss = s.boss!;
     const p = c.world.player.tile;
     const d = cheb(CENTRE, p);
-    c.playSeq(refOf(boss), SEQ.spit);
+    const delay = retaliateDelay(d);
+    c.playSeq(refOf(boss), SEQ.spit, delay);
     c.message(MESSAGES.retaliate);
-    c.projectile({ spotAnimId: SPOT.spit, source: refOf(boss), sourceTile: CENTRE, target: PLAYER, startCycle: 0, endCycle: retaliateEnd(d), startHeight: SPIT.startHeight, endHeight: SPIT.endHeight, slope: SPIT.slope, progress: SPIT.progress });
+    c.projectile({ spotAnimId: SPOT.spit, source: refOf(boss), sourceTile: CENTRE, target: PLAYER, startCycle: delay, endCycle: retaliateEnd(d), startHeight: RETALIATE.startHeight, endHeight: RETALIATE.endHeight, slope: SPIT.slope, progress: SPIT.progress });
+    c.spotAnim(PLAYER, SPOT.splash, RETALIATE.splashHeight);
+    c.soundAt(CENTRE, SOUND.retaliate, SOUND_RANGE.retaliate, delay);
     hit(c, 'Xarpus retaliation', dmg.retaliate, c.now + retaliateHitDelay(d));
     s.log.push({ tick: c.now, what: 'retaliate' });
   };
@@ -359,7 +365,7 @@ export function createFight(ctx: EncounterContext): XarpusInstance {
     s.deathTick = c.now + DEATH_FORM_DELAY;
     s.nextAttack = -1;
     c.playSeq(refOf(npc), SEQ.deathA);
-    c.soundAt(CENTRE, SOUND.death, SOUND_RANGE);
+    c.soundAt(CENTRE, SOUND.death, SOUND_RANGE.death);
     at(s.deathTick, (cc) => {
       cc.despawnNpc(npc);
       const corpse = cc.spawnNpc(xarpusSpawn(mode, 'death', s.p2Hp, 1));

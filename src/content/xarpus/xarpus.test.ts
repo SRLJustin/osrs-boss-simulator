@@ -28,7 +28,7 @@ function room() {
 }
 
 interface Call { readonly tick: number; readonly fn: string; readonly args: unknown[] }
-const LOGGED = new Set(['playSeq', 'faceTile', 'projectile', 'projectileToTile', 'heal', 'queueHit', 'addLoc', 'say', 'message', 'despawnNpc', 'spawnNpc']);
+const LOGGED = new Set(['playSeq', 'faceTile', 'projectile', 'projectileToTile', 'heal', 'queueHit', 'addLoc', 'say', 'message', 'despawnNpc', 'spawnNpc', 'soundAt', 'spotAnim']);
 
 function recording(c: EncounterContext, log: Call[]): EncounterContext {
   return new Proxy(c, {
@@ -163,6 +163,11 @@ describe('Xarpus P1: exhumes (xarpus.md 2.2, 2.3)', () => {
     expect(of(r, 'heal').every((c) => c.args[1] === 20)).toBe(true);
     // Heal count == orb count (xarpus.md 2.3).
     expect(heals.length).toBe(of(r, 'projectile').filter((c) => (c.args[0] as { spotAnimId: number }).spotAnimId === SPOT.orb).length);
+    // One sound 3956 at the centre per heal, range 12; orb 3231 range 7 (TOB-1: 42 orbs, 42 heals, 42 of each).
+    const healSounds = of(r, 'soundAt').filter((c) => c.args[1] === 3956);
+    expect(healSounds.map((c) => c.tick)).toEqual(heals);
+    expect(healSounds.every((c) => c.args[2] === 12 && (c.args[0] as Tile).x === CENTRE.x && (c.args[0] as Tile).y === CENTRE.y)).toBe(true);
+    expect(of(r, 'soundAt').filter((c) => c.args[1] === 3231).every((c) => c.args[2] === 7)).toBe(true);
   });
 
   it('standing on an exhume stops its orbs; teammates cover their own', () => {
@@ -320,6 +325,24 @@ describe('Xarpus P3: screech and stare (xarpus.md 4)', () => {
     expect(of(r, 'message').map((c) => c.args[0])).toContain('<col=bf0000>Xarpus is staring in your direction and retaliates with a powerful attack!</col>');
     const h = hitsOnPlayer(rs, 'Xarpus retaliation');
     expect(h.map((x) => x.tick)).toEqual([t + retaliateHitDelay(cheb(CENTRE, spot))]);
+    // d 5: seq, spit and sound 604 all 2 cycles late; spit 350 -> 80, end 60; splash 1556 at 80 on you (3299 t5970).
+    expect(of(r, 'playSeq').find((c) => c.tick === t && c.args[1] === SEQ.spit)?.args[2]).toBe(2);
+    const p = of(r, 'projectile').find((c) => c.tick === t)?.args[0] as { startCycle: number; endCycle: number; startHeight: number; endHeight: number };
+    expect([p.startCycle, p.endCycle, p.startHeight, p.endHeight]).toEqual([2, 60, 350, 80]);
+    expect(of(r, 'soundAt').filter((c) => c.tick === t).map((c) => c.args.slice(1))).toContainEqual([604, 8, 2]);
+    expect(of(r, 'spotAnim').filter((c) => c.tick === t).map((c) => c.args.slice(1))).toContainEqual([SPOT.splash, 80]);
+  });
+
+  it('sends the guano pair at 160 -> 96 and 150 -> 96 with sound 2285 while you stand under him (xarpus.md 3.5)', () => {
+    const r = start({ party: 'Duo' });
+    toP3(r);
+    r.ctx().placePlayer(T(3170, 4386));
+    const t = r.engine.world.tick + 1;
+    runN(r, 1);
+    const g = of(r, 'projectileToTile').filter((c) => c.tick === t).map((c) => c.args[0] as { spotAnimId: number; startCycle: number; endCycle: number; startHeight: number; endHeight: number })
+      .filter((p) => p.spotAnimId === SPOT.guano).map((p) => [p.startCycle, p.endCycle, p.startHeight, p.endHeight]);
+    expect(g).toEqual([[0, 20, 160, 96], [10, 30, 150, 96]]);
+    expect(of(r, 'soundAt').filter((c) => c.tick === t).map((c) => c.args.slice(1))).toContainEqual([2285, 4, 20]);
   });
 
   it('never retaliates an attack from the opposite quadrant', () => {

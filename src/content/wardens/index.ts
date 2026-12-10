@@ -1,8 +1,8 @@
 // Wardens P3 and P4, Tombs of Amascut (docs/bosses/wardens.md), solo. The content module's export: wardensEncounter.
 
-import { INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { COLLAPSE_SOUNDS, LOC, NPC, PLANE, RAID_LEVELS, REGION, SEQ, SIDES, INVOCATIONS, SOUND, SPOT, STAGES, STAND } from './data';
-import { createFight, INVOCATION_OPTION, OV } from './fight';
+import { createFight, INVOCATION_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, prayer: 99, hitpoints: 99, agility: 99 };
@@ -26,7 +26,6 @@ const PRESETS: readonly Loadout[] = [
   }, [26219, 22322], 22461, ['rigour'], 1),
 ];
 
-const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
 const flat = (o: object): number[] => Object.values(o).flatMap((v) => (typeof v === 'number' ? [v] : Array.isArray(v) ? v.flatMap((x) => (typeof x === 'number' ? [x] : flat(x as object))) : flat(v as object)));
 
 export const wardensEncounter: Encounter = {
@@ -46,17 +45,6 @@ export const wardensEncounter: Encounter = {
       { kind: 'toggle', id: INVOCATION_OPTION.aerialAssault, section: 'mechanics', label: 'Aerial Assault', help: "Kephri's Phantom's bombs explode on a 3x3 (off: one tile).", default: true },
       { kind: 'toggle', id: INVOCATION_OPTION.quietPrayers, section: 'mechanics', label: 'Quiet Prayers', help: 'Protection prayers are 10% less effective: a protected phantom attack still chips up to a tenth of its max.', default: false },
       { kind: 'toggle', id: INVOCATION_OPTION.deadlyPrayers, section: 'mechanics', label: 'Deadly Prayers', help: 'Every hit you take drains prayer by a fifth of its damage.', default: false },
-      ov(OV.slam, 'Slam columns', 'The safe column of the next slam in green, the others in orange.'),
-      ov(OV.ticks, 'Warden ticks', 'Ticks to the next slam, or to the siphons\' release.'),
-      ov(OV.marker, 'Warden marker', 'Her tiles, grey while she charges.'),
-      ov(OV.siphons, 'Siphon markers', 'Each energy siphon, grey once reversed.'),
-      ov(OV.landing, 'Siphon landings', 'Where each siphon lands, counted to it.'),
-      ov(OV.phantoms, 'Phantom markers', "Each phantom's tiles, Akkha's in its style colour."),
-      ov(OV.phantomTicks, 'Phantom ticks', "Ticks to each phantom's next attack."),
-      ov(OV.ground, 'Boulders and bombs', "Ba-Ba's boulders and Kephri's bombs, counted to the hit."),
-      ov(OV.lightning, 'Red lightning', 'Each P4 lightning tile, counted to the strike, in three colours by tick.'),
-      ov(OV.collapse, 'Floor collapse', 'The next P4 floor row to fall, counted to its first tile.'),
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: "The protection prayer for each phantom attack (Zebak's rock, Akkha's shot).", default: true },
     ],
     presets: PRESETS,
     practice: [

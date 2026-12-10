@@ -1,6 +1,6 @@
 // Wardens P3 and P4 (Tombs of Amascut) numbers. Every value cites docs/bosses/wardens.md by section: [REC] from the
-// 23 recordings listed there, [CACHE] npc / seq / loc defs (cache 2746), [W] the wiki pages listed in 1, [HELPER]
-// the helper overlays. UNVERIFIED = no recording or wiki source.
+// 23 recordings listed there, [CACHE] npc / seq / loc defs (cache 2746), [W] the wiki pages listed in 1, [PLUGIN]
+// a client plugin's timing tables. UNVERIFIED = no recording or wiki source.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 
@@ -225,13 +225,6 @@ export const SLAM_AFTER_WAVE = 9;
 /** Slam max hit before raid scaling (4.5: fits 20 x scale, rolled near the top). UNVERIFIED. */
 export const SLAM_MAX = 20;
 
-/** The helper slam columns (5.6): x 3935 / 3936 / 3937, front rows 5157..5161, back rows 5162..5165. */
-export const COLUMN_X: Readonly<Record<Safe, number>> = { west: 3935, centre: 3936, east: 3937 };
-export const FRONT_ROWS = [5157, 5161] as const;
-export const BACK_ROWS = [5162, 5165] as const;
-/** A part is drawn while the player is within this many rows of it (WardenP34 SLAM_PART_RANGE). */
-export const PART_RANGE = 2;
-
 // ---- P3 siphons (wardens.md 5) ----
 
 /** Waves at 80, 60, 40, 20% of P3 base hp (5.1, 176/176). */
@@ -281,7 +274,7 @@ export const COLLAPSE_TARGET = t(3936, 5130);
 
 // ---- phantoms (wardens.md 6.4, 7) ----
 
-/** Phantom attack cycles [HELPER 136-149, REC]: first after spawning, before and after the enrage; Ba-Ba on Insanity differs. */
+/** Phantom attack cycles [PLUGIN, REC]: first after spawning, before and after the enrage; Ba-Ba on Insanity differs. */
 export function phantomCycle(npcId: number, insanity: boolean, enraged: boolean): number {
   const baba = npcId === NPC.Tumeken.west;
   if (!insanity) return enraged ? 5 : 8;

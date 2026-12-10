@@ -8,8 +8,7 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import { INVOCATIONS, NPC, PLANE, SEQ, SIPHON_LAYOUTS, SLAM_CADENCE, SLAM_ORIGIN, baseHp, floorTiles, onFloor, siphonTiles, slamCadence, slamHitOffset, slamTiles } from './data';
-import { createFight, INVOCATION_OPTION, OV, readOptions, type WardensInstance } from './fight';
-import { slamColumns } from './overlay';
+import { createFight, INVOCATION_OPTION, readOptions, type WardensInstance } from './fight';
 import { wardensEncounter } from '.';
 
 const T = (x: number, y: number): Tile => ({ x, y, plane: PLANE });
@@ -58,7 +57,6 @@ function start(options: Record<string, boolean | string> = {}, seed = 1) {
         status: (cc) => inst.status(cc),
         practice: (id, cc) => inst.practice!(id, recording(cc, calls)),
         onPlayerHit: (d, l, cc) => inst.onPlayerHit?.(d, l, recording(cc, calls)),
-        overlay: (w) => inst.overlay!(w),
       };
     },
   };
@@ -198,18 +196,6 @@ describe('Wardens P3: slams (wardens.md 4)', () => {
     const safe = start();
     place(safe, T(3934, 5159));
     expect(hits(runN(safe, 10), 'Warden slam')).toEqual([]);
-  });
-
-  it('draws the safe column of the slam still to land, then the next in rotation', () => {
-    const r = start();
-    expect(slamColumns(r.s(), 0)).toEqual({ front: 'west', back: 'west' });
-    runN(r, 6);
-    // West slam animated at 6: its front decides at 8, back at 9.
-    expect(slamColumns(r.s(), 7)).toEqual({ front: 'west', back: 'west' });
-    runN(r, 2);
-    expect(slamColumns(r.s(), 8)).toEqual({ front: 'east', back: 'west' });
-    runN(r, 1);
-    expect(slamColumns(r.s(), 9)).toEqual({ front: 'east', back: 'east' });
   });
 
   it('cannot die before the enrage: P3 hp stops at 1 until the 5% enrage', () => {
@@ -436,12 +422,11 @@ describe('Wardens: phantoms (wardens.md 6.4, 7)', () => {
 
   it("Kephri's bombs are 3x3 with Aerial Assault (default), one tile without", () => {
     for (const [aerial, size, shadows] of [[undefined, 3, 9], [false, 1, 0]] as const) {
-      const r = start({ stage: 'Phase 4', warden: 'Elidinis', ...(aerial === undefined ? {} : { [INVOCATION_OPTION.aerialAssault]: aerial }), [OV.ground]: true });
+      const r = start({ stage: 'Phase 4', warden: 'Elidinis', ...(aerial === undefined ? {} : { [INVOCATION_OPTION.aerialAssault]: aerial }) });
       runN(r, 11);
       const bomb = r.s().ground.find((g) => g.kind === 'bomb')!;
       expect(bomb.size).toBe(size);
       expect(of(r, 'mapAnim').filter((c) => c.tick === 11 && c.args[1] === 1447)).toHaveLength(shadows);
-      expect(r.engine.snapshot().overlay!.filter((o) => o.kind === 'marker' && o.size === size)).not.toHaveLength(0);
     }
   });
 
@@ -477,13 +462,6 @@ describe('Wardens: phantoms (wardens.md 6.4, 7)', () => {
     expect(shots.length).toBeGreaterThan(0);
     expect(shots[0]!.tick).toBe(first.tick + 2);
     expect((shots[0]!.args[0] as { prayerTick: number }).prayerTick).toBe(first.tick + 2);
-  });
-
-  it('shows each phantom attack in the prayer helper counted to its read', () => {
-    const r = start({ stage: 'Phase 4', [OV.prayer]: true });
-    runN(r, 8);
-    const items = r.engine.snapshot().overlay!.filter((o) => o.kind === 'prayer');
-    expect(items).toEqual([expect.objectContaining({ ticks: 7 })]);
   });
 });
 

@@ -2,7 +2,7 @@
 // siphons at 80/60/40/20%, the phantoms joining on waves 2 and 3, the enrage under 5% (heal, red lightning, floor
 // collapse, faster phantoms) and the death. Stage 'Phase 3' ends at the enrage; 'Phase 4' starts at it.
 
-import type { ActorRef, CombatStyle, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, OverlayItem, Prayer, Tile, World } from '../../shared';
+import type { ActorRef, CombatStyle, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Prayer, Tile } from '../../shared';
 import {
   AKKHA, AMASCUT_SIZE, AMASCUT_TILE, AMASCUT_XFORM_AT, BABA, BEAM, BEAM_SOURCE, BOLTS_EARLY, BOLTS_LATE, BOLTS_MIN, BOLT_ON_PLAYER, BOMB_AT,
   CENTRE, COLLAPSE, COLLAPSE_SOUNDS, COLLAPSE_SOUND_RANGE, COLLAPSE_TARGET, DEATH_TILES, DEFENCE, EARLY_BURSTS, EAST_TILE, EAST_WAVE, ENRAGED_IDLE_FROM,
@@ -13,27 +13,11 @@ import {
   akkhaFlight, baseHp, cheb, damageScale, fastSet, firstSlam, floorTiles, halfWidth, idleSpawn, key, phantomCycle, phantomFirst, rowTiles,
   same, siphonTiles, slamCadence, slamDelay, slamHitOffset, slamSeq, slamTiles, t, wardenSpawn, type Invocation, type Safe, type Side, type Stage,
 } from './data';
-import { wardensOverlay } from './overlay';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 /** Source of a projectile that starts on a tile. */
 const NO_ACTOR: ActorRef = { kind: 'npc', index: -1 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
-
-/** Assist option ids (Phase 3 / Phase 4 helper options); absent = off so tests start plain. */
-export const OV = {
-  slam: 'ovWardenSlam',
-  ticks: 'ovWardenTicks',
-  marker: 'ovWardenMarker',
-  siphons: 'ovWardenSiphons',
-  phantoms: 'ovWardenPhantoms',
-  phantomTicks: 'ovWardenPhantomTicks',
-  landing: 'ovWardenLanding',
-  ground: 'ovWardenPhantomGround',
-  lightning: 'ovWardenLightning',
-  collapse: 'ovWardenCollapse',
-  prayer: 'ovPrayer',
-} as const;
 
 /** Invocation toggle ids (wardens.md 14). */
 export const INVOCATION_OPTION = { aerialAssault: 'aerialAssault', quietPrayers: 'quietPrayers', deadlyPrayers: 'deadlyPrayers' } as const;
@@ -51,7 +35,6 @@ export interface WardensOptions {
   readonly quietPrayers: boolean;
   /** Deadly Prayers: hits drain 20% of their damage from prayer. */
   readonly deadlyPrayers: boolean;
-  readonly ov: { readonly [K in keyof typeof OV]: boolean };
 }
 
 export function readOptions(o: EncounterOptions): WardensOptions {
@@ -67,7 +50,6 @@ export function readOptions(o: EncounterOptions): WardensOptions {
     aerialAssault: o[INVOCATION_OPTION.aerialAssault] !== false,
     quietPrayers: o[INVOCATION_OPTION.quietPrayers] === true,
     deadlyPrayers: o[INVOCATION_OPTION.deadlyPrayers] === true,
-    ov: Object.fromEntries(Object.entries(OV).map(([k, id]) => [k, o[id] === true])) as unknown as WardensOptions['ov'],
   };
 }
 
@@ -84,11 +66,11 @@ export interface Wave {
   reversedAt: number;
 }
 export interface Phantom { npc: NpcState; next: number; style: 'magic' | 'ranged' }
-/** A ground attack the overlay marks: the tile at the end of `decide` is hit. */
+/** A ground attack from `from`: the tile at the end of `decide` is hit. */
 export interface Ground { readonly kind: 'boulder' | 'bomb' | 'lightning' | 'landing'; readonly tile: Tile; readonly size: number; readonly from: number; readonly decide: number; readonly burstTick?: number }
 export interface QueuedPrayer { readonly prayer: Prayer; readonly style: CombatStyle; readonly tick: number }
 
-/** Everything the tests and the overlay read. */
+/** Everything the tests read. */
 export interface WardensState {
   phase: Phase;
   warden: NpcState | null;
@@ -577,7 +559,6 @@ export function createFight(ctx: EncounterContext): WardensInstance {
       if (opts.deadlyPrayers && damage > 0) c.drainPrayer(Math.floor(damage * DEADLY_PRAYERS_SHARE));
     },
     status: () => (s.phase === 'done' ? 'won' : s.phase === 'dead' && s.phantoms.length === 0 ? 'won' : 'running'),
-    overlay: (w: World): readonly OverlayItem[] => wardensOverlay(s, w, opts),
     practice(id, c) {
       if (!s.warden) return;
       if (id === 'siphons' && s.phase === 'p3' && s.waves < THRESHOLDS.length) c.setNpcHp(s.warden, Math.floor(THRESHOLDS[s.waves]! * base));

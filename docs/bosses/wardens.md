@@ -6,8 +6,8 @@ tick everyone is teleported in), `A` = a slam's animation tick, `C` = the charge
 tick (seq 9684), `+n` = n ticks later. Tiles are template coordinates (region 15696, plane 1); `dx`/`dy` are
 relative to the warden's SW tile (3934,5152) unless written `dx'`/`dy'` (relative to the slam origin 3936,5157).
 Projectile / mapanim delays are client cycles (30 per tick). Tags: [REC] replay index (queried
-2026-11-01), [WIKI page oldid], [CACHE] gameval names (runelite-api 1.13.4), [HELPER] what the helper overlays
-draw. "n/N" = held on n of N cases. UNVERIFIED = not measured.
+2026-11-01), [WIKI page oldid], [CACHE] gameval names (runelite-api 1.13.4), [PLUGIN] a client plugin's timing
+tables. "n/N" = held on n of N cases. UNVERIFIED = not measured.
 
 ## 0. Which stages are P3 and P4
 
@@ -20,13 +20,11 @@ The fight is split into four phases:
 | **P3** | **the final warden before its enrage: floor slams, energy siphons (skulls), phantoms** |
 | **P4** | **the same warden enraged at 5%: red lightning, floor collapse, faster phantoms** |
 
-The helper overlays give P3 a safe-column marker for the slams and P4 lightning and floor-collapse markers; the
-enrage animation 9684 ends the slams. P12 is region 15184 and P34 is region 15696. No reading is ambiguous: P3 and
+The enrage animation 9684 ends the slams. P12 is region 15184 and P34 is region 15696. No reading is ambiguous: P3 and
 P4 are one NPC (11762 or 11761) in one room, split by the enrage.
 
-- "P3 has an overlay to show where to stand" = the slam safe column: three 1-wide columns are drawn in front of the
-  warden, the safe one in its own colour, the others in a warning colour (section 5.6).
-- "P4 ground attacks" = the lightning shadows (3-tick ground markers, three rotating colours) and
+- "Where to stand in P3" = the slam safe column: one of three 1-wide columns in front of the warden (section 5.6).
+- "P4 ground attacks" = the lightning shadows (3 ticks each) and
   the floor collapse rows, plus the phantoms' ground hazards that carry on from P3
   (Ba-Ba's boulders, Kephri's bombs).
 - Prayers in both: the warden itself never uses a prayable attack in P3/P4 (slams, lightning, collapse and the
@@ -163,9 +161,6 @@ Hit: a tile's damage lands at A + floor(delay/30) and takes whoever stands on it
 | 02 | back dy' 5..8 / side tiles with delay >= 90 | A+3 | A+2 | 0 samples (rule from the delay law) |
 | 01 | back (delays 120..138) | A+4 | A+3 | 2 of 2 hit |
 
-The helper overlays use the same split as rows: "the back 4, from 10 tiles out, are hit a tick after the front 5"
-and time the hit 2 (02) / 3 (01) ticks after A.
-
 ### 4.3 Cadence per speed invocation [REC 45 P3 windows / 43 fights, invocations from the party board (14)]
 
 Cadence = ticks between slam seqs 9674-9679; the charge comes at last slam + cadence - 1. The invocations are
@@ -181,14 +176,13 @@ tiers (Overclocked 2 needs Overclocked, Insanity needs Overclocked 2), so one of
 - Proof pair at one raid level: Leagues 77 kill 2 (Overclocked only) = 5, rq 91 (both overclocks) = 4.
 - The 7 -> 6 cut is between 48% and 51% of P3 hp; the sim uses 50%, decided at each slam (UNVERIFIED exact).
 - Both wiki readings are wrong against the recordings: [WIKI ToA/Strategies 15387698] "7 ... decrease them to 6,
-  4 and 3" and [WIKI Invocations 15386006] "1 / 2 / 3 ticks faster". The overlays' 4 / 3
-  agree.
+  4 and 3" and [WIKI Invocations 15386006] "1 / 2 / 3 ticks faster".
 - The seq set follows 4.1: "01" at 5 or more (none, Overclocked), "02" at 4 or less.
 
 ### 4.4 First slam and slams around the siphons [REC]
 
 - First slam at S+6 (cadence 7, rev 234/235: 205, 392, 620, 632) and S+4 on Insanity (rev 239: 149, 159); every
-  rev 227 file is 3 ticks later (S+9 / S+7). The overlays use 6 / 4 after entering.
+  rev 227 file is 3 ticks later (S+9 / S+7).
 - The charge replaces the next slam: C = last slam + cadence - 1 (24/24 at 3, 70/70 at 4, 53/53 at 5; at 7: 7 of
   11 one tick before the slot, 4 two before). It comes on the first slot after the hp crossed the threshold.
 - First slam after a wave: stagger or release + 9 (147/147).
@@ -238,11 +232,11 @@ after a player left). Tiles (dx, dy from 3934,5152):
   (invisible) on every siphon tile; R+3 one hit on the warden of about 5% of base hp (50 at 880, 140 at 2640, 200
   at 3950, 260 at 5220, 380 at 7690, 620 at 12470, 760 at 15310; 4.8-5.7%, exact rounding UNVERIFIED).
 
-### 5.4 Release (skull not cleared) [REC 3 releases, HELPER]
+### 5.4 Release (skull not cleared) [REC 3 releases, PLUGIN]
 
 - The release seq 9681 `NPC_WARDENS_RELEASE01` comes on tick N of the wave counting the spawn tick as 1; the
   siphons despawn the same tick with mapanims 2156..2159 on their tiles.
-- Helper-overlay table (UNVERIFIED beyond the two fits below): solo 15/18/20/22, solo Insanity 7/9/10/11, team 29/32/40/45, team
+- Plugin table (UNVERIFIED beyond the two fits below): solo 15/18/20/22, solo Insanity 7/9/10/11, team 29/32/40/45, team
   Insanity 16/18/22/24 by wave. Recorded: team Insanity wave 2 = 18 (149) and solo Insanity wave 2 = 9 (92) agree;
   solo non-Insanity wave 4 = 19 (77 kill 3, cadence 5) against the table's 22: UNVERIFIED which is right for the
   sim's chosen speed.
@@ -256,21 +250,9 @@ after a player left). Tiles (dx, dy from 3934,5152):
 - Wave 2 adds the east phantom (Zebak / Akkha) at (3943,5153) and wave 3 the west one (Ba-Ba / Kephri) at
   (3925,5153), both at C+2. They stay until the warden dies (despawn at death + 3).
 
-### 5.6 What the helper overlays draw in P3 [HELPER]
+### 5.6 Slam safe columns
 
-- Slam columns: columns x = 3935, 3936, 3937 (centre = warden SW + (1,5)),
-  front part rows 5157..5161, back part 5162..5165; each part only drawn when the player is within 2
-  rows of it; the safe column in its own colour, the other two in a warning colour; the back part keeps the
-  previous slam's column until its hit lands; hidden while siphons are up and once enraged (except the
-  last slam landing). The safe column moves on when the drawn countdown runs out on the slam's hit.
-- Warden attack timer at its feet: to the next slam hit (danger 1, warning 2), or while siphons are up
-  to the release tick from the table (danger 5, warning 10); a predicted slam that does not come counts on below 0
-  (not drawn).
-- Markers: warden, unreversed siphons, reversed ones grey, phantoms
-  (Akkha's in its style colour).
-- Ground marker on each siphon landing tile (projectile 2226 not aimed into the warden), its flight ticks.
-- Phase lines at 80/60/40/20/5% on the warden's bars.
-- Weapon redirects for the warden and the siphons (not needed in the sim).
+- Columns x = 3935, 3936, 3937 (centre = warden SW + (1,5)); front part rows 5157..5161, back part 5162..5165.
 
 ## 6. P4: the enrage
 
@@ -297,11 +279,8 @@ after a player left). Tiles (dx, dy from 3934,5152):
   61 of 246 waves). Count and targeting rule UNVERIFIED beyond these fits (one fit is a count that scales with the party).
 - Damage: official 16, 18 (RL 340), 7-10 (RL 0); Grid Master 9, 25 (RL 500); Leagues 15-33. Consistent with
   max about 13 x min(2.5, 1 + RL/250) (UNVERIFIED).
-- Helper overlays: each shadow is a 3-tick ground marker, coloured by a counter that steps
-  1 -> 2 -> 0 every game tick from the first shadow, so the three ticks of a burst get Lightning 1, 2
-  and 3 colours.
 
-### 6.3 Floor collapse [REC 45 enrages, HELPER]
+### 6.3 Floor collapse [REC 45 enrages, PLUGIN]
 
 - Row y 5165 first at E+6, then each next row (5164, 5163, ...) 18 ticks later, 12 on Insanity (E+6, 24, 42, 60,
   78; Insanity E+6, 18, 30, 42, 54, 66, 78, 90). At most 8 rows went (down to 5158;
@@ -314,20 +293,18 @@ after a player left). Tiles (dx, dy from 3934,5152):
 - The fallen rows are not walkable (wiki: "players are no longer forced into unwalkable terrain" when a row goes).
   No recorder ever stood on a falling row (max dy reached after E: 17-18 = outside, in the loot room), so what
   happens to a player there is UNVERIFIED (sim: push to the row in front).
-- Helper overlays: the next row is outlined (21 wide for the back three rows, one tile narrower a side per row after,
-  centred on the warden) with a count to its first tile, from the tick the row behind starts to fall
-.
+- Row width: 21 for the back three rows, one tile narrower a side per row after, centred on the warden.
 
-### 6.4 Phantoms in P4 [REC, HELPER]
+### 6.4 Phantoms in P4 [REC, PLUGIN]
 
 They keep attacking, faster from E: every 5 ticks off Insanity (all files), on Insanity Zebak / Akkha / Kephri 4
 and Ba-Ba 3 (149, 159, 117, 92). Before E: 8 off Insanity, Insanity 7 (Ba-Ba 6).
-First attack 8 ticks after spawning (7 on Insanity); the overlays' join / siphon quirks are not modelled.
+First attack 8 ticks after spawning (7 on Insanity).
 
 ### 6.5 Death [REC]
 
 At 0 hp: "Challenge complete: The Wardens. Duration: ..." on the same tick, the warden despawns and the five death
-npcs (2.1) appear with their seqs; phantoms despawn at +3. The overlays clear their markers.
+npcs (2.1) appear with their seqs; phantoms despawn at +3.
 
 ## 7. The phantoms (both stages)
 
@@ -343,9 +320,6 @@ npcs (2.1) appear with their seqs; phantoms despawn at +3. The overlays clear th
 - Style: streaks of the same style with random switches (e.g. MMMRRRRRRRRRRRRRMRRRR in 149); no rule found
   (UNVERIFIED, sim: switch with some chance per attack).
 - Unprayed damage 30-63 at RL 500-530 (UNVERIFIED max).
-- Helper overlays: pray each opened rock aimed at us as a projectile prayer entry, and the unopened rock with the opened
-  flight added, so the prayer is queued from A; labels each rock with its style icon and
-  ticks to impact.
 
 ### 7.2 Ba-Ba's Phantom (Tumeken) [REC 669 attacks, 1,259 boulders]
 
@@ -357,7 +331,6 @@ npcs (2.1) appear with their seqs; phantoms despawn at +3. The overlays clear th
   its boulder on path level; the phantom does not follow it.
 - Typeless hit on the landing tick on whoever stood on the tile the tick before (2250: tile A+5 -> splat A+6, 56
   hit / 11 not; 2251: A+3 -> A+4, 4/4). Damage 16 (RL 0), 42-63 (RL 500-700).
-- Helper overlays: ground marker on the tile for 6/4/3 ticks.
 
 ### 7.3 Akkha's Phantom (Elidinis) [REC 138 seqs, 3 fights]
 
@@ -368,8 +341,6 @@ npcs (2.1) appear with their seqs; phantoms despawn at +3. The overlays clear th
 - Prayer read at launch (CAST) in the rev 239 fights (measured 2253 margin 4.5, 2255 4.6-9.1 for flights of 2-3
   ticks), so the prayer must be up by A+2; splat 1-3 ticks after launch by distance (law UNVERIFIED). Unprayed
   2-42.
-- Helper overlays: projectile prayer for the one aimed at us; its count inside a style icon
-  over the phantom.
 
 ### 7.4 Kephri's Phantom (Elidinis) [REC 114 attacks]
 
@@ -381,7 +352,6 @@ npcs (2.1) appear with their seqs; phantoms despawn at +3. The overlays clear th
   no 1x1 anywhere. Off = 1x1 per the wiki's Aerial Assault entry (no recording: UNVERIFIED).
 - A+7: explosion mapanims 2156..2159 on the 3x3 (or the tile) and sound 6475 (range 6). Hit rule and damage barely
   recorded (one 33): UNVERIFIED, sim: tile at landing - 1 decides, like the boulders.
-- Helper overlays: ground marker over the bomb's flight, 3x3 when shadows surround the target.
 
 ## 8. Sounds the server sends [REC event kind 35]
 
@@ -398,14 +368,11 @@ npcs (2.1) appear with their seqs; phantoms despawn at +3. The overlays clear th
 
 Slam, lightning and boulder sounds are seq / spotanim frame sounds (engine side, `sim/docs/engine.md` 11).
 
-## 9. Prayers the sim's assist must queue
+## 9. Prayers
 
-- Nothing for the warden: no protection prayer matters in P3/P4 (typeless). Offensive prayers only if the option
-  (an offensive-prayers option).
-- Zebak: per attack, the opened rock's style, up on A+7 (reads BEFORE_IMPACT); the helper overlays queue it from the
-  unopened rock (A) counted to the opened rock's landing.
-- Akkha: per projectile at us, up on its launch tick A+2 (CAST); the helper overlays queue it on the projectile spawn
-  so overlay-only players see it from launch.
+- Nothing for the warden: no protection prayer matters in P3/P4 (typeless).
+- Zebak: per attack, the opened rock's style, up on A+7 (reads BEFORE_IMPACT).
+- Akkha: per projectile at us, up on its launch tick A+2 (CAST).
 - Two phantoms in P4 can put two styles in flight together: one prayer per hit, each counted to its own read.
 
 ## 10. Tick-by-tick encounter (pseudocode)
@@ -487,12 +454,6 @@ START AT P4 (practice): as S, then set warden hp to base*(0.05+0.2) minus a litt
   2226, 2227, 2228, 2229-2231, 2156-2159, 1446, 1447, 2197, 2176-2179, 2181, 2185-2189, 2250-2252, 2253, 2255,
   2266, 1481; locs 26209, 29733, 45726-45738; sounds 3614, 6159, 6230, 167, 6247, 6153, 6124, 6219, 6591, 5896,
   6475; region 15696 (plane 1).
-- Helper overlays (each its own toggle, on by default): P3 slam columns (safe /
-  warn, front and back parts); warden attack timer (slam hit, siphon release); boss, siphon (blue / reversed grey)
-  and phantom markers with phantom attack timers (Akkha in a style icon); ground markers for siphon landings, Ba-Ba boulders,
-  Kephri bombs; Zebak / Akkha projectile labels; prayer queue for Zebak (A+7) and Akkha (launch); P4 lightning
-  shadows (3-tick ground markers, three rotating colours) and the next collapse row outline with its count; phase lines at
-  80/60/40/20/5%.
 
 ## 13. What the sim implements (`src/content/wardens/`)
 
@@ -514,10 +475,6 @@ Encounter `wardens`, solo, numbers in `data.ts` with these sections as sources, 
 - Phantoms: Zebak (rock, split, opened rock, read A+7, splat A+8), Ba-Ba (boulder 2250 on your tile of A-1,
   tile at A+5 decides; 2251 and A+3 on Insanity), Akkha (opens ranged, switch slots, shot at A+2 read at launch),
   Kephri (bombs at A+3, land A+7, 3x3 with Aerial Assault, 1x1 without).
-- Assists (all on by default): slam columns, warden ticks, warden / siphon / phantom markers, phantom ticks,
-  siphon landings, boulders and bombs, red lightning, floor collapse row with its count, prayer helper (auto pray
-  reads it). The Akkha and Zebak prayer entries count from the attack seq (the overlays queue Akkha's on the
-  projectile, which is read at launch).
 
 Left out or simplified (UNVERIFIED unless noted):
 - Party sizes, siphon hp scaling and team layouts; npc defence / accuracy raid scaling (only hp and damage scale).
@@ -530,8 +487,8 @@ Left out or simplified (UNVERIFIED unless noted):
   Akkha's splat (launch + ceil(flight / 30)); the Quiet Prayers roll (0..10% of max) and the Deadly Prayers
   rounding.
 - A wave still up at the enrage ends with no stagger or release; a player on a falling tile is pushed a row closer.
-- Ba-Ba's fastest boulder 2252 (never recorded), the overlays' phantom join quirks, the second
-  stage collapse locs, spotanim 2219, loc 26209 / 29733, projectile labels and boss bar phase lines.
+- Ba-Ba's fastest boulder 2252 (never recorded), the second stage collapse locs, spotanim 2219, loc 26209 / 29733,
+  and boss bar phase lines.
 
 ## 14. Invocations in P3 / P4 [REC 45 P3 windows, party board]
 

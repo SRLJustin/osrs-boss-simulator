@@ -15,7 +15,7 @@ function preset(name: string, equipment: { [K in EquipSlot]?: ItemStack }, swaps
   const inv: (ItemStack | null)[] = [
     ...swaps.map(one), one(boost), ...Array(4).fill(one(3024)), ...Array(14).fill(one(13441)), ...Array(4).fill(one(3144)),
   ];
-  return { name, equipment, inventory: inv.slice(0, INVENTORY_SIZE), stats: ALL_99, unlocks: { deadeyeMysticVigour: false }, quickPrayers, styleIndex };
+  return { name, equipment, inventory: Array.from({ length: INVENTORY_SIZE }, (_, i) => inv[i] ?? null), stats: ALL_99, unlocks: { deadeyeMysticVigour: false }, quickPrayers, styleIndex };
 }
 
 const PRESETS: readonly Loadout[] = [

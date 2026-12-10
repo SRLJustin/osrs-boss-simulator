@@ -60,8 +60,18 @@ export const LOBBY_GROUPS: readonly (readonly [readonly string[], readonly strin
   [['duke', 'leviathan'], ['whisperer', 'vardorvis']],
   [['zuk', 'yama'], ['jad', 'sol']],
 ];
-/** Every grouped encounter, block by block, back pair then front pair (lobbyOrder). */
-export const LOBBY_ORDER: readonly string[] = LOBBY_GROUPS.flat(2);
+/**
+ * Far rows behind the blocks' back row, nearest first, each west to east and centred on the floor (the disc is
+ * too narrow there for more blocks).
+ */
+export const LOBBY_FAR: readonly (readonly string[])[] = [
+  ['zulrah', 'hydra', 'hunllef', 'archive-guardian', 'araxxor', 'phosani', 'maggot-king'],
+  ['graardor', 'ezekiel', 'colosseum', 'sandbox', 'mad-angel', 'scurrius', 'doom'],
+];
+/** Free tiles between the back row's rooms and the first far row, and between far rows. */
+export const FAR_GAP = 2;
+/** Every grouped encounter: block by block, back pair then front pair, then the far rows (lobbyOrder). */
+export const LOBBY_ORDER: readonly string[] = [...LOBBY_GROUPS.flat(2), ...LOBBY_FAR.flat()];
 /**
  * Start camera (faces north; zoom = clientscript value, pitch JAU14, both inside the vanilla limits): behind the
  * player, every boss in view above the chatbox and clear of the minimap and side panel, the back row standing
@@ -171,6 +181,7 @@ export const depthOf = (b: Box): number => b.y + b.size / 2;
 export function gridLayout(ids: readonly string[], looks: readonly LobbyLook[]): Box[] {
   const span = (id: string): number => looks[ids.indexOf(id)]!.span;
   const blocks = LOBBY_GROUPS.map((rows) => rows.map((pair) => pair.filter((id) => ids.includes(id))));
+  const far = LOBBY_FAR.map((row) => row.filter((id) => ids.includes(id))).filter((row) => row.length);
   const extra = ids.filter((id) => !LOBBY_ORDER.includes(id));
   if (extra.length) blocks.push([[], extra]);
   const used = blocks.filter((rows) => rows.some((pair) => pair.length));
@@ -203,6 +214,17 @@ export function gridLayout(ids: readonly string[], looks: readonly LobbyLook[]):
     });
     x += widths[k]! + BLOCK_GAP;
   });
+  // Far rows: each centred on the floor, FAR_GAP behind the row before it.
+  let edge = mids[0]! + deepest(0) / 2;
+  for (const row of far) {
+    const depth = Math.max(...row.map(span)), mid = edge + FAR_GAP + depth / 2;
+    let px = FLOOR_TILE.x - Math.floor(rowWidth(row) / 2);
+    for (const id of row) {
+      boxes[ids.indexOf(id)] = { x: px, y: Math.floor(mid - span(id) / 2), size: span(id) };
+      px += span(id) + GAP;
+    }
+    edge += FAR_GAP + depth;
+  }
   return boxes;
 }
 

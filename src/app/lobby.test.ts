@@ -6,7 +6,7 @@ import { LOBBY_FLOOR } from '../ui/hud/minimap';
 import { PITCH_MAX, PITCH_MIN, ZOOM_MAX, ZOOM_MIN, projectPoint } from '../render/camera';
 import { ENCOUNTERS } from '../content';
 import {
-  BLOCK_GAP, BOSS_INSET, FLOOR_CENTRE, FLOOR_OVERLAY, FLOOR_RADIUS, FLOOR_TILE, GAP, LOBBY_BASE, LOBBY_CAMERA,
+  BLOCK_GAP, BOSS_INSET, FAR_GAP, LOBBY_FAR, FLOOR_CENTRE, FLOOR_OVERLAY, FLOOR_RADIUS, FLOOR_TILE, GAP, LOBBY_BASE, LOBBY_CAMERA,
   LOBBY_GROUPS, LOBBY_ORDER, LOBBY_REGION, LOBBY_REGIONS, LOBBY_START, LOBBY_VIEWS, NEAR, ROW_GAP, depthOf, freeView,
   lobbyCollision, lobbyEncounter, lobbyLayout, lobbyLoc, lobbyLook, lobbyScene, lobbySquare, startView,
   type LobbyExtent, type LobbyLook, type LobbyModel,
@@ -24,6 +24,7 @@ const SIZES: Record<number, number> = { 1: 7, 2: 5, 3: 3, 4: 5 };
  */
 const SIZE: Record<number, number> = {
   7706: 7, 3127: 5, 16674: 3, 12821: 5, 8340: 5, 8374: 7, 7554: 5, 12191: 7, 12214: 7, 12204: 3, 12223: 2, 14176: 5, 11762: 5,
+  16652: 3, 16659: 5, 12812: 3, 9416: 5, 9036: 5, 2042: 5, 8615: 6, 13668: 7, 2215: 4, 7222: 3, 14707: 5, 15742: 5, 16305: 3, 2668: 1,
 };
 /**
  * The same npcs posed (render standingExtent over cache 2746: every frame of the stand seq, drawn faces only, at
@@ -35,7 +36,10 @@ const EXTENT: Record<number, LobbyExtent> = {
   7706: { reach: 420, top: 595 }, 3127: { reach: 309, top: 530 }, 16674: { reach: 189, top: 325 }, 12821: { reach: 427, top: 787 },
   8340: { reach: 332, top: 607 }, 8374: { reach: 402, top: 556 }, 7554: { reach: 512, top: 705 }, 12191: { reach: 457, top: 928 },
   12214: { reach: 451, top: 531 }, 12204: { reach: 201, top: 495 }, 12223: { reach: 129, top: 237 }, 14176: { reach: 474, top: 720 },
-  11762: { reach: 228, top: 523 },
+  11762: { reach: 228, top: 523 }, 16652: { reach: 191, top: 287 }, 16659: { reach: 247, top: 752 }, 12812: { reach: 171, top: 496 },
+  9416: { reach: 332, top: 725 }, 9036: { reach: 437, top: 339 }, 2042: { reach: 388, top: 513 }, 8615: { reach: 356, top: 544 },
+  13668: { reach: 385, top: 375 }, 2215: { reach: 212, top: 458 }, 7222: { reach: 244, top: 331 }, 14707: { reach: 261, top: 293 },
+  15742: { reach: 340, top: 425 }, 16305: { reach: 123, top: 446 }, 2668: { reach: 64, top: 212 },
 };
 const registered = (): LobbyModel[] => lobbyLayout(ENCOUNTERS.map((e) => e.info), (id) => def(SIZE[id]!), (i) => EXTENT[i.lobbyNpcId]);
 const lookOf = (m: LobbyModel, extent?: LobbyExtent): LobbyLook => lobbyLook(m.spawn.size, extent);
@@ -171,8 +175,10 @@ describe('lobbyLayout', () => {
   });
 
   it('lays out any part of the registered set, and an ungrouped boss at the east end of the front row', () => {
-    const SPANS: Record<string, number> = { olm: 5, verzik: 7, xarpus: 5, ocellus: 3, duke: 7, leviathan: 7, whisperer: 3, vardorvis: 2, zuk: 7, yama: 5, jad: 5, sol: 5 };
-    for (let n = 1; n <= LOBBY_ORDER.length; n++) {
+    const SPANS: Record<string, number> = { olm: 5, verzik: 7, xarpus: 5, ocellus: 3, duke: 7, leviathan: 7, whisperer: 3, vardorvis: 2, zuk: 7, yama: 5, jad: 5, sol: 5,
+      zulrah: 5, hydra: 6, hunllef: 5, 'archive-guardian': 5, araxxor: 7, phosani: 5, 'maggot-king': 5, graardor: 4, ezekiel: 3, colosseum: 3,
+      sandbox: 1, 'mad-angel': 3, scurrius: 3, doom: 5 };
+    for (let n = 1; n <= LOBBY_GROUPS.flat(2).length; n++) {
       const ids = LOBBY_ORDER.slice(0, n);
       const models = lobbyLayout(ids.map((id, i) => info(id, 1000 + i)), (id) => def(SPANS[ids[id - 1000]!]!));
       checkLayout(models, models.map((m) => lookOf(m)), `${n} bosses`);
@@ -199,7 +205,7 @@ describe('lobbyLayout', () => {
     expect(src['./lobby.ts']).not.toMatch(/scaleXZ|scaleY|heightScale/);
   });
 
-  it('stands the registered bosses in three 2x2 blocks, raids, DT2, then the rest, the back row above the front', () => {
+  it('stands the registered bosses in three 2x2 blocks (raids, DT2, the rest) and two far rows behind them', () => {
     for (const e of ENCOUNTERS) {
       expect(SIZE[e.info.lobbyNpcId], `${e.info.id} lobby npc ${e.info.lobbyNpcId} size`).toBeDefined();
       expect(EXTENT[e.info.lobbyNpcId], `${e.info.id} lobby npc posed extent`).toBeDefined();
@@ -210,8 +216,23 @@ describe('lobbyLayout', () => {
       [['duke', 'leviathan'], ['whisperer', 'vardorvis']],
       [['zuk', 'yama'], ['jad', 'sol']],
     ]);
+    // The far rows: behind the blocks' back row, centred on the floor, FAR_GAP apart in depth, west to east.
+    expect(LOBBY_FAR).toEqual([
+      ['zulrah', 'hydra', 'hunllef', 'archive-guardian', 'araxxor', 'phosani', 'maggot-king'],
+      ['graardor', 'ezekiel', 'colosseum', 'sandbox', 'mad-angel', 'scurrius', 'doom'],
+    ]);
     const models = registered();
     expect(models.map((m) => m.info.id)).toEqual(LOBBY_ORDER.filter((id) => ENCOUNTERS.some((e) => e.info.id === id)));
+    const farRoom = (id: string) => {
+      const i = models.findIndex((m) => m.info.id === id);
+      return roomOf(models[i]!, lookOf(models[i]!, EXTENT[models[i]!.spawn.npcId]));
+    };
+    let behind = Math.max(...LOBBY_GROUPS.map((g) => g[0]!).flat().map((id) => farRoom(id).y + farRoom(id).size));
+    for (const row of LOBBY_FAR) {
+      expect(Math.min(...row.map((id) => farRoom(id).y)) - behind, `${row} behind the row before`).toBeGreaterThanOrEqual(FAR_GAP);
+      behind = Math.max(...row.map((id) => farRoom(id).y + farRoom(id).size));
+      row.slice(1).forEach((id, k) => expect(farRoom(id).x - (farRoom(row[k]!).x + farRoom(row[k]!).size), `${row[k]} / ${id}`).toBe(GAP));
+    }
     const looks = models.map((m) => lookOf(m, EXTENT[m.spawn.npcId]));
     checkLayout(models, looks, 'registered');
     const at = (id: string) => {

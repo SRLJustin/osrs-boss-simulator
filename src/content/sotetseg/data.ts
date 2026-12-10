@@ -39,7 +39,11 @@ export const SPOT = {
   ranged: 1607,
   drain: 1608,
   explosion: 505,
+  /** On the target of a magic orb, sent with the cast and delayed to its landing (sotetseg.md 3.2). */
+  impact: 131,
 } as const;
+/** Impact spot heights: his orb 124, a magic split 96 [REC]. */
+export const IMPACT_HEIGHT = { orb: 124, bounce: 96 } as const;
 
 /** Tile locs, all shape 22 (sotetseg.md 0). */
 export const LOC = { plain: 33033, dark: 33034, glow: 33035, triggered: 33036 } as const;
@@ -104,9 +108,9 @@ export const PORTAL = { x0: 3357, x1: 3364, y: 4330 } as const;
 export const REALM_RETURN = t(3275, 4327);
 /** Players left in the arena are moved here when the maze starts [REC]. */
 export const ARENA_START = t(3274, 4307);
-/** The vortex spawns with its SW here (size 3) [REC 3/3]. */
-export const CREEPER_SPAWN = t(3276, 4309);
+/** The vortex (size 3) stands with its centre on a path tile: SW = tile - (1,1); it spawns on the path start [REC]. */
 export const CREEPER_SIZE = 3;
+export const creeperSw = (p: Tile): Tile => t(p.x - 1, p.y - 1, p.plane);
 
 /**
  * A maze path in arena coordinates, south to north: one tile on each odd row (y0, y0+2, ...), a horizontal run on
@@ -149,7 +153,7 @@ export const ORBS_PER_BIG = 10;
 export const MELEE_DELAY = 1;
 /** A target in melee reach gets the melee on this share of attacks (UNVERIFIED: both seen on a reachable target). */
 export const MELEE_CHANCE = 0.5;
-/** An unprayed hit turns off protection prayers through +3; you can pray again on +4 [REC 1163 t1041/1045]. */
+/** An unprayed hit turns off protection prayers through +3; you can pray again on +4 [REC 3299 t1566/1570]. */
 export const DISABLE_TICKS = 3;
 
 /** Max hits [W]: melee 45 (crush), orbs 50. */
@@ -163,16 +167,22 @@ export const BIG_MAX: readonly number[] = [38, 75, 113, 150, 188];
 export const MAZE_SHARES = [2 / 3, 1 / 3] as const;
 /** The maze seq and form change on the trigger tick; players moved 3 ticks later [REC 7/7]. */
 export const MAZE_TELEPORT = 3;
-/** Realm drain: spotanim every 7 ticks, a 1-3 hit 2 ticks later [REC + W]; first at +4 after arriving (UNVERIFIED). */
-export const DRAIN = { first: 4, every: 7, hitAfter: 2, min: 1, max: 3 } as const;
+/** Realm drain: spotanim on a fixed 7-tick clock (tick % 7 === 0), a 1-3 hit 2 ticks later [REC + W]. */
+export const DRAIN = { every: 7, hitAfter: 2, min: 1, max: 3 } as const;
 /** Back to combat 1 tick after the realm player returns [REC 3299 t1467/1468; others wait on the arena]. */
 export const RESUME_AFTER = 1;
 /** Arena: the realm teammate starts 7 ticks after the move, 1 tile a tick (UNVERIFIED pace). */
 export const MATE_WALK = { start: 7, ticksPerTile: 1 } as const;
 /** Arena: the vortex appears 22 ticks after the move [REC OSRS-TOB-1 t1487/1509] and moves 1 tile a tick. */
 export const CREEPER_AFTER = 22;
-/** Arena wrong tile or vortex: floor(hp / 15) + 15 [W 6.67% of current hp + 15], 1 tick after [REC]. */
+/** Arena wrong tile: floor(hp / 15) + 15 [W 6.67% of current hp + 15], 1 tick after, every tick on it [REC]. */
 export const offPathDamage = (hp: number): number => Math.floor(hp / 15) + 15;
+/**
+ * The vortex catches only a player on its centre tile (their tile at the end of last tick); the hit lands that tick, it
+ * jumps back to the path start the next tick and steps on from the tick after [REC]. Damage UNVERIFIED: one recorded
+ * catch, 42 on 99 hp; the sim rolls 35..45 round it.
+ */
+export const CREEPER_HIT = { min: 35, max: 45 } as const;
 /** Death seq on the killing tick, gone 3 ticks later [REC]. */
 export const DESPAWN_AFTER_DEATH = 3;
 

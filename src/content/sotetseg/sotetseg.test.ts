@@ -7,8 +7,9 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  AFTER_BIG, ATTACK_EVERY, BIG, BIG_MAX, BOUNCE_AFTER, CENTRE, CREEPER_AFTER, DISABLE_TICKS, DRAIN, FIRST_ATTACK, HP, LOC, MATE_TILES, MAZE, MESSAGES,
-  NPC, ORB, ORBS_PER_BIG, PORTAL, REALM_PLANE, REALM_RETURN, REALM_START, SEQ, SOUND, SPOT, bounceEnd, cheb, hitDelay, inMelee, makePath,
+  AFTER_BIG, ATTACK_EVERY, BIG, BIG_MAX, BOUNCE_AFTER, CENTRE, CREEPER_AFTER, CREEPER_HIT, DISABLE_TICKS, DRAIN, FIRST_ATTACK, HP, IMPACT_HEIGHT, LOC,
+  MATE_TILES, MAZE, MESSAGES, NPC, ORB, ORBS_PER_BIG, PORTAL, REALM_PLANE, REALM_RETURN, REALM_START, SEQ, SOUND, SPOT, bounceEnd, cheb, creeperSw,
+  hitDelay, inMelee, makePath,
   offPathDamage, toRealm,
 } from './data';
 import { createFight, WAKE, type SotetsegInstance } from './fight';
@@ -125,6 +126,8 @@ describe('Sotetseg: attacks (sotetseg.md 3)', () => {
     expect((h.args[0] as Spec).style).toBe('magic');
     expect(projOf(r, SPOT.ranged)).toHaveLength(0);
     expect(of(r, 'soundAt').some((c) => c.args[1] === SOUND.orb)).toBe(true);
+    const imp = of(r, 'spotAnim').find((c) => c.args[1] === SPOT.impact)!;
+    expect([imp.tick, imp.args[2], imp.args[3]]).toEqual([h.tick, IMPACT_HEIGHT.orb, ORB.end]);
   });
 
   it('an unprayed orb turns off protection prayers through +3 with the message; a prayed one is blocked silently', () => {
@@ -238,6 +241,31 @@ describe('Sotetseg: mazes (sotetseg.md 5)', () => {
     expect(glows).toHaveLength(r.s().path.length);
   });
 
+  it('arena vortex: spawns on the path start, a tile a tick, catches only on its own tile that tick, back to the start next tick', () => {
+    const r = start({ party: 'Duo', teamDamage: false, mazeRole: 'Arena' });
+    runN(r, WAKE + 1);
+    r.inst().practice!('maze1', recording(r.ctx(), r.calls));
+    runN(r, 3);
+    const path = r.s().path;
+    r.ctx().placePlayer(path[6]!);
+    runUntil(r, () => r.s().creeper !== null, 40);
+    const sp = of(r, 'spawnNpc').find((c) => (c.args[0] as { npcId: number }).npcId === NPC.Normal.creeper)!;
+    expect((sp.args[0] as { tile: Tile }).tile).toEqual(creeperSw(path[0]!));
+    runUntil(r, () => logOf(r, 'vortex').length > 0, 20);
+    const v = logOf(r, 'vortex')[0]!;
+    // Step 5 stood beside you without a catch; step 6 is your tile.
+    expect(v.tick - sp.tick).toBe(6);
+    expect(v.tile).toEqual(path[6]);
+    const q = queued(r, 'Sotetseg vortex')[0]!.args[0] as Spec;
+    expect([q.applyTick, q.minHit, q.maxHit]).toEqual([v.tick, CREEPER_HIT.min, CREEPER_HIT.max]);
+    expect(of(r, 'soundAt').some((c) => c.tick === v.tick && c.args[1] === SOUND.zap)).toBe(true);
+    expect(of(r, 'addLoc').some((c) => c.tick === v.tick && (c.args[0] as { id: number }).id === LOC.triggered)).toBe(false);
+    runN(r, 1);
+    expect(r.s().creeper!.tile).toEqual(creeperSw(path[0]!));
+    runN(r, 1);
+    expect(r.s().creeper!.tile).toEqual(creeperSw(path[1]!));
+  });
+
   it('realm: a 1-3 drain every 7 ticks; the portal row sends you back next tick, combat 1 later, an attack 1 after', () => {
     const r = start({ party: 'Solo', teamDamage: false });
     runN(r, WAKE + 1);
@@ -256,7 +284,9 @@ describe('Sotetseg: mazes (sotetseg.md 5)', () => {
       return [walk(to.x, to.y)];
     });
     const drains = of(r, 'spotAnim').filter((c) => c.args[1] === SPOT.drain).map((c) => c.tick);
-    expect(drains[0]! - move).toBe(DRAIN.first);
+    expect(drains[0]! - move).toBeGreaterThanOrEqual(0);
+    expect(drains[0]! - move).toBeLessThan(DRAIN.every);
+    expect(drains.every((t) => t % DRAIN.every === 0)).toBe(true);
     for (let k = 1; k < drains.length; k++) expect(drains[k]! - drains[k - 1]!).toBe(DRAIN.every);
     for (const h of hits(rs, 'Shadow Realm')) expect(h.damage).toBeGreaterThanOrEqual(1), expect(h.damage).toBeLessThanOrEqual(3);
     const exit = r.s().exitTick;

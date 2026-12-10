@@ -4,10 +4,10 @@
 
 import type { ActorRef, CombatStyle, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile } from '../../shared';
 import {
-  AFTER_BIG, AFTER_MAZE, ARENA_START, ATTACK_EVERY, BIG, BIG_MAX, BOUNCE, BOUNCE_AFTER, CENTRE, CREEPER_AFTER, CREEPER_SPAWN, DESPAWN_AFTER_DEATH,
+  AFTER_BIG, AFTER_MAZE, ARENA_START, ATTACK_EVERY, BIG, BIG_MAX, BOUNCE, BOUNCE_AFTER, CENTRE, CREEPER_AFTER, CREEPER_HIT, DESPAWN_AFTER_DEATH, IMPACT_HEIGHT,
   DISABLE_TICKS, DRAIN, FIRST_ATTACK, HP, LOC, LOC_SHAPE, MATE_TILES, MATE_WALK, MAX, MAZE_ROLES, MAZE_SHARES, MAZE_TELEPORT, MELEE_CHANCE,
   MELEE_DELAY, MESSAGES, MODES, ORB, ORBS_PER_BIG, PARTY_LABELS, PLAYER_START, PORTAL, REALM_PLANE, REALM_RETURN, REALM_START, RESUME_AFTER,
-  SEQ, SOUND, SPOT, bounceEnd, cheb, creeperSpawn, hitDelay, inMaze, inMelee, makePath, mazeTiles, offPathDamage, sotetsegSpawn, toRealm,
+  SEQ, SOUND, SPOT, bounceEnd, cheb, creeperSpawn, creeperSw, hitDelay, inMaze, inMelee, makePath, mazeTiles, offPathDamage, sotetsegSpawn, toRealm,
   type MazeRole, type Mode,
 } from './data';
 
@@ -147,7 +147,10 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
     s.orbs++;
     c.soundAt(CENTRE, SOUND.orb, 10, 10);
     shoot(c, SPOT.magic, refOf(boss), CENTRE, target, ORB);
-    if (target === 0) hitYou(c, 'magic', MAX.orb, c.now + hitDelay(ORB.end), 'Sotetseg magic orb');
+    if (target === 0) {
+      c.spotAnim(PLAYER, SPOT.impact, IMPACT_HEIGHT.orb, ORB.end);
+      hitYou(c, 'magic', MAX.orb, c.now + hitDelay(ORB.end), 'Sotetseg magic orb');
+    }
     s.log.push({ tick: c.now, what: 'orb', tile, target });
     at(c.now + BOUNCE_AFTER, (cc) => bounce(cc, target));
   };
@@ -173,6 +176,7 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
       const end = bounceEnd(kind, cheb(src, tileOf(to, c)));
       shoot(c, kind === 'magic' ? SPOT.magic : SPOT.ranged, NO_ACTOR, src, to, { ...BOUNCE, end });
       c.soundAt(tileOf(to, c), kind === 'magic' ? SOUND.bounce : SOUND.rangedImpact, 4, end);
+      if (to === 0 && kind === 'magic') c.spotAnim(PLAYER, SPOT.impact, IMPACT_HEIGHT.bounce, end);
       if (to === 0) hitYou(c, kind, MAX.orb, c.now + hitDelay(end), kind === 'magic' ? 'Sotetseg magic orb' : 'Sotetseg ranged orb');
       s.log.push({ tick: c.now, what: `bounce ${kind}`, tile: src, target: to });
     });
@@ -246,13 +250,13 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
       c.placePlayer(REALM_START);
       for (const p of mazeTiles()) setTile(c, toRealm(p), pathSet.has(key(p)) ? LOC.glow : LOC.dark);
       for (let x = PORTAL.x0; x <= PORTAL.x1; x++) c.setBlocked({ x, y: PORTAL.y, plane: REALM_PLANE }, false);
-      for (let k = c.now + DRAIN.first; k < c.now + 400; k += DRAIN.every) at(k, drain);
     } else {
       c.placePlayer(ARENA_START);
       s.mateDone = c.now + MATE_WALK.start + s.path.length * MATE_WALK.ticksPerTile + PORTAL_ROWS;
       at(c.now + CREEPER_AFTER, (cc) => {
         if (s.phase !== 'maze') return;
-        s.creeper = cc.spawnNpc(creeperSpawn(mode, CREEPER_SPAWN));
+        s.creeper = cc.spawnNpc(creeperSpawn(mode, creeperSw(s.path[0]!)));
+        // -1: it stands on the path start this tick and takes its first step the next.
         s.creeperStep = -1;
         s.creeperWait = 0;
       });
@@ -300,20 +304,29 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
     }
     const me = c.world.player.tile;
     if (!c.world.player.dead && inMaze(me) && !pathSet.has(key(me))) explode(c, me, 'wrongTile');
-    // The vortex walks the path; touching you resets it to the start (sotetseg.md 5.3).
+    // The vortex walks the path a tile a tick; stepping onto your tile hits you that tick, then it jumps back to the
+    // path start the next tick (sotetseg.md 5.3).
     const cr = s.creeper;
     if (cr && !cr.dead) {
-      if (s.creeperWait > 0) s.creeperWait--;
-      else if (s.creeperStep < s.path.length - 1) {
+      if (s.creeperWait > 0) {
+        s.creeperWait = 0;
+        s.creeperStep = 0;
+        c.moveNpc(cr, creeperSw(s.path[0]!), 'teleport');
+      } else if (s.creeperStep < 0) {
+        s.creeperStep = 0;
+      } else if (s.creeperStep < s.path.length - 1) {
         s.creeperStep++;
         const p = s.path[s.creeperStep]!;
-        c.moveNpc(cr, { x: p.x - 1, y: p.y - 1, plane: p.plane }, 'teleport');
+        c.moveNpc(cr, creeperSw(p), 'teleport');
         c.soundAt(p, SOUND.creeper, 6);
-        if (cheb(p, me) <= 1 && !c.world.player.dead) {
-          explode(c, p, 'vortex');
-          c.moveNpc(cr, CREEPER_SPAWN, 'teleport');
-          s.creeperStep = -1;
-          s.creeperWait = 2;
+        if (p.x === me.x && p.y === me.y && !c.world.player.dead) {
+          c.soundAt(p, SOUND.zap, 6);
+          c.queueHit({
+            source: NO_ACTOR, target: PLAYER, style: 'typeless', minHit: CREEPER_HIT.min, maxHit: CREEPER_HIT.max, prayerTick: c.now, applyTick: c.now,
+            accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Sotetseg vortex',
+          });
+          s.creeperWait = 1;
+          s.log.push({ tick: c.now, what: 'vortex', tile: p });
         }
       }
     }
@@ -321,6 +334,8 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
   };
 
   const realmTick = (c: EncounterContext): void => {
+    // The drain runs on a fixed 7-tick clock, so the first comes 0-6 ticks after you arrive (sotetseg.md 5.2).
+    if (c.now >= s.moveTick && c.now % DRAIN.every === 0) drain(c);
     if (c.now <= s.moveTick) return;
     const me = c.world.player.tile;
     if (s.exitTick < 0 && me.plane === REALM_PLANE && me.y >= PORTAL.y) {

@@ -85,7 +85,6 @@ export function createFight(ctx: EncounterContext): StoneGuardiansInstance {
         startCycle: ROCK.startCycle, endCycle: ROCK.endCycle, startHeight: ROCK.startHeight, endHeight: ROCK.endHeight, slope: 0, progress: 0,
       });
       c.mapAnim(tile, ROCK.impact, 0, ROCK.impactDelay);
-      c.soundAt(tile, SOUND.rockImpact, SOUND_RANGE, ROCK.impactDelay);
       const land = c.now + ROCK_DELAY;
       rocks.push({ tile, landTick: land });
       // The hit reads the player's tile after this tick's step: running two tiles out of the 3x3 dodges it.
@@ -124,6 +123,7 @@ export function createFight(ctx: EncounterContext): StoneGuardiansInstance {
       onDeath(n, c) {
         g.deathTick = c.now;
         c.playSeq({ kind: 'npc', index: n.index }, SEQ.death);
+        c.soundAt(n.tile, SOUND.death, SOUND_RANGE);
       },
     };
   }
@@ -138,6 +138,8 @@ export function createFight(ctx: EncounterContext): StoneGuardiansInstance {
     },
     onTickStart(c) {
       rocks = rocks.filter((r) => r.landTick >= c.now);
+      // The impact sound comes on the landing tick itself, not delayed from the stomp tick.
+      for (const r of rocks) if (r.landTick === c.now) c.soundAt(r.tile, SOUND.rockImpact, SOUND_RANGE);
     },
     controller: (n) => controllers.get(n.index),
     status: (c) => (c.world.player.dead ? 'lost' : guardians.every((g) => g.deathTick >= 0) ? 'won' : 'running'),

@@ -188,7 +188,12 @@ describe('Guardians attacks', () => {
     expect(snap.projectiles.some((p) => p.spotAnimId === ROCK.projectile && p.targetTile.x === SOUTH_OF_LEFT.x && p.targetTile.y === SOUTH_OF_LEFT.y)).toBe(true);
     expect(snap.mapAnims.some((m) => m.spotAnimId === ROCK.impact && m.tile.x === SOUTH_OF_LEFT.x && m.tile.y === SOUTH_OF_LEFT.y)).toBe(true);
     expect(r.inst().rocks).toEqual([{ tile: SOUTH_OF_LEFT, landTick: 2 }]);
+    const impact = () => r.engine.snapshot().sounds.filter((s) => s.soundId === SOUND.rockImpact && s.tile?.x === SOUTH_OF_LEFT.x && s.tile?.y === SOUTH_OF_LEFT.y);
+    // [R820] the impact sound comes on the landing tick with no delay, never on the stomp tick.
+    expect(impact()).toHaveLength(0);
+    const stompCycle = snap.sounds.find((s) => s.soundId === SOUND.stomp)!.startCycle;
     const rep = tick(r);
+    expect(impact().map((s) => s.startCycle)).toEqual([stompCycle + 30]);
     const rock = hitsOnPlayer([rep], LABEL.rock);
     expect(rock).toHaveLength(1);
     expect(rock[0]!.damage).toBeGreaterThanOrEqual(ROCK_HIT.min);
@@ -241,6 +246,17 @@ describe('Guardians deaths', () => {
     const left = r.npc('left');
     r.ctx().damageNpc(left, left.hp, PLAYER);
     expect(tick(r).status).toBe('won');
+  });
+
+  it('a statue sounds 977 at its tile on the tick it plays its death seq (R820, RCM 8/8)', () => {
+    const r = start({}, 3);
+    const n = r.npc('left');
+    tick(r, [pk.attack(n.index)]);
+    for (let i = 0; i < 600 && !n.dead; i++) tick(r);
+    expect(n.dead).toBe(true);
+    const snap = r.engine.snapshot();
+    expect(snap.actors.find((a) => a.key === n.key)?.actionSeq?.seqId).toBe(SEQ.death);
+    expect(snap.sounds.filter((s) => s.soundId === SOUND.death).map((s) => s.tile)).toEqual([GUARDIAN_TILE.left]);
   });
 });
 

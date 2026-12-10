@@ -48,8 +48,12 @@ export const ROCK_RADIUS = 1;
  */
 export const ROCK_HIT = { min: 1, max: 35 } as const;
 
-/** Area sounds (range 6) [R820, RCM]: cleave 2533 and stomp 3188 at the guardian, rock impact 360 at the rock tile a tick later. */
-export const SOUND = { cleave: 2533, stomp: 3188, rockImpact: 360 } as const;
+/**
+ * Area sounds (range 6) [R820, RCM]: cleave 2533 and stomp 3188 at the guardian; rock impact 360 at the rock tile on the
+ * landing tick with no delay; death 977 at the guardian on its death seq's tick (8/8: [R820] t1665, 1733, 4431, 4508,
+ * [RCM] CM t3427, 3447, CM2 t3150, 3208).
+ */
+export const SOUND = { cleave: 2533, stomp: 3188, rockImpact: 360, death: 977 } as const;
 export const SOUND_RANGE = 6;
 
 /**

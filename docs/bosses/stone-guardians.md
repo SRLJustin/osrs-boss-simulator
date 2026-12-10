@@ -51,6 +51,10 @@ Status: tagged `Unfinished` (section 6).
 - Regeneration of drained stats is 1 per 8 ticks (wiki, Mod Ash); the sim leaves it to the engine's default.
 - Block seq 430 on a hit (seen on the attack tick before the splat), death seq 836 on the death tick D, rubble
   form at D+2 (2/2: 820 t1665 -> 1667, t1733 -> 1735). Each statue dies on its own; the fight is won with both down.
+- Death sound: area sound 977 (range 6) at the statue on tick D (8/8: 820 t1665, t1733, t4431, t4508; CM t3427,
+  t3447; CM2 t3150, t3208).
+- On tick D+2 the raid chat shows "The Stone Guardian slain by <name> dropped seeds for all." (820, CM, CM2); the
+  sim has no player name and leaves it out.
 
 ## 3. Pickaxes only
 
@@ -74,6 +78,9 @@ Status: tagged `Unfinished` (section 6).
   attack (820 gap table by kind shows no link).
 - Cadence: normal 4 or 5 ticks between attacks (820: 110 gaps of 4, 104 of 5; wiki says 4); CM 5 (20 of 24 short
   gaps, the rest 4). What makes a 5 is UNVERIFIED; the sim rolls 4 or 5 evenly in normal mode and uses 5 in CM.
+- No flinch shortens a running attack timer: in 820 no gap between a statue's attacks is below 4, though 205 of 210
+  gaps of 4 or 5 had a player hit land on it 0-2 ticks after its attack; whether a hit sets the 4 or the 5 shows no
+  pattern (hit offsets per gap tabled from the transcript). The sim has no flinch.
 - Cleave: seq 1203, area sound 2533 (range 6) at the statue; the splat lands on the seq's tick (31/31 on the 820
   recorder, whom the right statue targeted). Max hit 20 normal / 33 CM (wiki), slash, accuracy rolled. Protect from
   Melee does not stop it: 5 of 31 cleaves on the praying 820 recorder (varbit 4118 on from t1439, overhead 0) dealt
@@ -81,11 +88,13 @@ Status: tagged `Unfinished` (section 6).
   the prayer.
 - Stomp: seq 4278 (45 of 104 stomps show it in 820; the others show no seq that tick), area sound 3188 (range 6) at
   the statue. A rock falls on the tile the target stood on at the stomp: projectile 645 from 900 to 25 height,
-  cycles 15..30, angle 0; mapanim 305 on the tile, delay 30; impact sound 360 (range 6) on the tile the next tick.
+  cycles 15..30, angle 0; mapanim 305 on the tile, delay 30; impact sound 360 (range 6, no delay) on the tile on
+  the landing tick, not sent ahead from the stomp tick.
   The transcript's projectile source is a tile beside the target; the sim drops it from the target tile.
 - Rock hit: the tick after the stomp (22/22 on-tile hits, first 820 room), 3x3 around the rock tile: Chebyshev distance 1 (tile at the end of
   the stomp tick) hit 2 of 2, distance 2 hit 0 of 3 (820). It ignores Protect from Melee (21 of the 22 hits came with it on) and was
-  never 0 on the tile: 1..35 recorded. The sim reads the player's tile after the stomp tick's step, so running two
+  never 0 on the tile: 1..35 recorded (the recorder on the rock tile with no cleave that tick: 20 of 20 splats,
+  1..35, 9 of them above 18). The sim reads the player's tile after the stomp tick's step, so running two
   tiles out of the 3x3 dodges it (wiki flinch advice) and one step does not.
 
 ## 5. Setup and practice

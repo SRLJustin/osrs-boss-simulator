@@ -1,13 +1,14 @@
 // General Graardor on the real engine over the room's floor (docs/bosses/graardor.md 1): each number of data.ts pinned,
-// and a full kill with each preset. No recording covers him, so the timings are the wiki's and the cache's.
+// and a full kill with each preset. Timings are the recording's (replays/community/bosses/OSRS-Vorkath-3279-rev234-GridMaster).
 
 import { describe, expect, it } from 'vitest';
-import { Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type Tile, type TickReport } from '../../shared';
+import { CYCLES_PER_TICK, Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type Tile, type TickReport } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, GRAARDOR_DESPAWN, GRAARDOR_SEQ, MAX_HIT, MINION_DESPAWN, MINION_SEQ, NPC, PLANE, RANGED_MIN_HIT, ROOM, SPOT, STARTS, flightTicks, retaliationDelay,
+  ATTACK_SPEED, GRAARDOR_DESPAWN, GRAARDOR_SEQ, GRIMSPIKE_FLIGHT, MAX_HIT, MINION_DESPAWN, MINION_SEQ, NPC, PLANE, RANGED_MIN_HIT, ROOM, SHOCKWAVE,
+  SHOUT_EVERY, SHOUTS, SOUND, SPOT, STARTS, STEELWILL_FLIGHT, flightEnd, landTicks, retaliationDelay,
 } from './data';
 import { createFight, type GraardorInstance } from './fight';
 import { graardorEncounter } from '.';
@@ -51,7 +52,10 @@ describe('Graardor: spawn (data.ts)', () => {
     const r = start();
     const boss = r.s().boss!;
     expect(r.engine.world.player.tile).toEqual(STARTS.Standard.player);
-    expect(boss.tile).toEqual(STARTS.Standard.graardor);
+    expect(boss.tile).toEqual(T(2872, 5358));
+    const m = graardorEncounter.assets({});
+    for (const id of Object.values(SOUND)) expect(m.sounds).toContain(id);
+    for (const id of Object.values(SPOT)) expect(m.spotAnims).toContain(id);
     expect([boss.spawn.size, boss.maxHp, boss.spawn.npcId]).toEqual([4, 255, NPC.graardor]);
     expect(r.engine.world.npcs.map((n) => n.spawn.npcId).sort()).toEqual([NPC.graardor, NPC.strongstack, NPC.steelwill, NPC.grimspike]);
     expect(r.s().minions.map((m) => m.maxHp)).toEqual([128, 127, 146]);
@@ -81,15 +85,53 @@ describe('Graardor: attacks (wiki General_Graardor 15410456)', () => {
     expect(Math.min(...shock)).toBeGreaterThanOrEqual(RANGED_MIN_HIT);
   });
 
-  it('melee lands on the attack tick, the shockwave flightTicks later with melee seq 7018 / 7021', () => {
+  it('melee lands on the attack tick, the shockwave 2 ticks later (end cycle 70)', () => {
     const r = start({ bodyguards: false, start: 'Altar-Door' });
     const rs = runN(r, 200);
     for (const a of r.s().attacks) {
-      const landed = a.kind === 'melee' ? hitsBy([rs[a.tick - 1]!], 'Graardor melee') : hitsBy([rs[a.tick - 1 + flightTicks(1)]!], 'Graardor ranged');
+      if (a.tick - 1 + landTicks(SHOCKWAVE.end) >= rs.length) continue;
+      const landed = a.kind === 'melee' ? hitsBy([rs[a.tick - 1]!], 'Graardor melee') : hitsBy([rs[a.tick - 1 + landTicks(SHOCKWAVE.end)]!], 'Graardor ranged');
       // Every attack queued exactly one hit on its landing tick (a roll that misses shows as a 0 splat).
       expect(landed.length).toBe(1);
     }
-    expect(flightTicks(1)).toBe(2);
+    expect([SHOCKWAVE.start, SHOCKWAVE.end, landTicks(SHOCKWAVE.end)]).toEqual([31, 70, 2]);
+  });
+
+  it('the slam sends 1203 on him, the shockwave 1202 and a hit / miss gfx on the player at cycle 70; melee plays 3871', () => {
+    const r = start({ bodyguards: false, start: 'Altar-Door' });
+    let slam = false, melee = false;
+    for (let i = 0; i < 200 && !(slam && melee); i++) {
+      r.heal();
+      r.engine.runTick([]);
+      const last = r.s().attacks.at(-1);
+      if (last?.tick !== r.engine.world.tick) continue;
+      const snap = r.engine.snapshot();
+      const now = snap.tick * CYCLES_PER_TICK;
+      if (last.kind === 'ranged') {
+        const proj = snap.projectiles.find((p) => p.spotAnimId === SPOT.shockwave && p.startCycle >= now)!;
+        expect([proj.startCycle - now, proj.endCycle - now, proj.startHeight, proj.endHeight, proj.progress]).toEqual([31, 70, 0, 0, 200]);
+        const onPlayer = snap.actors.find((a) => a.kind === 'player')!.spotAnims.filter((x) => x.startCycle - now === SHOCKWAVE.end);
+        expect(onPlayer.map((x) => [x.spotAnimId === SPOT.shockwaveHit || x.spotAnimId === SPOT.splash, x.height])).toEqual([[true, 124]]);
+        const slamGfx = snap.actors.find((a) => a.kind === 'npc' && a.spotAnims.some((x) => x.spotAnimId === SPOT.slam));
+        expect(slamGfx).toBeDefined();
+        slam = true;
+      } else {
+        expect(snap.sounds.map((x) => x.soundId)).toContain(SOUND.graardorMelee);
+        melee = true;
+      }
+    }
+    expect([slam, melee]).toEqual([true, true]);
+  });
+
+  it('shouts one of his lines every 15 ticks from his spawn', () => {
+    const r = start({ bodyguards: false });
+    const said: number[] = [];
+    for (let i = 0; i < 46; i++) {
+      r.heal();
+      const rep = r.engine.runTick([]);
+      if (r.engine.snapshot().chat.some((l) => SHOUTS.some((t) => l.text.includes(t)) && l.tick === rep.tick)) said.push(rep.tick);
+    }
+    expect(said).toEqual([SHOUT_EVERY, 2 * SHOUT_EVERY, 3 * SHOUT_EVERY]);
   });
 
   it('never attacks from under him', () => {
@@ -124,6 +166,31 @@ describe('Graardor: bodyguards (wiki sergeants 2026-12-10)', () => {
     expect(r.s().attacks.find((a) => a.who === 'grimspike')!.kind).toBe('ranged');
   });
 
+  it('Steelwill flies 30 -> 46 + 10d, Grimspike 30 -> 46 + 5d; the splat is on floor(end / 30); cast gfx and sounds', () => {
+    expect([flightEnd(STEELWILL_FLIGHT, 1), flightEnd(STEELWILL_FLIGHT, 6), flightEnd(GRIMSPIKE_FLIGHT, 8)]).toEqual([56, 106, 86]);
+    expect([landTicks(56), landTicks(106), landTicks(136), landTicks(86)]).toEqual([1, 3, 4, 2]);
+    const r = start();
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      r.heal();
+      r.engine.runTick([]);
+      const snap = r.engine.snapshot();
+      const now = snap.tick * CYCLES_PER_TICK;
+      for (const who of ['steelwill', 'grimspike'] as const) {
+        if (r.s().attacks.find((a) => a.who === who && a.tick === snap.tick) === undefined) continue;
+        const f = who === 'steelwill' ? STEELWILL_FLIGHT : GRIMSPIKE_FLIGHT;
+        const id = who === 'steelwill' ? SPOT.steelwillBolt : SPOT.grimspikeAxe;
+        const p = snap.projectiles.find((x) => x.spotAnimId === id && x.startCycle >= now)!;
+        expect([p.startCycle - now, p.startHeight, p.endHeight, p.slope, p.progress]).toEqual([f.start, f.startHeight, f.endHeight, f.slope, f.progress]);
+        expect((p.endCycle - now - f.base) % f.perTile).toBe(0);
+        const sounds = snap.sounds.filter((x) => x.startCycle >= now).map((x) => x.soundId);
+        expect(sounds).toContain(who === 'steelwill' ? SOUND.steelwillCast : SOUND.grimspikeThrow);
+        seen.add(who);
+      }
+    }
+    expect([...seen].sort()).toEqual(['grimspike', 'steelwill']);
+  });
+
   it('max hits 15 / 15 / 21', () => {
     const r = start();
     const rs = runN(r, 400);
@@ -148,7 +215,8 @@ describe('Graardor: bodyguards (wiki sergeants 2026-12-10)', () => {
 });
 
 describe('Graardor: death', () => {
-  it('plays 7020, is removed 11 ticks later and the run is won with bodyguards alive', () => {
+  it('plays 7020, is removed 8 ticks later and the run is won with bodyguards alive', () => {
+    expect(GRAARDOR_DESPAWN).toBe(8);
     const r = start();
     const boss = r.s().boss!;
     runN(r, 3);

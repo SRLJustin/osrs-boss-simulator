@@ -149,6 +149,16 @@ function replaceAll<T extends Uint16Array | Int16Array>(src: T, find: readonly n
   return out;
 }
 
+/** A model with its face colours and textures swapped by a def's pairs (a worn item before it is merged into a player). */
+export function recolorModel(m: ModelData, opts: LightOptions): ModelData {
+  if (!opts.recolor && !(opts.retexture && m.faceTextures)) return m;
+  return {
+    ...m,
+    faceColors: opts.recolor ? replaceAll(m.faceColors, opts.recolor.find, opts.recolor.replace) : m.faceColors,
+    ...(m.faceTextures && opts.retexture ? { faceTextures: replaceAll(m.faceTextures, opts.retexture.find, opts.retexture.replace) } : {}),
+  };
+}
+
 export interface LightOptions {
   readonly recolor?: { readonly find: readonly number[]; readonly replace: readonly number[] } | null;
   readonly retexture?: { readonly find: readonly number[]; readonly replace: readonly number[] } | null;

@@ -599,7 +599,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
           const pose = posed(m, a.actionSeq, base, frame.cycle, base !== seqs.stand, a.dead);
           const at: Placement = {
             x: p[0], y: p[1], z: p[2], orientation, pitch: 0,
-            scaleXZ: def?.widthScale ?? 128, scaleY: def?.heightScale ?? 128, tint: a.tint, textureColor, textureLayer,
+            scaleXZ: ((def?.widthScale ?? 128) * (a.scale ?? 128)) / 128, scaleY: ((def?.heightScale ?? 128) * (a.scale ?? 128)) / 128, tint: a.tint, textureColor, textureLayer,
             transparency: a.transparency ? transparencyAt(a.transparency, frame.cycle) : 0,
             // As the client: players and size-1 npcs are picked by their box alone (pick.ts).
             boundsOnly: a.kind === 'player' || (def?.size ?? a.size) === 1,
@@ -610,7 +610,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
           if (hulls.has(a.key)) hulls.set(a.key, emitter.hull());
         }
         for (const s of a.spotAnims) {
-          queueSpot(instances, s.spotAnimId, s.startCycle, frame.cycle, p[0], p[1] - s.height, p[2], 0, 0);
+          queueSpot(instances, s.spotAnimId, s.startCycle, frame.cycle, p[0], p[1] - s.height, p[2], 0, 0, false, a.scale);
         }
         const ground = projectPoint(view, p[0], p[1], p[2]);
         const head = projectPoint(view, p[0], p[1] + top, p[2]);
@@ -632,14 +632,28 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
         const [x, z] = locCentre(l.tile.x, l.tile.y, l.shape, l.rotation, def.sizeX, def.sizeY, bx, by);
         const pose = posed(m, l.seq, l.seq ? -1 : def.anim, frame.cycle, false, false, l.rotation);
-        const at: Placement = { x, y: groundAt(x, z, l.tile.plane), z, orientation: l.orientation ?? 0, pitch: 0, scaleXZ: 128, scaleY: 128, tint: null, textureColor, textureLayer, transparency: l.transparency ?? 0 };
+        const at: Placement = { x, y: groundAt(x, z, l.tile.plane), z, orientation: l.orientation ?? 0, pitch: 0, scaleXZ: l.scale ?? 128, scaleY: l.scale ?? 128, tint: null, textureColor, textureLayer, transparency: l.transparency ?? 0 };
         emitter.emit(m, pose, at, view, opaque, alpha, null, -1);
+      }
+
+      // Floating item models (stage embed scenes): pitched as their icon (xan2d), turning about the vertical.
+      for (const o of snap.objs ?? []) {
+        const def = assets.obj(o.item);
+        const m = def && models.obj(o.item);
+        if (!def || !m) continue;
+        const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
+        const x = (o.tile.x - bx) * TILE_UNITS + 64, z = (o.tile.y - by) * TILE_UNITS + 64;
+        const at: Placement = {
+          x, y: groundAt(x, z, o.tile.plane) - o.height, z, orientation: (o.spin * frame.cycle) % 2048, pitch: def.xan2d & 2047,
+          scaleXZ: o.scale, scaleY: o.scale, tint: null, textureColor, textureLayer,
+        };
+        emitter.emit(m, posed(m, null, -1, frame.cycle, false), at, view, opaque, alpha, null, -1);
       }
 
       for (const ma of snap.mapAnims) {
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
         const x = (ma.tile.x - bx) * TILE_UNITS + 64, z = (ma.tile.y - by) * TILE_UNITS + 64;
-        queueSpot(instances, ma.spotAnimId, ma.startCycle, frame.cycle, x, groundAt(x, z, ma.tile.plane) - ma.height, z, 0, 0);
+        queueSpot(instances, ma.spotAnimId, ma.startCycle, frame.cycle, x, groundAt(x, z, ma.tile.plane) - ma.height, z, 0, 0, false, ma.scale);
       }
 
       for (const pr of snap.projectiles) {
@@ -655,7 +669,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
           startHeight: pr.startHeight, endHeight: pr.endHeight, slope: pr.slope, progress: pr.progress,
           startCycle: pr.startCycle, endCycle: pr.endCycle,
         }, opts.smoothAnimations ? frame.cycle : Math.floor(frame.cycle));
-        if (pp) queueSpot(instances, pr.spotAnimId, pr.startCycle, frame.cycle, pp.x, pp.y, pp.z, pp.yaw, pp.pitch, true);
+        if (pp) queueSpot(instances, pr.spotAnimId, pr.startCycle, frame.cycle, pp.x, pp.y, pp.z, pp.yaw, pp.pitch, true, pr.scale);
       }
 
       for (const inst of instances) emitter.emit(inst.model, inst.pose, inst.at, view, opaque, alpha, null, inst.owner);
@@ -756,7 +770,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
 
   function queueSpot(
     out: Instance[], id: number, start: number, cycle: number, x: number, y: number, z: number, yaw: number, pitch: number,
-    loop = false,
+    loop = false, scale = 128,
   ): void {
     const def = assets.spotAnim(id);
     const m = def && models.spot(id);
@@ -771,7 +785,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       pose: { x: pose.x.slice(), y: pose.y.slice(), z: pose.z.slice(), alphas: pose.alphas },
       // Resize then the quarter turn, both after posing (docs/skeletal.md 6).
       at: {
-        x, y, z, orientation: yaw, pitch, scaleXZ: def.scaleXZ, scaleY: def.scaleY, turns: ModelStore.spotTurns(def.rotation),
+        x, y, z, orientation: yaw, pitch, scaleXZ: (def.scaleXZ * scale) / 128, scaleY: (def.scaleY * scale) / 128, turns: ModelStore.spotTurns(def.rotation),
         tint: null, textureColor, textureLayer,
       },
       owner: -1,

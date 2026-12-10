@@ -6,3 +6,4 @@ export { createTickClock } from './clock';
 export { buildCollision, collisionFromMask, createCollisionMap } from './collision';
 export { createItemTables, itemName } from './items/table';
 export { playerAssets, weaponAssets, type PlayerAssets } from './assets';
+export { KIT_WEARPOS } from './snapshot';

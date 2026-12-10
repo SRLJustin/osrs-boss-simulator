@@ -95,8 +95,9 @@ describe('showcaseModels', () => {
 
   it('never scales a model: the renderer draws every npc at its def scale and the camera does the fitting', () => {
     const src = import.meta.glob<string>(['../render/renderer.ts', './lobby.ts', './ring.ts'], { query: '?raw', import: 'default', eager: true });
-    expect(src['../render/renderer.ts']).toContain('scaleXZ: def?.widthScale ?? 128, scaleY: def?.heightScale ?? 128');
-    expect(src['./lobby.ts']).not.toMatch(/scaleXZ|scaleY|heightScale/);
+    // Only a stage embed scene's own props carry a scale (ActorView.scale); ring bosses never do.
+    expect(src['../render/renderer.ts']).toContain('scaleXZ: ((def?.widthScale ?? 128) * (a.scale ?? 128)) / 128, scaleY: ((def?.heightScale ?? 128) * (a.scale ?? 128)) / 128');
+    expect(src['./lobby.ts']).not.toMatch(/scaleXZ|scaleY|heightScale|scale:/);
     expect(src['./ring.ts']).not.toMatch(/scaleXZ|scaleY|heightScale/);
   });
 

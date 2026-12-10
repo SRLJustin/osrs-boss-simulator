@@ -1,0 +1,220 @@
+import { describe, expect, it } from 'vitest';
+import { CYCLES_PER_TICK } from '../shared';
+import { embedCommand } from './embed';
+import { SAMPLE_SCENE } from './stageScene.sample';
+import {
+  PLAYER_SEQS, SCENE_LIMITS, createScenePlayer, parseScene, sceneAppearance, sceneManifest, sceneScale, sceneTile, spriteFrameAt, walkTiles,
+  type SceneAnchor, type SceneDefs, type StageScene,
+} from './stageScene';
+
+const error = (data: unknown): string => {
+  const r = parseScene(data);
+  return 'error' in r ? r.error : '';
+};
+
+const DEFS: SceneDefs = {
+  // A helm covers the hair kit (wear position 8) as well as its own slot.
+  obj: (id) => (id === 1163 ? { wearPos1: 0, wearPos2: 8, wearPos3: -1 } : id === 1127 ? { wearPos1: 4, wearPos2: 6, wearPos3: -1 } : undefined),
+  npc: (id) => (id === 2668 ? { size: 1, standSeq: 77, name: 'Combat dummy' } : id === 9856 ? { size: 1, standSeq: -1, name: 'Grave' } : undefined),
+  kits: [0, 10, 18, 26, 33, 36, 42],
+  kitWearPos: [8, 11, 4, 6, 9, 7, 10],
+};
+
+/** A size 3 boss facing south (toward the viewer) at 100,100. */
+const SOUTH: SceneAnchor = { tile: { x: 100, y: 100, plane: 0 }, size: 3, orientation: 0, key: 'n4', attackSeq: 555, scale: 1 };
+
+describe('stage scene parsing', () => {
+  it('takes the sample scene and a minimal one', () => {
+    expect(parseScene(SAMPLE_SCENE)).toEqual({ scene: SAMPLE_SCENE });
+    expect(parseScene({ loop: 1 })).toEqual({ scene: { loop: 1 } });
+  });
+
+  it('refuses a bad loop, start or list', () => {
+    expect(error(null)).toMatch(/not an object/);
+    expect(error({ loop: 0 })).toMatch(/loop/);
+    expect(error({ loop: SCENE_LIMITS.loop + 1 })).toMatch(/loop/);
+    expect(error({ loop: 4, start: 4 })).toMatch(/start/);
+    expect(error({ loop: 4, actors: {} })).toMatch(/actors: not a list/);
+    expect(error({ loop: 4, items: new Array(SCENE_LIMITS.items + 1).fill({}) })).toMatch(/at most/);
+  });
+
+  it('checks each prop: one kind, ids, tiles in reach, unique names', () => {
+    expect(error({ loop: 4, actors: [{ id: 'a', at: [0, 0] }] })).toMatch(/exactly one of player or npc/);
+    expect(error({ loop: 4, actors: [{ id: 'a', npc: 1, player: [], at: [0, 0] }] })).toMatch(/exactly one/);
+    expect(error({ loop: 4, actors: [{ id: 'a', npc: -1, at: [0, 0] }] })).toMatch(/npc id/);
+    expect(error({ loop: 4, actors: [{ id: 'a', npc: 1, at: [0, 13] }] })).toMatch(/whole tiles/);
+    expect(error({ loop: 4, actors: [{ id: 'a', npc: 1, at: [0.5, 0] }] })).toMatch(/whole tiles/);
+    expect(error({ loop: 4, actors: [{ id: 'boss', npc: 1, at: [0, 0] }] })).toMatch(/not boss/);
+    expect(error({ loop: 4, actors: [{ id: 'a', npc: 1, at: [0, 0] }], items: [{ id: 'a', item: 1, at: [0, 0] }] })).toMatch(/repeated/);
+    expect(error({ loop: 4, items: [{ id: 'i', item: 1, at: [0, 0], scale: 0 }] })).toMatch(/scale/);
+    expect(error({ loop: 4, locs: [{ id: 'l', loc: 1, at: [0, 0], rotation: 4 }] })).toMatch(/rotation/);
+    expect(error({ loop: 4, sprites: [{ id: 's', sprite: 1 }] })).toMatch(/exactly one of at or on/);
+    expect(error({ loop: 4, sprites: [{ id: 's', sprite: 1, on: 'nobody' }] })).toMatch(/names no actor/);
+  });
+
+  it('wants a walking path of neighbouring tiles that closes', () => {
+    const walk = (path: unknown) => ({ loop: 4, actors: [{ id: 'a', npc: 1, at: [0, 0], path }] });
+    expect(error(walk([[0, 0], [1, 0], [1, 1], [0, 1]]))).toBe('');
+    expect(error(walk([[0, 0], [2, 0]]))).toMatch(/not next to/);
+    expect(error(walk([[0, 0], [1, 0], [2, 0]]))).toMatch(/not next to/);
+  });
+
+  it('checks steps: tick in the loop, a real actor, references to props', () => {
+    const one = (step: unknown) => ({ loop: 4, actors: [{ id: 'a', npc: 1, at: [0, 0] }], steps: [step] });
+    expect(error(one({ at: 4 }))).toMatch(/at is 0..loop-1/);
+    expect(error(one({ at: 0, seq: 5 }))).toMatch(/need an actor/);
+    expect(error(one({ at: 0, actor: 'b', seq: 5 }))).toMatch(/names no actor/);
+    expect(error(one({ at: 0, actor: 'boss', seq: 'attack' }))).toBe('');
+    expect(error(one({ at: 0, actor: 'a', seq: 'swing' }))).toMatch(/seq is/);
+    expect(error(one({ at: 0, actor: 'a', projectile: { id: 1, to: 'boss', ticks: 0 } }))).toMatch(/projectile/);
+    expect(error(one({ at: 0, show: ['x'] }))).toMatch(/show names no prop/);
+    expect(error(one({ at: 0, actor: 'boss', fade: { to: 255, ticks: 2 } }))).toMatch(/boss cannot fade/);
+    expect(error(one({ at: 0, actor: 'a', fade: { to: 256, ticks: 2 } }))).toMatch(/fade/);
+  });
+
+  it('reads sim:scene messages, null included', () => {
+    expect(embedCommand({ type: 'sim:scene', scene: { loop: 2 } })).toEqual({ type: 'sim:scene', scene: { loop: 2 } });
+    expect(embedCommand({ type: 'sim:scene', scene: null })).toEqual({ type: 'sim:scene', scene: null });
+    expect(embedCommand({ type: 'sim:scene' })).toBeNull();
+  });
+});
+
+describe('stage scene assets', () => {
+  it('lists every id the scene draws, the player seqs and the kits', () => {
+    const m = sceneManifest(SAMPLE_SCENE, [0, 10]);
+    expect(m.npcs).toEqual([2668, 9856]);
+    expect(m.objs).toEqual([1163, 1127, 1079, 1201, 1333, 4131, 1059, 26241]);
+    expect(m.seqs).toEqual(expect.arrayContaining([...Object.values(PLAYER_SEQS), 10092, 836]));
+    expect(m.spotAnims).toEqual(expect.arrayContaining([368, 369]));
+    expect(m.locs).toEqual([26185]);
+    expect(m.sprites).toEqual([299, 440]);
+    expect(m.kits).toEqual([0, 10]);
+  });
+});
+
+describe('stage scene placement', () => {
+  it('puts y = 0 on the row in front of the slot and x to the viewer right', () => {
+    // Facing south: in front is y 99, the viewer (south of it, looking north) has east on the right.
+    expect(sceneTile(SOUTH, [0, 0])).toEqual({ x: 101, y: 99, plane: 0 });
+    expect(sceneTile(SOUTH, [2, 3])).toEqual({ x: 103, y: 96, plane: 0 });
+    // Facing north (1024): in front is y 103, the viewer's right is west.
+    const north = { ...SOUTH, orientation: 1024 };
+    expect(sceneTile(north, [0, 0])).toEqual({ x: 101, y: 103, plane: 0 });
+    expect(sceneTile(north, [2, 0])).toEqual({ x: 99, y: 103, plane: 0 });
+    // Facing east (1536), a size 2 slot.
+    expect(sceneTile({ ...SOUTH, size: 2, orientation: 1536 }, [0, 1])).toEqual({ x: 103, y: 101, plane: 0 });
+  });
+
+  it('spreads a scaled scene: k world tiles per scene tile, the front row k tiles deep', () => {
+    expect(sceneTile(SOUTH, [0, 0], 3)).toEqual({ x: 101, y: 98, plane: 0 });
+    expect(sceneTile(SOUTH, [1, 1], 3)).toEqual({ x: 104, y: 95, plane: 0 });
+    // A player about half the tallest boss; 1x beside small bosses, capped.
+    expect(sceneScale(300)).toBe(1);
+    expect(sceneScale(928)).toBe(2);
+    expect(sceneScale(1200)).toBe(3);
+    expect(sceneScale(99999)).toBe(SCENE_LIMITS.scale);
+  });
+
+  it('scales models, spotanim heights and items with the scene, never the boss', () => {
+    const p = createScenePlayer({ ...SAMPLE_SCENE, scale: 2 }, SOUTH, DEFS, 0);
+    const f = p.frame(2);
+    expect(f.actors.every((a) => a.scale === 256)).toBe(true);
+    expect(f.actors.find((a) => a.npcId === 2668)!.spotAnims[0]).toMatchObject({ spotAnimId: 369, height: 0 });
+    expect(f.objs[0]).toMatchObject({ height: 320, scale: 384 });
+    expect(f.locs[0]!.scale).toBe(256);
+  });
+
+  it('fills a walking loop in to single steps', () => {
+    const t = (x: number, y: number) => ({ x, y, plane: 0 });
+    expect(walkTiles([t(0, 0), t(2, 0), t(2, 2)])).toEqual([t(0, 0), t(1, 0), t(2, 0), t(2, 1), t(2, 2), t(1, 1)]);
+  });
+
+  it('dresses a player: items in their slots, kits under them dropped', () => {
+    const a = sceneAppearance([1163, 1127, 999], DEFS, PLAYER_SEQS.stand);
+    expect(a.worn).toEqual({ head: 1163, body: 1127 });
+    // Hair (8), torso (4) and arms (6) are covered.
+    expect(a.kits).toEqual([-1, 10, -1, -1, 33, 36, 42]);
+    expect(a.standSeq).toBe(808);
+  });
+});
+
+describe('stage scene timeline', () => {
+  const T0 = 50;
+  const play = createScenePlayer(SAMPLE_SCENE, SOUTH, DEFS, T0);
+  const C = CYCLES_PER_TICK;
+
+  it('builds a tick once and gives the same frame back for it', () => {
+    expect(play.frame(T0)).toBe(play.frame(T0));
+    expect(play.frame(T0 + 1)).not.toBe(play.frame(T0));
+  });
+
+  it('plays each step at its tick in every loop', () => {
+    const f0 = play.frame(T0);
+    const me = f0.actors.find((a) => a.appearance)!;
+    expect(me.actionSeq).toEqual({ seqId: 10092, startCycle: T0 * C });
+    expect(f0.projectiles).toHaveLength(1);
+    expect(f0.projectiles[0]).toMatchObject({ spotAnimId: 368, startCycle: T0 * C, endCycle: (T0 + 2) * C, source: me.key, target: 'n100000' });
+    // The boss's attack is its first showcase seq, facing the player.
+    const f5 = play.frame(T0 + 5);
+    expect(f5.boss.actionSeq).toEqual({ seqId: 555, startCycle: (T0 + 5) * C });
+    expect(f5.boss.facing).toBe(me.key);
+    // Next loop: the cast again, the boss's attack from the loop before still the last it played.
+    const g = play.frame(T0 + 16);
+    expect(g.actors.find((a) => a.appearance)!.actionSeq).toEqual({ seqId: 10092, startCycle: (T0 + 16) * C });
+    expect(g.boss.actionSeq).toEqual({ seqId: 555, startCycle: (T0 + 5) * C });
+  });
+
+  it('shows and hides props from their step to the end of the loop', () => {
+    const before = play.frame(T0 + 9);
+    expect(before.actors.map((a) => a.name)).toEqual(['', 'Combat dummy']);
+    expect(before.sprites.map((s) => s.sprite)).toEqual([299]);
+    const after = play.frame(T0 + 10);
+    expect(after.actors.map((a) => a.name)).toEqual(['Combat dummy', 'Grave']);
+    expect(play.frame(T0 + 14).actors.find((a) => a.name === 'Grave')!.transparency).toEqual({ from: 0, to: 255, startCycle: (T0 + 13) * C, endCycle: (T0 + 16) * C });
+    // A new loop starts from the props' own visibility.
+    expect(play.frame(T0 + 16).actors.map((a) => a.name)).toEqual(['', 'Combat dummy']);
+  });
+
+  it('places locs and floating items on scene tiles; items turn at their spin', () => {
+    const f = play.frame(T0);
+    expect(f.locs).toEqual([{ id: 26185, tile: sceneTile(SOUTH, [-2, 2]), shape: 10, rotation: 0, seq: null, scale: 128 }]);
+    expect(f.objs).toEqual([{ item: 26241, tile: sceneTile(SOUTH, [-2, 1]), height: 160, spin: 48 / C, scale: 192 }]);
+  });
+
+  it('walks a path one tile a tick, looping', () => {
+    const s: StageScene = { loop: 8, actors: [{ id: 'w', npc: 2668, at: [0, 0], path: [[0, 0], [1, 0], [1, 1], [0, 1]] }] };
+    const p = createScenePlayer(s, SOUTH, DEFS, 0);
+    const a1 = p.frame(1).actors[0]!;
+    expect(a1).toMatchObject({ moveMode: 'walk', prevTile: sceneTile(SOUTH, [0, 0]), tile: sceneTile(SOUTH, [1, 0]) });
+    expect(p.frame(4).actors[0]!.tile).toEqual(sceneTile(SOUTH, [0, 0]));
+  });
+
+  it('starts an actor shown again afresh: no fade or seq from before its show', () => {
+    const s: StageScene = {
+      loop: 10,
+      actors: [{ id: 'g', npc: 9856, at: [0, 0] }],
+      steps: [{ at: 1, actor: 'g', seq: 5, fade: { to: 255, ticks: 1 } }, { at: 4, hide: ['g'] }, { at: 6, show: ['g'] }],
+    };
+    const p = createScenePlayer(s, SOUTH, DEFS, 0);
+    expect(p.frame(2).actors[0]!.transparency).toBeDefined();
+    const again = p.frame(7).actors[0]!;
+    expect(again.transparency).toBeUndefined();
+    expect(again.actionSeq).toBeNull();
+  });
+
+  it('opens on its start tick', () => {
+    const p = createScenePlayer({ ...SAMPLE_SCENE, start: 10 }, SOUTH, DEFS, T0);
+    expect(p.frame(T0).actors.map((a) => a.name)).toEqual(['Combat dummy', 'Grave']);
+  });
+
+  it('times sprite frames from their show, once or looping', () => {
+    const s = { frames: [4, 5, 6, 7], frameMs: 100, once: true, startCycle: 100 };
+    expect(spriteFrameAt(s, 99)).toBe(-1);
+    expect(spriteFrameAt(s, 100)).toBe(4);
+    // 20 ms a cycle: 10 cycles in is the third frame, 15 the fourth.
+    expect(spriteFrameAt(s, 110)).toBe(6);
+    expect(spriteFrameAt(s, 115)).toBe(7);
+    expect(spriteFrameAt(s, 120)).toBe(-1);
+    expect(spriteFrameAt({ ...s, once: false }, 120)).toBe(4);
+  });
+});

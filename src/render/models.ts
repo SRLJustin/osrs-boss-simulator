@@ -1,7 +1,7 @@
 // Turning cache defs into lit models: merge parts, recolour, bake loc rotation/scale, light once, cache.
 
 import type { Assets, LocDef, ModelData, PlayerAppearance } from '../shared';
-import { lightModel, locLight, npcLight, spotLight, type LitModel } from './lighting';
+import { itemLight, lightModel, locLight, npcLight, recolorModel, spotLight, type LitModel } from './lighting';
 import { COSINE, SINE } from './trig';
 
 /** Concatenate models (npc parts, player kits + worn items) into one; per-face arrays default where absent. */
@@ -205,12 +205,23 @@ export class ModelStore {
     });
   }
 
-  /** Loc model for one placement, rotation and def scale/offset baked in (static scene). */
+  /** An item's inventory model, resized and recoloured as its icon, lit as an item (stage embed scenes). */
+  obj(id: number): LitModel | null {
+    return this.memo(`o${id}`, () => {
+      const def = this.assets.obj(id);
+      const raw = def && this.assets.model(def.inventoryModel);
+      if (!def || !raw) return null;
+      const sized = def.resizeX !== 128 || def.resizeY !== 128 || def.resizeZ !== 128 ? transformModel(raw, 0, def.resizeX, def.resizeY, def.resizeZ) : raw;
+      return lightModel(sized, itemLight(def.ambient, def.contrast), def);
+    });
+  }
+
   /** SpotAnimDef.rotation (degrees, 0/90/180/270) as quarter turns (x' = z, z' = -x). */
   static spotTurns(rotation: number): number {
     return Math.round(rotation / 90) & 3;
   }
 
+  /** Loc model for one placement, rotation and def scale/offset baked in (static scene). */
   loc(id: number, shape: number, rotation: number): LitModel | null {
     return this.memo(`l${id}:${shape}:${rotation}`, () => {
       const def = this.assets.loc(id);
@@ -236,14 +247,18 @@ export class ModelStore {
         if (!kit) return null;
         ids.push(...kit.models);
       }
+      const parts = this.parts(ids) ?? [];
+      if (ids.length && !parts.length) return null;
+      // Worn models carry their item's recolours (rune armour is a recoloured base model).
       for (const objId of Object.values(a.worn)) {
         if (objId == null) continue;
         const obj = this.assets.obj(objId);
+        const worn = obj && this.parts((a.female ? obj.female : obj.male).models.filter((m) => m >= 0));
         if (!obj) return null;
-        ids.push(...(a.female ? obj.female : obj.male).models.filter((m) => m >= 0));
+        if (worn) parts.push(...worn.map((m) => recolorModel(m, obj)));
+        else if ((a.female ? obj.female : obj.male).models.some((m) => m >= 0)) return null;
       }
-      const parts = this.parts(ids);
-      return parts ? lightModel(mergeModels(parts), npcLight(0, 0)) : null;
+      return parts.length ? lightModel(mergeModels(parts), npcLight(0, 0)) : null;
     });
   }
 }

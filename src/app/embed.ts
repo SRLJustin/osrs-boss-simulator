@@ -41,12 +41,17 @@ export function npcSlotInfo(npcId: number, name: string): EncounterInfo {
 }
 
 /** A host message the sim acts on. */
-export type EmbedCommand = { readonly type: 'sim:select'; readonly id: string } | { readonly type: 'sim:hold'; readonly on: boolean };
+export type EmbedCommand =
+  | { readonly type: 'sim:select'; readonly id: string }
+  | { readonly type: 'sim:hold'; readonly on: boolean }
+  /** A scene (stageScene.ts parseScene checks it) or null to clear it. */
+  | { readonly type: 'sim:scene'; readonly scene: unknown };
 
 /** The command in a message's data, or null for anything else. */
 export function embedCommand(data: unknown): EmbedCommand | null {
-  const d = data as { type?: unknown; id?: unknown; on?: unknown } | null;
+  const d = data as { type?: unknown; id?: unknown; on?: unknown; scene?: unknown } | null;
   if (d?.type === 'sim:select' && typeof d.id === 'string') return { type: 'sim:select', id: d.id };
   if (d?.type === 'sim:hold') return { type: 'sim:hold', on: !!d.on };
+  if (d?.type === 'sim:scene' && 'scene' in d) return { type: 'sim:scene', scene: d.scene ?? null };
   return null;
 }

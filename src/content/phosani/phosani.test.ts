@@ -110,6 +110,10 @@ function awake(r: Run, quiet = true): void {
 }
 
 describe('Phosani: the dream (phosani.md 2)', () => {
+  it('draws the planes below the dream: its floor is plane 2 locs, plane 3 terrain is hidden', () => {
+    expect(phosaniEncounter.planes?.({})).toEqual([0, 1, 2, 3]);
+  });
+
   it('starts asleep with four dormant totems, the player south of her', () => {
     const r = start();
     const w = r.engine.world;

@@ -56,7 +56,9 @@ export const phosaniEncounter: Encounter = {
     ],
   },
   regions: () => [REGION],
-  planes: () => [PLANE],
+  // The dream's floor is shape-10 locs on plane 2 (its plane 3 overlay is the hidden colour), and the swamp round it
+  // is plane 0; the client draws every plane up to the player's.
+  planes: () => [0, 1, 2, PLANE],
   assets: () => ({
     npcs: flat(NPC),
     seqs: [...new Set([...flat(SEQ), ...flat(FLOWER_SEQ), ...flat(SPORE_SEQ)])],

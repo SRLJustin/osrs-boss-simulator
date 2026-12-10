@@ -27,7 +27,8 @@ re-measure, UNVERIFIED = neither a recording nor the wiki confirms it.
 
 ## 2. The dream
 - Map square 60,155 (region 15515), plane 3, at the same world tiles (the recording sets world level 3 around 3872,9948) [REC].
-  `planes()` is `[3]`, `regions()` `[15515]`.
+  `regions()` is `[15515]`, `planes()` `[0, 1, 2, 3]`: the arena's plane 3 terrain is the hidden overlay colour, its
+  tiled floor is shape-10 locs on plane 2 (cache loc ids 37674-37700) and the swamp round it is plane 0 [CACHE].
 - Floor from the cache's plane 3 flags: x 3863-3881, y 9941-9961; y 9941 and 9961 only x 3870-3874, rows y <= 9944 and
   >= 9958 only x 3866-3878 (the totem corners and the gates are cut). Totems are 3x3 npcs on the cut corners:
   south-west tiles (3863,9942), (3879,9942), (3863,9958), (3879,9958).

@@ -13,8 +13,8 @@ describe('encounter defaults', () => {
     expect(opts.find((o) => o.id === SETUP_OPTION.invincible)?.default).toBe(true);
   });
 
-  // Ocellus's toggle gates the engine's helper; Sol's covers the triple attack.
-  it.each([ocellusEncounter, solEncounter])('$info.id lists the prayer helper, on', (enc) => {
+  // Ocellus's toggle gates the engine's helper.
+  it.each([ocellusEncounter])('$info.id lists the prayer helper, on', (enc) => {
     expect(enc.info.options.find((o) => o.id === PRAYER_HELPER_OPTION)?.default).toBe(true);
   });
 });

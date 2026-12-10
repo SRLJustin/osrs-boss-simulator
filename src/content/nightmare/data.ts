@@ -3,7 +3,8 @@
 // Source tags:
 //   REC    six solo kills: replays/community/bosses/OSRS-Nightmare-552-rev227-LeaguesV (4 kills, t20528-23734),
 //          OSRS-Nightmare-1148-rev237-LeaguesVI (t3071-4426), OSRS-Nightmare-3284-rev234-GridMaster (t1452-1768);
-//          ticks counted from their transcripts.
+//          ticks counted from their transcripts. REC-ALL adds the team kills of OSRS-Nightmare-1875-rev227-LeaguesV
+//          (16 kills), -3346-rev235-GridMaster and the rev 227 Leagues V sessions 553, 555 and 1757 (docs 0).
 //   WIKI   oldschool wiki "The Nightmare" (oldid 15429050) and "The Nightmare/Strategies" (oldid 15398325), fetched 2026-12-11.
 //   CACHE  OpenRS2 cache (DEFAULT_CACHE_ID): npc defs, seq skeletons, stats.
 // A value neither REC nor WIKI confirms carries UNVERIFIED.
@@ -78,16 +79,21 @@ export const BLAST_DAMAGE = HITPOINTS / PHASES;
 export const MAX_HIT: Record<Style, number> = { melee: 50, magic: 33, ranged: 33 };
 /** The right protection keeps a fifth (WIKI for melee; REC: prayed magic and ranged hits stay at 6 or less but for 4 of 222). */
 export const PRAYED_SHARE = 0.2;
+/** Her melee under another protection prayer does 120% (WIKI: "120% of her base damage if using the incorrect protection prayer"). */
+export const WRONG_PRAYER = 1.2;
 /** Ticks from her animation to the hit (REC: magic and ranged +4 on 410 of 433, melee +2 on 17 of 17). */
 export const HIT_TICKS: Record<Style, number> = { magic: 4, ranged: 4, melee: 2 };
-/** Melee only with the player beside her: 1 in 3 of those turns (UNVERIFIED). */
-export const MELEE_CHANCE = 1 / 3;
+/** Melee only with the player under or beside her: 18 of 196 such turns (REC 552, 1148, 3284 auto attacks by player gap). */
+export const MELEE_CHANCE = 18 / 196;
 /**
  * Her shot leaves 3 ticks after her animation (90 cycles) and lands 30 cycles plus the tile gap later for magic, 20 for
  * ranged (REC: 1764 endtime 33-36, 1766 endtime 23-27; heights 86 -> 31 packet units = 344 -> 124, angle 14, progress 96).
  */
 export const SHOT = { leaves: 90, land: { magic: 30, ranged: 20 }, startHeight: 344, endHeight: 124, slope: 14, progress: 96 } as const;
-/** No step on the tick of her animation and the next three (UNVERIFIED: REC shows her two-step follows between turns). */
+/**
+ * No step on the tick of her animation, the next three or her next turn's tick: one tile a tick from the fourth (REC
+ * 1148 and 3284: 120 walk steps, 96 at +4 / +5, 1 before +4, every step one tile).
+ */
 export const ROOT_TICKS = 3;
 
 /** Wake-up from the first countdown line: 20 s at 17, 10 s at 33, 5 s at 42, awoken + 8611 at 49, shield form at 57, first turn at 59 (REC 1148 3022..3081, 3284 1403..1462). */
@@ -100,13 +106,17 @@ export type Special = 'claws' | 'husks' | 'flowers' | 'parasite' | 'curse' | 'sp
 /** Each phase's two specials, used in turn from a random start (WIKI; REC: no special outside its phase in six kills). */
 export const PHASE_SPECIALS: readonly (readonly [Special, Special])[] = [['husks', 'flowers'], ['parasite', 'curse'], ['spores', 'surge']];
 /**
- * Turns before a phase's first special and between two of them, as [turns, weight] (REC: specials at the 5th-7th turn;
- * the weights are the counts of 69 phases - UNVERIFIED beyond that range).
+ * Turns (claws and autos) before a phase's first special and between two of them, as [turns, count] (REC-ALL: 93
+ * phase openings and 151 of 152 gaps; one gap of 13 spans a kill).
  */
-export const FIRST_SPECIAL: readonly (readonly [number, number])[] = [[3, 13], [4, 37], [5, 13], [6, 6]];
-export const NEXT_SPECIAL: readonly (readonly [number, number])[] = [[6, 37], [7, 44], [8, 11]];
-/** Claws on a turn: 18% in a shield form, 28% in a weak form; never two turns running, never the turn after a special, five turns clear after a curse (UNVERIFIED shares). */
-export const CLAWS = { shield: 0.18, weak: 0.28, spacing: 2, afterCurse: 5 } as const;
+export const FIRST_SPECIAL: readonly (readonly [number, number])[] = [[3, 17], [4, 48], [5, 20], [6, 8]];
+export const NEXT_SPECIAL: readonly (readonly [number, number])[] = [[6, 61], [7, 67], [8, 23]];
+/**
+ * Claws on an eligible turn: 124 of 641 in a shield form, 119 of 501 in a weak form; never two turns running, never the
+ * turn after a special, five turns clear after a curse (REC-ALL: 243 claws, no exception to these rules; first claws
+ * after a curse on the sixth turn 28 times).
+ */
+export const CLAWS = { shield: 124 / 641, weak: 119 / 501, spacing: 2, afterCurse: 5 } as const;
 /** Ticks from a special's animation to her next turn (REC: claws 9, flowers 10, surge 5, the rest 6). */
 export const NEXT_TURN: Record<Special, number> = { claws: 9, flowers: 10, surge: 5, husks: 6, parasite: 6, curse: 6, spores: 6 };
 
@@ -119,8 +129,8 @@ export const CLAW_MAX = 50;
 
 // ---- husks ----
 /**
- * Husks: trance bolt 2 ticks after her animation, husks and trance on 4; magic husk first attacks 3 after, ranged 5
- * (UNVERIFIED: REC husks die before it), then every 4 (UNVERIFIED); hit 2 after; gone 2 after death, the last frees you
+ * Husks: trance bolt 2 ticks after her animation, husks and trance on 4; magic husk first attacks 3 after its add (REC-ALL
+ * 63 of 63), ranged 5 (42 of 42), then every 4 (43 of 43); hit 2 after; gone 2 after death, the last frees you
  * (REC 552 t20571 -> 20573 bolt, 20575 trance, 20578 magic -> 20580 hit, death 20582 -> free 20584). Max hit 14 (WIKI Husk); hp 20 (CACHE).
  */
 export const HUSK = { bolt: 2, rise: 4, first: { magic: 3, ranged: 5 }, every: 4, hit: 2, maxHit: 14, hp: 20, gone: 2 } as const;
@@ -133,7 +143,7 @@ export const HUSK_SHOT = {
 // ---- corpse flowers ----
 /** She leaves on her turn, is back at the start 2 later, segments on 5 (REC: 20616 -> 20621; 1148 3156, 3158, 3161); split message 3 after the segment animation (REC: 11 of 11). */
 export const FLOWERS = { back: 2, segment: 5, message: 3, planted: 1, ready: 4, opening: 8, active: 9, withering: 29, clear: 30 } as const;
-/** The flies: up to 20 a tick from each berry line beside the quadrant you stand in, healing her shield twice that (WIKI; UNVERIFIED, no damage in REC). */
+/** The flies: up to 20 a tick from each berry line beside the quadrant you stand in, healing her shield twice that (WIKI Strategies, Corpse Flowers; no player stood in them in REC). */
 export const FLY_MAX = 20;
 export const QUADRANTS = { ne: ['north', 'east'], nw: ['north', 'west'], se: ['south', 'east'], sw: ['south', 'west'] } as const;
 export type Arm = 'north' | 'south' | 'east' | 'west';
@@ -143,10 +153,13 @@ export const FLOWER_SEQ = { safe: { spawn: 8617, active: 8619, despawn: 8621 }, 
 export const LOC_SHAPE = 10;
 
 // ---- parasite ----
-/** Infected 5 ticks after her animation (REC 11 of 11); bursts 21 later when weakened (REC 6 of 6), 20 fully grown (UNVERIFIED: no full burst recorded). */
-export const PARASITE = { flight: 2, infect: 5, burst: { full: 20, weak: 21 }, first: 3, every: 4, hit: 2, heal: [30, 50] } as const;
-/** Burst damage: weakened 5-6 (REC: 5 six times, 6 five times), fully grown 22 (UNVERIFIED). */
-export const BURST = { weak: [5, 6], full: [22, 22] } as const;
+/**
+ * Infected 5 ticks after her animation (REC 11 of 11); bursts 21 later when weakened (REC 6 of 6), 20 fully grown (REC-ALL
+ * 4 of 4: 1757 t4308, t4398, t4506, 3346 t870). A heal or totem drain is 31-50 (WIKI Parasite).
+ */
+export const PARASITE = { flight: 2, infect: 5, burst: { full: 20, weak: 21 }, first: 3, every: 4, hit: 2, heal: [31, 50] } as const;
+/** Burst damage: weakened 5-6 (REC: 5 six times, 6 five times), fully grown 43-48 (REC-ALL: 46, 43, 48 on 1757, 43 on 3346; 56 on Grid Master 3284 left out; range ends UNVERIFIED). */
+export const BURST = { weak: [5, 6], full: [43, 48] } as const;
 /** Parasite hitpoints (CACHE: 80 fully grown, 40 weakened; WIKI agrees); max hits 12 / 10 (WIKI, UNVERIFIED in REC). */
 export const PARASITE_HP = { full: 80, weak: 40 } as const;
 export const PARASITE_MAX = { full: 12, weak: 10 } as const;
@@ -170,8 +183,9 @@ export const CURSE_STOPS: Record<Style, Style> = { magic: 'ranged', ranged: 'mel
 // ---- spores ----
 /** Planted a tick after her animation, message on 2, armed on 5, a player within a tile sets one off from 6, the rest burst at 30 (REC 21026 -> 21027, 21028, 21056). */
 export const SPORES = { planted: 1, message: 2, armed: 5, end: 30 } as const;
-/** Drowsy 25 ticks (REC: infected -> worn off +25): run off (WIKI: attack speed one tick slower, not modelled). */
+/** Drowsy 25 ticks (REC: infected -> worn off +25): run off and locked, every attack one tick slower (WIKI Strategies, Spores). */
 export const DROWSY_TICKS = 25;
+export const DROWSY_SLOW = 1;
 /** The four layouts (REC: 552 t21027 is the first, t21137 the third). */
 export const SPORE_LAYOUTS: readonly (readonly (readonly [number, number])[])[] = [
   [[3863, 9951], [3866, 9948], [3866, 9954], [3869, 9945], [3869, 9957], [3870, 9949], [3870, 9953], [3872, 9942], [3872, 9960], [3874, 9949], [3874, 9953], [3875, 9945], [3875, 9957], [3878, 9948], [3878, 9954], [3881, 9951]],
@@ -184,7 +198,7 @@ export const SPORE_SEQ = { grow: 8630, burst: 8632 } as const;
 
 // ---- surge ----
 /** She leaves on her turn, stands at a lane's start 2 later facing along it, crosses on 6 over 30 cycles (REC 21086 -> 21088 telejump, 21092 exact move delay 30). */
-export const SURGE = { jump: 2, cross: 6, cycles: 30, maxHit: 60 } as const;
+export const SURGE = { jump: 2, cross: 6, cycles: 30, maxHit: 60 } as const; // maxHit: WIKI Strategies "up to 60"
 /** Lane starts (her south-west tile), each crossed either way (REC: row 9945 from x 3863 to 3877, column 3870 from y 9957 to 9941). */
 export const SURGE_LANES: readonly (readonly [readonly [number, number], readonly [number, number]])[] = [
   [[3863, 9945], [3877, 9945]], [[3863, 9949], [3877, 9949]], [[3863, 9953], [3877, 9953]],
@@ -256,7 +270,7 @@ export const MESSAGES = {
   burstWeak: 'The parasite bursts out of you, weakened by your potion!',
   burstFull: 'The parasite bursts out of you, fully grown!',
 } as const;
-/** "No effect" at most once every 16 ticks (UNVERIFIED gap). */
+/** "No effect" at most once every 16 ticks (REC-ALL: 59 gaps between two lines, none under 16; the rule behind it UNVERIFIED). */
 export const NO_EFFECT_GAP = 16;
 
 /** Minion combat from the cache defs (att, def, str, hp, rng, mag); bonuses UNVERIFIED (no wiki rows). */

@@ -35,7 +35,7 @@ export const nightmareEncounter: Encounter = {
     name: 'The Nightmare',
     subtitle: 'Sisterhood Sanctuary - solo',
     wikiUrl: 'https://oldschool.runescape.wiki/w/The_Nightmare',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.shield[0],
     showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.ranged, SEQ.claws] },
     options: [

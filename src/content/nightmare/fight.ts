@@ -5,10 +5,10 @@
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, InputPacket, NpcController, NpcState, Tile } from '../../shared';
 import {
   ATTACK_GAP, BLAST, BLAST_DAMAGE, BOSS_SIZE, BOSS_START, BURST, CHARGED, CLAW_BLOCK, CLAW_HIT_TICKS, CLAW_MAX, CLAWS, CROSS, CURSE, CURSE_STOPS,
-  DEATH, DROWSY_TICKS, FIRST_SPECIAL, FIRST_TURN, FLOOR, FLOWER_LOC, FLOWER_SEQ, FLOWERS, FLY_MAX, HIT_TICKS, HITPOINTS, HUSK, HUSK_BOLT,
+  DEATH, DROWSY_SLOW, DROWSY_TICKS, FIRST_SPECIAL, FIRST_TURN, FLOOR, FLOWER_LOC, FLOWER_SEQ, FLOWERS, FLY_MAX, HIT_TICKS, HITPOINTS, HUSK, HUSK_BOLT,
   HUSK_SHOT, LOC_SHAPE, MAX_HIT, MELEE_CHANCE, MESSAGES, NEXT_SPECIAL, NEXT_TURN, NO_EFFECT_GAP, NPC, PARASITE, PARASITE_CURES, PARASITE_MAX,
   PARASITE_SHOT, PHASE_SPECIALS, PHASES, PLANE, PLAYER_START, PRAYED_SHARE, QUADRANTS, ROOT_TICKS, SEQ, SHIELD, SHOT, SOUND, SPORE_LAYOUTS,
-  SPORE_LOC, SPORE_SEQ, SPORES, SPOT, SURGE, SURGE_LANES, TOTEM_CHARGE, TOTEM_FLIGHT, TOTEMS, WAKE, WALKER, WALKER_TILES,
+  SPORE_LOC, SPORE_SEQ, SPORES, SPOT, SURGE, SURGE_LANES, TOTEM_CHARGE, TOTEM_FLIGHT, TOTEMS, WAKE, WALKER, WALKER_TILES, WRONG_PRAYER,
   blastDamage, bossSpawn, huskSpawn, onFloor, parasiteSpawn, t, totemSpawn, walkerSpawn,
   type Arm, type Special, type Style,
 } from './data';
@@ -218,7 +218,7 @@ export function createFight(ctx: EncounterContext): NightmareInstance {
       const struck = { ...p.tile };
       const hit = {
         source: ref(b), target: PLAYER, style: prayedAs('melee'), ...(cursed() ? { accuracyStyles: ['melee' as const] } : {}), meleeType: 'slash' as const,
-        maxHit: MAX_HIT.melee, prayed: { minHit: 0, maxHit: Math.floor(MAX_HIT.melee * PRAYED_SHARE) },
+        maxHit: MAX_HIT.melee, prayed: { minHit: 0, maxHit: Math.floor(MAX_HIT.melee * PRAYED_SHARE) }, wrongPrayer: WRONG_PRAYER,
         prayerTick: tick, applyTick: tick, accuracy: 'always' as const, blockedByPrayer: true, capped: true, label: 'The Nightmare melee',
       };
       c.queueHitIf(hit, () => {
@@ -449,7 +449,7 @@ export function createFight(ctx: EncounterContext): NightmareInstance {
     const p = c.world.player.tile;
     const n = berriesBeside(fl, p);
     for (let i = 0; i < n; i++) {
-      const damage = 1 + roll(c, FLY_MAX - 1);
+      const damage = roll(c, FLY_MAX);
       const from = i === 0 && p.y !== CROSS.y ? t(p.x, CROSS.y) : t(CROSS.x, p.y);
       c.projectile({ spotAnimId: SPOT.flies, source: NOBODY, sourceTile: from, target: PLAYER, startCycle: 0, endCycle: 30, startHeight: 0, endHeight: 0, slope: 0, progress: 12 });
       typeless(c, 'Corpse flowers', damage, damage, s.now + 1);
@@ -507,6 +507,15 @@ export function createFight(ctx: EncounterContext): NightmareInstance {
   function drowsy(c: EncounterContext): void {
     say(c, s.now < s.drowsyUntil ? MESSAGES.reinfected : MESSAGES.infected);
     s.drowsyUntil = s.now + DROWSY_TICKS;
+    c.setPlayerRun(false, s.drowsyUntil - 1);
+    c.modifyPlayer({ attackSpeedDelta: DROWSY_SLOW });
+  }
+  /** Drowsiness ends: normal attack speed, run free (worn off, or cleared by a blast / phase jump). */
+  function undrowsy(c: EncounterContext): void {
+    if (s.drowsyUntil < 0) return;
+    s.drowsyUntil = -1;
+    c.modifyPlayer({ attackSpeedDelta: 0 });
+    c.setPlayerRun(c.world.player.running, s.now - 1);
   }
 
   // ---- surge ----
@@ -564,10 +573,11 @@ export function createFight(ctx: EncounterContext): NightmareInstance {
     for (const para of parasites) {
       const n = c.world.npc(para.index);
       if (!n || n.dead) continue;
-      // Under her it cannot reach her: it walks out first (REC 1148 t3604: 15 steps, first cast at +15).
+      // Under her it wanders a random cardinal step a tick until it is out, then casts the next tick (REC 1148 t3604:
+      // N N S N N E W W N E W S N W, out on t3618, cast t3619).
       if (gap(n.tile, b.tile) === 0) {
-        const mid = { x: b.tile.x + 2, y: b.tile.y + 2 };
-        const step = t(n.tile.x + (Math.sign(n.tile.x - mid.x) || 1), n.tile.y + Math.sign(n.tile.y - mid.y));
+        const [dx, dy] = pick(c, [[0, 1], [0, -1], [1, 0], [-1, 0]] as const);
+        const step = t(n.tile.x + dx, n.tile.y + dy);
         if (onFloor(step.x, step.y)) c.moveNpc(n, step, 'walk');
         para.next = Math.max(para.next, s.now + 1);
         continue;
@@ -675,7 +685,7 @@ export function createFight(ctx: EncounterContext): NightmareInstance {
       cc.playSeq(ref(bb), SEQ.blastForm);
       s.away = false;
       popAll(cc);
-      s.drowsyUntil = -1;
+      undrowsy(cc);
     });
     later(CHARGED.walkers, (cc) => sleepwalkers(cc));
   }
@@ -857,7 +867,7 @@ export function createFight(ctx: EncounterContext): NightmareInstance {
     s.clawSets = [];
     if (s.flowers) clearFlowers(c);
     popAll(c);
-    s.drowsyUntil = -1;
+    undrowsy(c);
     s.curseUntil = -1;
     s.infection = null;
     for (const n of c.world.npcs) {
@@ -884,11 +894,14 @@ export function createFight(ctx: EncounterContext): NightmareInstance {
       clawHits(c);
       sporeCheck(c);
       if (s.curseUntil >= 0 && s.now === s.curseUntil) say(c, MESSAGES.uncursed);
-      if (s.drowsyUntil >= 0 && s.now === s.drowsyUntil) say(c, MESSAGES.worn);
+      if (s.drowsyUntil >= 0 && s.now === s.drowsyUntil) {
+        say(c, MESSAGES.worn);
+        undrowsy(c);
+      }
       burstCheck(c);
       const b = her(c);
       const fighting = s.stage === 'shield' || s.stage === 'weak';
-      if (fighting && !s.away && s.now > s.rootUntil && gap(p.tile, b.tile) > 1) c.stepToward(b, p.tile);
+      if (fighting && !s.away && s.now > s.rootUntil && s.now < s.nextTurn && gap(p.tile, b.tile) > 1) c.stepToward(b, p.tile);
       if (fighting) turn(c, b);
       huskTurns(c);
       parasiteTurns(c);

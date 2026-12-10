@@ -8,6 +8,7 @@ import { NO_ASSETS } from '../../engine/state';
 import {
   BLAST, BLAST_DAMAGE, CHARGED, CLAW_HIT_TICKS, CURSE, DEATH, FIRST_TURN, FLOWERS, HITPOINTS, HUSK, NPC, PARASITE, PLAYER_START, SEQ, SHIELD,
   SHOT, SPORES, SURGE, TOTEM_CHARGE, TOTEMS, WAKE, WALKER, WALKER_TILES, blastDamage, onFloor, SPORE_LAYOUTS, SURGE_LANES, MESSAGES,
+  BURST, CLAWS, DROWSY_TICKS, FIRST_SPECIAL, MELEE_CHANCE, NEXT_SPECIAL, ROOT_TICKS, WRONG_PRAYER,
 } from './data';
 import { createFight, gap, type NightmareInstance } from './fight';
 import { nightmareEncounter } from '.';
@@ -25,7 +26,7 @@ function room() {
 }
 
 interface Call { readonly tick: number; readonly fn: string; readonly args: unknown[] }
-const LOGGED = new Set(['playSeq', 'projectile', 'message', 'addLoc', 'spawnNpc', 'despawnNpc', 'moveNpc', 'mapAnim', 'damageNpc', 'transformNpc', 'spotAnim', 'sound', 'locAnim', 'forceMoveNpc', 'queueHit', 'queueHitIf']);
+const LOGGED = new Set(['playSeq', 'projectile', 'message', 'addLoc', 'spawnNpc', 'despawnNpc', 'moveNpc', 'mapAnim', 'damageNpc', 'transformNpc', 'spotAnim', 'sound', 'locAnim', 'forceMoveNpc', 'queueHit', 'queueHitIf', 'modifyPlayer', 'setPlayerRun']);
 function logged(c: EncounterContext, log: Call[]): EncounterContext {
   return new Proxy(c, {
     get(target, k) {
@@ -487,5 +488,97 @@ describe('The Nightmare: whole fights and the manifest', () => {
     for (const c of of(r, 'sound')) expect(has(m.sounds, c.args[0] as number), `sound ${c.args[0]}`).toBe(true);
     expect(has(m.npcs, nightmareEncounter.info.lobbyNpcId)).toBe(true);
     for (const id of nightmareEncounter.info.showcase!.seqs) expect(has(m.seqs, id)).toBe(true);
+  });
+});
+
+describe('The Nightmare: values counted over every recorded kill (nightmare.md 3, 5)', () => {
+  it('special spacing, claw shares and the melee share are the recorded counts', () => {
+    expect(FIRST_SPECIAL).toEqual([[3, 17], [4, 48], [5, 20], [6, 8]]);
+    expect(NEXT_SPECIAL).toEqual([[6, 61], [7, 67], [8, 23]]);
+    expect([CLAWS.shield, CLAWS.weak, CLAWS.spacing, CLAWS.afterCurse]).toEqual([124 / 641, 119 / 501, 2, 5]);
+    expect(MELEE_CHANCE).toBeCloseTo(18 / 196, 9);
+  });
+
+  it('her melee carries the 120% wrong-prayer rule and lands at most 60 under Protect from Magic [WIKI]', () => {
+    expect(WRONG_PRAYER).toBe(1.2);
+    const r = start({ wakeCountdown: false }, 3);
+    awake(r);
+    const rs = runN(r, 600, () => (r.engine.world.player.prayers.has('protect_from_magic') ? [] : [pkt('prayer', { prayer: 'protect_from_magic' })]));
+    const specs = of(r, 'queueHitIf').map((c) => c.args[0] as { label: string; wrongPrayer?: number });
+    const melee = specs.filter((h) => h.label === 'The Nightmare melee');
+    expect(melee.length).toBeGreaterThan(0);
+    for (const h of melee) expect(h.wrongPrayer).toBe(WRONG_PRAYER);
+    for (const h of hitsOnMe(rs).filter((x) => x.label === 'The Nightmare melee')) expect(h.damage).toBeLessThanOrEqual(60);
+  });
+
+  it('she never steps on her turn tick or the three after it, one tile a step [REC 1148, 3284: 1 of 120 steps before +4]', () => {
+    const r = start({ wakeCountdown: false }, 6);
+    awake(r);
+    const w = r.engine.world;
+    const far = { x: 3864, y: 9958, plane: 3 };
+    let last = { ...her(r).tile };
+    const steps: number[] = [];
+    for (let i = 0; i < 200; i++) {
+      r.heal();
+      // Keep the player away so she keeps following.
+      if (i % 30 === 0) r.ctx().placePlayer(i % 60 === 0 ? far : { x: 3880, y: 9944, plane: 3 });
+      r.engine.runTick([]);
+      const now = her(r).tile;
+      if (now.x !== last.x || now.y !== last.y) {
+        expect(Math.max(Math.abs(now.x - last.x), Math.abs(now.y - last.y))).toBe(1);
+        steps.push(w.tick);
+      }
+      last = { ...now };
+    }
+    expect(steps.length).toBeGreaterThan(5);
+    const turns = r.s().log.filter((l) => l.what.startsWith('attack') || l.what.startsWith('special')).map((l) => l.tick);
+    for (const st of steps) for (const tt of turns) expect(st - tt < 0 || st - tt > ROOT_TICKS, `step ${st} turn ${tt}`).toBe(true);
+  });
+
+  it('husks: magic attacks 3 after its add, ranged 5, then every 4 [REC 63 of 63, 42 of 42, 43 of 43]', () => {
+    const r = start({ wakeCountdown: false }, 4);
+    awake(r);
+    r.s().force = 'husks';
+    runUntil(r, () => r.s().frozen, 20);
+    const add = r.engine.world.tick;
+    runN(r, 14);
+    expect(seqTicks(r, SEQ.husk.magic).slice(0, 3)).toEqual([add + HUSK.first.magic, add + HUSK.first.magic + 4, add + HUSK.first.magic + 8]);
+    expect(seqTicks(r, SEQ.husk.ranged).slice(0, 3)).toEqual([add + HUSK.first.ranged, add + HUSK.first.ranged + 4, add + HUSK.first.ranged + 8]);
+    expect([HUSK.first.magic, HUSK.first.ranged, HUSK.every]).toEqual([3, 5, 4]);
+  });
+
+  it('an uncured parasite bursts 20 after the infection for 43-48 [REC 4 of 4]', () => {
+    const r = start({ wakeCountdown: false }, 4);
+    awake(r);
+    r.s().force = 'parasite';
+    runUntil(r, () => r.s().infection !== null, 20);
+    const at = r.engine.world.tick;
+    const rs = runN(r, 22);
+    expect(msgTicks(r, MESSAGES.burstFull)).toEqual([at + PARASITE.burst.full]);
+    const hit = hitsOnMe(rs).find((h) => h.label === 'Parasite')!;
+    expect(hit.damage).toBeGreaterThanOrEqual(BURST.full[0]);
+    expect(hit.damage).toBeLessThanOrEqual(BURST.full[1]);
+    expect(r.engine.world.npcs.some((n) => n.spawn.npcId === NPC.parasite)).toBe(true);
+  });
+
+  it('spores: drowsy turns run off and locks it, slows every attack by a tick, and both end when it wears off [WIKI]', () => {
+    const r = start({ wakeCountdown: false }, 4);
+    awake(r);
+    r.s().force = 'spores';
+    runUntil(r, () => r.s().spores !== null && r.s().spores!.tiles.length > 0, 20);
+    const q = r.s().spores!.tiles[0]!;
+    (r.engine.world.player as { running: boolean }).running = true;
+    runUntil(r, () => r.s().drowsyUntil > 0, 40, () => [pkt('walk', { x: q.x, y: q.y, ctrl: false })]);
+    const at = of(r, 'message').find((c) => c.args[0] === MESSAGES.infected)!.tick;
+    expect(r.engine.world.player.running).toBe(false);
+    expect(of(r, 'modifyPlayer').find((c) => c.tick === at)?.args[0]).toEqual({ attackSpeedDelta: 1 });
+    expect(r.engine.world.player.effects?.runLockedUntil).toBe(at + DROWSY_TICKS - 1);
+    runN(r, 1, () => [pkt('run', {})]);
+    expect(r.engine.world.player.running).toBe(false);
+    runUntil(r, () => r.engine.world.tick >= at + DROWSY_TICKS, 40);
+    expect(msgTicks(r, MESSAGES.worn)).toEqual([at + DROWSY_TICKS]);
+    expect(of(r, 'modifyPlayer').at(-1)?.args[0]).toEqual({ attackSpeedDelta: 0 });
+    runN(r, 1, () => [pkt('run', {})]);
+    expect(r.engine.world.player.running).toBe(true);
   });
 });

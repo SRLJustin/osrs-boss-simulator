@@ -20,8 +20,8 @@ Defaults below are `DEFAULT_SETTINGS` in `src/shared/settings.ts`; the rows are 
 
 - The game loads into a 3D lobby: a dark round floor in a black void. The player stands at the spawn. The bosses
   stand ahead in three 2x2 blocks, left to right: raids (Olm, Verzik, Wardens, Xarpus, Ocellus), DT2 (Duke,
-  Leviathan, Whisperer, Vardorvis) and the rest (Zuk, Yama, Jad, Sol). Each stands under a soft spotlight and faces
-  the spawn.
+  Leviathan, Whisperer, Vardorvis) and the rest (Zuk, Yama, Jad, Sol). Behind them two far rows across the whole
+  view hold every other boss. Each stands under a soft spotlight and faces the spawn.
 - Hovering a boss shows the game's mouse-over text and a right-click opens the game's "Choose Option" menu:
   `Attack <boss> (level-N)` / `Walk here` / `Examine <boss> (level-N)` / `Cancel`. White verb, yellow NPC name,
   `(level-N)` in the level-difference colour.

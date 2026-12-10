@@ -1,7 +1,8 @@
 // The lobby (docs/ux.md 2): a dark room - one round floor of a cache floor texture in a black void, the bosses
 // ahead of the spawn in three 2x2 blocks left to right (raids, DT2, the rest; LOBBY_GROUPS), each block's back
-// pair behind its front pair and showing above it from the start camera, each boss under a soft spotlight. The
-// floor is one map square built here and drawn, collided and shown on the minimap by the normal region pipeline;
+// pair behind its front pair and showing above it from the start camera, then two far rows spread across the view
+// behind them (LOBBY_FAR), each boss under a soft spotlight. The floor is four map squares built here and drawn,
+// collided and shown on the minimap by the normal region pipeline;
 // the renderer's black floor mask cuts its tiles to a round edge
 // (LobbyDecor.disc). Clicking a boss opens its encounter modal at once (no walk); the bosses face the spawn and
 // keep that orientation. Each boss is its npc def as in the fight (size, and the renderer's def scale): the
@@ -17,20 +18,22 @@ import type { LobbyDecor, SimSceneSpec } from '../render';
 import { OrbitCamera, projectPoint, type ViewState } from '../render/camera';
 import { HUD_PARTS, TOP_BAR_H, computeLayout, inside, partBounds } from '../ui/hud/layout';
 
-/** SW tile of the lobby's code-built map square: off the game map, so no cache region exists there. */
+/** SW tile of the lobby's code-built map squares (2x2): off the game map, so no cache region exists there. */
 export const LOBBY_BASE = { x: 6400, y: 6400 } as const;
-/** Region id of that square. */
-export const LOBBY_REGION = regionIdOf(LOBBY_BASE.x, LOBBY_BASE.y);
-export const LOBBY_REGIONS: readonly number[] = [LOBBY_REGION];
-/** The floor's centre tile, the middle of the square (the disc centres on this tile's middle). */
-export const FLOOR_TILE = { x: LOBBY_BASE.x + 32, y: LOBBY_BASE.y + 32 } as const;
+/** Map squares along each side of the lobby floor. */
+const LOBBY_SIDE = 2;
+/** Region ids of those squares, west to east then south to north. */
+export const LOBBY_REGIONS: readonly number[] = Array.from({ length: LOBBY_SIDE * LOBBY_SIDE }, (_, i) =>
+  regionIdOf(LOBBY_BASE.x + (i % LOBBY_SIDE) * REGION_SIZE, LOBBY_BASE.y + Math.floor(i / LOBBY_SIDE) * REGION_SIZE));
+/** The floor's centre tile, where the four squares meet (the disc centres on this tile's middle). */
+export const FLOOR_TILE = { x: LOBBY_BASE.x + REGION_SIZE, y: LOBBY_BASE.y + REGION_SIZE } as const;
 /**
- * Floor radius in tiles, from the centre of FLOOR_TILE to the round edge (at most 31.5: the square is 64 tiles).
- * ui/hud/minimap.ts LOBBY_FLOOR mirrors it (lobby.test.ts checks).
+ * Floor radius in tiles, from the centre of FLOOR_TILE to the round edge (at most 63.5: the squares end 63.5 tiles
+ * east and north of it). ui/hud/minimap.ts LOBBY_FLOOR mirrors it (lobby.test.ts checks).
  */
-export const FLOOR_RADIUS = 31;
-/** Spawn tiles south of the floor centre: the grid's two rows straddle the centre, where the disc is widest. */
-const SPAWN_SOUTH = 15;
+export const FLOOR_RADIUS = 62;
+/** Spawn tiles south of the floor centre: the blocks and far rows spread round the centre. */
+const SPAWN_SOUTH = 22;
 /** Spawn tiles east of the floor centre: the grid (centred on the floor) shows left of the player, off the minimap. */
 const SPAWN_EAST = 3;
 /** Player start (home teleport and the Lobby button land here), NEAR free tiles short of the front row. */
@@ -61,17 +64,20 @@ export const LOBBY_GROUPS: readonly (readonly [readonly string[], readonly strin
   [['zuk', 'yama'], ['jad', 'sol']],
 ];
 /**
- * Far rows behind the blocks' back row, nearest first, each west to east and centred on the floor (the disc is
- * too narrow there for more blocks).
+ * Far rows behind the blocks' back row, nearest first, each west to east, spread evenly across the start view's
+ * width at its depth (farRange). A null is FAR_SKIP empty tiles: on screen it lies behind the Duke's ice sheet,
+ * which hides anything there. The tallest stand in the first far row: further back their tops leave the view.
  */
-export const LOBBY_FAR: readonly (readonly string[])[] = [
-  ['zulrah', 'hydra', 'hunllef', 'archive-guardian', 'araxxor', 'phosani', 'maggot-king'],
-  ['graardor', 'ezekiel', 'colosseum', 'sandbox', 'mad-angel', 'scurrius', 'doom'],
+export const LOBBY_FAR: readonly (readonly (string | null)[])[] = [
+  ['graardor', 'zulrah', 'hydra', null, 'araxxor', 'phosani', 'hunllef', 'archive-guardian'],
+  ['vorkath', 'zebak', 'scurrius', null, 'maggot-king', 'mad-angel', 'doom', 'ezekiel', 'colosseum', 'sandbox'],
 ];
+/** Tiles a null in LOBBY_FAR keeps empty. */
+export const FAR_SKIP = 10;
 /** Free tiles between the back row's rooms and the first far row, and between far rows. */
 export const FAR_GAP = 2;
 /** Every grouped encounter: block by block, back pair then front pair, then the far rows (lobbyOrder). */
-export const LOBBY_ORDER: readonly string[] = [...LOBBY_GROUPS.flat(2), ...LOBBY_FAR.flat()];
+export const LOBBY_ORDER: readonly string[] = [...LOBBY_GROUPS.flat(2), ...LOBBY_FAR.flat().filter((id) => id !== null)];
 /**
  * Start camera (faces north; zoom = clientscript value, pitch JAU14, both inside the vanilla limits): behind the
  * player, every boss in view above the chatbox and clear of the minimap and side panel, the back row standing
@@ -181,7 +187,7 @@ export const depthOf = (b: Box): number => b.y + b.size / 2;
 export function gridLayout(ids: readonly string[], looks: readonly LobbyLook[]): Box[] {
   const span = (id: string): number => looks[ids.indexOf(id)]!.span;
   const blocks = LOBBY_GROUPS.map((rows) => rows.map((pair) => pair.filter((id) => ids.includes(id))));
-  const far = LOBBY_FAR.map((row) => row.filter((id) => ids.includes(id))).filter((row) => row.length);
+  const far = LOBBY_FAR.map((row) => row.filter((id) => id === null || ids.includes(id))).filter((row) => row.some((id) => id !== null));
   const extra = ids.filter((id) => !LOBBY_ORDER.includes(id));
   if (extra.length) blocks.push([[], extra]);
   const used = blocks.filter((rows) => rows.some((pair) => pair.length));
@@ -214,18 +220,43 @@ export function gridLayout(ids: readonly string[], looks: readonly LobbyLook[]):
     });
     x += widths[k]! + BLOCK_GAP;
   });
-  // Far rows: each centred on the floor, FAR_GAP behind the row before it.
+  // Far rows: FAR_GAP behind the row before, the rooms spread with equal gaps (at least GAP) across the view.
   let edge = mids[0]! + deepest(0) / 2;
   for (const row of far) {
-    const depth = Math.max(...row.map(span)), mid = edge + FAR_GAP + depth / 2;
-    let px = FLOOR_TILE.x - Math.floor(rowWidth(row) / 2);
+    const bosses = row.filter((id) => id !== null);
+    const cell = (id: string | null): number => (id === null ? FAR_SKIP : span(id));
+    const depth = Math.max(...bosses.map(span)), mid = edge + FAR_GAP + depth / 2;
+    const [lo, hi] = farRange(mid, depth, Math.max(...bosses.map((id) => looks[ids.indexOf(id)]!.height)));
+    const n = row.length, cells = row.reduce((w, id) => w + cell(id), 0);
+    const gap = n > 1 ? Math.max(GAP, Math.floor((hi - lo - cells) / (n - 1))) : 0;
+    let px = Math.round((lo + hi) / 2 - (cells + gap * (n - 1)) / 2);
     for (const id of row) {
-      boxes[ids.indexOf(id)] = { x: px, y: Math.floor(mid - span(id) / 2), size: span(id) };
-      px += span(id) + GAP;
+      if (id !== null) boxes[ids.indexOf(id)] = { x: px, y: Math.floor(mid - span(id) / 2), size: span(id) };
+      px += cell(id) + gap;
     }
     edge += FAR_GAP + depth;
   }
   return boxes;
+}
+
+/**
+ * Tile columns [lo, hi) of a far row `depth` tiles deep on tile row `mid` that lie on the floor (BOSS_INSET in)
+ * and whose ground and `top` (units) both stand clear of the HUD from the start camera at every LOBBY_VIEWS size:
+ * its rooms stay inside, so whole models show.
+ */
+function farRange(mid: number, depth: number, top: number): [number, number] {
+  const views = LOBBY_VIEWS.map(([w, h]) => ({ v: startView(w, h), ok: freeView(w, h) }));
+  let lo = Infinity, hi = -Infinity;
+  for (let x = FLOOR_TILE.x - REGION_SIZE; x < FLOOR_TILE.x + REGION_SIZE; x++) {
+    const out = Math.max(Math.abs(x - FLOOR_CENTRE.x), Math.abs(x + 1 - FLOOR_CENTRE.x));
+    if (Math.hypot(out, Math.abs(mid - FLOOR_CENTRE.y) + depth / 2) > FLOOR_RADIUS - BOSS_INSET) continue;
+    const seen = views.every(({ v, ok }) => [0, -top].every((y) => {
+      const p = projectPoint(v, local(x + 0.5, LOBBY_BASE.x), y, local(mid, LOBBY_BASE.y));
+      return !!p && ok(p.x, p.y);
+    }));
+    if (seen) [lo, hi] = [Math.min(lo, x), Math.max(hi, x + 1)];
+  }
+  return [lo, hi];
 }
 
 /**
@@ -256,15 +287,20 @@ export function lobbyLayout(
 
 
 /**
- * The lobby map square: FLOOR_OVERLAY on every tile that reaches inside the disc (the renderer's mask cuts them
- * round), nothing beyond it; a tile whose centre is not WALK_INSET inside the edge is blocked (settings bit 1).
+ * The lobby map squares (LOBBY_REGIONS): FLOOR_OVERLAY on every tile that reaches inside the disc (the renderer's
+ * mask cuts them round), nothing beyond it; a tile whose centre is not WALK_INSET inside the edge is blocked (settings bit 1).
  */
-export function lobbySquare(): MapSquare {
+export function lobbySquares(): MapSquare[] {
+  return LOBBY_REGIONS.map(lobbySquare);
+}
+
+function lobbySquare(regionId: number): MapSquare {
+  const baseX = (regionId >> 8) * REGION_SIZE, baseY = (regionId & 255) * REGION_SIZE;
   const n = 4 * REGION_SIZE * REGION_SIZE;
   const overlays = new Int16Array(n), settings = new Uint8Array(n);
   for (let lx = 0; lx < REGION_SIZE; lx++) {
     for (let ly = 0; ly < REGION_SIZE; ly++) {
-      const x = LOBBY_BASE.x + lx, y = LOBBY_BASE.y + ly, i = tileIndex(0, lx, ly);
+      const x = baseX + lx, y = baseY + ly, i = tileIndex(0, lx, ly);
       // Nearest point of the tile to the centre.
       const near = fromCentre(Math.max(x, Math.min(FLOOR_CENTRE.x, x + 1)), Math.max(y, Math.min(FLOOR_CENTRE.y, y + 1)));
       if (near < FLOOR_RADIUS) overlays[i] = FLOOR_OVERLAY + 1;
@@ -272,7 +308,7 @@ export function lobbySquare(): MapSquare {
     }
   }
   return {
-    regionId: LOBBY_REGION, baseX: LOBBY_BASE.x, baseY: LOBBY_BASE.y,
+    regionId, baseX, baseY,
     heights: new Int32Array(n), underlays: new Uint16Array(n), overlays,
     overlayPaths: new Uint8Array(n), overlayRotations: new Uint8Array(n), settings, locs: [],
   };

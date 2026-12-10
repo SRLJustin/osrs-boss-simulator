@@ -23,10 +23,12 @@ import { scurriusEncounter } from './scurrius';
 import { solEncounter } from './sol';
 import { vardorvisEncounter } from './vardorvis';
 import { verzikEncounter } from './verzik';
+import { vorkathEncounter } from './vorkath';
 import { wardensEncounter } from './wardens';
 import { whispererEncounter } from './whisperer';
 import { xarpusEncounter } from './xarpus';
 import { yamaEncounter } from './yama';
+import { zebakEncounter } from './zebak';
 import { zukEncounter } from './zuk';
 import { zulrahEncounter } from './zulrah';
 
@@ -35,5 +37,5 @@ export const ENCOUNTERS: readonly Encounter[] = [
   leviathanEncounter, whispererEncounter, vardorvisEncounter, yamaEncounter, wardensEncounter,
   ezekielEncounter, archiveGuardianEncounter, colosseumEncounter, phosaniEncounter, hunllefEncounter,
   zulrahEncounter, hydraEncounter, araxxorEncounter, graardorEncounter, scurriusEncounter,
-  doomEncounter, maggotKingEncounter, madAngelEncounter, sandboxEncounter,
+  vorkathEncounter, zebakEncounter, doomEncounter, maggotKingEncounter, madAngelEncounter, sandboxEncounter,
 ];

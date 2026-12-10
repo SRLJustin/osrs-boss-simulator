@@ -6,9 +6,9 @@ import { LOBBY_FLOOR } from '../ui/hud/minimap';
 import { PITCH_MAX, PITCH_MIN, ZOOM_MAX, ZOOM_MIN, projectPoint } from '../render/camera';
 import { ENCOUNTERS } from '../content';
 import {
-  BLOCK_GAP, BOSS_INSET, FAR_GAP, LOBBY_FAR, FLOOR_CENTRE, FLOOR_OVERLAY, FLOOR_RADIUS, FLOOR_TILE, GAP, LOBBY_BASE, LOBBY_CAMERA,
-  LOBBY_GROUPS, LOBBY_ORDER, LOBBY_REGION, LOBBY_REGIONS, LOBBY_START, LOBBY_VIEWS, NEAR, ROW_GAP, depthOf, freeView,
-  lobbyCollision, lobbyEncounter, lobbyLayout, lobbyLoc, lobbyLook, lobbyScene, lobbySquare, startView,
+  BLOCK_GAP, BOSS_INSET, FAR_GAP, FAR_SKIP, LOBBY_FAR, FLOOR_CENTRE, FLOOR_OVERLAY, FLOOR_RADIUS, FLOOR_TILE, GAP, LOBBY_BASE, LOBBY_CAMERA,
+  LOBBY_GROUPS, LOBBY_ORDER, LOBBY_REGIONS, LOBBY_START, LOBBY_VIEWS, NEAR, ROW_GAP, depthOf, freeView,
+  lobbyCollision, lobbyEncounter, lobbyLayout, lobbyLoc, lobbyLook, lobbyScene, lobbySquares, startView,
   type LobbyExtent, type LobbyLook, type LobbyModel,
 } from './lobby';
 
@@ -25,6 +25,7 @@ const SIZES: Record<number, number> = { 1: 7, 2: 5, 3: 3, 4: 5 };
 const SIZE: Record<number, number> = {
   7706: 7, 3127: 5, 16674: 3, 12821: 5, 8340: 5, 8374: 7, 7554: 5, 12191: 7, 12214: 7, 12204: 3, 12223: 2, 14176: 5, 11762: 5,
   16652: 3, 16659: 5, 12812: 3, 9416: 5, 9036: 5, 2042: 5, 8615: 6, 13668: 7, 2215: 4, 7222: 3, 14707: 5, 15742: 5, 16305: 3, 2668: 1,
+  11730: 9, 8061: 7,
 };
 /**
  * The same npcs posed (render standingExtent over cache 2746: every frame of the stand seq, drawn faces only, at
@@ -40,6 +41,7 @@ const EXTENT: Record<number, LobbyExtent> = {
   9416: { reach: 332, top: 725 }, 9036: { reach: 437, top: 339 }, 2042: { reach: 388, top: 513 }, 8615: { reach: 356, top: 544 },
   13668: { reach: 385, top: 375 }, 2215: { reach: 212, top: 458 }, 7222: { reach: 244, top: 331 }, 14707: { reach: 261, top: 293 },
   15742: { reach: 340, top: 425 }, 16305: { reach: 123, top: 446 }, 2668: { reach: 64, top: 212 },
+  11730: { reach: 578, top: 453 }, 8061: { reach: 584, top: 439 },
 };
 const registered = (): LobbyModel[] => lobbyLayout(ENCOUNTERS.map((e) => e.info), (id) => def(SIZE[id]!), (i) => EXTENT[i.lobbyNpcId]);
 const lookOf = (m: LobbyModel, extent?: LobbyExtent): LobbyLook => lobbyLook(m.spawn.size, extent);
@@ -58,7 +60,9 @@ const freeBetween = (a: Foot, b: Foot): number =>
   Math.max(b.tile.x - (a.tile.x + a.size), a.tile.x - (b.tile.x + b.size), b.tile.y - (a.tile.y + a.size), a.tile.y - (b.tile.y + b.size));
 /** Free tiles between the spawn tile and a footprint. */
 const fromSpawn = (s: Foot): number => freeBetween(s, { tile: LOBBY_START, size: 1 });
-const site = () => buildCollision([lobbySquare()], () => undefined);
+const site = () => buildCollision(lobbySquares(), () => undefined);
+/** Every tile of the lobby squares. */
+const SIDE = 128;
 
 /** Screen point of a footprint's centre at a height (units) from the start camera at w x h. */
 const screenAt = (w: number, h: number, s: Foot, height: number) => {
@@ -102,22 +106,22 @@ function checkLayout(models: readonly LobbyModel[], looks: readonly LobbyLook[],
 }
 
 describe('lobby floor', () => {
-  it('is one code-built map square off the game map, the player spawning south of its centre', () => {
+  it('is four code-built map squares off the game map, centred where they meet, the player spawning south of it', () => {
     expect(LOBBY_BASE).toEqual({ x: 6400, y: 6400 });
-    expect(LOBBY_REGIONS).toEqual([LOBBY_REGION]);
-    expect(regionIdOf(LOBBY_START.x, LOBBY_START.y)).toBe(LOBBY_REGION);
-    expect(FLOOR_TILE).toEqual({ x: 6432, y: 6432 });
+    expect(LOBBY_REGIONS).toEqual([[6400, 6400], [6464, 6400], [6400, 6464], [6464, 6464]].map(([x, y]) => regionIdOf(x!, y!)));
+    expect(LOBBY_REGIONS).toContain(regionIdOf(LOBBY_START.x, LOBBY_START.y));
+    expect(FLOOR_TILE).toEqual({ x: 6464, y: 6464 });
     expect(FLOOR_CENTRE).toEqual({ x: FLOOR_TILE.x + 0.5, y: FLOOR_TILE.y + 0.5 });
     expect(LOBBY_START.plane).toBe(0);
     // East of the centre (the grid shows left of the player, clear of the minimap and side panel).
     expect(LOBBY_START.x).toBeGreaterThanOrEqual(FLOOR_TILE.x);
     expect(LOBBY_START.y).toBeLessThan(FLOOR_TILE.y);
-    // The disc fits the 64-tile square.
-    expect(FLOOR_RADIUS).toBeLessThanOrEqual(31.5);
+    // The disc fits the squares (they end 63.5 tiles east and north of the centre).
+    expect(FLOOR_RADIUS).toBeLessThanOrEqual(63.5);
     // The minimap's copy of the disc.
     expect(LOBBY_FLOOR).toEqual({ x: FLOOR_TILE.x, y: FLOOR_TILE.y, radius: FLOOR_RADIUS });
     const spec = lobbyScene([]);
-    expect(spec.regions).toEqual([LOBBY_REGION]);
+    expect(spec.regions).toEqual(LOBBY_REGIONS);
     expect(spec.baseX).toBe(LOBBY_BASE.x);
     expect(spec.baseY).toBe(LOBBY_BASE.y);
     // Nothing to fetch for the floor: the square is served from the manifest's squares.
@@ -125,20 +129,23 @@ describe('lobby floor', () => {
   });
 
   it('paves every tile reaching into the disc with the floor overlay, nothing beyond, on flat ground', () => {
-    const sq = lobbySquare();
-    expect(sq.regionId).toBe(LOBBY_REGION);
-    expect(sq.locs).toEqual([]);
+    const squares = lobbySquares();
+    expect(squares.map((sq) => sq.regionId)).toEqual(LOBBY_REGIONS);
     let paved = 0;
-    for (let lx = 0; lx < 64; lx++) {
-      for (let ly = 0; ly < 64; ly++) {
-        const x = LOBBY_BASE.x + lx, y = LOBBY_BASE.y + ly, i = tileIndex(0, lx, ly);
-        const near = fromCentre(Math.max(x, Math.min(FLOOR_CENTRE.x, x + 1)), Math.max(y, Math.min(FLOOR_CENTRE.y, y + 1)));
-        const far = Math.max(...corners({ tile: { x, y }, size: 1 }).map(([cx, cy]) => fromCentre(cx, cy)));
-        if (far <= FLOOR_RADIUS) expect(sq.overlays[i]).toBe(FLOOR_OVERLAY + 1);
-        if (near >= FLOOR_RADIUS) expect(sq.overlays[i]).toBe(0);
-        if (sq.overlays[i]) paved++;
-        expect(sq.heights[i]).toBe(0);
-        expect(sq.underlays[i]).toBe(0);
+    for (const sq of squares) {
+      expect(sq.locs).toEqual([]);
+      expect([sq.baseX, sq.baseY]).toEqual([(sq.regionId >> 8) * 64, (sq.regionId & 255) * 64]);
+      for (let lx = 0; lx < 64; lx++) {
+        for (let ly = 0; ly < 64; ly++) {
+          const x = sq.baseX + lx, y = sq.baseY + ly, i = tileIndex(0, lx, ly);
+          const near = fromCentre(Math.max(x, Math.min(FLOOR_CENTRE.x, x + 1)), Math.max(y, Math.min(FLOOR_CENTRE.y, y + 1)));
+          const far = Math.max(...corners({ tile: { x, y }, size: 1 }).map(([cx, cy]) => fromCentre(cx, cy)));
+          if (far <= FLOOR_RADIUS) expect(sq.overlays[i]).toBe(FLOOR_OVERLAY + 1);
+          if (near >= FLOOR_RADIUS) expect(sq.overlays[i]).toBe(0);
+          if (sq.overlays[i]) paved++;
+          expect(sq.heights[i]).toBe(0);
+          expect(sq.underlays[i]).toBe(0);
+        }
       }
     }
     // About the disc's area.
@@ -149,8 +156,8 @@ describe('lobby floor', () => {
   it('blocks walking off the disc: only tiles with their centre well inside the edge are walkable', () => {
     const map = site();
     expect(map.flags(LOBBY_START.x, LOBBY_START.y, 0)).toBe(0);
-    for (let x = LOBBY_BASE.x; x < LOBBY_BASE.x + 64; x++) {
-      for (let y = LOBBY_BASE.y; y < LOBBY_BASE.y + 64; y++) {
+    for (let x = LOBBY_BASE.x; x < LOBBY_BASE.x + SIDE; x++) {
+      for (let y = LOBBY_BASE.y; y < LOBBY_BASE.y + SIDE; y++) {
         const d = fromCentre(x + 0.5, y + 0.5);
         if (d <= FLOOR_RADIUS - 1) expect(map.flags(x, y, 0)).toBe(0);
         if (d > FLOOR_RADIUS - 0.5) expect(map.flags(x, y, 0)).not.toBe(0);
@@ -177,7 +184,7 @@ describe('lobbyLayout', () => {
   it('lays out any part of the registered set, and an ungrouped boss at the east end of the front row', () => {
     const SPANS: Record<string, number> = { olm: 5, verzik: 7, xarpus: 5, ocellus: 3, duke: 7, leviathan: 7, whisperer: 3, vardorvis: 2, zuk: 7, yama: 5, jad: 5, sol: 5,
       zulrah: 5, hydra: 6, hunllef: 5, 'archive-guardian': 5, araxxor: 7, phosani: 5, 'maggot-king': 5, graardor: 4, ezekiel: 3, colosseum: 3,
-      sandbox: 1, 'mad-angel': 3, scurrius: 3, doom: 5 };
+      sandbox: 1, 'mad-angel': 3, scurrius: 3, doom: 5, zebak: 9, vorkath: 7 };
     for (let n = 1; n <= LOBBY_GROUPS.flat(2).length; n++) {
       const ids = LOBBY_ORDER.slice(0, n);
       const models = lobbyLayout(ids.map((id, i) => info(id, 1000 + i)), (id) => def(SPANS[ids[id - 1000]!]!));
@@ -216,10 +223,11 @@ describe('lobbyLayout', () => {
       [['duke', 'leviathan'], ['whisperer', 'vardorvis']],
       [['zuk', 'yama'], ['jad', 'sol']],
     ]);
-    // The far rows: behind the blocks' back row, centred on the floor, FAR_GAP apart in depth, west to east.
+    // The far rows: behind the blocks' back row, FAR_GAP apart in depth, west to east with equal gaps (a null
+    // keeps FAR_SKIP tiles empty, behind the Duke's ice sheet).
     expect(LOBBY_FAR).toEqual([
-      ['zulrah', 'hydra', 'hunllef', 'archive-guardian', 'araxxor', 'phosani', 'maggot-king'],
-      ['graardor', 'ezekiel', 'colosseum', 'sandbox', 'mad-angel', 'scurrius', 'doom'],
+      ['graardor', 'zulrah', 'hydra', null, 'araxxor', 'phosani', 'hunllef', 'archive-guardian'],
+      ['vorkath', 'zebak', 'scurrius', null, 'maggot-king', 'mad-angel', 'doom', 'ezekiel', 'colosseum', 'sandbox'],
     ]);
     const models = registered();
     expect(models.map((m) => m.info.id)).toEqual(LOBBY_ORDER.filter((id) => ENCOUNTERS.some((e) => e.info.id === id)));
@@ -228,10 +236,17 @@ describe('lobbyLayout', () => {
       return roomOf(models[i]!, lookOf(models[i]!, EXTENT[models[i]!.spawn.npcId]));
     };
     let behind = Math.max(...LOBBY_GROUPS.map((g) => g[0]!).flat().map((id) => farRoom(id).y + farRoom(id).size));
-    for (const row of LOBBY_FAR) {
+    for (const cells of LOBBY_FAR) {
+      const row = cells.filter((id) => id !== null);
       expect(Math.min(...row.map((id) => farRoom(id).y)) - behind, `${row} behind the row before`).toBeGreaterThanOrEqual(FAR_GAP);
       behind = Math.max(...row.map((id) => farRoom(id).y + farRoom(id).size));
-      row.slice(1).forEach((id, k) => expect(farRoom(id).x - (farRoom(row[k]!).x + farRoom(row[k]!).size), `${row[k]} / ${id}`).toBe(GAP));
+      // Free tiles from each boss to the next, less the skipped cells between them: one gap per step.
+      const gaps = row.slice(1).map((id, k) => {
+        const skips = cells.indexOf(id) - cells.indexOf(row[k]!) - 1;
+        return (farRoom(id).x - (farRoom(row[k]!).x + farRoom(row[k]!).size) - FAR_SKIP * skips) / (skips + 1);
+      });
+      expect(new Set(gaps).size, `${row} evenly spread: ${gaps}`).toBe(1);
+      expect(gaps[0], `${row} gaps`).toBeGreaterThanOrEqual(GAP);
     }
     const looks = models.map((m) => lookOf(m, EXTENT[m.spawn.npcId]));
     checkLayout(models, looks, 'registered');
@@ -268,6 +283,14 @@ describe('lobbyLayout', () => {
         expect(Math.abs(mid(back) - mid(front)), `${front} in front of ${back} at ${w}x${h}`).toBeLessThanOrEqual(40 * px);
         const frontTop = Math.min(...front.map((id) => screenAt(w, h, at(id).spawn, at(id).height).y));
         for (const id of back) expect(screenAt(w, h, at(id).spawn, at(id).height).y, `${id} above the front at ${w}x${h}`).toBeLessThan(frontTop - 20 * px);
+      }
+      // No far boss stands behind the Duke's ice sheet (his room's width on screen).
+      const duke = at('duke').room, v = startView(w, h);
+      const edge = (x: number) => projectPoint(v, (x - LOBBY_BASE.x) * 128, 0, (duke.y + duke.size / 2 - LOBBY_BASE.y) * 128)!.x;
+      for (const id of LOBBY_FAR.flat()) {
+        if (id === null) continue;
+        const x = screenAt(w, h, at(id).spawn, 0).x;
+        expect(x < edge(duke.x) || x > edge(duke.x + duke.size), `${id} clear of the Duke at ${w}x${h}`).toBe(true);
       }
       // Blocks apart on screen: each block's feet all left of the next block's.
       for (let k = 0; k + 1 < LOBBY_GROUPS.length; k++) {

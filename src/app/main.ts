@@ -17,7 +17,7 @@ import { ACHIEVEMENTS } from '../content/achievements';
 import { achievementStore, createTracker } from '../achievements';
 import type { AchievementOutcome } from '../shared/achievements';
 import { createLoadingScreen } from './loading';
-import { LOBBY_CAMERA, LOBBY_LOADOUT, lobbyCollision, lobbyEncounter, lobbyLayout, lobbyScene, lobbySquare } from './lobby';
+import { LOBBY_CAMERA, LOBBY_LOADOUT, lobbyCollision, lobbyEncounter, lobbyLayout, lobbyScene, lobbySquares } from './lobby';
 import { createAssistLayer, type GroundMark } from './assists';
 import { argbOf, cssOf, groundMarkerStore, visibleMarkers } from '../ui/settings/groundMarkers';
 import { bossAlive, createAutoPray, type AutoPray } from '../engine/autopray';
@@ -85,14 +85,14 @@ async function boot(): Promise<void> {
     console.warn('[sim] item index', e);
   }
 
-  // Lobby: a round floor on its own code-built map square (its floor config and texture load here; a failure
+  // Lobby: a round floor on its own code-built map squares (its floor config and texture load here; a failure
   // leaves the floor untextured, the lobby still starts); one boss per encounter's lobbyNpcId, in rows ahead.
-  const lobbyFloor = lobbySquare();
-  await assets.require({ squares: [lobbyFloor] }, (p) => loading.progress('Loading the lobby', p)).catch((e) => console.warn('[sim] lobby', e));
+  const lobbyFloor = lobbySquares();
+  await assets.require({ squares: lobbyFloor }, (p) => loading.progress('Loading the lobby', p)).catch((e) => console.warn('[sim] lobby', e));
   // Rows by how big each boss looks posed (its stand seq, and the lobby loc drawn over it).
   const lobbyModels = lobbyLayout(ENCOUNTERS.map((e) => e.info), (id) => assets.npc(id), (info) => standingExtent(assets, info.lobbyNpcId, info.lobbyLocId));
   const lobby = lobbyEncounter(lobbyModels);
-  const lobbyMap = lobbyCollision(buildCollision([lobbyFloor], (id) => assets.loc(id)), lobbyModels);
+  const lobbyMap = lobbyCollision(buildCollision(lobbyFloor, (id) => assets.loc(id)), lobbyModels);
   const lobbySpec = lobbyScene(lobbyModels);
 
   // Arenas by region list and planes: the scene spec (base = SW corner of the regions) and collision, built

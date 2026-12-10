@@ -39,7 +39,7 @@ export function minimapToTile(px: number, py: number, yaw: number): { dx: number
  * FLOOR_TILE / FLOOR_RADIUS in src/app/lobby.ts (ui may not import app; lobby.test.ts checks they match). In the
  * lobby the minimap terrain is clipped to it, so the floor shows round on black as in the scene.
  */
-export const LOBBY_FLOOR = { x: 6432, y: 6432, radius: 31 } as const;
+export const LOBBY_FLOOR = { x: 6464, y: 6464, radius: 62 } as const;
 /** The floor's rim on the minimap: the scene rim's warm tint, dimmed. */
 const LOBBY_RIM_COLOUR = '#6e5a40';
 

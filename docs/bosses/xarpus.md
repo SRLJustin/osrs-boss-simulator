@@ -87,8 +87,7 @@ lands them in 3 ticks).
   spits so new pools go on fresh tiles. `replays/bosses/tob/OSRS-HMT 1 Wipe 1 Clear.bin` (sanguine scythe, both
   raids): in (3167,4387), out (3165,4387), drifting south; `OSRS-hmt kev.bin` (the same raids, another player):
   in (3173,4387), out (3175,4387); `OSRS-TOB-1.bin` (scythe): north side, in y 4390, out y 4392. The sim starts
-  you on (3167,4387) with the scythe preset (the first preset). The helper overlays' only melee aid is the
-  tick counter colour: red on 2 = run out, green on 1 = run in (section 10).
+  you on (3167,4387) with the scythe preset (the first preset).
 
 ### 3.1 Timing
 - First spit (seq 8059) at P2 + 9, then every 4 [REC 44/44].
@@ -162,7 +161,7 @@ P0/P1 none. P2 the target's tile on each pick tick. P3 one of the four face poin
 hits). A retaliation does not change the face.
 
 ## 7. Prayers
-Every attack is typeless; no protection prayer matters. The helper overlays pray offensively only.
+Every attack is typeless; no protection prayer matters.
 
 ## 8. Stats [W]
 Defence bonuses 0 melee, 0 magic (the wiki's 50% wind weakness is not modelled), ranged +160 (entry +100); attack
@@ -178,22 +177,10 @@ virtual:
 - "Teammates attack": each hits 0-56 every 5 ticks (about 5.6 a tick, so a 4-man clears P2 + P3 in about the
   201 ticks of `replays/bosses/tob/OSRS-TOB-1.bin`); they never trigger a retaliation.
 
-## 10. Helper overlays (each its own toggle, all on)
-| option | sim |
-|---|---|
-| Draw Ticks | ticks on him: P2 to the next spit (9 on the xform, white, red on 2, green on 1); P3 to the next stare turn (red 1, orange 2-3, green 4+). The overlay restarts its P3 count at 9 on the screech; the sim counts to the recorded +8 turn. |
-| Radius Marker | his footprint in (255,64,0,11) with the counter |
-| Heal Counter, Exhume Counter | infoboxes; the sim draws them as one text row on him in P1 |
-| Exhume Colour | each exhume tile in (255,255,0,51), counted to its end |
-| Enraged LoS | the stared quadrant's 64 tiles in (255,0,0,64) |
-| Consume Clicks | an Attack on him from the stared quadrant is eaten |
-| Attack Tiles | the engine's attack tiles (off by default in the overlays; on here) |
-
-## 11. Tests
+## 10. Tests
 `src/content/xarpus/xarpus.test.ts` pins: the start on the entrance row; S and M; exhume count, first offset,
 interval and P2 offset per mode and party; orb window +3..+10 and the heal tick; standing on an exhume; the 98 HM
 pools at +3; first spit +9 and every 4 with the pick on spit - 1; landing and splatter flight times; duo
 alternation and splatters onto your pick-time tile; the pool hit at +2; the screech slot and stares every 8;
-retaliation on the attack tick and its hit; no retaliation from the opposite quadrant; the death ticks; the
-overlay counters; a scripted duo kill against the recorded offsets; and "Start at phase 2" (tick 0 P2, recorded hp, the
+retaliation on the attack tick and its hit; no retaliation from the opposite quadrant; the death ticks; a scripted duo kill against the recorded offsets; and "Start at phase 2" (tick 0 P2, recorded hp, the
 melee tile, the scythe default).

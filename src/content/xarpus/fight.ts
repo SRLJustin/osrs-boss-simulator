@@ -2,7 +2,7 @@
 // (P2), the screech and stare (P3), death. Teammates are virtual: tiles the spits and splatters aim at, and
 // (option) players on their own exhumes; they deal no damage (UNVERIFIED behaviour, xarpus.md 9).
 
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, NpcController, NpcState, OverlayItem, Tile, World } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
   BOUNCE, CENTRE, DAMAGE, DEATH_FORM_DELAY, DESPAWN_AFTER_DEATH, ENTRANCE_ROW, EXHUME, EXHUME_INTERVAL, EXHUMES, FIRST_SPIT,
   HEAL, LOC, LOC_ANIM_DELAY, LOC_SHAPE, MESSAGES, MODES, ORB, P3_SHARE, PARTY_LABELS, PLAYER_START, POISON_INTERVAL, POOL_HIT_DELAY,
@@ -10,7 +10,6 @@ import {
   TWO_BOUNCE_CHANCE, VARBIT, BARRIER_TILE, P2_MELEE_TILE, P2_START_ORBS, arenaTiles, bounceTicks, cheb, hardPrePools, inArena, inQuadrant,
   maxFires, offBoss, orbHealDelay, p2StartHp, poolRotation, quadrantOf, retaliateEnd, retaliateHitDelay, spitTicks, underBoss, xarpusSpawn, type Mode, type Quadrant,
 } from './data';
-import { xarpusOverlay } from './overlay';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 /** Source of a projectile that starts on a tile (exhume orb, bounce): no actor. */
@@ -20,17 +19,6 @@ const TEAMMATE: ActorRef = { kind: 'npc', index: -2 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 const key = (p: Tile): string => `${p.x},${p.y}`;
 const same = (a: Tile, b: Tile): boolean => a.x === b.x && a.y === b.y;
-
-/** Assist option ids (Xarpus helper options); absent = off so tests start plain. */
-export const OV = {
-  ticks: 'ovXarpusTicks',
-  marker: 'ovXarpusMarker',
-  heal: 'ovXarpusHeal',
-  exhumes: 'ovXarpusExhumes',
-  exhumeTiles: 'ovXarpusExhumeTiles',
-  stare: 'ovXarpusStare',
-  consume: 'ovXarpusConsume',
-} as const;
 
 export interface XarpusOptions {
   readonly mode: Mode;
@@ -42,7 +30,6 @@ export interface XarpusOptions {
   readonly teamDamage: boolean;
   /** Skip the exhumes: he flies up at create with you beside him (absent = off, phase 1). */
   readonly startP2: boolean;
-  readonly ov: { readonly [K in keyof typeof OV]: boolean };
 }
 
 export function readOptions(o: EncounterOptions): XarpusOptions {
@@ -50,7 +37,6 @@ export function readOptions(o: EncounterOptions): XarpusOptions {
   const pi = PARTY_LABELS.findIndex((l) => l === o.party);
   return {
     mode, party: pi >= 0 ? pi + 1 : 2, teammates: o.teammates !== false, teamDamage: o.teamDamage !== false, startP2: o.startP2 === true,
-    ov: Object.fromEntries(Object.entries(OV).map(([k, id]) => [k, o[id] === true])) as unknown as XarpusOptions['ov'],
   };
 }
 
@@ -67,7 +53,7 @@ export interface Exhume {
   healsLanded: number;
 }
 
-/** Everything the tests and the overlay read. */
+/** The fight's state (tests and add-ons read it). */
 export interface XarpusState {
   phase: Phase;
   boss: NpcState | null;
@@ -464,18 +450,12 @@ export function createFight(ctx: EncounterContext): XarpusInstance {
       return s.boss && npc.index === s.boss.index ? bossController : undefined;
     },
     status: () => (s.phase === 'gone' ? 'won' : 'running'),
-    overlay: (w: World): readonly OverlayItem[] => xarpusOverlay(s, w, opts),
     practice(id, c) {
       if (id === 'p2') jumpToP2(c);
       if (id === 'p3') {
         jumpToP2(c);
         if (s.phase === 'p2' && s.boss) c.setNpcHp(s.boss, Math.floor(s.p2Hp * P3_SHARE));
       }
-    },
-    onPacket(packet: InputPacket, c) {
-      // Consume Clicks: an Attack on him from the stared quadrant is eaten.
-      if (!opts.ov.consume || packet.kind !== 'opnpc' || s.phase !== 'p3' || !s.stare || !s.boss || packet.index !== s.boss.index) return false;
-      return inQuadrant(s.stare, c.world.player.tile);
     },
     onPlayerAttack(target, c) {
       if (s.phase !== 'p3' || !s.stare || !s.boss || target.index !== s.boss.index) return;

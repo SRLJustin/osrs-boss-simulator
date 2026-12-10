@@ -1,8 +1,8 @@
 // Xarpus, Theatre of Blood room 5 (docs/bosses/xarpus.md). The content module's export: xarpusEncounter.
 
-import { ATTACK_TILES_OPTION, INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { LOC, MODES, NPC, PARTY_LABELS, PLANE, REGION, SEQ, SOUND, SPOT, type Mode } from './data';
-import { createFight, OV } from './fight';
+import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, prayer: 99, hitpoints: 99, agility: 99 };
@@ -35,8 +35,6 @@ const PRESETS: readonly Loadout[] = [
   }, 22461, ['eagle_eye'], 1),
 ];
 
-const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
-
 const modeOf = (o: Record<string, unknown>): Mode => MODES.find((m) => m === o.mode) ?? 'Normal';
 
 export const xarpusEncounter: Encounter = {
@@ -53,16 +51,7 @@ export const xarpusEncounter: Encounter = {
       { kind: 'choice', id: 'party', section: 'preparation', label: 'Party', help: 'Team size: his hitpoints, exhumes, heals and the spit order.', choices: [...PARTY_LABELS], default: 'Duo' },
       { kind: 'toggle', id: 'startP2', section: 'mechanics', label: 'Start at phase 2', help: 'Skip the exhumes: he flies up as you start, you beside him ready for the melee walk. Off: walk in and do phase 1.', default: true },
       { kind: 'toggle', id: 'teammates', section: 'mechanics', label: 'Teammates on exhumes', help: 'Your teammates stand on their own exhumes; you cover yours.', default: true },
-      { kind: 'toggle', id: 'teamDamage', section: 'mechanics', label: 'Teammates attack', help: 'Your teammates hit him too (about 5 damage a tick each).', default: true },
-      ov(OV.ticks, 'Draw ticks', 'Ticks to his next spit, then to his next stare turn.'),
-      ov(OV.marker, 'Radius marker', 'His tiles under the tick counter.'),
-      ov(OV.heal, 'Heal counter', 'Hitpoints the exhumes healed.'),
-      ov(OV.exhumes, 'Exhume counter', 'Exhumes still to come.'),
-      ov(OV.exhumeTiles, 'Exhume tiles', 'Each exhume tile, counted to its end.'),
-      ov(OV.stare, 'Enraged LoS', 'The quadrant he stares at; attacking from it is retaliated.'),
-      ov(OV.consume, 'Consume clicks', 'An Attack click on him from the stared quadrant is ignored.'),
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
-    ],
+      { kind: 'toggle', id: 'teamDamage', section: 'mechanics', label: 'Teammates attack', help: 'Your teammates hit him too (about 5 damage a tick each).', default: true },    ],
     presets: PRESETS,
     practice: [
       { id: 'start', label: 'Start', kind: 'phase' },

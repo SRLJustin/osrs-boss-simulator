@@ -2,7 +2,7 @@
 // scripted full fight checked against the recorded phase offsets.
 
 import { describe, expect, it } from 'vitest';
-import { Collision, type ActorRef, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type NpcController, type OverlayItem, type Tile, type TickReport } from '../../shared';
+import { Collision, type ActorRef, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type NpcController, type Tile, type TickReport } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
@@ -10,7 +10,7 @@ import {
   ARENA, CENTRE, COMBAT_TILE, EXHUMES, EXHUME_INTERVAL, HEAL, NPC, PLANE, PLAYER_START, SEQ, SPOT, START_HP, STARE_FACE, cheb, hardPrePools,
   inQuadrant, orbHealDelay, retaliateHitDelay, spitTicks, bounceTicks, type Quadrant,
 } from './data';
-import { createFight, OV, type XarpusInstance } from './fight';
+import { createFight, type XarpusInstance } from './fight';
 import { xarpusEncounter } from '.';
 
 const T = (x: number, y: number): Tile => ({ x, y, plane: PLANE });
@@ -61,9 +61,7 @@ function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loa
         controller: (n) => wrap(inst.controller(n)),
         status: (cc) => inst.status(cc),
         practice: (id, cc) => inst.practice!(id, recording(cc, calls)),
-        onPacket: (p, cc) => inst.onPacket!(p, recording(cc, calls)),
         onPlayerAttack: (n, cc) => inst.onPlayerAttack!(n, recording(cc, calls)),
-        overlay: (w) => inst.overlay!(w),
       };
     },
   };
@@ -354,71 +352,6 @@ describe('Xarpus death (xarpus.md 5)', () => {
     const removed = of(r, 'despawnNpc').map((c) => c.tick);
     expect(removed).toContain(r.s().deathTick + 3);
     expect(r.engine.runTick([]).status).toBe('won');
-  });
-});
-
-describe('Xarpus assists', () => {
-  it('no counted marker outlives its 1 and no actor text reads 0, through every phase', () => {
-    const on = Object.fromEntries(Object.values(OV).map((id) => [id, true]));
-    for (const seed of [1, 2]) {
-      const r = start({ ...on, party: 'Trio' }, seed);
-      const bad: string[] = [];
-      let ones = new Set<string>();
-      let rnd = seed;
-      const me = { kind: 'player', pid: 0 } as const;
-      runUntil(r, () => r.s().phase === 'gone', 1500, (t) => {
-        // Check the snapshot of the tick just run.
-        const now = new Set<string>();
-        for (const o of r.engine.snapshot().overlay ?? []) {
-          if (o.kind === 'marker' && o.count !== null) {
-            const k = o.tile.x + ',' + o.tile.y;
-            if (o.count < 1) bad.push(t + ' marker ' + k + ' reads ' + o.count);
-            if (ones.has(k)) bad.push(t + ' marker ' + k + ' after its 1');
-            if (o.count === 1) now.add(k);
-          }
-          if (o.kind === 'actorText' && Number(o.text) < 1) bad.push(t + ' text ' + o.text);
-        }
-        ones = now;
-        const s = r.s();
-        if (s.phase === 'waiting') return t === 1 ? [walk(3170, 4383)] : [];
-        if (s.boss && s.phase === 'p2' && t % 2 === 0) r.ctx().damageNpc(s.boss, 30, me);
-        if (s.boss && s.phase === 'p3' && t % 3 === 0) r.ctx().damageNpc(s.boss, 40, me);
-        rnd = (rnd * 9301 + 49297) % 233280;
-        const p = r.engine.world.player.tile;
-        return t % 3 === 0 ? [walk(p.x + (rnd % 5) - 2, p.y + ((rnd >> 3) % 5) - 2)] : [];
-      });
-      expect(r.s().phase).toBe('gone');
-      expect(bad).toEqual([]);
-    }
-  });
-
-  it('P2 counter reads 9 on the xform and 1 on each pick tick; P3 counts to the stare turn', () => {
-    const on = Object.fromEntries(Object.values(OV).map((id) => [id, true]));
-    const r = start({ ...on, party: 'Duo' });
-    const p2 = toP2(r);
-    const text = () => (r.engine.snapshot().overlay ?? []).find((o) => o.kind === 'actorText') as { text: string; color: string } | undefined;
-    // toP2 ran in the tick's gap: the next snapshot is P2 + 1.
-    expect(r.s().nextAttack - p2).toBe(9);
-    runN(r, 7);
-    // Below his feet (x_fontYOffset 40), clear of his hitsplats.
-    expect(text()).toEqual({ kind: 'actorText', actor: r.s().boss!.key, text: '2', color: '#ff0000', dy: 40 });
-    runN(r, 1);
-    expect(text()!.text).toBe('1');
-    expect(text()!.color).toBe('#00ff00');
-    runN(r, 1);
-    expect(text()!.text).toBe('4');
-    expect((r.engine.snapshot().overlay ?? []).some((o) => o.kind === 'footprint')).toBe(true);
-  });
-
-  it('consume clicks eats an Attack from the stared quadrant', () => {
-    const r = start({ [OV.consume]: true, party: 'Duo' });
-    toP3(r);
-    runUntil(r, () => r.s().stare !== null, 20);
-    const q = r.s().stare as Quadrant;
-    r.ctx().placePlayer(SPOTS[q]);
-    expect(r.inst().onPacket!(attack(r.s().boss!.index), r.ctx())).toBe(true);
-    r.ctx().placePlayer(SPOTS[OPPOSITE[q]]);
-    expect(r.inst().onPacket!(attack(r.s().boss!.index), r.ctx())).toBe(false);
   });
 });
 

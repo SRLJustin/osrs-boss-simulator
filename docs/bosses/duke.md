@@ -100,12 +100,3 @@ and an 8 stat drain [W]; the sim hits once per pass when it moves onto your tile
 Normal [W]: hp 485, attack 300, strength 345, defence 275, magic 310, combat 758; melee attack +200, magic +150;
 defence stab 255, slash 45, crush 190, magic 440, ranged 320. Awakened (wiki (awakened)): hp 1697, attack 435,
 strength 500, defence 316, magic 465, combat 1099, slash defence 65.
-
-## 9. Assists
-- Attack countdown at his feet + 25 px: orange on the attack's own count, red one under, else green.
-- Melee ground attacks: the spike row, counted to the slam's deciding tick.
-- Vent attacks: each gassed vent's 3x3 from the spit, counted to its last puff's deciding tick (the overlay counts
-  11 from the vent's spawn).
-- Outline on poison: your outline and its 15-tick count while you drip bile.
-- Ball of darkness: the orb's path ahead, each tile counted to its deciding tick.
-- Prayer helper: Magic counted to the landing while a magic shot flies, else Protect from Melee held.

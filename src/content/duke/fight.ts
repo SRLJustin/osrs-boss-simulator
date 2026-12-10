@@ -2,14 +2,13 @@
 // (melee / magic, gaze every fifth standard attack, gas flare volleys), the vents, and in Awakened mode the bile
 // pools and the Orb of Darkness.
 
-import { PRAYER_HELPER_OPTION, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type HitSpec, type NpcController, type NpcState, type Tile } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
   AFTER_GAZE, AFTER_VOLLEY, BILE, BILE_PROJ, DAMAGE, DUKE_TILE, ENRAGE_HP, ENRAGED_SPEED, EYES, FIRST_ATTACK, FIRST_FLARE_AFTER, GAZE_CHECK,
   GAZE_EVERY, GAZE_FREEZE, GAZE_HIT, HURT_SOUND_TILE, MAGIC, MELEE_SOUND_TILE, MESSAGES, MODES, ORB, ORB_ROW, PLAYER_START, POOL_LOC, POOL_SHAPE,
   GAZE_SYNTH, SEQ, SLAM_DELAY, SOUND, SPEED, SPIKE_TILES, SPIT, SPIT_FROM, SPIT_GAPS, SPOT, VENT, VENT_RISE, dukeSpawn, flareEvery, gazeSafe, inIcicles,
   inVent, nearestVent, onFrontRow, onSpikes, orbSpawn, spikeSpot, ventCentre, ventSpawn, volleySize, type Mode,
 } from './data';
-import { dukeOverlay } from './overlay';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
@@ -19,31 +18,18 @@ const keyOf = (p: Tile): string => `${p.x},${p.y}`;
 /** Mode option id (the variant chooser's). */
 export const MODE_OPTION = 'mode';
 
-/** Assist option ids (Duke helper options); absent = off so tests start plain. */
-export const OV = {
-  ticks: 'ovDukeTicks',
-  spikes: 'ovDukeSpikes',
-  vents: 'ovDukeVents',
-  poison: 'ovDukePoison',
-  orb: 'ovDukeOrb',
-} as const;
-
 export interface DukeOptions {
   readonly mode: Mode;
   readonly gaze: boolean;
   readonly flares: boolean;
   readonly bile: boolean;
   readonly orb: boolean;
-  readonly prayerHelper: boolean;
-  readonly ov: { readonly [K in keyof typeof OV]: boolean };
 }
 
 export function readOptions(o: EncounterOptions): DukeOptions {
   return {
     mode: MODES.find((m) => m === o[MODE_OPTION]) ?? 'Awakened',
     gaze: o.gaze !== false, flares: o.flares !== false, bile: o.bile !== false, orb: o.orb !== false,
-    prayerHelper: o[PRAYER_HELPER_OPTION] !== false,
-    ov: Object.fromEntries(Object.entries(OV).map(([k, id]) => [k, o[id] === true])) as unknown as DukeOptions['ov'],
   };
 }
 
@@ -55,7 +41,7 @@ export interface Vent {
   npc: NpcState | null;
 }
 
-/** Everything the tests and the overlay read. */
+/** Everything the tests read. */
 export interface DukeState {
   readonly mode: Mode;
   boss: NpcState | null;
@@ -152,7 +138,7 @@ export function createFight(ctx: EncounterContext): DukeInstance {
     c.spotAnim(PLAYER, SPOT.magicImpact, 0, MAGIC.end);
     const land = c.now + MAGIC.hitDelay;
     s.shots.push(land);
-    // Read on the landing tick (UNVERIFIED; the prayer helper counts to the landing).
+    // Read on the landing tick (UNVERIFIED).
     hit({ style: 'magic', maxHit: dmg.magic, prayed: { minHit: 0, maxHit: dmg.magicPrayed }, prayerTick: land, applyTick: land, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Duke Sucellus magic' }, c);
   };
 
@@ -408,6 +394,5 @@ export function createFight(ctx: EncounterContext): DukeInstance {
       const at = id === 'enrage' ? ENRAGE_HP[o.mode] : id === 'volleys' ? Math.floor(n.maxHp * (o.mode === 'Normal' ? 0.5 : 0.75)) : id === 'orb' ? Math.floor(n.maxHp * ORB.fromShare) : -1;
       if (at > 0 && n.hp > at) c.setNpcHp(n, at);
     },
-    overlay: (w) => dukeOverlay(s, w, o),
   };
 }

@@ -1,15 +1,15 @@
 // Duke Sucellus on the real engine over a mask of the asylum floor (docs/bosses/duke.md 1): each recorded timing
 // pinned to its recording (replays/bosses/dt2/OSRS-Duke-normal.bin = rq file bosses_dt2_OSRS-Duke-normal, its first
 // kill t271..411; the awakened kills in replays/community/duke/OSRS-Leviathan-555-rev227-LeaguesV.bin t14958..15065
-// and t15334..15469), and the assist markers' count rule.
+// and t15334..15469).
 
 import { describe, expect, it } from 'vitest';
-import { Collision, PRAYER_HELPER_OPTION, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type OverlayItem, type Tile, type TickReport } from '../../shared';
+import { Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Tile, type TickReport } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import { DUKE_SIZE, DUKE_TILE, ENRAGE_HP, FLOOR, ORB_ROW, SEQ, SPIKE_TILES, VENT, VENTS, gazeSafe, nearestVent, ventCentre } from './data';
-import { createFight, OV, orbX, type DukeInstance } from './fight';
+import { createFight, orbX, type DukeInstance } from './fight';
 import { dukeEncounter } from '.';
 
 const T = (x: number, y: number): Tile => ({ x, y, plane: 0 });
@@ -230,47 +230,9 @@ describe('Duke Sucellus: awakened bile and orb (duke.md 6, 7)', () => {
   });
 });
 
-describe('Duke Sucellus: assists', () => {
-  it('prayer helper: magic counted to the landing while a shot flies, else melee', () => {
-    const r = start({ mode: 'Normal', gaze: false, flares: false, [PRAYER_HELPER_OPTION]: true });
-    runN(r, 6, (t) => (t === 1 ? [walk(3039, 6446)] : []));
-    const pr = (r.engine.snapshot().overlay ?? []).filter((o): o is Extract<OverlayItem, { kind: 'prayer' }> => o.kind === 'prayer');
-    expect(pr).toEqual([expect.objectContaining({ prayer: 'protect_from_magic', ticks: 3 })]);
-  });
-
-  it('every counted marker reads 1 last on its deciding tick, never 0, never after', () => {
-    for (const mode of ['Awakened', 'Normal']) {
-      for (const seed of [1, 2, 3]) {
-        const opts: Record<string, boolean | string> = Object.fromEntries(dukeEncounter.info.options.map((o) => [o.id, o.default]));
-        const r = start({ ...opts, mode }, seed);
-        let rnd = seed * 9301 + 49297;
-        const next = (n: number): number => ((rnd = (rnd * 9301 + 49297) % 233280), Math.floor((rnd / 233280) * n));
-        let ones = new Set<string>();
-        const bad: string[] = [];
-        for (let t = 1; t <= 400; t++) {
-          if (t === 150) setHp(r, Math.floor(r.s().boss!.maxHp * 0.3));
-          const p = r.engine.world.player.tile;
-          runN(r, 1, () => (t % 3 === 0 ? [walk(p.x + next(5) - 2, p.y + next(5) - 2)] : []));
-          const now = new Set<string>();
-          for (const o of r.engine.snapshot().overlay ?? []) {
-            if (o.kind === 'marker') {
-              const k = `${o.tile.x},${o.tile.y},${o.size}`;
-              if (typeof o.count === 'number' && o.count < 1) bad.push(`${t} ${k} reads ${o.count}`);
-              if (ones.has(k) && !(typeof o.count === 'number' && o.count >= 1)) bad.push(`${t} ${k} after 1`);
-              if (o.count === 1) now.add(k);
-            } else if (o.kind === 'actorText' && /^-?\d+$/.test(o.text) && Number(o.text) < 1) bad.push(`${t} text ${o.text}`);
-          }
-          ones = now;
-          if (!r.s().boss) break;
-        }
-        expect(bad).toEqual([]);
-      }
-    }
-  });
-
-  it('assets: every seq and the spike row', () => {
+describe('Duke Sucellus: assets', () => {
+  it('every seq and the spike row', () => {
     expect(SPIKE_TILES.length).toBe(7);
     expect(dukeEncounter.assets({}).seqs).toContain(SEQ.gaze);
-    expect(dukeEncounter.info.options.some((o) => o.id === OV.vents)).toBe(true);
   });
 });

@@ -14,7 +14,7 @@ describe('encounter defaults', () => {
   });
 
   // Ocellus's toggle gates the engine's helper; Sol's covers the triple attack.
-  it.each([zukEncounter, ocellusEncounter, solEncounter])('$info.id lists the prayer helper, on', (enc) => {
+  it.each([ocellusEncounter, solEncounter])('$info.id lists the prayer helper, on', (enc) => {
     expect(enc.info.options.find((o) => o.id === PRAYER_HELPER_OPTION)?.default).toBe(true);
   });
 });

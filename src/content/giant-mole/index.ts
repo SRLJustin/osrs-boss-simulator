@@ -11,7 +11,7 @@ export const giantMoleEncounter: Encounter = {
     name: 'Giant Mole',
     subtitle: 'Mole Hole - Falador Park',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Giant_Mole',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.mole,
     showcase: { seqs: [SEQ.attack, SEQ.burrowDown, SEQ.burrowUp] },
     options: [

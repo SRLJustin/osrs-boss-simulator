@@ -61,7 +61,8 @@ Baby moles: 15 wander the lair (R); `BABY_TILES` are the tiles R first shows eac
   (R t660).
 - She loses her target (W "losing aggression") and wanders round the new spot until hit (R: 61 single steps in 101
   visible ticks between surfacing and the next hit, runs of up to 8 tiles one way). Her hp is unchanged.
-- Where (R, centre - 1 = south-west): (1739, 5177), (1778, 5187), (1736, 5207), (1773, 5172) twice, (1752, 5148),
+- Where (R, the surface tick's area sound 1644 tile, else the Falador shield's hint arrow, which points at her centre,
+  minus 1 = south-west): (1739, 5177), (1778, 5187), (1736, 5207), (1773, 5172) twice, (1752, 5148),
   (1759, 5162), (1777, 5164), (1776, 5206) twice, (1774, 5231). Every move in R was 17+ tiles; the sim picks one of
   these 9 at least 10 tiles from where she dug.
 - The dig's mud (R, 11 of 11): 8 clouds 571 and the hole 572 in a 3x3 round a tile one step from her centre to a side
@@ -73,8 +74,9 @@ Baby moles: 15 wander the lair (R); `BABY_TILES` are the tiles R first shows eac
 
 - W Giant_Mole: on burrowing "an additional chance of her throwing dirt at the player, which extinguishes open light
   sources of players within melee distance"; covered sources (the bullseye lantern) are unaffected.
-- R: the mud reached the screen (the game's splat clientscript, model 12027, with synth 1647) in 3 of the 8 burrows
-  with the player 1 tile from her and in none of the 3 further out. The player's light was not put out (no message).
+- R: the mud reached the screen (clientscript 896 `mole_go_splat` with args 135 and model 12027, and synth 1647, on
+  the dig tick) in 3 of the 8 burrows with the player 1 tile from her (t100, t820, t885) and in none of the 3 further
+  out (t268 9 tiles, t675 2, t796 3). The player's light was not put out (no message).
 - The Mole Hole is level 3 darkness with insects (W Darkness): without a light no attacks; after 9 seconds "You hear
   tiny insects skittering over the ground...", after 18 seconds (30 ticks) "Tiny biting insects swarm all over you!"
   and from then 1 damage that nothing blocks (W Light_source: "1 damage per tick"). The Darkness table leaves the
@@ -105,9 +107,12 @@ light, Falador shield and teleports.
 
 ## 9. Needs from the engine
 
+The fight is Available: with the light covered (the default) none of these change how it plays; they touch only the
+Open light option's look and the Falador shield's pointer.
+
+- A hint arrow: with the Falador shield worn, the game keeps one on her (on the npc, R t485) and moves it to her new centre
+  tile as she comes up (R t103, t487, t798, t822); the sim draws none.
 - A screen overlay for the mud splat (the game's clientscript draws model 12027 over the view) and a darkness level
   (the screen dims almost black with the light out): the fight sets `state.darkSince`, nothing draws it.
-- Shared rows (the integrator's): earth weakness 50% and "poison 0%" in `src/shared/npcstats.ts`; the lobby group,
-  `SIZE` 3 / `EXTENT` { radius 216.3, top 150.3 } in `lobbyExtents.fixture.ts`; the registry line.
 - An item for the light: the sim has no light-source items, so the option stands for what the player carries, and
   no tinderbox relights it (the practice action does).

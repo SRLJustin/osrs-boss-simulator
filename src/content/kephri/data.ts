@@ -130,7 +130,7 @@ export const ATTACK_SPEED = 6;
 export const FALL_DELAY = 3;
 /**
  * Fall time in cycles by path level: 120 below 2, 90 at 2-3, 60 at 4+ (the wiki's faster auto-attacks every two
- * levels) [REC: 120 in the LJ / RJ runs, 90 in S3429 / S844, 60 in S3431 / ED; which path each ran is UNVERIFIED].
+ * levels) [REC: 120 at path 0 (LJ / RJ), 90 at path 3 (S3429 / S844), 60 at path 4 (S3431 / ED); path varbit 14377].
  */
 export const fallCycles = (path: number): number => (path >= 4 ? 60 : path >= 2 ? 90 : 120);
 /** Rise projectile 1481 [REC: start 39, end 90, angle 50, heights 700 -> 1000] and fall 2266 [REC: angle 115, 1000 -> 38]. */
@@ -138,8 +138,11 @@ export const RISE = { start: 39, end: 90, slope: 50, from: 700, to: 1000 } as co
 export const FALL = { slope: 115, from: 1000, to: 38 } as const;
 /** Max hit 24 [W infobox]; magic; Protect from Magic takes about two thirds [W Strategies "~66%"]. */
 export const FIREBALL_MAX = 24;
-/** Ticks from the first fireball of a phase to her first special: 3 fireballs at the start, 4 after a wake [REC LJ / RA / ED]. */
-export const OPENING_FIREBALLS = { start: 3, wake: 4 } as const;
+/**
+ * Fireballs before her first special: 3 at the start [REC every file]; after a wake 4 before Dung Strike and 5 before
+ * Mass Incubation [REC LJ 1060, RJ 977 / 1069, ED 1591]; 2-3 also seen (ED 1284, and other runs), UNVERIFIED rule.
+ */
+export const OPENING_FIREBALLS = { start: 3, wakeDung: 4, wakeEggs: 5 } as const;
 /** Fireballs between specials [REC: every 5th slot in LJ, ED, RA]. */
 export const FIREBALLS_PER_SPECIAL = 5;
 /**
@@ -158,6 +161,17 @@ export const AGILE_LIMIT = 4;
 export const DUNG_WARN = 5;
 /** Thrown up to 5 tiles on along the 8-way direction from her centre, stopped by walls and dung [REC: 11 throws]. */
 export const KNOCK_TILES = 5;
+/**
+ * Throw direction from the player's offset to her centre, measured from a quarter tile north of it: the major axis
+ * when the minor offset is at most half the major one, else the diagonal [REC 21 of 21 throws: (6, 3) goes east,
+ * RJ 1013 / 1147, where the plain 8-way angle says north-east].
+ */
+export function throwDirection(dx: number, dy: number): { dx: number; dy: number } {
+  const qx = 4 * dx, qy = 4 * dy - 1;
+  const ax = Math.abs(qx), ay = Math.abs(qy);
+  if (2 * Math.min(ax, ay) <= Math.max(ax, ay)) return ax >= ay ? { dx: Math.sign(qx), dy: 0 } : { dx: 0, dy: Math.sign(qy) };
+  return { dx: Math.sign(qx), dy: Math.sign(qy) };
+}
 /** Stunned for the throw tick and two more [REC LJ 887 thrown, first step 890; W "stunning them for 2 seconds"]. */
 export const KNOCK_STUN = 3;
 /** Drop map anims 2 ticks after the throw, 10 cycles apart; drop sound 17 + 10 i cycles [REC LJ 889]. */
@@ -165,8 +179,10 @@ export const DUNG_DROP_TICK = 2;
 export const DUNG_DROP_STEP = 10;
 /** Dung locs: the first three 4 ticks after the throw, the rest 5 [REC LJ 891 / 892, 1100 / 1101]. Never removed in the room [REC]. */
 export const DUNG_LOC_TICK = 4;
-/** Dung landing on the player: light damage [W] (UNVERIFIED 1-5) and a shove off the pile. */
-export const DUNG_HIT = { min: 1, max: 5 } as const;
+/** Dung landing on the player: 8, not scaled [REC RA 1458, RJ 1193 (raid 340, path 0), S3431 484 (raid 500, path 4)]. */
+export const DUNG_HIT = 8;
+/** "Ouch!" shove: the first free tile of SW, W, NW, S, N, SE, E, NE [REC RA 1458 / RJ 1193 SW, S3431 484 W]. */
+export const SHOVE_ORDER: readonly (readonly [number, number])[] = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
 
 // ---- Mass Incubation ----
 
@@ -191,12 +207,21 @@ export const EGG_BURST_MAX = 12;
 
 // ---- the intermissions ----
 
-/** Swarms start 5-7 ticks after she is stunned [REC S3429 +5 / +6, LJ +6 / +7]: 6 here. */
-export const SWARM_FIRST = 6;
-/** Spawn gaps: 4 swarms every 4 ticks, 4 every 3, 4 every 2, then every tick [W, REC S3429 551..599]. */
-export const SWARM_GAPS: readonly number[] = [4, 4, 4, 4, 3, 3, 3, 3, 2, 2, 2, 2];
-/** Spawns per intermission and how many of the first heal her [W: 28 / 18, 24 / 14; REC counts 28 and 24]. */
-export const SWARMS = [{ total: 28, heal: 18 }, { total: 24, heal: 14 }] as const;
+/**
+ * Gaps between spawns: 0, 4, 8, 12, then 3, 3, 3, 3, then 2, 2, 2, 2, then every tick (12 spawns in 32 ticks) [REC all
+ * 16 intermissions of the 8 transcripts, and 50 more fights: no other cadence].
+ */
+export const SWARM_GAPS: readonly number[] = [4, 4, 4, 3, 3, 3, 3, 2, 2, 2, 2];
+/**
+ * Spawns per intermission, how many of the first heal, and the first spawn's tick after the stun. Without More
+ * Overlords 28 then 24 [W; REC S3429, S3431, S844, ED: +5 / +6]; with it 24 then 20 [REC LJ, RJ: +6 / +7] (the second
+ * was 32 in a third of such recorded fights, UNVERIFIED why). The heal counts are the wiki's 18 / 14; with More
+ * Overlords the last 10 do not heal either (UNVERIFIED).
+ */
+export const SWARMS = {
+  normal: [{ total: 28, heal: 18, first: 5 }, { total: 24, heal: 14, first: 6 }],
+  overlords: [{ total: 24, heal: 14, first: 6 }, { total: 20, heal: 10, first: 7 }],
+} as const;
 /** She wakes the tick after the last spawn [REC S3429 599 -> 600, 658 -> 659; LJ 984 -> 985]. */
 export const WAKE_AFTER_LAST = 1;
 /** A trio every 8th spawn at path 2-3, every 6th at 4+ [REC S3429 (90-cycle falls): 8th / 16th / 24th; S3431 (60): 6th ... 24th]. */
@@ -218,8 +243,16 @@ export const SWARM_HP = 10;
 export const BOMBER = { first: 7, every: 12, flight: 120, slope: 115, from: 450, to: 38 } as const;
 export const CORNERS: readonly Tile[] = [t(3543, 5416), t(3559, 5416), t(3559, 5400), t(3543, 5400)];
 
-/** Guardian tiles (SW of 3x3) [REC]: spitting NE, soldier E, arcane SE; the arcane a tick after the soldier [REC S3429 608 / 609]. */
+/** Guardian tiles (SW of 3x3) [REC]: spitting NE, soldier E, arcane SE. */
 export const GUARD_TILE = { spitter: t(3556, 5413), soldier: t(3556, 5407), arcane: t(3556, 5401) } as const;
+/**
+ * Guardians per intermission, one a tick from the stun tick: first a spitter (then a soldier with More Overlords);
+ * second a soldier then an arcane [REC S3429 608 / 609], with More Overlords arcane, spitter, soldier [REC LJ 1012-1014].
+ */
+export const GUARDS: Readonly<Record<'normal' | 'overlords', readonly (readonly GuardKind[])[]>> = {
+  normal: [['spitter'], ['soldier', 'arcane']],
+  overlords: [['spitter', 'soldier'], ['arcane', 'spitter', 'soldier']],
+};
 /** Arcane relocation order: SE, NW, mid-south, NE [W; REC tiles of the first three, the NE tile UNVERIFIED]. */
 export const ARCANE_SPOTS: readonly Tile[] = [t(3556, 5401), t(3544, 5413), t(3550, 5401), t(3556, 5413)];
 /** It leaves after 2 + players hits, or one of 39+ [W]; the new spot 2 ticks later [REC LJ 1021 -> 1023, 1035 -> 1037]. */
@@ -235,8 +268,12 @@ export const GUARD_SPEED = { soldier: 7, spitter: 3, agile: 4 } as const;
 /** Spit: 36 cycles + 6 a tile [REC 2152: 90 at 9 tiles]; agile 60 + 5 a tile (UNVERIFIED fit of 65-80). */
 export const SPIT = { start: 36, perTile: 6, slope: 16, progress: 64, from: 96, to: 124 } as const;
 export const AGILE_SHOT = { start: 60, perTile: 5, slope: 16, progress: 64, from: 40, to: 124 } as const;
-/** Soldier heal swarm every 6 ticks from 8 after it spawns [REC LJ 935 -> 943 ...]; 2150 0 -> 30 cycles. Amount UNVERIFIED. */
-export const SOLDIER_HEAL = { first: 8, every: 6, percent: 4 } as const;
+/**
+ * Soldier heal swarm every 6 ticks from 8 after it spawns [REC LJ 935 -> 943 ...]; 2150 0 -> 30 cycles. Heals 1.8% of
+ * her shield, rounded down, times the soldier's hitpoint share [REC: 12 at 670 (LJ), 18 at 1050, 46 at 2610; falling
+ * with its hp in RJ 11 -> 9].
+ */
+export const SOLDIER_HEAL = { first: 8, every: 6, permille: 18 } as const;
 /** Agile scarab runs when the player is this close (UNVERIFIED) and shoots from up to 8 tiles. */
 export const AGILE_FLEE = 2;
 export const SHOT_RANGE = 8;

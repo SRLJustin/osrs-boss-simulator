@@ -6,10 +6,10 @@ import {
   AGILE_FLEE, AGILE_LIMIT, AGILE_SHOT, ARCANE_CHARGE, ARCANE_HEAVY, ARCANE_HITS, ARCANE_MOVE, ARCANE_RELEASE, ARCANE_SPOTS, ATTACK_SPEED,
   BLOCK_LOC, BOMBER, BOSS_SIZE, BOSS_TILE, CENTRE, CORNERS, DUNG_DROP_STEP, DUNG_DROP_TICK, DUNG_HIT, DUNG_LOC, DUNG_LOC_TICK, DUNG_WARN,
   DUNGBALL, EGG_BURST_MAX, EGG_COUNT, EGG_LAND, EGG_LAYOUTS, EGG_LIFE, FALL, FALL_DELAY, FIREBALLS_PER_SPECIAL, FIRST_ATTACK, GUARD_MAX,
-  GUARD_SPEED, GUARD_TILE, HATCH_EGGS, KNOCK_STUN, KNOCK_TILES, NPC, OPENING_FIREBALLS, PLAYER_START, RISE, ROOM, SEQ, SHADOW, SHOT_RANGE,
-  SOLDIER_HEAL, SOUND, SOUND_RANGE, SPECIAL_GAP, SPIT, SPOT, SWARM_FIRST, SWARM_GAPS, SWARM_GONE, SWARM_HEAL_PERCENT, SWARM_MERGE,
-  SWARM_POINTS, SWARM_WALK_AFTER, SWARMS, WAKE_AFTER_LAST, WAKE_FIRST_ATTACK, agileSpawn, bossSpawn, cheb, eggSpawn, guardSpawn, key,
-  readSettings, scaledMax, swarmSpawn, trioEvery, type GuardKind, type Settings,
+  GUARD_SPEED, GUARD_TILE, GUARDS, HATCH_EGGS, KNOCK_STUN, KNOCK_TILES, NPC, OPENING_FIREBALLS, PLAYER_START, RISE, ROOM, SEQ, SHADOW,
+  SHOT_RANGE, SHOVE_ORDER, SOLDIER_HEAL, SOUND, SOUND_RANGE, SPECIAL_GAP, SPIT, SPOT, SWARM_GAPS, SWARM_GONE, SWARM_HEAL_PERCENT,
+  SWARM_MERGE, SWARM_POINTS, SWARM_WALK_AFTER, SWARMS, WAKE_AFTER_LAST, WAKE_FIRST_ATTACK, agileSpawn, bossSpawn, cheb, eggSpawn,
+  guardSpawn, key, readSettings, scaledMax, swarmSpawn, throwDirection, trioEvery, type GuardKind, type Settings,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -160,12 +160,6 @@ export function createFight(c0: EncounterContext): KephriInstance {
 
   // ---- Dung Strike ----
 
-  function knockDirection(p: Tile): { dx: number; dy: number } {
-    const a = Math.atan2(p.y - CENTRE.y, p.x - CENTRE.x);
-    const oct = Math.round(a / (Math.PI / 4));
-    return { dx: Math.round(Math.cos((oct * Math.PI) / 4)), dy: Math.round(Math.sin((oct * Math.PI) / 4)) };
-  }
-
   /** Tiles from a to b inclusive, one per step of the longer axis. */
   function line(a: Tile, b: Tile): Tile[] {
     const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
@@ -184,7 +178,7 @@ export function createFight(c0: EncounterContext): KephriInstance {
     const p = c.world.player;
     if (p.dead) return;
     const from = p.tile;
-    const d = knockDirection(from);
+    const d = throwDirection(from.x - CENTRE.x, from.y - CENTRE.y);
     let dest = from;
     for (let i = 0; i < KNOCK_TILES; i++) {
       const n = T(dest.x + d.dx, dest.y + d.dy);
@@ -215,11 +209,15 @@ export function createFight(c0: EncounterContext): KephriInstance {
     const p = c.world.player;
     if (p.dead || p.tile.x !== q.x || p.tile.y !== q.y) return;
     c.queueHit({
-      source: bossRef, target: PLAYER, style: 'typeless', minHit: DUNG_HIT.min, maxHit: DUNG_HIT.max, prayerTick: c.now, applyTick: c.now,
+      source: bossRef, target: PLAYER, style: 'typeless', minHit: DUNG_HIT, maxHit: DUNG_HIT, prayerTick: c.now, applyTick: c.now,
       accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Dung',
     });
-    // Shoved to the nearest free tile within ten [W].
-    for (let r = 1; r <= 10; r++) {
+    for (const [dx, dy] of SHOVE_ORDER) {
+      const n = T(q.x + dx, q.y + dy);
+      if (walkable(c, n)) { c.placePlayer(n); return; }
+    }
+    // No free neighbour: the nearest free tile within ten [W].
+    for (let r = 2; r <= 10; r++) {
       for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         const n = T(q.x + dx, q.y + dy);
@@ -298,12 +296,13 @@ export function createFight(c0: EncounterContext): KephriInstance {
     c.playSeq(bossRef, SEQ.stunned);
     c.spotAnim(bossRef, SPOT.shieldBreak, 0);
     const i = s.broken - 1;
-    const kinds: GuardKind[] = i === 0 ? ['spitter'] : ['soldier', 'arcane'];
-    if (settings.overlords) kinds.push(i === 0 ? 'soldier' : 'spitter');
-    for (const k of kinds) pendingGuards.push({ at: k === 'arcane' ? c.now + 1 : c.now, kind: k });
+    const mode = settings.overlords ? 'overlords' : 'normal';
+    // The first on the stun tick itself [REC S3429 546], the rest one a tick.
+    GUARDS[mode][i]!.forEach((k, j) => (j === 0 ? spawnGuard(c, k) : pendingGuards.push({ at: c.now + j, kind: k })));
     s.swarmTicks = [];
-    let at = c.now + SWARM_FIRST;
-    for (let n = 0; n < SWARMS[i]!.total; n++) {
+    const plan = swarmPlan(i);
+    let at = c.now + plan.first;
+    for (let n = 0; n < plan.total; n++) {
       s.swarmTicks.push(at);
       at += SWARM_GAPS[n] ?? 1;
     }
@@ -315,6 +314,7 @@ export function createFight(c0: EncounterContext): KephriInstance {
   }
 
   const pendingGuards: { readonly at: number; readonly kind: GuardKind }[] = [];
+  const swarmPlan = (i: number) => SWARMS[settings.overlords ? 'overlords' : 'normal'][i]!;
 
   function spawnGuard(c: EncounterContext, kind: GuardKind): void {
     const tile = GUARD_TILE[kind];
@@ -334,8 +334,8 @@ export function createFight(c0: EncounterContext): KephriInstance {
     c.spotAnim(bossRef, SPOT.shieldReform, 0);
     c.setNpcHp(boss, s.recharge);
     s.next = { tick: c.now + WAKE_FIRST_ATTACK, kind: 'fireball' };
-    s.fireballsLeft = OPENING_FIREBALLS.wake;
-    s.special = 'dung';
+    // The specials keep alternating across the intermission [REC RJ 1069, ED 1591: Mass Incubation first].
+    s.fireballsLeft = s.special === 'dung' ? OPENING_FIREBALLS.wakeDung : OPENING_FIREBALLS.wakeEggs;
     note(c, 'wake');
   }
 
@@ -362,7 +362,8 @@ export function createFight(c0: EncounterContext): KephriInstance {
       fireball(c);
       s.fireballsLeft--;
       if (s.fireballsLeft > 0) { s.next = { tick: c.now + ATTACK_SPEED, kind: 'fireball' }; return; }
-      let k: Special = s.phase === 'final' ? 'dung' : s.special;
+      // The final phase lays eggs too [REC rsprox 1845 / 1852 / 1753 final phases]; its opening throw is outside the alternation.
+      let k: Special = s.special;
       if (k === 'eggs' && s.agiles.filter((a) => alive(a.npc)).length >= AGILE_LIMIT) k = 'dung';
       s.next = { tick: c.now + SPECIAL_GAP[k].before, kind: k };
       if (k === 'dung') s.warnAt = s.next.tick - DUNG_WARN;
@@ -370,7 +371,7 @@ export function createFight(c0: EncounterContext): KephriInstance {
     }
     if (n.kind === 'dung') dungStrike(c);
     else massIncubation(c);
-    if (s.phase !== 'final') s.special = n.kind === 'dung' ? 'eggs' : 'dung';
+    s.special = n.kind === 'dung' ? 'eggs' : 'dung';
     s.fireballsLeft = FIREBALLS_PER_SPECIAL;
     s.next = { tick: c.now + SPECIAL_GAP[n.kind].after, kind: 'fireball' };
   }
@@ -393,7 +394,7 @@ export function createFight(c0: EncounterContext): KephriInstance {
         const npc = c.spawnNpc(swarmSpawn(q));
         c.playSeq(refOf(npc), SEQ.swarmSpawn);
         c.setNpcAttackable(npc, true);
-        s.swarms.push({ npc, born: c.now, target: swarmTarget(q), heals: n < SWARMS[i]!.heal, gone: -1, merged: false });
+        s.swarms.push({ npc, born: c.now, target: swarmTarget(q), heals: n < swarmPlan(i).heal, gone: -1, merged: false });
       }
     }
   }
@@ -430,7 +431,8 @@ export function createFight(c0: EncounterContext): KephriInstance {
         pendingEggs.splice(i, 1);
       }
       for (const e of s.eggs) if (e.burst === c.now) burstEgg(c, e);
-      for (let i = pendingGuards.length - 1; i >= 0; i--) if (pendingGuards[i]!.at <= c.now) { spawnGuard(c, pendingGuards[i]!.kind); pendingGuards.splice(i, 1); }
+      const due = pendingGuards.filter((g) => g.at <= c.now);
+      for (const g of due) { spawnGuard(c, g.kind); pendingGuards.splice(pendingGuards.indexOf(g), 1); }
 
       if (s.phase === 'stunned') {
         spawnSwarms(c);
@@ -537,7 +539,7 @@ export function createFight(c0: EncounterContext): KephriInstance {
           g.nextHeal = c.now + SOLDIER_HEAL.every;
           if (s.phase !== 'dead') {
             c.projectile({ spotAnimId: SPOT.soldierHeal, source: refOf(n), sourceTile: n.tile, target: bossRef, startCycle: 0, endCycle: 30, startHeight: 100, endHeight: 250, slope: 2, progress: 30 });
-            restore(c, Math.ceil((settings.shieldHp * SOLDIER_HEAL.percent * n.hp) / 100 / Math.max(1, n.spawn.combat.hitpoints)));
+            restore(c, Math.floor((settings.shieldHp * SOLDIER_HEAL.permille * n.hp) / 1000 / Math.max(1, n.spawn.combat.hitpoints)));
           }
         }
         if (!c.world.inMeleeRange(me, { ...p.tile, size: 1 })) { c.stepToward(n, p.tile); return; }

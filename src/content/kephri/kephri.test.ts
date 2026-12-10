@@ -8,8 +8,8 @@ import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { pk } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, BOSS_TILE, DUNG_WARN, EGG_LAND, EGG_LIFE, FIRST_ATTACK, NPC, PLAYER_START, SEQ, SPECIAL_GAP, SPOT, SWARMS, SWARM_MERGE,
-  readSettings, scaledHp,
+  ATTACK_SPEED, BOSS_TILE, DUNG_HIT, DUNG_WARN, EGG_LAND, EGG_LIFE, FIRST_ATTACK, NPC, PLAYER_START, SEQ, SPECIAL_GAP, SPOT, SWARMS,
+  SWARM_MERGE, readSettings, scaledHp, throwDirection,
 } from './data';
 import type { KephriInstance } from './fight';
 import { kephriEncounter } from '.';
@@ -206,11 +206,10 @@ describe('Kephri', () => {
     const t0 = r.engine.world.tick;
     expect(r.inst().boss.spawn.npcId).toBe(NPC.stunned);
     const ticks = [...r.s().swarmTicks];
-    expect(ticks).toHaveLength(SWARMS[0].total);
-    expect(ticks.slice(0, 13).map((t, i, a) => (i ? t - a[i - 1]! : t - t0))).toEqual([6, 4, 4, 4, 4, 3, 3, 3, 3, 2, 2, 2, 2]);
-    expect(r.s().wakeTick).toBe(ticks[ticks.length - 1]! + 1);
-    expect(r.engine.world.npcs.some((n) => n.spawn.npcId === NPC.spitter)).toBe(false);
-    tick(r);
+    expect(ticks).toHaveLength(SWARMS.normal[0].total);
+    expect(ticks.slice(0, 13).map((t, i, a) => (i ? t - a[i - 1]! : t - t0))).toEqual([5, 4, 4, 4, 3, 3, 3, 3, 2, 2, 2, 2, 1]);
+    expect(r.s().wakeTick - t0).toBe(54);
+    // The spitter comes on the stun tick (S3429 546).
     expect(r.engine.world.npcs.some((n) => n.spawn.npcId === NPC.spitter)).toBe(true);
     until(r, 80, () => r.s().phase === 'shield');
     expect(r.engine.world.tick).toBe(ticks[ticks.length - 1]! + 1);
@@ -229,14 +228,56 @@ describe('Kephri', () => {
     expect(r.s().recharge).toBeGreaterThan(0);
   });
 
-  it('brings a soldier and an arcane scarab in the second intermission with 24 swarms', () => {
+  it('brings a soldier then an arcane scarab in the second intermission with 24 swarms (S3429 608 -> 659)', () => {
     const r = start();
     r.inst().practice!('intermission2', r.ctx());
-    expect(r.s().swarmTicks).toHaveLength(SWARMS[1].total);
-    run(r, 2);
-    const ids = r.engine.world.npcs.filter((n) => !n.dead).map((n) => n.spawn.npcId);
-    expect(ids).toContain(NPC.soldier);
-    expect(ids).toContain(NPC.arcane);
+    const t0 = r.engine.world.tick;
+    expect(r.s().swarmTicks).toHaveLength(SWARMS.normal[1].total);
+    expect(r.s().wakeTick - t0).toBe(51);
+    const live = () => r.engine.world.npcs.filter((n) => !n.dead).map((n) => n.spawn.npcId);
+    expect(live()).toContain(NPC.soldier);
+    expect(live()).not.toContain(NPC.arcane);
+    tick(r);
+    expect(live()).toContain(NPC.arcane);
+  });
+
+  it('runs 24 then 20 swarms with More Overlords, its guardians a tick apart (LJ 934 -> 985, 1012 -> 1060)', () => {
+    const r = start({ overlords: true });
+    r.inst().practice!('intermission1', r.ctx());
+    let t0 = r.engine.world.tick;
+    expect(r.s().swarmTicks).toHaveLength(24);
+    expect(r.s().swarmTicks[0]! - t0).toBe(6);
+    expect(r.s().wakeTick - t0).toBe(51);
+    r.inst().practice!('intermission2', r.ctx());
+    t0 = r.engine.world.tick;
+    expect(r.s().swarmTicks).toHaveLength(20);
+    expect(r.s().swarmTicks[0]! - t0).toBe(7);
+    expect(r.s().wakeTick - t0).toBe(48);
+    const order: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      for (const n of r.engine.world.npcs) if (!n.dead && [NPC.soldier, NPC.spitter, NPC.arcane].includes(n.spawn.npcId as never) && !order.includes(n.spawn.npcId)) order.push(n.spawn.npcId);
+      tick(r);
+    }
+    expect(order).toEqual([NPC.arcane, NPC.spitter, NPC.soldier]);
+  });
+
+  it('throws along the major axis when the player is less than half as far off the other (RJ 1013: (6, 3) goes east)', () => {
+    expect(throwDirection(6, 3)).toEqual({ dx: 1, dy: 0 });
+    expect(throwDirection(6, -3)).toEqual({ dx: 1, dy: -1 });
+    expect(throwDirection(2, 3)).toEqual({ dx: 1, dy: 1 });
+    expect(throwDirection(-6, 0)).toEqual({ dx: -1, dy: 0 });
+  });
+
+  it('heals 1.8% of her shield per soldier heal at its full hitpoints (LJ: 12 at 670)', () => {
+    const r = start({ other: '340', overlords: true });
+    r.inst().practice!('intermission1', r.ctx());
+    until(r, 30, () => r.s().recharge > 0);
+    expect(r.s().log.filter((l) => l.what === 'merge')).toHaveLength(0);
+    expect(r.s().recharge).toBe(Math.floor((r.inst().settings.shieldHp * 18) / 1000));
+  });
+
+  it('lands 8 on a player under the dung (RJ 1193, S3431 484)', () => {
+    expect(DUNG_HIT).toBe(8);
   });
 
   it('opens the final phase on her own hitpoints with a Dung Strike', () => {
@@ -246,6 +287,14 @@ describe('Kephri', () => {
     expect(r.inst().boss.spawn.npcId).toBe(NPC.final);
     expect(r.inst().boss.hp).toBe(r.inst().settings.finalHp);
     expect(logTicks(r, 'dung')).toEqual([r.engine.world.tick]);
+  });
+
+  it('keeps alternating her specials in the final phase, eggs included (rsprox 1845 final phase)', () => {
+    const r = start({ invincible: true });
+    r.inst().practice!('final', r.ctx());
+    const t0 = r.engine.world.tick;
+    until(r, 200, () => logTicks(r, 'eggs').some((t) => t > t0));
+    expect(r.s().phase).toBe('final');
   });
 
   it('runs to a kill with a preset', () => {

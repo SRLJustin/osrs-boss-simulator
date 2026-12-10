@@ -4,7 +4,7 @@
 import type { ActorKey, ActorRef, CombatStyle, EncounterContext, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import { walkable } from './room';
 import {
-  ARENA_SPOT, CORNER, CROSS_CENTRE, DAMAGE, MESSAGE, NPC, P4, P4_COMBAT, P4_START_FRACTION, QUADRANTS, ROOM, SEQ, SHOUT, SOUND, SPOT, VOID_DAMAGE,
+  ARENA_SPOT, CORNER, CROSS_CENTRE, DAMAGE, DEFLECT_MESSAGE, MESSAGE, NPC, P4, P4_COMBAT, P4_START_FRACTION, QUADRANTS, RIFT_REACH, ROOM, SEQ, SHOUT, SOUND, SPOT, VOID_DAMAGE,
   chebyshev, fromFootprint, inQuadrant, p4PlayerStart, p4Spawn, ringTiles, riftSpawn, sameTile, t, withTeamDrain, type Quadrant,
 } from './data';
 import { PLAYER, typeless } from './hits';
@@ -54,6 +54,7 @@ export interface Phase4 {
   readonly boss: NpcState;
   readonly view: () => P4View;
   onTickStart(c: EncounterContext): void;
+  onPlayerAttack(target: NpcState, c: EncounterContext): void;
   controller(n: NpcState): NpcController | undefined;
   practice(id: string, c: EncounterContext): void;
   readonly over: () => boolean;
@@ -181,8 +182,10 @@ export function createPhase4(ctx: EncounterContext, opts: OcellusOptions): Phase
       return;
     }
     if (prev >= orb.until) {
-      // Left alone: it goes (the wiki's heal to the boss is UNVERIFIED).
+      // Left alone: it goes and he heals the wind damage a tick later (o 29 / 54).
       c.mapAnim(orb.tile, SPOT.orbDespawn, 0);
+      const amount = orb.amount;
+      if (amount > 0) sched.at(c.now + P4.orbHealAfter, () => c.heal(boss, amount, true));
       orb = null;
       return;
     }
@@ -202,6 +205,11 @@ export function createPhase4(ctx: EncounterContext, opts: OcellusOptions): Phase
       source: ref, target: PLAYER, style: pick, ...(pick === 'melee' ? { meleeType: 'slash' as const } : {}),
       minHit: DAMAGE.hybridUnprayed.min, maxHit: DAMAGE.hybridUnprayed.max, prayed: { minHit: DAMAGE.hybridPrayed.min, maxHit: DAMAGE.hybridPrayed.max },
       prayerTick: h, applyTick: h, accuracy: 'always', blockedByPrayer: true, capped: true, label: `Ocellus quadrant ${pick}`,
+      // Soul split: an unprayed hit heals him its damage 2 ticks after it lands; a prayed one heals nothing.
+      onRoll: (roll) => {
+        const amount = roll.damage;
+        if (!roll.prayed && amount > 0) sched.at(h + P4.soulSplitAfter, () => c.heal(boss, amount, true));
+      },
     };
     c.queueHit(hit);
   };
@@ -227,7 +235,13 @@ export function createPhase4(ctx: EncounterContext, opts: OcellusOptions): Phase
       sched.at(c.now + P4.riftDetonate, () => {
         if (st.killed || !c.world.npc(rift.index)) return;
         c.playSeq(rref, SEQ.riftDetonate);
-        if (!c.world.player.dead) c.queueHit(typeless(rref, DAMAGE.rift, c.now, 'Void Rift'));
+        // The blast hits a player within 2 tiles that tick, with 4306 and synth 7387 (2 of 2); farther, nothing (10 of 10).
+        const n1 = c.world.npc(rift.index);
+        if (n1 && !c.world.player.dead && chebyshev(n1.tile, me()) <= RIFT_REACH) {
+          c.spotAnim(PLAYER, SPOT.riftBlast, 0, 30);
+          c.sound(SOUND.riftDetonate);
+          c.queueHit(typeless(rref, DAMAGE.rift, c.now, 'Void Rift'));
+        }
         sched.at(c.now + P4.riftDespawnAfterDetonate, () => {
           const n2 = c.world.npc(rift.index);
           if (n2) c.despawnNpc(n2);
@@ -289,17 +303,26 @@ export function createPhase4(ctx: EncounterContext, opts: OcellusOptions): Phase
     if (opts.p4Rifts && o === P4.riftSpawn) spawnRifts(Math.min(k + 2, P4.maxRifts));
   };
 
-  /** Deflect: while he floats (o 0..20) melee is deflected, while the void is around him (o 31..49) the rest. */
+  /** Deflect by the cycle offset of the attack tick: melee o 0-24, ranged o 31-52; magic is never deflected (UNVERIFIED). */
   const deflected = (o: number, style: CombatStyle): boolean => {
-    const kind = voidKind(o);
-    return (kind === 'under' && style === 'melee') || (kind === 'around' && style !== 'melee');
+    const [m0, m1] = P4.deflectMelee as [number, number];
+    const [r0, r1] = P4.deflectRanged as [number, number];
+    return (style === 'melee' && o >= m0 && o <= m1) || (style === 'ranged' && o >= r0 && o <= r1);
   };
+  /** Tick of the player's last attack: a hit is deflected by the offset it was launched on. */
+  let attackTick = -1;
 
   const bossController: NpcController = {
     tick: () => {},
     modifyIncoming(_n, hit, cc) {
-      if (!opts.p4Deflect || hit.source.kind !== 'player' || cc.now < x0) return hit.damage;
-      return deflected((cc.now - x0) % P4.cycle, hit.style) ? 0 : hit.damage;
+      if (!opts.p4Deflect || hit.source.kind !== 'player') return hit.damage;
+      const launch = attackTick >= 0 ? attackTick : cc.now;
+      if (launch < x0 || !deflected((launch - x0) % P4.cycle, hit.style)) return hit.damage;
+      // Deflected: 0 on him, the damage on the player as a typeless splat, the message and synth 5196.
+      if (hit.damage > 0 && !cc.world.player.dead) cc.queueHit(typeless(ref, { min: hit.damage, max: hit.damage }, cc.now, 'Ocellus deflect'));
+      cc.message(DEFLECT_MESSAGE);
+      cc.sound(SOUND.deflected);
+      return 0;
     },
     onDeath(n, cc) {
       won = true;
@@ -307,10 +330,18 @@ export function createPhase4(ctx: EncounterContext, opts: OcellusOptions): Phase
       orb = null;
       explosionTiles.clear();
       const r: ActorRef = { kind: 'npc', index: n.index };
-      cc.playSeq(r, SEQ.death);
-      cc.spotAnim(r, SPOT.death, 0);
-      cc.spotAnim(r, SPOT.deathSkirt, 0);
-      cc.spotAnim(r, SPOT.deathCrack, 0);
+      const die = (): void => {
+        cc.playSeq(r, SEQ.death);
+        cc.spotAnim(r, SPOT.death, 0);
+        cc.spotAnim(r, SPOT.deathSkirt, 0);
+        cc.spotAnim(r, SPOT.deathCrack, 0);
+      };
+      // Floating (o 0-20): he lands on the kill tick and dies 3 later; grounded, at once.
+      const o = cc.now >= x0 ? (cc.now - x0) % P4.cycle : -1;
+      if (o >= P4.voidUnder[0]! && o < P4.deflectOut) {
+        cc.playSeq(r, SEQ.deflectOut);
+        sched.at(cc.now + P4.deathAfterLanding, die);
+      } else die();
     },
   };
 
@@ -324,6 +355,9 @@ export function createPhase4(ctx: EncounterContext, opts: OcellusOptions): Phase
       }),
     }),
     onTickStart,
+    onPlayerAttack(target, cc) {
+      if (target.index === boss.index) attackTick = cc.now;
+    },
     controller: (n) => (n.index === boss.index ? bossController : riftControllers.get(n.index)),
     practice(id, cc) {
       c = cc;

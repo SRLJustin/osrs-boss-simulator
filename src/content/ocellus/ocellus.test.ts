@@ -1,10 +1,10 @@
 // The Ocellus encounter's timings (docs/bosses/ocellus.md), run on the real engine over the room mask.
 
 import { describe, expect, it } from 'vitest';
-import { Collision, INVENTORY_SIZE, RUNE_POUCH_IDS, type InputPacket, type NpcState, type TickReport, type Tile } from '../../shared';
+import { Collision, INVENTORY_SIZE, RUNE_POUCH_IDS, type HitSpec, type InputPacket, type NpcState, type TickReport, type Tile } from '../../shared';
 import {
-  ARENA_SPOT, CORNER, DAMAGE, MIDDLE, NPC, P1, P1_PLAYER_START, P1_SPAWN, P4_COMBAT, SEQ, SPOT, chebyshev, cornerLine, crackIds, expendHits,
-  expendDelays, expendShout, fromFootprint, inQuadrant, middleLines, p4PlayerStart, riftSpawn, ringTiles, t, volleyHitDelay,
+  ARENA_SPOT, CORNER, DAMAGE, DEFLECT_MESSAGE, MIDDLE, NPC, P1, P1_PLAYER_START, P1_SPAWN, P4, P4_COMBAT, SEQ, SOUND, SPOT, chebyshev, cornerLine, crackIds, expendHits,
+  expendDelays, expendShout, fromFootprint, inQuadrant, meterAfterExpend, middleLines, p4PlayerStart, riftSpawn, ringTiles, t, volleyHitDelay,
 } from './data';
 import { loadout } from '../../engine/enginetest';
 import { createCollisionMap, createItemTables } from '../../engine';
@@ -231,9 +231,29 @@ describe('Phase 1 corner charge set (ocellus.md 3.3, 3.4)', () => {
     expect([q.hit.minHit, q.hit.maxHit]).toEqual([DAMAGE.crack.min, DAMAGE.crack.max]);
     expect(q.hit.blockedByPrayer).toBe(false);
     expect(s.inst().phase1!.state().meter).toBe(0);
-    // The next line (charge 17, decide 21) is not stood on: +2.
-    run(s, 22, { each: (next) => next === 21 && s.ctx().placePlayer(P1_PLAYER_START) });
-    expect(s.inst().phase1!.state().meter).toBe(2);
+    // On the line: synth 6419 with the hit; every line end: one area sound inside his footprint.
+    const snd = s.engine.snapshot().sounds.filter((x) => x.startCycle === 20 * 30);
+    expect(snd.map((x) => x.soundId)).toContain(SOUND.crackBlocked);
+    const area = snd.find((x) => x.soundId === SOUND.crackEnd || x.soundId === SOUND.crackEnd2)!;
+    expect(fromFootprint(s.boss().tile, area.tile!)).toBe(0);
+    expect(area.range).toBe(20);
+    // The next line (charge 17, decide 21) is not stood on: meter +8 and he heals 8 (replays/bosses/tfa/
+    // OSRS-TFA-Played-Ocellus-Practice.bin 288: 16570 0 -> 8, heal splat 8).
+    setHp(s.boss(), 2000);
+    const r2 = run(s, 22, { each: (next) => next === 21 && s.ctx().placePlayer(P1_PLAYER_START) });
+    expect(s.inst().phase1!.state().meter).toBe(8);
+    expect(r2.reports.at(-1)!.events.filter((e) => e.kind === 'heal' && e.target.kind === 'npc').map((e) => (e as { amount: number }).amount)).toEqual([8]);
+    expect(s.boss().hp).toBe(2008);
+    expect(s.engine.snapshot().sounds.map((x) => x.soundId)).not.toContain(SOUND.crackBlocked);
+  });
+
+  it('magic volleys send synths 12519 and 12520 (delay 30), ranged ones none', () => {
+    for (const [style, want] of [['Magic', [SOUND.magicVolley, SOUND.magicVolley2]], ['Ranged', []]] as const) {
+      const s = start({ p1Charges: false, p1Middle: false, p1Style: style });
+      run(s, 4);
+      const snd = s.engine.snapshot().sounds.filter((x) => x.startCycle >= 4 * 30 && (x.soundId === SOUND.magicVolley || x.soundId === SOUND.magicVolley2));
+      expect(snd.map((x) => [x.soundId, x.startCycle - 4 * 30])).toEqual(want.map((id, i) => [id, i * 30]));
+    }
   });
 
   it('explosion: within 2 tiles of his 3x3 on T is hit at T+1 for 25-35; 3 out is not', () => {
@@ -312,15 +332,33 @@ describe('Phase 1 middle sets and expend (ocellus.md 3.5, 3.6)', () => {
     const lines: string[] = [];
     run(s, 44, { each: () => s.ctx().placePlayer(P1_PLAYER_START) });
     for (const l of s.engine.snapshot().chat) lines.push(l.text);
-    const meter = 8 * 3; // 8 lines nobody stood on
+    const meter = 8 * 8; // 8 lines nobody stood on, 8 each
     expect(lines).toContain(expendShout(meter));
+    expect(s.inst().phase1!.state().meter).toBe(meterAfterExpend(meter));
+    run(s, 46);
+    // A 4235 projectile per hit leaving at 2 + 6k and landing at its 4307 delay, 500 -> 124 high.
+    const pj = s.engine.snapshot().projectiles.filter((p) => p.spotAnimId === SPOT.expendProj);
+    expect(pj.map((p) => [p.startCycle - 46 * 30, p.endCycle - 46 * 30])).toEqual(expendDelays(expendHits(meter), false).map((d, k) => [2 + 6 * k, d]));
+    expect(s.engine.snapshot().sounds.find((x) => x.soundId === SOUND.expend)!.startCycle).toBe(46 * 30 + 2);
     run(s, 49);
     const ex = s.queued.filter((x) => x.hit.label === 'Ocellus expend');
     // The player is 9 from his footprint: far delays 54, 60, ... -> 46 + floor((d + 18) / 30).
     expect(ex.map((x) => x.hit.applyTick)).toEqual(expendDelays(expendHits(meter), false).map((d) => 46 + Math.floor((d + 18) / 30)));
     expect(s.engine.snapshot().actors[0]!.spotAnims.filter((x) => x.spotAnimId === SPOT.expendHit).map((x) => x.startCycle - 46 * 30)).toEqual(expendDelays(expendHits(meter), false));
     expect(ex[0]!.hit).toMatchObject({ minHit: 17, maxHit: 19, blockedByPrayer: false });
-    expect(s.inst().phase1!.state().meter).toBe(0);
+  });
+
+  it('the expend spends 16 of the meter per hit and leaves the rest [REC 59 of 59 drops]', () => {
+    expect([8, 22, 35, 38, 48, 59, 62, 68, 96].map(meterAfterExpend)).toEqual([0, 6, 3, 6, 0, 11, 14, 4, 0]);
+  });
+
+  it('middle sets on the whole hp percent: 66.88% triggers (2/3 would not), 67% does not', () => {
+    for (const [hp, to] of [[1672, true], [1675, false]] as const) {
+      const s = start({ p1Charges: false, p1Volleys: true });
+      setHp(s.boss(), hp);
+      const r = run(s, 4, { heal: true });
+      expect(ticksOf(r.seqs, SEQ.teleportOut).length > 0, String(hp)).toBe(to);
+    }
   });
 
   it('end of P1 off the middle: out D+2, in on the middle D+5, 14814 D+7, 14837 D+14, then won [REC 18 of 18]', () => {
@@ -622,10 +660,23 @@ describe('Phase 4 cycle (ocellus.md 4.1, 4.2)', () => {
       counts.push(s.engine.world.npcs.filter((n) => n.spawn.npcId === NPC.rift && n.spawnTick === 3 + 59 + 60 * k).length);
     }
     expect(counts).toEqual([2, 3, 4, 5, 5]);
+    // A detonation hits only a player within 2 tiles of the rift: 20-23, 4306 and synth 7387
+    // (replays/bosses/tfa/OSRS-TFA-Played-Guardian-Ezekiel-Dreadnoth-Xarth-Ocellus-04.bin 3179, 2 tiles: 23).
     const s2 = p4({ p4Wind: false, p4Attack: false });
-    const r = run(s2, 62 + 30);
-    expect(hits(r.reports, 'Void Rift').map((x) => x.tick)).toEqual([92, 92]);
-    expect(s2.queued.find((x) => x.hit.label === 'Void Rift')!.hit).toMatchObject({ minHit: 8, maxHit: 23 });
+    run(s2, 91);
+    const live = s2.engine.world.npcs.filter((n) => n.spawn.npcId === NPC.rift && !n.dead);
+    const near = t(live[0]!.tile.x, live[0]!.tile.y + 1);
+    const r = run(s2, 92, { each: () => s2.ctx().placePlayer(near) });
+    const inReach = live.filter((n) => chebyshev(n.tile, near) <= 2).length;
+    expect(hits(r.reports, 'Void Rift').map((x) => x.tick)).toEqual(Array(inReach).fill(92));
+    expect(s2.queued.find((x) => x.hit.label === 'Void Rift')!.hit).toMatchObject({ minHit: 20, maxHit: 23 });
+    expect(s2.engine.snapshot().sounds.map((x) => x.soundId)).toContain(SOUND.riftDetonate);
+    expect(s2.engine.snapshot().actors[0]!.spotAnims.map((x) => x.spotAnimId)).toContain(SPOT.riftBlast);
+    const s4 = p4({ p4Wind: false, p4Attack: false });
+    run(s4, 91);
+    const far = s4.engine.world.npcs.filter((n) => n.spawn.npcId === NPC.rift && !n.dead);
+    const away = [p4PlayerStart('SW'), t(CORNER.SW.x + 9, CORNER.SW.y + 9)].find((x) => far.every((n) => chebyshev(n.tile, x) > 2))!;
+    expect(hits(run(s4, 92, { each: () => s4.ctx().placePlayer(away) }).reports, 'Void Rift')).toHaveLength(0);
     const s3 = p4({ p4Wind: false, p4Attack: false });
     run(s3, 62);
     const rifts = s3.engine.world.npcs.filter((n) => n.spawn.npcId === NPC.rift);
@@ -633,24 +684,67 @@ describe('Phase 4 cycle (ocellus.md 4.1, 4.2)', () => {
     expect(hits(run(s3, 92).reports, 'Void Rift')).toHaveLength(0);
   });
 
-  it('deflects: melee while he floats, the other styles while the void is around him', () => {
-    const s = p4({ p4Wind: false, p4Attack: false, p4Rifts: false });
-    run(s, 5);
-    const b = s.boss();
-    const ctl = s.inst().controller(b)!;
-    expect(ctl.modifyIncoming!(b, { source: PLAYER, style: 'melee', damage: 40 }, s.ctx())).toBe(0);
-    expect(ctl.modifyIncoming!(b, { source: PLAYER, style: 'ranged', damage: 40 }, s.ctx())).toBe(40);
+  it('deflects by the attack tick: melee o 0-24, ranged o 31-52, magic never; the damage comes back on the player', () => {
+    const x0 = 3;
+    const cases: [number, 'melee' | 'ranged' | 'magic', boolean][] = [
+      [0, 'melee', true], [24, 'melee', true], [25, 'melee', false], [40, 'melee', false],
+      [2, 'ranged', false], [31, 'ranged', true], [52, 'ranged', true], [53, 'ranged', false], [5, 'magic', false], [40, 'magic', false],
+    ];
+    for (const [o, style, out] of cases) {
+      const s = p4({ p4Wind: false, p4Attack: false, p4Rifts: false });
+      run(s, x0 + o);
+      const b = s.boss();
+      s.inst().onPlayerAttack!(b, s.ctx());
+      const got: HitSpec[] = [];
+      const raw = s.ctx();
+      const cc = new Proxy(raw, { get: (tg, k) => (k === 'queueHit' ? (h: HitSpec) => got.push(h) : (Reflect.get(tg, k) as unknown)) });
+      expect(s.inst().controller(b)!.modifyIncoming!(b, { source: PLAYER, style, damage: 40 }, cc), `${style} o${o}`).toBe(out ? 0 : 40);
+      expect(got.map((h) => [h.minHit, h.maxHit, h.style, h.label])).toEqual(out ? [[40, 40, 'typeless', 'Ocellus deflect']] : []);
+    }
+    expect(DEFLECT_MESSAGE).toBe('Ocellus deflects your damage back at you!');
   });
 
-  it('death: 14872 with 4274/4275/4276, then won', () => {
+  it('death: killed while floating he lands first and dies 3 later; grounded at once (14872 with 4274/4275/4276)', () => {
     const s = p4({ p4Wind: false, p4Attack: false, p4Rifts: false });
     run(s, 4);
     const b = s.boss();
     s.inst().controller(b)!.onDeath!(b, s.ctx());
     run(s, 5);
-    expect(s.bossView().actionSeq).toMatchObject({ seqId: SEQ.death, startCycle: 4 * 30 });
-    expect(s.bossView().spotAnims.map((x) => x.spotAnimId)).toEqual(expect.arrayContaining([SPOT.death, SPOT.deathSkirt, SPOT.deathCrack]));
+    expect(s.bossView().actionSeq).toMatchObject({ seqId: SEQ.deflectOut, startCycle: 4 * 30 });
     expect(s.inst().status(s.ctx())).toBe('won');
+    run(s, 7);
+    expect(s.bossView().actionSeq).toMatchObject({ seqId: SEQ.death, startCycle: 7 * 30 });
+    expect(s.bossView().spotAnims.map((x) => x.spotAnimId)).toEqual(expect.arrayContaining([SPOT.death, SPOT.deathSkirt, SPOT.deathCrack]));
+    const g = p4({ p4Wind: false, p4Attack: false, p4Rifts: false });
+    run(g, 3 + 40);
+    const gb = g.boss();
+    g.inst().controller(gb)!.onDeath!(gb, g.ctx());
+    run(g, 44);
+    expect(g.bossView().actionSeq).toMatchObject({ seqId: SEQ.death, startCycle: 43 * 30 });
+  });
+
+  it('soul split: an unprayed quadrant attack heals him its damage 2 ticks after it lands, a prayed one nothing', () => {
+    for (const prayed of [false, true]) {
+      const s = p4({ p4Wind: false, p4Rifts: false, p4Deflect: false, p4Style: 'Magic' });
+      setHp(s.boss(), 1000);
+      const h = 3 + P4.attacks[0]! + P4.hybridHit;
+      const r = run(s, h + 2, { packets: prayed ? { [h]: [pray('protect_from_magic')] } : {} });
+      const dealt = hits(r.reports, 'Ocellus quadrant magic')[0]!.damage;
+      const heals = r.reports.filter((x) => x.tick === h + 2).flatMap((x) => x.events.filter((e) => e.kind === 'heal' && e.target.kind === 'npc'));
+      expect(heals.map((e) => (e as { amount: number }).amount), String(prayed)).toEqual(prayed ? [] : [dealt]);
+    }
+  });
+
+  it('an orb left alone heals him the wind damage the tick after it despawns (o 29)', () => {
+    const s = p4({ p4Attack: false, p4Rifts: false, p4Deflect: false });
+    run(s, 7, { heal: false });
+    setHp(s.boss(), 1000);
+    const orb = s.inst().phase4!.view().orb!;
+    const r = run(s, orb.until + 2, { heal: false, each: () => s.ctx().placePlayer(p4PlayerStart('SW')) });
+    const drained = orb.amount;
+    const heals = r.reports.filter((x) => x.tick === orb.until + 2).flatMap((x) => x.events.filter((e) => e.kind === 'heal' && e.target.kind === 'npc'));
+    expect(orb.until + 2 - 3).toBe(29);
+    expect(heals.map((e) => (e as { amount: number }).amount)).toEqual([drained]);
   });
 });
 

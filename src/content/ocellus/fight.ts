@@ -22,6 +22,7 @@ export function createFight(ctx: EncounterContext): OcellusInstance {
       controller: (n) => p4.controller(n),
       status: () => (p4.over() ? 'won' : 'running'),
       practice: (id, c) => p4.practice(id, c),
+      onPlayerAttack: (target, c) => p4.onPlayerAttack(target, c),
     };
   }
   const p1 = createPhase1(ctx, opts);

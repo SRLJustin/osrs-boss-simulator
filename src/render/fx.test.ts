@@ -1,158 +1,143 @@
 import { describe, expect, it } from 'vitest';
-import { CONE_ALPHA, DISC_SEGMENTS, FX_FLOATS, MASK_LIFT, RIM_ALPHA, SHADE_CENTRE, SHADE_EDGE, FxWriter, POOL_ALPHA, SHAFT_REACH, coneAlpha, emitEmbers, shaftAt, shaftDir, type LobbyDecor, type LobbyLight } from './fx';
-import { buildLobbyFx, lobbyScene } from './renderer';
+import {
+  DECAL_LIFT, FX_FLOATS, FxWriter, MOTE_ALPHA, POOL_ALPHA, SIGIL, SIGIL_ALPHA, emitMotes, moteAt, poolAlpha, sigilRadius, sigilStrokes,
+  type LobbyDecor, type Mote,
+} from './fx';
+import { backdropTarget, buildLobbyFx, easeToward, lobbyScene } from './renderer';
 
-const decor: LobbyDecor = {
-  floorX: 4096, floorZ: 4096,
-  top: [0.14, 0.09, 0.11], horizon: [0.1, 0.07, 0.08],
-  lights: [
-    { x: 3000, z: 5000, radius: 450, height: 2000, color: [0.67, 0.18, 0.14] },
-    { x: 5000, z: 5000, radius: 450, height: 2000, color: [0.67, 0.18, 0.14] },
-  ],
-  embers: 50,
-};
-
+const decor: LobbyDecor = { x: 4096, z: 4160, radius: 500, top: 600, tint: [0.66, 0.24, 0.22], motes: 26 };
 const at = (f: Float32Array, v: number, k: number): number => f[v * FX_FLOATS + k]!;
+const fromAxis = (f: Float32Array, v: number): number => Math.hypot(at(f, v, 0) - decor.x, at(f, v, 2) - decor.z);
 
-describe('lobby fx', () => {
-  it('builds a backdrop, a pool and a cone per light (the floor is the lobby map square)', () => {
+describe('boss select stage fx', () => {
+  it('builds one backdrop quad in clip space, then the pool and the sigil on the ground round the boss', () => {
     const { floats, ranges } = buildLobbyFx(decor);
-    expect(ranges.backdrop[1]).toBe(6);
-    expect(ranges.pools[1] % 2).toBe(0); // same geometry per light
-    expect(ranges.cones[1]).toBeGreaterThan(0);
-    expect(floats.length).toBe((ranges.cones[0] + ranges.cones[1]) * FX_FLOATS);
-    // Pools sit on each boss, centre brightest.
-    const firstPool = ranges.pools[0];
-    expect(at(floats, firstPool, 0)).toBe(3000);
-    expect(at(floats, firstPool, 9)).toBeGreaterThan(0);
-    // Shafts rise above the floor (y up is negative) and lean away from the floor centre as they rise.
-    let minY = 0;
-    for (let v = ranges.cones[0]; v < ranges.cones[0] + ranges.cones[1]; v++) minY = Math.min(minY, at(floats, v, 1));
-    expect(minY).toBeCloseTo(-2000 * SHAFT_REACH, 3);
-  });
-
-  it('leans each shaft a little straight outward from the spawn, landing on its boss', () => {
-    const [left, right] = decor.lights as [LobbyLight, LobbyLight];
-    expect(shaftAt(decor, left, 0)).toEqual([left.x, 0, left.z]);
-    const lt = shaftAt(decor, left, 1), rt = shaftAt(decor, right, 1);
-    expect(lt[0]).toBeLessThan(left.x - 200); // north-west boss leans north-west
-    expect(rt[0]).toBeGreaterThan(right.x + 200); // north-east boss leans north-east
-    expect(lt[2]).toBeGreaterThan(left.z);
-    // A boss south of the spawn leans south, away from the spawn (no fixed lean toward the north).
-    const south = { ...left, x: decor.floorX, z: decor.floorZ - 1000 };
-    expect(shaftDir(decor, south)).toEqual([0, -1]);
-    // Mostly upright: the top drifts less than a fifth of the height.
-    const top = shaftAt(decor, left, 1);
-    expect(Math.hypot(top[0] - left.x, top[2] - left.z)).toBeLessThan(0.2 * -top[1]);
-    const centre = { ...left, x: decor.floorX, z: decor.floorZ };
-    expect(shaftDir(decor, centre)).toEqual([0, 1]);
-  });
-
-  it('narrows each cone upward toward its source, widest on the boss', () => {
-    const l = decor.lights[0]!;
-    const { floats, ranges } = buildLobbyFx({ ...decor, lights: [l] });
-    const spread = (pick: (y: number) => boolean): number => {
-      let m = 0;
-      for (let v = ranges.cones[0]; v < ranges.cones[0] + ranges.cones[1]; v++) {
-        if (!pick(at(floats, v, 1))) continue;
-        const c = shaftAt(decor, l, -at(floats, v, 1) / (l.height * SHAFT_REACH));
-        m = Math.max(m, Math.hypot(at(floats, v, 0) - c[0], at(floats, v, 2) - c[2]));
-      }
-      return m;
-    };
-    const foot = spread((y) => y > -1), top = spread((y) => y < -l.height * SHAFT_REACH + 1);
-    expect(foot).toBeGreaterThan(l.radius * 0.8);
-    expect(top).toBeLessThan(foot * 0.5);
-  });
-
-  it('sets the pool and the shaft foot on the floor height under the boss', () => {
-    const raised: LobbyDecor = { ...decor, lights: [{ ...decor.lights[0]!, y: -400 }] };
-    const { floats, ranges } = buildLobbyFx(raised);
-    expect(at(floats, ranges.pools[0], 1)).toBe(-401);
-    expect(shaftAt(raised, raised.lights[0]!, 0)[1]).toBe(-400);
-  });
-
-  it('keeps the lights between the too intense first ones and the faint ones that looked absent', () => {
-    expect(POOL_ALPHA).toBeGreaterThan(0.14);
-    expect(POOL_ALPHA).toBeLessThan(0.36);
-    expect(CONE_ALPHA).toBeGreaterThan(0.1);
-    expect(CONE_ALPHA).toBeLessThan(0.34);
-  });
-
-  it('fades the shaft softly at its foot and out toward its top', () => {
-    expect(coneAlpha(0)).toBeGreaterThan(0);
-    expect(coneAlpha(0.1)).toBeGreaterThan(coneAlpha(0));
-    expect(coneAlpha(0.2)).toBeGreaterThan(coneAlpha(0.6));
-    expect(coneAlpha(1)).toBe(0);
-  });
-
-  it('embers move over time and stay inside their cone', () => {
-    const a = new FxWriter(), b = new FxWriter();
-    emitEmbers(decor, 1, [1, 0, 0], a);
-    emitEmbers(decor, 1.5, [1, 0, 0], b);
-    expect(a.count).toBeGreaterThan(0);
-    expect(a.count % 6).toBe(0);
-    expect(Array.from(a.floats())).not.toEqual(Array.from(b.floats()));
-    for (let v = 0; v < a.count; v++) {
-      const y = at(a.floats(), v, 1);
-      expect(y).toBeLessThanOrEqual(20);
-      expect(y).toBeGreaterThanOrEqual(-2020);
-      const near = decor.lights.some((l) => {
-        const c = shaftAt(decor, l, -y / (l.height * SHAFT_REACH));
-        return Math.hypot(at(a.floats(), v, 0) - c[0], at(a.floats(), v, 2) - c[2]) < l.radius + 20;
-      });
-      expect(near).toBe(true);
+    expect(ranges.backdrop).toEqual([0, 6]);
+    for (let v = 0; v < 6; v++) expect(Math.abs(at(floats, v, 0)) + Math.abs(at(floats, v, 1))).toBe(2);
+    expect(ranges.pool[0]).toBe(6);
+    expect(ranges.sigil[0]).toBe(ranges.pool[0] + ranges.pool[1]);
+    expect(floats.length).toBe((ranges.sigil[0] + ranges.sigil[1]) * FX_FLOATS);
+    // Every decal vertex lies just over the ground, inside the sigil's reach, in the tint (lifted toward white).
+    for (let v = ranges.pool[0]; v < ranges.sigil[0] + ranges.sigil[1]; v++) {
+      expect(at(floats, v, 1)).toBeLessThan(0);
+      expect(at(floats, v, 1)).toBeGreaterThanOrEqual(-DECAL_LIFT - 1);
+      expect(fromAxis(floats, v)).toBeLessThanOrEqual(decor.radius * (1 + SIGIL.rings[0].width) + 1e-3);
+      expect(at(floats, v, 9)).toBeGreaterThanOrEqual(0);
     }
+    expect(at(floats, ranges.pool[0], 6)).toBeCloseTo(decor.tint[0], 6);
+  });
+
+  it('fades the pool from its centre to nothing at the edge with no step (no visible rim)', () => {
+    expect(poolAlpha(0)).toBe(POOL_ALPHA);
+    let last = poolAlpha(0);
+    for (let f = 0.05; f <= 1.0001; f += 0.05) {
+      const a = poolAlpha(f);
+      expect(a).toBeLessThanOrEqual(last);
+      expect(last - a).toBeLessThan(POOL_ALPHA * 0.15);
+      last = a;
+    }
+    expect(poolAlpha(1)).toBe(0);
+    // Flat at the edge: the last tenth adds almost nothing.
+    expect(poolAlpha(0.9)).toBeLessThan(POOL_ALPHA * 0.05);
+    const { floats, ranges } = buildLobbyFx(decor);
+    let edge = 0;
+    for (let v = ranges.pool[0]; v < ranges.pool[0] + ranges.pool[1]; v++) if (fromAxis(floats, v) > decor.radius - 1) edge = Math.max(edge, at(floats, v, 9));
+    expect(edge).toBe(0);
+  });
+
+  it('engraves three thin rings, a tick band with longer ticks and rune strokes between the rings', () => {
+    const s = sigilStrokes(1);
+    const rings = s.filter((x) => x.kind === 'ring');
+    expect(rings.map((r) => r.r)).toEqual([1, 0.92, 0.77]);
+    for (const r of rings) expect(r.width).toBeLessThan(0.02);
+    const lines = s.filter((x) => x.kind === 'line');
+    // Ticks (radial) between the outer two rings, every 6th the full band.
+    const tickOnly = lines.filter((t) => t.kind === 'line' && t.r0 >= SIGIL.tickBand[0] - 1e-9);
+    for (const t of tickOnly) if (t.kind === 'line') expect(t.a0).toBe(t.a1);
+    expect(tickOnly).toHaveLength(SIGIL.ticks);
+    const long = tickOnly.filter((t) => t.kind === 'line' && t.r0 === SIGIL.tickBand[0] && t.r1 === SIGIL.tickBand[1]);
+    expect(long).toHaveLength(SIGIL.ticks / SIGIL.longEvery);
+    for (const t of tickOnly) if (t.kind === 'line') expect(t.r0 > 0.92 && t.r1 < 1).toBe(true);
+    // Glyph strokes stay in the band between the middle and inner rings and inside their own cell.
+    const cell = (2 * Math.PI) / SIGIL.glyphs;
+    const glyphs = lines.filter((l) => l.kind === 'line' && l.r0 < SIGIL.tickBand[0] - 1e-9 && l.r1 < SIGIL.tickBand[0]);
+    expect(glyphs.length).toBeGreaterThanOrEqual(2 * SIGIL.glyphs);
+    expect(glyphs.length).toBeLessThanOrEqual(3 * SIGIL.glyphs);
+    for (const g of glyphs) {
+      if (g.kind !== 'line') continue;
+      for (const r of [g.r0, g.r1]) expect(r > 0.77 && r < 0.92).toBe(true);
+      expect(Math.floor(g.a0 / cell)).toBe(Math.floor(g.a1 / cell));
+    }
+    // Deterministic, and varied: not every glyph the same.
+    expect(sigilStrokes(1)).toEqual(s);
+    const shapes = new Set<string>();
+    for (let i = 0; i < SIGIL.glyphs; i++) {
+      const mine = glyphs.filter((g) => g.kind === 'line' && Math.floor(g.a0 / cell) === i);
+      shapes.add(mine.map((g) => (g.kind === 'line' ? [((g.a0 / cell) % 1).toFixed(3), g.r0.toFixed(3), ((g.a1 / cell) % 1).toFixed(3), g.r1.toFixed(3)].join() : '')).join('|'));
+    }
+    expect(shapes.size).toBeGreaterThan(4);
+    expect(SIGIL_ALPHA).toBeLessThan(0.5);
+  });
+
+  it('sizes the sigil just outside the boss cylinder, never tiny', () => {
+    expect(sigilRadius(400)).toBeGreaterThan(400);
+    expect(sigilRadius(400)).toBeLessThan(480);
+    expect(sigilRadius(20)).toBe(sigilRadius(96));
+  });
+
+  it('rises motes slowly round the boss over time, faint at birth and death, inside the stage', () => {
+    const m: Mote = { x: 0, y: 0, z: 0, a: 0, size: 0 };
+    for (let i = 0; i < decor.motes; i++) {
+      for (let t = 0; t < 30; t += 0.37) {
+        moteAt(decor, i, t, m);
+        const r = Math.hypot(m.x - decor.x, m.z - decor.z);
+        expect(r).toBeGreaterThanOrEqual(decor.radius * 0.3 - 1e-6);
+        expect(r).toBeLessThanOrEqual(decor.radius * 1.05 + 1e-6);
+        expect(m.y).toBeLessThanOrEqual(-DECAL_LIFT);
+        expect(-m.y).toBeLessThanOrEqual(decor.top + 0.25 * decor.radius + DECAL_LIFT + 1e-6);
+        expect(m.a).toBeGreaterThanOrEqual(0);
+        expect(m.a).toBeLessThanOrEqual(MOTE_ALPHA);
+        expect(m.size).toBeLessThan(decor.radius * 0.04);
+      }
+    }
+    // A mote moves up a little in a short time (slow), and the field changes over time.
+    const a = moteAt(decor, 3, 10, { ...m }), b = moteAt(decor, 3, 10.1, { ...m });
+    if (b.y < a.y) expect(a.y - b.y).toBeLessThan(decor.top * 0.05);
+    const w1 = new FxWriter(), w2 = new FxWriter();
+    emitMotes(decor, 1, [1, 0, 0], w1);
+    emitMotes(decor, 1.5, [1, 0, 0], w2);
+    expect(w1.count % 12).toBe(0);
+    expect(w1.count).toBeGreaterThan(0);
+    expect(Array.from(w1.floats())).not.toEqual(Array.from(w2.floats()));
+    // Soft: the centre carries the alpha, the corners none.
+    for (let v = 0; v < w1.count; v++) if (v % 3 !== 0) expect(at(w1.floats(), v, 9)).toBe(0);
     const none = new FxWriter();
-    emitEmbers({ ...decor, embers: 0 }, 1, [1, 0, 0], none);
+    emitMotes({ ...decor, motes: 0 }, 1, [1, 0, 0], none);
     expect(none.count).toBe(0);
   });
 
-  it('cuts a round floor: an opaque mask from the edge outward just over the floor, a faint rim on the edge', () => {
-    const none = buildLobbyFx(decor).ranges;
-    expect(none.mask[1]).toBe(0);
-    expect(none.rim[1]).toBe(0);
-    const R = 2048;
-    const round: LobbyDecor = { ...decor, horizon: [0, 0, 0], disc: { radius: R, rim: [0.8, 0.7, 0.5] } };
-    const { floats, ranges } = buildLobbyFx(round);
-    expect(ranges.mask[1]).toBe(DISC_SEGMENTS * 6);
-    for (let v = ranges.mask[0]; v < ranges.mask[0] + ranges.mask[1]; v++) {
-      const r = Math.hypot(at(floats, v, 0) - round.floorX, at(floats, v, 2) - round.floorZ);
-      expect(r).toBeGreaterThanOrEqual(R - 0.01);
-      expect(at(floats, v, 1)).toBe(-MASK_LIFT);
-      expect([at(floats, v, 6), at(floats, v, 7), at(floats, v, 8), at(floats, v, 9)]).toEqual([0, 0, 0, 1]);
-    }
-    // Rim: over the mask, brightest exactly on the edge, faint.
-    let peak = 0;
-    for (let v = ranges.rim[0]; v < ranges.rim[0] + ranges.rim[1]; v++) {
-      expect(at(floats, v, 1)).toBeLessThan(-MASK_LIFT);
-      const a = at(floats, v, 9);
-      if (a > 0) expect(Math.hypot(at(floats, v, 0) - round.floorX, at(floats, v, 2) - round.floorZ)).toBeCloseTo(R, 0);
-      peak = Math.max(peak, a);
-    }
-    expect(peak).toBeCloseTo(RIM_ALPHA, 6);
-    // Shade: over the floor, under the mask, inside the edge, darker toward it.
-    expect(none.shade[1]).toBe(0);
-    let inner = 1, outer = 0;
-    for (let v = ranges.shade[0]; v < ranges.shade[0] + ranges.shade[1]; v++) {
-      const y = at(floats, v, 1), a = at(floats, v, 9);
-      expect(y).toBeLessThan(0);
-      expect(y).toBeGreaterThan(-MASK_LIFT);
-      const r = Math.hypot(at(floats, v, 0) - round.floorX, at(floats, v, 2) - round.floorZ);
-      expect(r).toBeLessThanOrEqual(R + 0.01);
-      if (r < 1) inner = Math.min(inner, a);
-      if (r > R - 1) outer = Math.max(outer, a);
-    }
-    expect(inner).toBeCloseTo(SHADE_CENTRE, 6);
-    expect(outer).toBeCloseTo(SHADE_EDGE, 6);
-    expect(RIM_ALPHA).toBeLessThan(0.4);
+  it('aims the backdrop haze at the boss axis in clip space and eases it frame-rate independently', () => {
+    const out = new Float32Array(7);
+    backdropTarget({ x: 960, y: 600 }, { x: 960, y: 200 }, 1280, 720, [0.1, 0.2, 0.3], out);
+    expect(out[0]).toBeCloseTo(0.5, 6);
+    expect(out[1]).toBeCloseTo(1 - 1200 / 720, 6);
+    expect(out[2]).toBeCloseTo(1 - 400 / 720, 6);
+    expect(out[3]).toBeCloseTo(1280 / 720, 6);
+    expect(Array.from(out.slice(4))).toEqual([0.1, 0.2, 0.3].map((x) => Math.fround(x)));
+    // Easing over 0.2 s in one step or twenty lands at the same place.
+    const a = new Float32Array([0]), b = new Float32Array([0]);
+    easeToward(a, [1], 0.2, 0.2);
+    for (let i = 0; i < 20; i++) easeToward(b, [1], 0.01, 0.2);
+    expect(a[0]).toBeCloseTo(1 - Math.exp(-1), 5);
+    expect(b[0]).toBeCloseTo(a[0]!, 5);
   });
 
-  it('gives the lobby a flat pickable grid', () => {
+  it('gives the stage a flat pickable grid with no floor', () => {
     const s = lobbyScene({ regions: [], planes: [0], baseX: 6400, baseY: 6400, terrainPaint: null, size: 64, lobby: decor });
     expect(s.grid.width).toBe(64);
     expect(s.grid.height).toBe(64);
     expect(s.grid.heightAt(4000, 4000, 0)).toBe(0);
     expect(s.opaqueCount).toBe(0);
+    expect(s.alphaCount).toBe(0);
   });
 });

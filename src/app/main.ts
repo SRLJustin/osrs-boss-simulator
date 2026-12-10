@@ -21,9 +21,11 @@ import { achievementStore, createTracker } from '../achievements';
 import type { AchievementOutcome } from '../shared/achievements';
 import { createLoadingScreen } from './loading';
 import {
-  LOBBY_LOADOUT, PORTRAIT_FILL, SHOWCASE, SHOWCASE_ZOOM, lobbySquares, showcaseBox, showcaseCentre, showcaseEncounter, showcaseFit, showcaseModels,
-  showcaseScene, showcaseShift, type Rect, type ShowcaseModel,
+  LOBBY_BASE, LOBBY_LOADOUT, PORTRAIT_FILL, SHOWCASE, SHOWCASE_ZOOM, lobbyLocOffset, showcaseBox, showcaseCentre, showcaseEncounter, showcaseFit,
+  showcaseModels, showcaseScene, showcaseShift, type Rect, type ShowcaseModel,
 } from './lobby';
+import { createTurntable } from './turntable';
+import { createStageFade } from './stageFade';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
 import { createOverlayLayer, type GroundMark } from './overlayLayer';
 import { argbOf, cssOf, groundMarkerStore, visibleMarkers } from '../ui/settings/groundMarkers';
@@ -95,17 +97,19 @@ async function boot(): Promise<void> {
     console.warn('[sim] item index', e);
   }
 
-  // Boss select: one boss at a time on a round floor of its own code-built map square (its floor config and
-  // texture load here; a failure leaves the floor untextured, the screen still starts). Each boss's posed extent
-  // (its stand seq, and the lobby loc drawn over it) frames the camera.
-  const lobbyFloor = lobbySquares();
-  await assets.require({ squares: lobbyFloor }, (p) => loading.progress('Loading the boss select floor', p)).catch((e) => console.warn('[sim] boss select', e));
-  const lobbyModels = showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => assets.npc(id), (info) => standingExtent(assets, info.lobbyNpcId, info.lobbyLocId));
-  const lobbyMap = buildCollision(lobbyFloor, (id) => assets.loc(id));
+  // Boss select: one boss at a time on the renderer's fx stage (no map). Each boss's posed bounding cylinder (its
+  // stand seq, and the lobby loc drawn over it) frames the camera.
+  const lobbyModels = showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => assets.npc(id), (info, spawn) => {
+    const loc = info.lobbyLocId === undefined ? undefined : assets.loc(info.lobbyLocId);
+    return standingExtent(assets, info.lobbyNpcId, info.lobbyLocId, loc && lobbyLocOffset(spawn, loc));
+  });
+  const lobbyMap = createCollisionMap(LOBBY_BASE.x, LOBBY_BASE.y, REGION_SIZE, REGION_SIZE);
+  // Hero scenes (with motes) and portrait scenes (without), built once per boss.
   const showcaseSpecs = new Map<string, SimSceneSpec>();
-  const specOf = (m: ShowcaseModel): SimSceneSpec => {
-    let s = showcaseSpecs.get(m.info.id);
-    if (!s) showcaseSpecs.set(m.info.id, (s = showcaseScene(m)));
+  const specOf = (m: ShowcaseModel, portrait = false): SimSceneSpec => {
+    const key = `${portrait ? 'portrait' : 'select'}:${m.info.id}`;
+    let s = showcaseSpecs.get(key);
+    if (!s) showcaseSpecs.set(key, (s = portrait ? showcaseScene(m, 0) : showcaseScene(m)));
     return s;
   };
   const modelOf = (id: string): ShowcaseModel => lobbyModels.find((m) => m.info.id === id) ?? lobbyModels[0]!;
@@ -276,16 +280,26 @@ async function boot(): Promise<void> {
       if (req) void startFight(req);
     });
   };
+  // The stage's turntable (drag, inertia, idle turn) and the fade between bosses (the latest hover wins).
+  const turn = createTurntable(performance.now());
   const selectView = createBossSelect(selectGroups, {
-    select: (id) => showBoss(id),
+    select: (id) => fade.request(id),
     setup: (id) => setupFight(modelOf(id).info, false),
     quick: (id) => setupFight(modelOf(id).info, true),
+    hoverDock: (on) => turn.hold(on, performance.now()),
   });
+  const fade = createStageFade(selectView.selected, performance.now());
   // Under the top bar and every layer the ui opens later.
   root.prepend(selectView.el);
   ui.onSelectKey((k) => selectView.key(k));
+  ui.onSelectDrag((kind, x, t) => {
+    if (phase !== 'lobby') return;
+    if (kind === 'down') turn.grab(x, t);
+    else if (kind === 'move') renderer.camera.rotate(turn.drag(x, t), 0);
+    else turn.release(t);
+  });
   let hero = modelOf(selectView.selected);
-  /** The selected boss on the stage (its own scene and engine run; the camera is refitted on the next frame). */
+  /** A boss on the stage (its own scene and engine run; the camera is refitted on the next frame). */
   const showBoss = (id: string): void => {
     hero = modelOf(id);
     if (phase !== 'lobby') return;
@@ -298,16 +312,22 @@ async function boot(): Promise<void> {
   let fitSize = '';
   let fitBossId = '';
   let fitZoom: number = SHOWCASE_ZOOM.min;
+  let shiftKey = '';
   /**
-   * Boss select camera for a viewport (CSS px): a new boss starts at the showcase yaw and pitch, a new boss or size
-   * refits the zoom (showcaseFit), wheel zoom stays near the fit, and the lens shift centres the posed box (at the current yaw) on the stage.
+   * Boss select camera for a viewport (CSS px). A new boss starts at the showcase yaw and pitch with the
+   * turntable stopped; a new boss or size refits the zoom (showcaseFit of its bounding cylinder), wheel zoom stays
+   * near the fit, and the lens shift centres the cylinder on the stage. None of these depend on the yaw, so they
+   * are worked out only when the boss, size or zoom changes and the framing holds still while the boss turns.
    */
-  const showcaseCamera = (w: number, h: number): void => {
+  const showcaseCamera = (w: number, h: number, now: number): void => {
     const cam = renderer.camera;
     const size = `${w}x${h}`;
     if (size !== fitSize) stage = selectView.layout(w, h);
     if (size !== fitSize || fitBossId !== hero.info.id) {
-      if (fitBossId !== hero.info.id) cam.rotate(SHOWCASE.yaw - cam.yaw, SHOWCASE.pitch - cam.pitch);
+      if (fitBossId !== hero.info.id) {
+        cam.rotate(SHOWCASE.yaw - cam.yaw, SHOWCASE.pitch - cam.pitch);
+        turn.stop(now);
+      }
       fitZoom = showcaseFit(hero.extent, h, stage);
       cam.zoomBy(fitZoom - cam.zoom);
       fitSize = size;
@@ -315,13 +335,21 @@ async function boot(): Promise<void> {
     }
     const lo = Math.max(SHOWCASE_ZOOM.min, fitZoom - SHOWCASE_ZOOM_OUT), hi = Math.min(SHOWCASE_ZOOM.max, fitZoom + SHOWCASE_ZOOM_IN);
     if (cam.zoom < lo || cam.zoom > hi) cam.zoomBy(Math.min(hi, Math.max(lo, cam.zoom)) - cam.zoom);
-    const s = showcaseShift(showcaseBox(hero.extent, w, h, cam.yaw, cam.pitch, cam.zoom), stage);
-    cam.setShift(s.x, s.y);
+    const key = `${size}:${hero.info.id}:${cam.zoom}`;
+    if (key !== shiftKey) {
+      shiftKey = key;
+      const s = showcaseShift(showcaseBox(hero.extent, w, h, cam.pitch, cam.zoom), stage);
+      cam.setShift(s.x, s.y);
+    }
+    const d = turn.step(now);
+    if (d) cam.rotate(d, 0);
   };
   /** Leaving the select screen for a fight or a replay. */
   const leaveSelect = (): void => {
     selectView.show(false);
     renderer.camera.setShift(0, 0);
+    renderer.stageFade = 1;
+    shiftKey = '';
   };
 
   // ---- replays ----
@@ -481,7 +509,12 @@ async function boot(): Promise<void> {
     cameraLimits(settings.get());
     selectView.show(true);
     fitBossId = '';
+    // The boss fades in from the backdrop (set after the scene, so the backdrop starts where it belongs).
+    const now = performance.now();
+    fade.reset(selectView.selected, now, 0);
+    turn.hold(false, now);
     showBoss(selectView.selected);
+    renderer.stageFade = 0;
     ui.setMode('lobby');
     clock.start(performance.now());
   }
@@ -495,14 +528,15 @@ async function boot(): Promise<void> {
     const cam = renderer.camera;
     cameraLimits(settings.get());
     renderer.resize(PORTRAIT, PORTRAIT, 1);
+    renderer.stageFade = 1;
     for (const [i, m] of lobbyModels.entries()) {
       loading.progress('Drawing boss portraits', { done: i, total: lobbyModels.length, bytes: 0 });
       await new Promise((r) => setTimeout(r, 0));
       engine.start({ encounter: showcaseEncounter(m), options: {}, loadout: LOBBY_LOADOUT, collision: lobbyMap, items, assets, seed: 1 });
-      showScene(`select:${m.info.id}`, specOf(m));
+      showScene(`portrait:${m.info.id}`, specOf(m, true));
       cam.rotate(SHOWCASE.yaw - cam.yaw, SHOWCASE.pitch - cam.pitch);
       cam.zoomBy(showcaseFit(m.extent, PORTRAIT, box, PORTRAIT_FILL) - cam.zoom);
-      const s = showcaseShift(showcaseBox(m.extent, PORTRAIT, PORTRAIT, cam.yaw, cam.pitch, cam.zoom), box);
+      const s = showcaseShift(showcaseBox(m.extent, PORTRAIT, PORTRAIT, cam.pitch, cam.zoom), box);
       cam.setShift(s.x, s.y);
       const snap = engine.snapshot();
       renderer.render({ snapshot: heroSnapshot(snap), now: performance.now(), cycle: snap.cycleBase, alpha: 0, focus: showcaseCentre(m) });
@@ -687,11 +721,18 @@ async function boot(): Promise<void> {
     runDueTicks(now);
     if (limiter.shouldRender(now)) {
       resize();
+      const select = phase === 'lobby';
+      if (select) {
+        // The fade first: a swap starts the new boss's run and scene before this frame takes its snapshot.
+        const f = fade.step(now);
+        if (f.swap) showBoss(f.swap);
+        renderer.stageFade = f.opacity;
+        selectView.hero(fade.shown, f.opacity);
+        showcaseCamera(sized.w / sized.dpr, sized.h / sized.dpr, now);
+      }
       const snapshot = engine.snapshot();
       // Drawn time on the engine's timeline: countdown ticks advance the clock but not the engine.
       const { cycle, alpha } = frameTime(clock, snapshot.cycleBase, now);
-      const select = phase === 'lobby';
-      if (select) showcaseCamera(sized.w / sized.dpr, sized.h / sized.dpr);
       const focus = phase === 'replay' ? watching?.free ?? undefined : select ? showcaseCentre(hero) : undefined;
       const res = renderer.render({ snapshot: select ? heroSnapshot(snapshot) : snapshot, now, cycle, alpha, focus });
       if (fitBoss && !select) fitBossStep(sized.w / sized.dpr, sized.h / sized.dpr);
@@ -718,11 +759,24 @@ async function boot(): Promise<void> {
     lobbyModels,
     /** The boss on the select screen. */
     get selected() { return selectView.selected; },
-    /** Show a boss on the select screen as a card click does; false for an unknown id. */
+    /** Select a boss as a card hover does (the stage fades to it); false for an unknown id. */
     select: (id: string) => {
       selectView.choose(id);
       return selectView.selected === id;
     },
+    /**
+     * The select stage: boss shown and asked for, fade opacity (0..1), camera yaw / zoom / lens shift, the stage
+     * rectangle, turntable speed (JAU14 per s) and whether a drag holds it.
+     */
+    get stage() {
+      const c = renderer.camera, v = c.view(1, 1);
+      return {
+        shown: fade.shown, target: fade.target, opacity: renderer.stageFade, yaw: c.yaw, zoom: c.zoom, fitZoom,
+        shift: { x: v.cx - 0.5, y: v.cy - 0.5 }, rect: stage, speed: turn.speed, dragging: turn.dragging,
+      };
+    },
+    /** Hold the idle turn off (as the pointer over the dock does), for still screenshots. */
+    holdTurn: (on: boolean) => turn.hold(on, performance.now()),
     /** Start a fight with its defaults and one of its presets (headless checks; the modal does this for players). */
     start: (encounterId: string, preset = 0, options: EncounterOptions = {}) => {
       const enc = ENCOUNTERS.find((e) => e.info.id === encounterId);

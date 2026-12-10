@@ -369,6 +369,9 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
 
   /** Arrow keys and Enter on the boss select screen (only while no layer, menu or text field has them). */
   const selectKeyFns = new Set<(key: 'left' | 'right' | 'up' | 'down' | 'enter') => void>();
+  /** Boss select stage drags (onSelectDrag) and whether one is held. */
+  const selectDragFns = new Set<(kind: 'down' | 'move' | 'up', x: number, t: number) => void>();
+  let selectDragging = false;
   const SELECT_KEYS: Readonly<Record<string, 'left' | 'right' | 'up' | 'down' | 'enter'>> = {
     ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'enter',
   };
@@ -448,12 +451,13 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     e.preventDefault();
     lastPressCss = cssPoint(e);
     pressCtrl = e.ctrlKey || e.metaKey;
-    // Boss select: nothing in the scene is clickable; a left or middle drag turns the camera round the boss.
+    // Boss select: nothing in the scene is clickable; a left or middle drag turns the boss (the app's turntable).
     if (mode === 'lobby') {
       if (e.button !== 0 && e.button !== 1) return;
-      drag = lastPressCss;
-      camMotion.startDrag(drag.x, drag.y, settings.get().plugins.camera.dragSpeed);
+      selectDragging = true;
+      gameCanvas.classList.add('rl-grabbing');
       gameCanvas.setPointerCapture?.(e.pointerId);
+      selectDragFns.forEach((fn) => fn('down', lastPressCss!.x, performance.now()));
       return;
     }
     if (e.altKey && !menu.open) {
@@ -476,7 +480,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     altHeld = e.altKey;
     const s = scale();
     if (mode === 'lobby') {
-      if (drag) drag = css;
+      if (selectDragging) selectDragFns.forEach((fn) => fn('move', css.x, performance.now()));
       return;
     }
     if (mover.dragging) return mover.move(css.x / s, css.y / s);
@@ -485,13 +489,22 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     // The drag turns the camera per client cycle in update(), from the latest mouse point.
     if (drag) drag = css;
   };
+  /** End a boss select drag (pointer up, cancel or capture lost). */
+  const endSelectDrag = (): void => {
+    if (!selectDragging) return;
+    selectDragging = false;
+    gameCanvas.classList.remove('rl-grabbing');
+    selectDragFns.forEach((fn) => fn('up', 0, performance.now()));
+  };
   const onPointerUp = (e: PointerEvent): void => {
     if (mover.dragging) return mover.release();
+    endSelectDrag();
     drag = null;
     pressCtrl = e.ctrlKey || e.metaKey;
     if (mode !== 'lobby') layer.release(pressOf(e));
   };
   const onCancel = (): void => {
+    endSelectDrag();
     mover.release();
     drag = null;
     layer.cancel();
@@ -544,13 +557,12 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
 
   const moveCamera = (now: number): void => {
     const cam = settings.get().plugins.camera;
-    // Boss select: the arrows pick bosses and the camera turns on a level (the stage is fitted at one pitch).
+    // Boss select: the arrows pick bosses and the app's turntable owns the camera (the motion still runs, idle).
     const select = mode === 'lobby';
     const yaw = select ? 0 : held.has('camera.left') ? -1 : held.has('camera.right') ? 1 : 0;
     const pitch = select ? 0 : held.has('camera.up') ? 1 : held.has('camera.down') ? -1 : 0;
-    const [dYaw, d] = camMotion.frame(now, { yaw, pitch }, drag, cam.keySpeed);
-    const dPitch = select ? 0 : d;
-    if (dYaw || dPitch) renderer.camera.rotate(dYaw * (cam.invertYaw ? -1 : 1), dPitch * (cam.invertPitch ? -1 : 1));
+    const [dYaw, dPitch] = camMotion.frame(now, { yaw, pitch }, select ? null : drag, cam.keySpeed);
+    if (!select && (dYaw || dPitch)) renderer.camera.rotate(dYaw * (cam.invertYaw ? -1 : 1), dPitch * (cam.invertPitch ? -1 : 1));
   };
 
   const update = (f: UiFrame): void => {
@@ -635,6 +647,8 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     setMode(m) {
       mode = m;
       topBar.setFight(m !== 'lobby');
+      gameCanvas.classList.toggle('rl-grab', m === 'lobby');
+      if (m !== 'lobby') endSelectDrag();
       if (m === 'lobby') {
         menu.close();
         drag = null;
@@ -681,6 +695,10 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     onSelectKey(fn) {
       selectKeyFns.add(fn);
       return () => void selectKeyFns.delete(fn);
+    },
+    onSelectDrag(fn) {
+      selectDragFns.add(fn);
+      return () => void selectDragFns.delete(fn);
     },
     onKey(action, fn) {
       const set = listeners.get(action) ?? new Set<() => void>();

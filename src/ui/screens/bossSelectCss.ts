@@ -17,5 +17,9 @@ export const SELECT_CSS = `
 .rl-ui button.rl-sel-card { position: absolute; padding: 0; border: 1px solid #4a3d2b; border-radius: 6px; background: #000; overflow: hidden; }
 .rl-ui button.rl-sel-card:hover { border-color: var(--gold); }
 .rl-ui button.rl-sel-card.on { border-color: #f0d9a8; outline: 1px solid #f0d9a8; }
+.rl-ui button.rl-sel-card:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.rl-ui button.rl-sel-card.on:focus-visible { outline: 2px solid #f0d9a8; }
+#game.rl-grab { cursor: grab; }
+#game.rl-grab.rl-grabbing { cursor: grabbing; }
 .rl-sel-card .portrait { display: block; width: 100%; height: 100%; }
 `;

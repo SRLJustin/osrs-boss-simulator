@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { regionIdOf, tileIndex, type EncounterInfo, type NpcDef } from '../shared';
+import { REGION_SIZE, type EncounterInfo, type NpcDef } from '../shared';
 import { jadEncounter } from '../content/jad';
 import { OrbitCamera, PITCH_MAX, PITCH_MIN, projectPoint } from '../render/camera';
 import { ENCOUNTERS } from '../content';
 import { buildLobbyFx } from '../render/renderer';
-import { FX_FLOATS } from '../render/fx';
+import { sigilRadius } from '../render/fx';
 import { dockLayout, estimateLabel, stageLayout } from '../ui/screens/bossSelectLayout';
 import {
-  FLOOR_CENTRE, FLOOR_OVERLAY, FLOOR_RADIUS, FLOOR_TILE, LOBBY_BASE, LOBBY_GROUPS, LOBBY_ORDER, LOBBY_REGIONS, LOBBY_START, MORE,
-  PORTRAIT_FILL, SHOWCASE, SHOWCASE_FILL, SHOWCASE_ZOOM, boxExtent, lobbyLoc, lobbySquares, selectGroups, showcaseBox, showcaseCentre, showcaseEncounter,
-  showcaseFit, showcaseModels, showcaseScene, showcaseShift, type LobbyExtent, type Rect,
+  CYLINDER_SEGMENTS, FLOOR_CENTRE, FLOOR_TILE, LOBBY_BASE, LOBBY_GROUPS, LOBBY_ORDER, LOBBY_START, MORE, MORE_TINT, MOTES,
+  PORTRAIT_FILL, SHOWCASE, SHOWCASE_FILL, SHOWCASE_ZOOM, footprintExtent, lobbyLoc, lobbyLocOffset, selectGroups, showcaseBounds, showcaseBox,
+  showcaseCentre, showcaseEncounter, showcaseFit, showcaseModels, showcaseScene, showcaseShift, type LobbyExtent, type Rect,
 } from './lobby';
 
 const info = (id: string, npc: number): EncounterInfo => ({ ...jadEncounter.info, id, lobbyNpcId: npc });
@@ -24,24 +24,21 @@ const SIZE: Record<number, number> = {
   11730: 9, 8061: 7,
 };
 /**
- * The same npcs posed (render standingExtent over cache 2746: every frame of the stand seq, drawn faces only, at
- * the def's widthScale / heightScale; the Olm with its head loc 29881 on its anim): farthest vertex along x or z
- * and top, units.
+ * The same npcs posed (render standingExtent over cache 2746: up to 40 frames of the stand seq, drawn faces only,
+ * at the def's widthScale / heightScale; the Olm with its head loc 29881 on its anim, half a tile north of the
+ * npc's centre): bounding cylinder about the footprint centre, radius and top, units.
  */
-const EXTENT: Record<number, { reach: number; top: number }> = {
-  7706: { reach: 420, top: 595 }, 3127: { reach: 309, top: 530 }, 16674: { reach: 189, top: 325 }, 12821: { reach: 427, top: 787 },
-  8340: { reach: 332, top: 607 }, 8374: { reach: 402, top: 556 }, 7554: { reach: 512, top: 705 }, 12191: { reach: 457, top: 928 },
-  12214: { reach: 451, top: 531 }, 12204: { reach: 201, top: 495 }, 12223: { reach: 129, top: 237 }, 14176: { reach: 474, top: 720 },
-  11762: { reach: 228, top: 523 }, 16652: { reach: 191, top: 287 }, 16659: { reach: 247, top: 752 }, 12812: { reach: 171, top: 496 },
-  9416: { reach: 332, top: 725 }, 9036: { reach: 437, top: 339 }, 2042: { reach: 388, top: 513 }, 8615: { reach: 356, top: 544 },
-  13668: { reach: 385, top: 375 }, 2215: { reach: 212, top: 458 }, 7222: { reach: 244, top: 331 }, 14707: { reach: 261, top: 293 },
-  15742: { reach: 340, top: 425 }, 16305: { reach: 123, top: 446 }, 2668: { reach: 64, top: 212 },
-  11730: { reach: 578, top: 453 }, 8061: { reach: 584, top: 439 },
+const EXTENT: Record<number, LobbyExtent> = {
+  8340: { radius: 332, top: 607 }, 8374: { radius: 459, top: 556 }, 7554: { radius: 604, top: 705 }, 11762: { radius: 237, top: 523 },
+  11730: { radius: 578, top: 453 }, 16652: { radius: 219, top: 287 }, 16674: { radius: 189, top: 324 }, 16659: { radius: 258, top: 752 },
+  12204: { radius: 221, top: 495 }, 12223: { radius: 141, top: 236 }, 12191: { radius: 634, top: 928 }, 12214: { radius: 451, top: 531 },
+  3127: { radius: 330, top: 530 }, 7706: { radius: 451, top: 595 }, 12812: { radius: 187, top: 496 }, 12821: { radius: 433, top: 786 },
+  13668: { radius: 499, top: 375 }, 8615: { radius: 372, top: 544 }, 2042: { radius: 388, top: 513 }, 8061: { radius: 591, top: 439 },
+  2215: { radius: 215, top: 458 }, 9416: { radius: 333, top: 725 }, 9036: { radius: 441, top: 339 }, 14176: { radius: 475, top: 719 },
+  14707: { radius: 285, top: 293 }, 7222: { radius: 244, top: 331 }, 15742: { radius: 385, top: 425 }, 16305: { radius: 127, top: 446 },
+  2668: { radius: 81, top: 212 },
 };
-const registered = () => showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => def(SIZE[id]!), (i) => {
-  const e = EXTENT[i.lobbyNpcId];
-  return e && boxExtent(e.reach, e.top);
-});
+const registered = () => showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => def(SIZE[id]!), (i) => EXTENT[i.lobbyNpcId]);
 const fromCentre = (x: number, y: number): number => Math.hypot(x - FLOOR_CENTRE.x, y - FLOOR_CENTRE.y);
 /** The stage at a window size, as the select screen lays it out. */
 const stageAt = (w: number, h: number): Rect => {
@@ -49,42 +46,6 @@ const stageAt = (w: number, h: number): Rect => {
   return stageLayout(w, h, dockLayout(w, h, groups).view).stage;
 };
 const SIZES: readonly (readonly [number, number])[] = [[1000, 720], [1280, 720], [1600, 900], [1920, 1080]];
-
-describe('boss select floor', () => {
-  it('is one code-built map square off the game map, a disc on its centre tile', () => {
-    expect(LOBBY_BASE).toEqual({ x: 6400, y: 6400 });
-    expect(LOBBY_REGIONS).toEqual([regionIdOf(6400, 6400)]);
-    expect(FLOOR_TILE).toEqual({ x: 6432, y: 6432 });
-    expect(FLOOR_CENTRE).toEqual({ x: FLOOR_TILE.x + 0.5, y: FLOOR_TILE.y + 0.5 });
-    // The disc fits the square, and the widest boss (reach 584 units) stands well inside it.
-    expect(FLOOR_RADIUS).toBeLessThanOrEqual(31.5);
-    expect(FLOOR_RADIUS * 128).toBeGreaterThan(2 * Math.max(...Object.values(EXTENT).map((e) => e.reach)));
-    const spec = showcaseScene(null);
-    expect(spec.regions).toEqual(LOBBY_REGIONS);
-    expect([spec.baseX, spec.baseY]).toEqual([LOBBY_BASE.x, LOBBY_BASE.y]);
-  });
-
-  it('paves every tile reaching into the disc with the floor overlay, nothing beyond, on flat open ground', () => {
-    const [sq] = lobbySquares();
-    expect(sq!.regionId).toBe(LOBBY_REGIONS[0]);
-    expect(sq!.locs).toEqual([]);
-    let paved = 0;
-    for (let lx = 0; lx < 64; lx++) {
-      for (let ly = 0; ly < 64; ly++) {
-        const x = sq!.baseX + lx, y = sq!.baseY + ly, i = tileIndex(0, lx, ly);
-        const near = fromCentre(Math.max(x, Math.min(FLOOR_CENTRE.x, x + 1)), Math.max(y, Math.min(FLOOR_CENTRE.y, y + 1)));
-        const far = Math.max(fromCentre(x, y), fromCentre(x + 1, y), fromCentre(x, y + 1), fromCentre(x + 1, y + 1));
-        if (far <= FLOOR_RADIUS) expect(sq!.overlays[i]).toBe(FLOOR_OVERLAY + 1);
-        if (near >= FLOOR_RADIUS) expect(sq!.overlays[i]).toBe(0);
-        if (sq!.overlays[i]) paved++;
-        expect(sq!.heights[i]).toBe(0);
-        expect(sq!.settings[i]).toBe(0);
-      }
-    }
-    expect(paved).toBeGreaterThan(Math.PI * FLOOR_RADIUS ** 2);
-    expect(paved).toBeLessThan(Math.PI * (FLOOR_RADIUS + 1.5) ** 2);
-  });
-});
 
 describe('boss select groups', () => {
   it('puts every registered encounter in a group of LOBBY_GROUPS (a new boss fails until it has one)', () => {
@@ -94,36 +55,57 @@ describe('boss select groups', () => {
       expect(EXTENT[e.info.lobbyNpcId], `${e.info.id} lobby npc posed extent`).toBeDefined();
     }
     expect(LOBBY_GROUPS.map((g) => g.name)).toEqual([
-      'Theatre of Blood', 'Chambers of Xeric', 'Tombs of Amascut', 'The Fractured Archive', 'Desert Treasure II', 'Endgame bosses',
-      'Slayer bosses', 'Other bosses', 'Classic bosses', 'Fortis Colosseum', 'Inferno and Fight Caves',
+      'Theatre of Blood', 'Chambers of Xeric', 'Tombs of Amascut', 'The Fractured Archive', 'Desert Treasure II', 'Inferno and Fight Caves',
+      'Fortis Colosseum', 'Slayer bosses', 'Bosses',
     ]);
+    expect(LOBBY_GROUPS.at(-1)!.ids).toEqual([
+      'zulrah', 'vorkath', 'graardor', 'phosani', 'hunllef', 'yama', 'doom', 'scurrius', 'maggot-king', 'mad-angel', 'sandbox',
+    ]);
+    // The dock test (bossSelectLayout.test.ts) lays out these sizes.
+    expect(LOBBY_GROUPS.map((g) => g.ids.length)).toEqual([2, 1, 2, 3, 4, 2, 2, 2, 11]);
     expect(new Set(LOBBY_ORDER).size).toBe(LOBBY_ORDER.length);
     // Every grouped id is a registered encounter: no stale ids.
     for (const id of LOBBY_ORDER) expect(ENCOUNTERS.some((e) => e.info.id === id), id).toBe(true);
   });
 
+  it('gives each group one muted tint of its own', () => {
+    const keys = LOBBY_GROUPS.map((g) => g.tint.join(','));
+    expect(new Set(keys).size).toBe(LOBBY_GROUPS.length);
+    for (const g of [...LOBBY_GROUPS.map((x) => x.tint), MORE_TINT]) {
+      expect(g).toHaveLength(3);
+      // Muted: no channel at full, none black, the channels not far apart.
+      expect(Math.max(...g)).toBeLessThanOrEqual(0.85);
+      expect(Math.min(...g)).toBeGreaterThanOrEqual(0.18);
+      expect(Math.max(...g) - Math.min(...g)).toBeLessThan(0.65);
+    }
+  });
+
   it('keeps the table order, drops empty groups and puts ungrouped encounters in a last group', () => {
     const groups = selectGroups([{ id: 'other' }, { id: 'zuk' }, { id: 'jad' }, { id: 'sol' }]);
     expect(groups.map((g) => [g.name, g.items.map((i) => i.id)])).toEqual([
-      ['Fortis Colosseum', ['sol']],
       ['Inferno and Fight Caves', ['jad', 'zuk']],
+      ['Fortis Colosseum', ['sol']],
       [MORE, ['other']],
     ]);
+    expect(groups.at(-1)!.tint).toEqual(MORE_TINT);
   });
 });
 
 describe('showcaseModels', () => {
-  it('stands each boss alone on the floor centre at its def size, idling and facing south', () => {
-    const [m] = showcaseModels([jadEncounter.info], () => def(5), () => boxExtent(300, 500));
+  it('stands each boss alone on the stage centre at its def size, idling and facing south', () => {
+    const e: LobbyExtent = { radius: 300, top: 500 };
+    const [m] = showcaseModels([jadEncounter.info], () => def(5), () => e);
     expect(m!.spawn).toMatchObject({ npcId: jadEncounter.info.lobbyNpcId, size: 5, standSeq: 105, orientation: 0, boss: false, combatLevel: 7 });
     expect(m!.spawn.tile).toEqual({ x: FLOOR_TILE.x - 2, y: FLOOR_TILE.y - 2, plane: 0 });
     expect(showcaseCentre(m!)).toEqual(FLOOR_CENTRE);
-    expect(m!.extent).toEqual(boxExtent(300, 500));
-    // No extent: a box on its footprint.
-    expect(showcaseModels([jadEncounter.info], () => def(3))[0]!.extent).toEqual(boxExtent(192, 384));
+    expect(m!.extent).toEqual(e);
+    expect(m!.tint).toEqual(LOBBY_GROUPS.find((g) => g.ids.includes('jad'))!.tint);
+    // No extent: the cylinder round its footprint.
+    expect(showcaseModels([jadEncounter.info], () => def(3))[0]!.extent).toEqual(footprintExtent(3));
+    expect(footprintExtent(3).radius).toBeCloseTo(Math.hypot(192, 192), 9);
   });
 
-  it('lists the registered bosses in dock order, each in its group, every footprint on the floor', () => {
+  it('lists the registered bosses in dock order, each in its group, every footprint centred', () => {
     const models = registered();
     expect(models.map((m) => m.info.id)).toEqual(LOBBY_ORDER.filter((id) => ENCOUNTERS.some((e) => e.info.id === id)));
     for (const m of models) {
@@ -140,7 +122,7 @@ describe('showcaseModels', () => {
     expect(src['./lobby.ts']).not.toMatch(/scaleXZ|scaleY|heightScale/);
   });
 
-  it('draws the Great Olm as its head loc over the pick box npc, facing south and centred on it', () => {
+  it('draws the Great Olm as its head loc over the pick box npc, facing south, and measures it from the npc axis', () => {
     const olm = ENCOUNTERS.find((e) => e.info.id === 'olm')!.info;
     expect([olm.lobbyNpcId, olm.lobbyLocId]).toEqual([7554, 29881]);
     const m = registered().find((x) => x.info.id === 'olm')!;
@@ -148,6 +130,9 @@ describe('showcaseModels', () => {
     expect(loc).toMatchObject({ id: 29881, shape: 10, rotation: 0 });
     expect(Math.abs(loc.tile.x + 2.5 - (m.spawn.tile.x + 2.5))).toBeLessThanOrEqual(0.5);
     expect(Math.abs(loc.tile.y + 4 - (m.spawn.tile.y + 2.5))).toBeLessThanOrEqual(0.5);
+    // Rounding to whole tiles puts the 5x8 loc half a tile north of the npc's centre.
+    expect(lobbyLocOffset(m.spawn, { sizeX: 5, sizeY: 8 })).toEqual({ x: 0, z: 64 });
+    expect(lobbyLocOffset(m.spawn, { sizeX: 5, sizeY: 5 })).toEqual({ x: 0, z: 0 });
   });
 });
 
@@ -155,41 +140,61 @@ describe('showcase camera', () => {
   /** Share of the stage's limiting dimension a box fills. */
   const fillOf = (box: Rect, stage: Rect): number => Math.max(box.w / stage.w, box.h / stage.h);
   const S = SHOWCASE;
-
-  it('projects the posed box corners: the box is projectPoint of the eight corners at that zoom', () => {
-    const e: LobbyExtent = { minX: -300, maxX: 120, minZ: -80, maxZ: 200, top: 640 };
+  /** Screen box of a cylinder's points projected by a real camera at a yaw (no lens shift). */
+  const cameraBox = (e: LobbyExtent, w: number, h: number, yaw: number, zoom: number): Rect => {
     const cam = new OrbitCamera();
-    cam.yaw = S.yaw;
+    cam.yaw = yaw;
     cam.pitch = S.pitch;
-    cam.zoom = 700;
+    cam.zoom = zoom;
     cam.setFocus({ x: 0, y: -50, z: 0 });
-    const v = cam.view(1280, 720);
-    const pts = [e.minX, e.maxX].flatMap((x) => [0, -e.top].flatMap((y) => [e.minZ, e.maxZ].map((z) => projectPoint(v, x, y, z)!)));
-    const box = showcaseBox(e, 1280, 720, S.yaw, S.pitch, 700);
-    expect(box.x).toBeCloseTo(Math.min(...pts.map((p) => p.x)), 6);
-    expect(box.y).toBeCloseTo(Math.min(...pts.map((p) => p.y)), 6);
-    expect(box.x + box.w).toBeCloseTo(Math.max(...pts.map((p) => p.x)), 6);
-    expect(box.y + box.h).toBeCloseTo(Math.max(...pts.map((p) => p.y)), 6);
+    const v = cam.view(w, h);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < 720; i++) {
+      const a = (i / 720) * 2 * Math.PI;
+      for (const y of [0, -e.top]) {
+        const p = projectPoint(v, Math.cos(a) * e.radius, y, Math.sin(a) * e.radius)!;
+        x0 = Math.min(x0, p.x), y0 = Math.min(y0, p.y), x1 = Math.max(x1, p.x), y1 = Math.max(y1, p.y);
+      }
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  };
+
+  it('boxes the projected cylinder the same at every yaw (the framing holds still while the boss turns)', () => {
+    const e: LobbyExtent = { radius: 420, top: 640 };
+    const box = showcaseBox(e, 1280, 720, S.pitch, 700);
+    for (const yaw of [0, 1000, 2048, 5000, 8192, 12000, 16000]) {
+      const b = cameraBox(e, 1280, 720, yaw, 700);
+      // The polygon is widened to circumscribe: it holds the circle and is at most a hair larger.
+      expect(box.x).toBeLessThanOrEqual(b.x + 1e-6);
+      expect(box.y).toBeLessThanOrEqual(b.y + 1e-6);
+      expect(box.x + box.w).toBeGreaterThanOrEqual(b.x + b.w - 1e-6);
+      expect(box.y + box.h).toBeGreaterThanOrEqual(b.y + b.h - 1e-6);
+      expect(box.w - b.w).toBeLessThan(1);
+      expect(box.h - b.h).toBeLessThan(1);
+    }
+    expect(CYLINDER_SEGMENTS).toBeGreaterThanOrEqual(64);
+    // Bounds do not take a yaw at all.
+    expect(showcaseBounds.length).toBe(2);
   });
 
   it('lands a wide flat boss and a tall thin one both at the target fill of the limiting dimension', () => {
-    const flat: LobbyExtent = { minX: -900, maxX: 900, minZ: -120, maxZ: 120, top: 100 };
-    const thin: LobbyExtent = { minX: -60, maxX: 60, minZ: -60, maxZ: 60, top: 700 };
+    const flat: LobbyExtent = { radius: 900, top: 100 };
+    const thin: LobbyExtent = { radius: 60, top: 700 };
     for (const [w, h] of SIZES) {
       const stage = stageAt(w, h);
       for (const e of [flat, thin]) {
-        const f = fillOf(showcaseBox(e, w, h, S.yaw, S.pitch, showcaseFit(e, h, stage)), stage);
+        const f = fillOf(showcaseBox(e, w, h, S.pitch, showcaseFit(e, h, stage)), stage);
         expect(f, `${w}x${h}`).toBeLessThanOrEqual(SHOWCASE_FILL + 1e-9);
         expect(f, `${w}x${h}`).toBeGreaterThan(SHOWCASE_FILL - 0.01);
       }
     }
-    // Height limits the thin one on every stage.
+    // Height limits the thin one.
     const stage = stageAt(1280, 720);
-    const thinBox = showcaseBox(thin, 1280, 720, S.yaw, S.pitch, showcaseFit(thin, 720, stage));
+    const thinBox = showcaseBox(thin, 1280, 720, S.pitch, showcaseFit(thin, 720, stage));
     expect(thinBox.h / stage.h).toBeGreaterThan(thinBox.w / stage.w);
   });
 
-  it('fills every registered boss to the target share of the stage at each window size', () => {
+  it('fills every registered boss\'s cylinder to the target share of the stage at each window size', () => {
     expect(S.pitch).toBeGreaterThanOrEqual(PITCH_MIN);
     expect(S.pitch).toBeLessThanOrEqual(PITCH_MAX);
     for (const [w, h] of SIZES) {
@@ -198,7 +203,7 @@ describe('showcase camera', () => {
         const zoom = showcaseFit(m.extent, h, stage);
         expect(zoom).toBeGreaterThan(SHOWCASE_ZOOM.min);
         expect(zoom).toBeLessThan(SHOWCASE_ZOOM.max);
-        const f = fillOf(showcaseBox(m.extent, w, h, S.yaw, S.pitch, zoom), stage);
+        const f = fillOf(showcaseBox(m.extent, w, h, S.pitch, zoom), stage);
         expect(f, `${m.info.id} at ${w}x${h}`).toBeLessThanOrEqual(SHOWCASE_FILL + 1e-9);
         expect(f, `${m.info.id} at ${w}x${h}`).toBeGreaterThan(SHOWCASE_FILL - 0.01);
       }
@@ -208,21 +213,21 @@ describe('showcase camera', () => {
   it('fills a square portrait card to PORTRAIT_FILL', () => {
     const card: Rect = { x: 0, y: 0, w: 192, h: 192 };
     for (const m of registered()) {
-      const f = fillOf(showcaseBox(m.extent, 192, 192, S.yaw, S.pitch, showcaseFit(m.extent, 192, card, PORTRAIT_FILL)), card);
+      const f = fillOf(showcaseBox(m.extent, 192, 192, S.pitch, showcaseFit(m.extent, 192, card, PORTRAIT_FILL)), card);
       expect(f, m.info.id).toBeLessThanOrEqual(PORTRAIT_FILL + 1e-9);
       expect(f, m.info.id).toBeGreaterThan(PORTRAIT_FILL - 0.02);
     }
   });
 
-  it('centres the projected box on the stage with the lens shift, the projection moved and not turned', () => {
-    const e = boxExtent(584, 439);
+  it('centres the projected cylinder on the stage with the lens shift, the projection moved and not turned', () => {
+    const e: LobbyExtent = { radius: 584, top: 439 };
     const stage = stageAt(1280, 720);
     const zoom = showcaseFit(e, 720, stage);
-    const box = showcaseBox(e, 1280, 720, S.yaw, S.pitch, zoom);
+    const box = showcaseBox(e, 1280, 720, S.pitch, zoom);
     const s = showcaseShift(box, stage);
     const cam = new OrbitCamera();
     cam.yaw = S.yaw;
-    cam.pitch = SHOWCASE.pitch;
+    cam.pitch = S.pitch;
     cam.zoom = zoom;
     cam.setFocus({ x: 0, y: -50, z: 0 });
     const plain = cam.view(1280, 720);
@@ -239,41 +244,27 @@ describe('showcase camera', () => {
 });
 
 describe('showcase scene', () => {
-  it('puts one light on the boss inside a black void with a round floor mask', () => {
+  it('has no map, and puts the stage on the boss axis sized to its cylinder in its group tint', () => {
     const m = registered().find((x) => x.info.id === 'zuk')!;
-    const d = showcaseScene(m).lobby!;
-    expect(d.lights).toHaveLength(1);
-    expect(d.embers).toBe(0);
-    expect(d.top).toEqual([0, 0, 0]);
-    expect(d.horizon).toEqual([0, 0, 0]);
-    expect(d.floorX).toBe((FLOOR_TILE.x - LOBBY_BASE.x) * 128 + 64);
-    expect(d.disc!.radius).toBe(FLOOR_RADIUS * 128);
-    const l = d.lights[0]!;
-    expect(l.x).toBe((m.spawn.tile.x - LOBBY_BASE.x) * 128 + m.spawn.size * 64);
-    expect(l.z).toBe((m.spawn.tile.y - LOBBY_BASE.y) * 128 + m.spawn.size * 64);
-    expect(Math.hypot(l.x - d.floorX, l.z - d.floorZ) + l.radius).toBeLessThan(d.disc!.radius);
-    expect(showcaseScene(null).lobby!.lights).toEqual([]);
-  });
-
-  it('is a dark stage: no rim, the floor faint under the boss and black just past its pool, well inside the disc', () => {
-    for (const m of registered()) {
-      const d = showcaseScene(m).lobby!;
-      const shade = d.disc!.shade!;
-      expect(d.disc!.rim).toBeUndefined();
-      expect(shade.centre).toBeGreaterThanOrEqual(0.4);
-      expect(shade.centre).toBeLessThan(1);
-      expect(shade.black).toBeGreaterThan(d.lights[0]!.radius);
-      expect(shade.black, m.info.id).toBeLessThan(d.disc!.radius * 0.75);
-    }
-    // The fx: no rim vertices, and the shade ends solid black from `black` to the edge.
-    const fx = buildLobbyFx(showcaseScene(registered()[0]!).lobby!);
-    expect(fx.ranges.rim[1]).toBe(0);
-    const last = fx.ranges.shade[0] + fx.ranges.shade[1] - 1;
-    expect(fx.floats[last * FX_FLOATS + 9]).toBe(1);
+    const spec = showcaseScene(m);
+    expect(spec.regions).toEqual([]);
+    expect([spec.baseX, spec.baseY, spec.size]).toEqual([LOBBY_BASE.x, LOBBY_BASE.y, REGION_SIZE]);
+    const d = spec.lobby!;
+    expect(d.x).toBe((m.spawn.tile.x - LOBBY_BASE.x) * 128 + m.spawn.size * 64);
+    expect(d.z).toBe((m.spawn.tile.y - LOBBY_BASE.y) * 128 + m.spawn.size * 64);
+    expect(d.radius).toBe(sigilRadius(m.extent.radius));
+    expect(d.radius).toBeGreaterThan(m.extent.radius);
+    expect(d.top).toBe(m.extent.top);
+    expect(d.tint).toEqual(m.tint);
+    expect(d.motes).toBe(MOTES);
+    // Portraits: the same stage with no motes.
+    expect(showcaseScene(m, 0).lobby).toEqual({ ...d, motes: 0 });
+    // An empty stage still builds.
+    expect(buildLobbyFx(showcaseScene(null).lobby!).ranges.sigil[1]).toBeGreaterThan(0);
   });
 
   it('spawns only the boss and the (never drawn) player, and never turns the boss', () => {
-    const [m] = showcaseModels([jadEncounter.info], () => def(5));
+    const [m] = showcaseModels([info('jad', 3127)], () => def(5));
     const spawned: unknown[] = [];
     const placed: unknown[] = [];
     let faced = 0;
@@ -282,7 +273,7 @@ describe('showcase scene', () => {
     expect(spawned).toEqual([m!.spawn]);
     expect(placed).toEqual([LOBBY_START]);
     expect(faced).toBe(0);
-    expect(fromCentre(LOBBY_START.x + 0.5, LOBBY_START.y + 0.5)).toBeLessThan(FLOOR_RADIUS);
+    expect(fromCentre(LOBBY_START.x + 0.5, LOBBY_START.y + 0.5)).toBeLessThan(REGION_SIZE / 2);
     expect(showcaseEncounter(null).assets({})).toEqual({ npcs: [], regions: [] });
   });
 });

@@ -127,6 +127,11 @@ export interface Ui {
   openEncounter(info: EncounterInfo, last: Loadout | null, direct?: boolean): Promise<StartRequest | null>;
   /** Arrow keys and Enter on the boss select screen while nothing is open over it. */
   onSelectKey(fn: (key: 'left' | 'right' | 'up' | 'down' | 'enter') => void): Unsubscribe;
+  /**
+   * A left or middle drag on the boss select stage (the pointer captured): 'down', each 'move' and 'up' with the
+   * pointer's x (CSS px) and the event time (ms, performance.now base). The camera is the listener's to turn.
+   */
+  onSelectDrag(fn: (kind: 'down' | 'move' | 'up', x: number, t: number) => void): Unsubscribe;
   showCountdown(ticksLeft: number): void;
   showSummary(summary: RunSummary): void;
   /**

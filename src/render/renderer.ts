@@ -11,7 +11,7 @@ import {
 import { NEAR, OrbitCamera, pixelRay, projectPoint, viewProjection, type ViewState } from './camera';
 import { DynamicEmitter, type Placement } from './dynamic';
 import { PickBuffer } from './pick';
-import { FX_FLOATS, FxWriter, emitBackdrop, emitDiscMask, emitEmbers, emitPool, emitRim, emitShade, emitShafts, type LobbyDecor } from './fx';
+import { FX_FLOATS, FxWriter, SIGIL_SPIN, emitBackdrop, emitMotes, emitPool, emitSigil, type LobbyDecor } from './fx';
 import { ICON_BRIGHTNESS, ICON_H, ICON_W, iconRgba, rasterIcon, stackDef } from './icon';
 import type { LitModel } from './lighting';
 import { ModelStore } from './models';
@@ -54,7 +54,7 @@ function compile(gl: WebGLRenderingContext, type: number, src: string): WebGLSha
 
 /** Scene spec plus the lobby look (render-local until SceneSpec carries it). */
 export type SimSceneSpec = SceneSpec & {
-  /** Lobby set: backdrop and lights over the regions (the lobby site's map squares). */
+  /** Boss select stage: backdrop, pool, sigil and motes (fx.ts). */
   readonly lobby?: LobbyDecor;
   /** Lobby grid side in tiles when it has no regions (picking and heights), default 64. */
   readonly size?: number;
@@ -74,7 +74,21 @@ export type SimRenderer = Renderer & {
   actorHull(key: ActorKey): readonly ScreenPoint[] | null;
   /** A tile's centre `height` local units above its ground (Perspective.localToCanvas with a z offset); null off screen. */
   projectAbove(tile: Tile, height: number): ScreenPoint | null;
+  /**
+   * Boss select stage opacity 0..1 (1 = shown): below 1 the backdrop is drawn again over the boss and its effects
+   * at 1 - this, so they fade into it together. Ignored outside the boss select stage.
+   */
+  stageFade: number;
 };
+
+/** Seconds the backdrop's haze and tint take to ease (1 / e) to a new boss's (own value). */
+export const BACKDROP_EASE = 0.2;
+
+/** Ease `cur` toward `target` in place over `dt` seconds with time constant `tau` (frame-rate independent). */
+export function easeToward(cur: Float32Array, target: ArrayLike<number>, dt: number, tau: number): void {
+  const k = 1 - Math.exp(-Math.max(0, dt) / tau);
+  for (let i = 0; i < cur.length; i++) cur[i]! += (target[i]! - cur[i]!) * k;
+}
 
 /** Same keys in any order (removed-loc lists are short; checked every frame without allocating). */
 export function sameKeys(a: readonly string[], b: readonly string[]): boolean {
@@ -214,31 +228,40 @@ export function paletteRgba(words: Uint32Array): Uint8Array {
   return out;
 }
 
-/** Vertex ranges (first, count) of the static lobby fx buffer. */
+/** Vertex ranges (first, count) of the static boss select fx buffer. */
 export interface FxRanges {
   readonly backdrop: readonly [number, number];
-  readonly mask: readonly [number, number];
-  readonly shade: readonly [number, number];
-  readonly rim: readonly [number, number];
-  readonly pools: readonly [number, number];
-  readonly cones: readonly [number, number];
+  readonly pool: readonly [number, number];
+  readonly sigil: readonly [number, number];
 }
 
-/** Build the static lobby fx stream (backdrop, floor mask, shade, rim, pools, cones) and its draw ranges. */
+/** Build the static boss select fx stream (backdrop quad, pool, sigil) and its draw ranges. */
 export function buildLobbyFx(d: LobbyDecor): { readonly floats: Float32Array; readonly ranges: FxRanges } {
-  const w = new FxWriter(4096);
+  const w = new FxWriter(8192);
   const mark = (f: () => void): [number, number] => {
     const start = w.count;
     f();
     return [start, w.count - start];
   };
-  const backdrop = mark(() => emitBackdrop(d, w));
-  const mask = mark(() => emitDiscMask(d, w));
-  const shade = mark(() => emitShade(d, w));
-  const rim = mark(() => emitRim(d, w));
-  const pools = mark(() => d.lights.forEach((l) => emitPool(l, w)));
-  const cones = mark(() => d.lights.forEach((l) => emitShafts(d, l, w)));
-  return { floats: w.floats().slice(), ranges: { backdrop, mask, shade, rim, pools, cones } };
+  const backdrop = mark(() => emitBackdrop(w));
+  const pool = mark(() => emitPool(d, w));
+  const sigil = mark(() => emitSigil(d, w));
+  return { floats: w.floats().slice(), ranges: { backdrop, pool, sigil } };
+}
+
+/**
+ * Backdrop targets for a view: the boss's axis x, its ground and top y in clip space (from their projected
+ * points, CSS px), and the viewport's width / height; the group tint follows in [4..6].
+ */
+export function backdropTarget(ground: ScreenPoint | null, top: ScreenPoint | null, w: number, h: number, tint: readonly [number, number, number], out: Float32Array): void {
+  const gx = ground ? ground.x : w / 2, gy = ground ? ground.y : h * 0.75, ty = top ? top.y : h * 0.25;
+  out[0] = (2 * gx) / w - 1;
+  out[1] = 1 - (2 * gy) / h;
+  out[2] = 1 - (2 * ty) / h;
+  out[3] = w / h;
+  out[4] = tint[0];
+  out[5] = tint[1];
+  out[6] = tint[2];
 }
 
 const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: RenderOptions): SimRenderer => {
@@ -264,13 +287,21 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
 
   const fxProg = program(gl, gl1, FX_VERT, FX_FRAG, ['aPos', 'aNormal', 'aColor']);
   const fu = (n: string): WebGLUniformLocation | null => gl.getUniformLocation(fxProg, n);
-  const fxViewProj = fu('uViewProj'), fxEye = fu('uEye'), fxScreen = fu('uScreen'), fxSoft = fu('uSoft');
+  const fxViewProj = fu('uViewProj'), fxMode = fu('uMode'), fxSpin = fu('uSpin');
+  const fxBack = fu('uBack'), fxTint = fu('uTint'), fxVeil = fu('uVeil');
   const fxStaticBuf = gl.createBuffer()!;
   const fxDynBuf = gl.createBuffer()!;
   const fxStaticVao = vaos.make(fxLayout(gl, fxStaticBuf));
   const fxDynVao = vaos.make(fxLayout(gl, fxDynBuf));
-  const embers = new FxWriter(4096);
+  const motes = new FxWriter(4096);
   let lobby: { readonly decor: LobbyDecor; readonly ranges: FxRanges } | null = null;
+  /** Backdrop uniforms as drawn (eased toward `backWant`; backdropTarget layout) and the last frame's time. */
+  const backNow = new Float32Array(7), backWant = new Float32Array(7);
+  let backSnap = true;
+  let lastNow = 0;
+  /** Sigil turn this frame, radians; the camera's right vector for the motes (reused, no per-frame array). */
+  let spin = 0;
+  const moteRight: [number, number, number] = [1, 0, 0];
   /** Built arena scenes by spec, so switching lobby <-> fight does not rebuild the arena. */
   const built = new Map<string, StaticScene>();
   let sceneSpec: SimSceneSpec | null = null;
@@ -437,6 +468,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     camera,
     software,
     context: ctx.version,
+    stageFade: 1,
 
     setOptions(o) {
       const rescale = o.renderScale !== opts.renderScale;
@@ -458,6 +490,9 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         const fx = buildLobbyFx(spec.lobby);
         gl.bindBuffer(gl.ARRAY_BUFFER, fxStaticBuf);
         gl.bufferData(gl.ARRAY_BUFFER, fx.floats, gl.STATIC_DRAW);
+        // A swap under the fade's veil eases the backdrop to the new boss; any other scene change (into the
+        // stage, a portrait) starts it where it belongs.
+        if (!lobby || renderer.stageFade >= 1) backSnap = true;
         lobby = { decor: spec.lobby, ranges: fx.ranges };
       } else lobby = null;
       gl.bindBuffer(gl.ARRAY_BUFFER, staticBuf);
@@ -596,8 +631,19 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       }
 
       for (const inst of instances) emitter.emit(inst.model, inst.pose, inst.at, view, opaque, alpha, null, inst.owner);
-      embers.reset();
-      if (lobby) emitEmbers(lobby.decor, frame.now / 1000, [cos14(view.yaw), 0, sin14(view.yaw)], embers);
+      motes.reset();
+      if (lobby) {
+        const d = lobby.decor, s = frame.now / 1000;
+        moteRight[0] = cos14(view.yaw);
+        moteRight[2] = sin14(view.yaw);
+        if (d.motes > 0) emitMotes(d, s, moteRight, motes);
+        spin = (s * SIGIL_SPIN) % (2 * Math.PI);
+        backdropTarget(projectPoint(view, d.x, 0, d.z), projectPoint(view, d.x, -d.top, d.z), cssW, cssH, d.tint, backWant);
+        if (backSnap) backNow.set(backWant);
+        else easeToward(backNow, backWant, (frame.now - lastNow) / 1000, BACKDROP_EASE);
+        backSnap = false;
+      }
+      lastNow = frame.now;
       draw();
       frameId++;
       return { frameId, anchors, cpuMs: performance.now() - t0 };
@@ -726,7 +772,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     uploadPalette();
     target.bind(canvas.width, canvas.height, samples());
     gl.viewport(0, 0, canvas.width, canvas.height);
-    const back = lobby ? lobby.decor.horizon : ([0, 0, 0] as const);
+    const back = [0, 0, 0] as const;
     gl.clearColor(back[0], back[1], back[2], 1);
     gl.clearDepth(0);
     gl.enable(gl.DEPTH_TEST);
@@ -737,7 +783,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     gl.frontFace(gl.CCW);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const vp = viewProjection(view);
-    if (lobby) drawLobbyBase(vp);
+    if (lobby) drawBackdrop(vp, 1);
     gl.useProgram(prog);
     gl.uniformMatrix4fv(uViewProj, false, vp);
     gl.activeTexture(gl.TEXTURE0);
@@ -769,11 +815,12 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       staticVao.bind();
       gl.drawArrays(gl.TRIANGLES, 0, scene.opaqueCount);
     }
-    if (lobby && lobby.ranges.shade[1] > 0) drawLobbyShade(vp);
     if (dynOpaque > 0) {
       dynVao.bind();
       gl.drawArrays(gl.TRIANGLES, 0, dynOpaque);
     }
+    // The ground light before the alpha pass, so a boss's own translucent ground shadow darkens it.
+    if (lobby) drawStageGround(vp);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
     gl.depthMask(false);
@@ -785,75 +832,72 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       dynVao.bind();
       gl.drawArrays(gl.TRIANGLES, dynOpaque, alpha.count);
     }
-    if (lobby) drawLobbyLights(vp);
+    if (lobby) drawMotes(vp);
+    const fade = Math.min(1, Math.max(0, renderer.stageFade));
+    if (lobby && fade < 1) drawBackdrop(vp, 1 - fade);
     gl.depthMask(true);
     vaos.unbind();
     target.present(canvas.width, canvas.height);
   }
 
-  /** Backdrop (no depth), then the floor mask (opaque, writes depth), before the scene's opaque pass. */
-  function drawLobbyBase(vp: Float32Array): void {
-    const r = lobby!.ranges;
+  /** The fx program with the frame's matrix and an unturned ground; culling off, no depth writes. */
+  function useFx(vp: Float32Array, mode: number): void {
     gl.useProgram(fxProg);
     gl.uniformMatrix4fv(fxViewProj, false, vp);
-    gl.uniform3f(fxEye, view.eyeX, view.eyeY, view.eyeZ);
-    gl.uniform1i(fxSoft, 0);
-    fxStaticVao.bind();
-    gl.disable(gl.BLEND);
+    gl.uniform1i(fxMode, mode);
+    gl.uniform4f(fxSpin, 0, 0, 1, 0);
     gl.disable(gl.CULL_FACE);
-    gl.disable(gl.DEPTH_TEST);
-    gl.uniform1i(fxScreen, 1);
-    gl.drawArrays(gl.TRIANGLES, r.backdrop[0], r.backdrop[1]);
-    gl.uniform1i(fxScreen, 0);
-    gl.enable(gl.DEPTH_TEST);
-    if (r.mask[1] > 0) gl.drawArrays(gl.TRIANGLES, r.mask[0], r.mask[1]);
-    gl.enable(gl.CULL_FACE);
+    gl.depthMask(false);
   }
 
-  /** Floor shade, blended over the static floor before the actors draw (they stay unshaded); leaves the scene program bound. */
-  function drawLobbyShade(vp: Float32Array): void {
+  /**
+   * The backdrop over the whole viewport, no depth test: first opaque (alpha 1, blending off), later as the fade's
+   * veil (alpha < 1, blended over the boss and its effects). Leaves blending as it found it for the veil.
+   */
+  function drawBackdrop(vp: Float32Array, alpha: number): void {
     const r = lobby!.ranges;
-    gl.useProgram(fxProg);
-    gl.uniformMatrix4fv(fxViewProj, false, vp);
-    gl.uniform3f(fxEye, view.eyeX, view.eyeY, view.eyeZ);
-    gl.uniform1i(fxScreen, 0);
-    gl.uniform1i(fxSoft, 0);
+    useFx(vp, 1);
+    gl.uniform4f(fxBack, backNow[0]!, backNow[1]!, backNow[2]!, backNow[3]!);
+    gl.uniform3f(fxTint, backNow[4]!, backNow[5]!, backNow[6]!);
+    gl.uniform1f(fxVeil, alpha);
     fxStaticVao.bind();
-    gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-    gl.depthMask(false);
-    gl.disable(gl.CULL_FACE);
-    gl.drawArrays(gl.TRIANGLES, r.shade[0], r.shade[1]);
+    gl.disable(gl.DEPTH_TEST);
+    if (alpha < 1) {
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    } else gl.disable(gl.BLEND);
+    gl.drawArrays(gl.TRIANGLES, r.backdrop[0], r.backdrop[1]);
+    gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     gl.depthMask(true);
+  }
+
+  /** Additive pool and turning sigil on the ground, depth tested; leaves the scene program bound, blending off. */
+  function drawStageGround(vp: Float32Array): void {
+    const r = lobby!.ranges, d = lobby!.decor;
+    useFx(vp, 0);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
+    fxStaticVao.bind();
+    gl.drawArrays(gl.TRIANGLES, r.pool[0], r.pool[1]);
+    gl.uniform4f(fxSpin, d.x, d.z, Math.cos(spin), Math.sin(spin));
+    gl.drawArrays(gl.TRIANGLES, r.sigil[0], r.sigil[1]);
     gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
+    gl.depthMask(true);
     gl.useProgram(prog);
   }
 
-  /** Additive light: floor pools, soft cones, embers; depth tested, no depth writes, after the alpha pass. */
-  function drawLobbyLights(vp: Float32Array): void {
-    const r = lobby!.ranges;
-    gl.useProgram(fxProg);
-    gl.uniformMatrix4fv(fxViewProj, false, vp);
-    gl.uniform3f(fxEye, view.eyeX, view.eyeY, view.eyeZ);
-    gl.uniform1i(fxScreen, 0);
+  /** Additive motes after the alpha pass, depth tested (the boss hides those behind it). */
+  function drawMotes(vp: Float32Array): void {
+    if (motes.count === 0) return;
+    useFx(vp, 0);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
-    gl.depthMask(false);
-    gl.disable(gl.CULL_FACE);
-    fxStaticVao.bind();
-    gl.uniform1i(fxSoft, 0);
-    if (r.rim[1] > 0) gl.drawArrays(gl.TRIANGLES, r.rim[0], r.rim[1]);
-    gl.drawArrays(gl.TRIANGLES, r.pools[0], r.pools[1]);
-    gl.uniform1i(fxSoft, 1);
-    gl.drawArrays(gl.TRIANGLES, r.cones[0], r.cones[1]);
-    if (embers.count > 0) {
-      gl.uniform1i(fxSoft, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, fxDynBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, embers.floats(), gl.STREAM_DRAW);
-      fxDynVao.bind();
-      gl.drawArrays(gl.TRIANGLES, 0, embers.count);
-    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, fxDynBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, motes.floats(), gl.STREAM_DRAW);
+    fxDynVao.bind();
+    gl.drawArrays(gl.TRIANGLES, 0, motes.count);
     gl.enable(gl.CULL_FACE);
   }
 

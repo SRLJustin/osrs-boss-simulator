@@ -97,4 +97,3 @@ cooked moonlight antelope is not in the item table: anglerfish stands in. The sl
 - The burn hitsplat type, player poison cures (antelope, antidotes), the Bandos godsword defence-drain interaction with
   the shield and the "The chemical burns you as it cascades over you." damage (cause unknown, not in R) are not
   modelled; the burn shows as a normal hitsplat.
-- No assist overlays except the engine's prayer helper.

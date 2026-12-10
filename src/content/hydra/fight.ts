@@ -4,7 +4,7 @@
 // Hazards read the player's tile at the start of a tick (where the last tick left them) and land that tick.
 
 import { Collision } from '../../shared';
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, Tile } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import type { InputPacket } from '../../shared';
 import {
   AFTER_SPAWN, ATTACK_TICKS, BOSS_SIZE, BOSS_START, CHANGE_TICKS, CLOSE_IN, DEATH_TICKS, ENRAGED_ATTACK_TICKS, FIRE, FIRST_ATTACK, FLIGHT,
@@ -27,8 +27,6 @@ const footprint = (sw: Tile): Tile[] => {
   for (let dx = 0; dx < BOSS_SIZE; dx++) for (let dy = 0; dy < BOSS_SIZE; dy++) out.push(T(sw.x + dx, sw.y + dy));
   return out;
 };
-
-export const PRAYER_HELPER = 'ovPrayer';
 
 export interface Pool { readonly tile: Tile; readonly from: number; readonly until: number }
 export interface Current { tile: Tile; readonly from: number; shown: number }
@@ -65,10 +63,6 @@ export interface HydraState {
 }
 
 export type HydraInstance = EncounterInstance & { readonly state: HydraState };
-
-export function readOptions(o: EncounterOptions): { readonly prayerHelper: boolean } {
-  return { prayerHelper: o[PRAYER_HELPER] !== false };
-}
 
 export function createFight(ctx: EncounterContext): HydraInstance {
   const s: HydraState = {

@@ -63,4 +63,3 @@ Deaths: the death seq plays on the death tick and the npc despawns 4 ticks later
 - No arena choice (Fight Caves only), no per-monster stat editor, no teams, no boulders, no host boss with its own
   mechanics, no monster-specific specials (Jad's healers, Zuk's phases): each monster is its plain version.
 - Jal-Zek has no block seq; the combat dummy has no animations.
-- The Jad overlays (tick counters) are not drawn; the engine's prayer helper draws from the queued hits.

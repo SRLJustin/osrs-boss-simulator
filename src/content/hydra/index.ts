@@ -1,6 +1,6 @@
 // Alchemical Hydra, Karuulm Slayer Dungeon (docs/bosses/hydra.md). The content module's export: hydraEncounter.
 
-import { INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
 import { GEYSER_SEQ, NPC, REGION, SEQ, SOUND, SPOT, VENT_LOC } from './data';
 import { createFight } from './fight';
 
@@ -41,10 +41,7 @@ export const hydraEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Alchemical_Hydra',
     tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC.serpentine,
-    options: [
-      ...SETUP_OPTIONS,
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'Protect from Missiles or Magic for each head, until it lands.', default: true },
-    ],
+    options: [...SETUP_OPTIONS],
     presets: PRESETS,
     practice: [
       { id: 'start', label: 'Serpentine (1100)', kind: 'phase' },

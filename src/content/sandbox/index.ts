@@ -1,7 +1,7 @@
 // Sandbox: a free practice fight. Place a combat dummy or a lineup of monsters on the Fight Caves floor, versus you
 // or against each other (docs/bosses/sandbox.md). The content module's export: sandboxEncounter.
 
-import { INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { MAX_MONSTERS, MONSTER_CHOICES, MONSTERS, REGION, SPOT } from './data';
 import { createFight } from './fight';
 
@@ -47,7 +47,6 @@ export const sandboxEncounter: Encounter = {
       { kind: 'choice', id: 'mode', section: 'mechanics', label: 'Mode', help: 'Versus: every monster attacks you. Free for all: each attacks the nearest other monster.', choices: ['Versus', 'Free for all'], default: 'Versus' },
       { kind: 'toggle', id: 'hitPlayer', section: 'mechanics', label: 'Monsters may attack you', help: 'Free for all only: a monster may also pick you as its nearest enemy.', default: true },
       { kind: 'toggle', id: 'attacks', section: 'mechanics', label: 'Monsters attack', help: 'Off: the monsters stand and take hits.', default: true },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The prayer for the next ranged or magic attack and the ticks left to switch.', default: true },
     ],
     presets: PRESETS,
     practice: [

@@ -113,6 +113,8 @@ describe('Scurrius stomp and bricks', () => {
     expect(rubble.tiles[0]).toEqual(p);
     expect(new Set(rubble.tiles.map((q) => `${q.x},${q.y}`)).size).toBe(rubble.tiles.length);
     for (const q of rubble.tiles) expect(onFloor(q)).toBe(true);
+    // R+R2: never on the way in (x 26).
+    for (const q of rubble.tiles.slice(1)) expect(q.x - 3264).toBeGreaterThanOrEqual(27);
     const cast = r.engine.world.tick;
     expect(rubble.lands).toBe(cast + RUBBLE.lands);
     const reps = run(r, RUBBLE.lands + 1);
@@ -149,26 +151,67 @@ describe('Scurrius food piles', () => {
     expect(r.s().nextAt - r.engine.world.tick).toBe(2);
   });
 
-  it('heals 5 or 10 a turn, 3-5 turns in a round, an attack of magic / ranged / stomp / rats each, turns 5-7 ticks apart', () => {
+  it('3-5 heals a visit, each with its attack that tick or the next; heals 5-7 apart after a shot, 9-10 after a stomp or call; up 3-7 after the last (R+R2)', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const r = start({ invincible: true }, seed);
+      beside(r);
+      hpTo(r, 0.79);
+      const before = r.boss.hp;
+      for (let i = 0; i < 400 && r.s().phase !== 'rising' && r.s().phase !== 'between'; i++) tick(r);
+      expect(['rising', 'stepping', 'between']).toContain(r.s().phase);
+      const log = r.s().log;
+      const heals = log.filter(([, a]) => a === 'heal').map(([t]) => t);
+      const rise = log.find(([, a]) => a === 'rise')![0];
+      expect(heals.length).toBeGreaterThanOrEqual(3);
+      expect(heals.length).toBeLessThanOrEqual(5);
+      const attackOf = (h: number) => log.find(([t, a]) => (t === h || t === h + 1) && a !== 'heal' && a !== 'rise' && a !== 'melee');
+      for (let i = 0; i < heals.length; i++) {
+        const a = attackOf(heals[i]!);
+        expect(a).toBeDefined();
+        const heavy = a![1] === 'stomp' || a![1] === 'summon';
+        const next = i + 1 < heals.length ? heals[i + 1]! : rise;
+        const gap = next - heals[i]!;
+        const ok = i + 1 < heals.length ? (heavy ? [9, 10] : [5, 6, 7]) : heavy ? [6, 7] : [3, 4];
+        expect(ok).toContain(gap);
+      }
+      expect(r.boss.hp).toBeGreaterThan(before);
+    }
+  });
+
+  it('a heal that leaves him at 30% or less is the last: he gets up, steps off and runs to the middle with no swipe (R t468-483)', () => {
     const r = start({ invincible: true });
     beside(r);
     hpTo(r, 0.79);
-    const before = r.boss.hp;
-    
-    for (let i = 0; i < 400 && r.s().phase !== "rising" && r.s().phase !== "between"; i++) tick(r);
-    expect(['rising', 'stepping', 'between']).toContain(r.s().phase);
-    const turns = r.s().log.filter(([t]) => t > 1);
-    const eating = turns.filter(([, a]) => a !== 'melee');
-    expect(eating.length).toBeGreaterThanOrEqual(3);
-    for (let i = 1; i < turns.length; i++) {
-      const gap = turns[i]![0] - turns[i - 1]![0];
-      expect(gap).toBeGreaterThanOrEqual(5);
-      expect(gap).toBeLessThanOrEqual(7);
-    }
-    expect(r.boss.hp).toBeGreaterThan(before);
+    for (let i = 0; i < 40 && r.s().phase !== 'feeding'; i++) tick(r);
+    hpTo(r, 0.2);
+    // He stays at the pile until his next turn.
+    tick(r);
+    expect(r.s().phase).toBe('feeding');
+    for (let i = 0; i < 40 && r.s().phase !== 'toCentre'; i++) tick(r);
+    expect(r.s().phase).toBe('toCentre');
+    const log = r.s().log;
+    const rise = log.findIndex(([, a]) => a === 'rise');
+    expect(rise).toBeGreaterThan(0);
+    expect(log.filter(([, a]) => a === 'heal').length).toBeGreaterThanOrEqual(1);
+    expect(log.slice(rise).some(([, a]) => a === 'melee')).toBe(false);
   });
 
-  it('gets up, walks two tiles off the pile any way but towards it, swipes 3-5 times and runs back to eat', () => {
+  it('regenerates 1 hp, no splat, on spawn + 20k + 1 (R+R2 97 of 97)', () => {
+    const r = start({ attacks: false });
+    r.ctx().placePlayer(T(3291, 9860));
+    r.ctx().setNpcHp(r.boss, 450);
+    const t0 = r.s().spawnTick;
+    const seen: number[] = [];
+    let hp = r.boss.hp;
+    for (let i = 0; i < 70; i++) {
+      tick(r);
+      if (r.boss.hp === hp + 1) seen.push(r.engine.world.tick - t0);
+      hp = r.boss.hp;
+    }
+    expect(seen.slice(0, 4)).toEqual([1, 21, 41, 61]);
+  });
+
+  it('gets up, walks two tiles off the pile any way but towards it, swipes 2-4 times and runs back to eat', () => {
     const r = start();
     beside(r);
     hpTo(r, 0.79);
@@ -180,8 +223,33 @@ describe('Scurrius food piles', () => {
     }
     expect(seen.has('stepping') || seen.has('between')).toBe(true);
     expect(seen.has('rising')).toBe(true);
-    const swipes = r.s().log.filter(([, a]) => a === 'melee').length;
-    expect(swipes).toBeGreaterThanOrEqual(3);
+    const log = r.s().log;
+    const rise = log.findIndex(([, a]) => a === 'rise');
+    const back = log.findIndex(([, a], i) => i > rise && a === 'heal');
+    const swipes = log.slice(rise, back < 0 ? undefined : back).filter(([, a]) => a === 'melee').length;
+    expect(swipes).toBeGreaterThanOrEqual(2);
+    expect(swipes).toBeLessThanOrEqual(4);
+  });
+
+  it('steps off 1 tick after getting up, 5 after a stomp or call on getting up (R+R2 37 of 37)', () => {
+    const checked = new Set<boolean>();
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      const r = start({}, seed);
+      beside(r);
+      hpTo(r, 0.79);
+      let rose = -1;
+      let stepped = -1;
+      for (let i = 0; i < 400 && stepped < 0; i++) {
+        tick(r);
+        if (rose < 0 && r.s().phase === 'rising') rose = r.engine.world.tick;
+        if (rose >= 0 && r.s().phase === 'stepping') stepped = r.engine.world.tick;
+      }
+      if (stepped < 0) continue;
+      const acted = r.s().log.some(([t, a]) => t === rose && (a === 'stomp' || a === 'summon'));
+      expect(stepped - rose).toBe(acted ? 5 : 1);
+      checked.add(acted);
+    }
+    expect(checked.size).toBe(2);
   });
 });
 
@@ -260,6 +328,21 @@ describe('Scurrius rats', () => {
     const tiles = new Set<string>();
     for (const n of rats) for (let i = 0; i < 4; i++) tiles.add(`${n.tile.x + (i % 2)},${n.tile.y + Math.floor(i / 2)}`);
     expect(tiles.size).toBe(24);
+    // R+R2: no rat's south-west tile in x 33-37, y 9-14 round the middle (0 of 234).
+    for (const { spawn: { tile: q } } of rats) expect(q.x - 3264 >= 33 && q.x - 3264 <= 37 && q.y - 9856 >= 9 && q.y - 9856 <= 14).toBe(false);
+  });
+
+  it('a dead rat is removed 4 ticks after it dies (R+R2 234 of 234)', () => {
+    const r = start();
+    r.inst().practice!('rats', r.ctx());
+    run(r, RATS.spawnAfter);
+    const rat = summoned(r)[0]!;
+    r.ctx().damageNpc(rat, rat.hp, PLAYER);
+    run(r, RATS.deathTicks - 1);
+    expect(r.engine.world.npcs.some((n) => n.index === rat.index)).toBe(true);
+    tick(r);
+    expect(RATS.deathTicks).toBe(4);
+    expect(r.engine.world.npcs.some((n) => n.index === rat.index)).toBe(false);
   });
 
   it('never calls while one lives, at most 12 waves, 41 ticks apart', () => {

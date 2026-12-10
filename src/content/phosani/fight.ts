@@ -6,10 +6,10 @@
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, InputPacket, NpcController, NpcState, Prayer, Tile } from '../../shared';
 import { protectionFor } from '../../shared';
 import {
-  ATTACK_GAP, BLAST, BLAST_SHARE, BLAST_TOTEM_FLIGHT, BOSS_SIZE, BOSS_START, CLAW_DAMAGE, CLAW_HIT_TICKS, CLAW_NEAR, CLAW_SHARE, CROSS, CURSE,
+  ATTACK_GAP, BLAST, BLAST_SHARE, BLAST_TOTEM_FLIGHT, BOSS_SIZE, BOSS_START, CLAW_DAMAGE, CLAW_HIT_TICKS, CLAW_NEAR, CROSS, CURSE,
   CURSE_STOPS, DEATH_TICKS, DESPERATION, DESPERATION_HP, DROWSY, FIRST_ATTACK, FLOOR, FLOWER_LOC, FLOWER_SEQ, FLOWERS, FORM_SPECIALS, HIT_TICKS,
   HITPOINTS, HUSK, HUSK_FLIGHT, HUSK_SHOT, LOC_SHAPE, MAX_HIT, MELEE_CHANCE, MESSAGES, NPC, PARASITE, PARASITE_CURES, PARASITE_SHOT, PHASES,
-  PLAYER_START, PRAYER_DISABLE_PHASE, QUADRANTS, ROOT_AFTER, RUN, SEQ, SHIELD, SHOT, SOUND, SPECIAL_GAP, SPORE_LAYOUTS, SPORE_LOC, SPORE_SEQ, SPORES,
+  PLAYER_START, PRAYER_DISABLE_PHASE, QUADRANTS, ROOT_AFTER, RUN, SEQ, SHIELD, SHOT, SOUND, SPECIAL_CLOCK, SPORE_LAYOUTS, SPORE_LOC, SPORE_SEQ, SPORES,
   SPOT, SURGE, SURGE_LANES, TOTEMS, TOTEM_CHARGE, WAKE, WALKER, WALKER_COUNTS, WALKER_RINGS, WALKER_TILES, bossSpawn, blastDamage, huskSpawn,
   isFloor, parasiteSpawn, t, totemSpawn, walkerSpawn, yawnDrain, PLANE,
   type Arm, type Special, type Style,
@@ -57,7 +57,8 @@ export interface PhosaniState {
   forms: number[];
   shield: number;
   nextAttack: number;
-  untilSpecial: number;
+  /** Her special clock this phase (null: no specials drawn, for the tests). */
+  clock: { swings: number; due: number; sinceClaws: number; first: boolean } | null;
   specialOrder: { list: readonly Special[]; next: number };
   /** A special to use at her next turn instead of the draw (tests). */
   force: Special | null;
@@ -102,7 +103,7 @@ export function createFight(ctx: EncounterContext): PhosaniInstance {
   const startForm = ctx.world.rng.int(3);
   const s: PhosaniState = {
     now: ctx.now, stage: 'asleep', phase: 1, forms: [0, 1, 2].map((n) => (startForm + n) % 4), shield: SHIELD,
-    nextAttack: ctx.now + WAKE.form + FIRST_ATTACK.woken, untilSpecial: 0, specialOrder: { list: FORM_SPECIALS[0]!, next: 0 }, force: null, away: false,
+    nextAttack: ctx.now + WAKE.form + FIRST_ATTACK.woken, clock: null, specialOrder: { list: FORM_SPECIALS[0]!, next: 0 }, force: null, away: false,
     bossIndex: -1, charges: [0, 0, 0, 0], charged: [false, false, false, false], clawSets: [], run: null, flowers: null, spores: null, drowsy: null,
     curse: null, surge: null, frozen: false, infection: null, walk: null, deathTick: -1, log: [],
   };
@@ -180,25 +181,48 @@ export function createFight(ctx: EncounterContext): PhosaniInstance {
     return (tx !== 0 && sx === tx) || (ty !== 0 && sy === ty);
   }
 
+  /** A swing count drawn from recorded weights. */
+  function draw(c: EncounterContext, weights: Readonly<Record<number, number>>): number {
+    const entries = Object.entries(weights);
+    let roll = rng(c).int(entries.reduce((a, [, w]) => a + w, 0) - 1);
+    for (const [n, w] of entries) if ((roll -= w) < 0) return Number(n);
+    return Number(entries[entries.length - 1]![0]);
+  }
   function startSpecials(c: EncounterContext): void {
     const list = FORM_SPECIALS[s.forms[s.phase - 1]!]!;
     s.specialOrder = { list, next: rng(c).int(list.length - 1) };
-    s.untilSpecial = between(c, SPECIAL_GAP);
+    s.clock = { swings: 0, due: draw(c, SPECIAL_CLOCK.first), sinceClaws: SPECIAL_CLOCK.clawSpacing, first: true };
   }
   const blocking = (): boolean => s.flowers !== null || s.surge !== null;
+  /** Her form's next special on its swing count, else claws on a roll, else null (a standard attack). */
   function nextSpecial(c: EncounterContext): Special | null {
     if (s.force !== null) {
       const f = s.force;
       s.force = null;
-      s.untilSpecial = between(c, SPECIAL_GAP) + 1;
       return f;
     }
-    if (--s.untilSpecial > 0 || s.frozen || blocking()) return null;
-    s.untilSpecial = between(c, SPECIAL_GAP) + 1;
-    if (rng(c).next() < CLAW_SHARE) return 'claws';
-    const { list, next } = s.specialOrder;
-    s.specialOrder = { list, next: (next + 1) % list.length };
-    return list[next]!;
+    const k = s.clock;
+    if (!k) return null;
+    const first = k.first;
+    k.first = false;
+    if (k.swings >= k.due && !s.frozen && !blocking()) {
+      k.swings = 0;
+      k.due = draw(c, SPECIAL_CLOCK.next);
+      k.sinceClaws++;
+      const { list, next } = s.specialOrder;
+      s.specialOrder = { list, next: (next + 1) % list.length };
+      const sp = list[next]!;
+      if (sp === 'flowers' || sp === 'spores') k.swings += SPECIAL_CLOCK.runSwings;
+      return sp;
+    }
+    k.swings++;
+    const percent = SPECIAL_CLOCK.clawPercent[s.stage === 'totems' ? 'weak' : 'shield'];
+    if (!first && !blocking() && k.sinceClaws >= SPECIAL_CLOCK.clawSpacing && rng(c).int(99) < percent) {
+      k.sinceClaws = 0;
+      return 'claws';
+    }
+    k.sinceClaws++;
+    return null;
   }
 
   function bossTurn(c: EncounterContext, b: NpcState): void {

@@ -61,9 +61,20 @@ export const FORM_SPECIALS: readonly (readonly Special[])[] = [
   ['parasite', 'flowers', 'curse'],
   ['spores', 'husks', 'curse'],
 ];
-/** One to five standard attacks between specials (LOG), about a third of the specials her claws (LOG, UNVERIFIED share). */
-export const SPECIAL_GAP = [1, 5] as const;
-export const CLAW_SHARE = 0.35;
+/**
+ * When her specials come (REC, every phase of the six recordings listed in docs/bosses/phosani.md 5): her form's next
+ * special after `first` swings (weights = phases seen), then after `next` swings (claws counted, a flowers or spores
+ * claw run counts `runSwings`); otherwise claws on `clawPercent` of swings, never her phase's first swing and at least
+ * `clawSpacing` swings after the last claws (REC 12 of 177 shield-form swings and 28 of 220 weak-form swings were claws,
+ * none on a phase's first swing or back to back; the per-swing chance is fitted).
+ */
+export const SPECIAL_CLOCK = {
+  first: { 2: 10, 3: 15, 4: 7, 5: 2 } as Readonly<Record<number, number>>,
+  next: { 4: 4, 5: 15, 6: 12, 7: 5, 8: 2 } as Readonly<Record<number, number>>,
+  runSwings: 4,
+  clawPercent: { shield: 12, weak: 15 },
+  clawSpacing: 2,
+} as const;
 
 /** Boss combat (WIKI infobox: 3,200 hp, all 150; +220 attack, melee def 120 / 180 / 40, magic 600, ranged 600 each class; 6 ticks). */
 export const HITPOINTS = 3200;
@@ -87,8 +98,8 @@ export const DESPERATION_HP = 150;
 export const MAX_HIT: Record<Style, number> = { melee: 73, magic: 80, ranged: 80 };
 /** Ticks from her animation to the prayer read / hit (REC: magic seq 128 -> hit 132, melee 134 -> 136; ranged LOG). */
 export const HIT_TICKS: Record<Style, number> = { magic: 4, ranged: 4, melee: 2 };
-/** Melee only with the player in reach: share of her attacks in phases 1-2 and in phase 3 (LOG, UNVERIFIED; WIKI says "much higher" in phase 3). */
-export const MELEE_CHANCE = { early: 0.08, last: 0.34 } as const;
+/** Melee only with the player in reach: chance per standard attack in phases 1-2 and in phase 3 (REC: 9 of 142 and 29 of 100 standard attacks with the player in reach; WIKI says "much higher" in phase 3). */
+export const MELEE_CHANCE = { early: 0.06, last: 0.29 } as const;
 /** Her projectile: leaves 3 ticks after the animation; cycles to land from there (REC: 1764 start 0 end 33 / 1766 end 23 per tile gap +1). */
 export const SHOT = { leaves: 90, land: { magic: 30, ranged: 20 }, startHeight: 346, endHeight: 124, slope: 14, progress: 96 } as const;
 /** After an animation she takes no step for this many ticks (LOG, UNVERIFIED), the animation's tick included. */
@@ -178,9 +189,9 @@ export const HUSK_SHOT = {
 } as const;
 
 // ---- parasite ----
-/** Infected 5 ticks after her animation; bursts 20 later, 21 if weakened (REC: weak 21 twice; WIKI "~18"); fully grown 56-80, weakened 4-10 (LOG; REC hit 9 ticks matches). */
+/** Infected 5 ticks after her animation; bursts 20 later, 21 if weakened (REC: weak 21 in 9 of 9, full 20 in 1; WIKI "~18"); fully grown 56-80 (LOG; REC one burst of 56), weakened 3-10 (REC 8 bursts: 3, 10, 3, 5, 5, 5, 5, 6). */
 export const PARASITE = {
-  flight: 2, infect: 5, burst: { full: 20, weak: 21 }, damage: { full: [56, 80], weak: [4, 10] }, first: 6, every: 4, heal: [31, 50],
+  flight: 2, infect: 5, burst: { full: 20, weak: 21 }, damage: { full: [56, 80], weak: [3, 10] }, first: 6, every: 4, heal: [31, 50],
   maxHit: { full: 12, weak: 10 }, hp: 55,
 } as const;
 /** Sanfew serum (4)..(1) and Relicym's balm (4)..(1) weaken it (WIKI). */

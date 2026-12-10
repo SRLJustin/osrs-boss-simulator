@@ -20,7 +20,7 @@ import { ACHIEVEMENTS } from '../content/achievements';
 import { achievementStore, createTracker } from '../achievements';
 import type { AchievementOutcome } from '../shared/achievements';
 import { createLoadingScreen } from './loading';
-import { embedCommand, parseEmbed } from './embed';
+import { embedCommand, npcSlotId, npcSlotInfo, parseEmbed } from './embed';
 import {
   LOBBY_BASE, LOBBY_LOADOUT, LOBBY_SIZE, lobbyLocOffset, showcaseEncounter, showcaseModels, showcaseScene,
   type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
@@ -82,6 +82,8 @@ async function boot(): Promise<void> {
   const loading = createLoadingScreen(document.body, !!embed);
   if (embed) root.style.display = 'none';
   const onStage = embed?.bosses ? ENCOUNTERS.filter((e) => embed.bosses!.includes(e.info.id)) : ENCOUNTERS;
+  // Embed `npc:<id>` slots: any npc from the cache, on its def's model and stand seq.
+  const embedNpcs = (embed?.bosses ?? []).flatMap((k) => npcSlotId(k) ?? []);
 
   const settings = createSettingsStore('sim.settings', addon);
   const assets = createAssets({ cacheId: DEFAULT_CACHE_ID, baseUrl: DEFAULT_OPENRS2_BASE, concurrency: DEFAULT_FETCH_CONCURRENCY, useIndexedDb: true });
@@ -96,12 +98,12 @@ async function boot(): Promise<void> {
   engine.start({ encounter: showcaseEncounter([]), options: {}, loadout: LOBBY_LOADOUT, collision: createCollisionMap(0, 0, 0, 0), items, assets, seed: 1 });
   const me = engine.snapshot().actors.find((a) => a.kind === 'player')!.appearance!;
   const manifest = embed
-    ? { npcs: onStage.map((e) => e.info.lobbyNpcId), locs: onStage.flatMap((e) => (e.info.lobbyLocId === undefined ? [] : [e.info.lobbyLocId])) }
+    ? { npcs: [...onStage.map((e) => e.info.lobbyNpcId), ...embedNpcs], locs: onStage.flatMap((e) => (e.info.lobbyLocId === undefined ? [] : [e.info.lobbyLocId])) }
     : bootManifest({ encounters: ENCOUNTERS, player: me, playerAssets: playerAssets(), itemIds: items.ids() });
   try {
     await assets.require(manifest, (p) => loading.progress('Loading game data', p));
     // Showcase bosses idle on their def's stand seq.
-    const idle = onStage.map((e) => assets.npc(e.info.lobbyNpcId)?.standSeq ?? -1).filter((s) => s >= 0);
+    const idle = [...onStage.map((e) => e.info.lobbyNpcId), ...embedNpcs].map((id) => assets.npc(id)?.standSeq ?? -1).filter((s) => s >= 0);
     await assets.require({ seqs: idle });
   } catch (e) {
     loading.error(String(e instanceof Error ? e.message : e));
@@ -120,10 +122,16 @@ async function boot(): Promise<void> {
 
   // Boss select: every boss on one ring on the renderer's fx stage (no map), spaced and framed by its posed
   // bounding cylinder (its stand seq, and the lobby loc drawn over it).
-  const showcase = showcaseModels(onStage.map((e) => e.info), (id) => assets.npc(id), (info, spawn) => {
+  // Embed npc slots with no def or no model are dropped (sim:ready lists what is on the ring).
+  const npcInfos = embedNpcs.flatMap((id) => {
+    const def = assets.npc(id);
+    return def && def.models.length && standingExtent(assets, id) ? [npcSlotInfo(id, def.name)] : [];
+  });
+  const stageInfos = [...onStage.map((e) => e.info), ...npcInfos];
+  const showcase = showcaseModels(stageInfos, (id) => assets.npc(id), (info, spawn) => {
     const loc = info.lobbyLocId === undefined ? undefined : assets.loc(info.lobbyLocId);
     return standingExtent(assets, info.lobbyNpcId, info.lobbyLocId, loc && lobbyLocOffset(spawn, loc));
-  }, embed?.bosses ?? undefined);
+  }, embed?.bosses?.filter((k) => stageInfos.some((i) => i.id === k)) ?? undefined);
   const lobbyModels = showcase.models, ring = showcase.ring;
   const lobbyMap = createCollisionMap(LOBBY_BASE.x, LOBBY_BASE.y, LOBBY_SIZE, LOBBY_SIZE);
   const lobbySpec = showcaseScene(lobbyModels);

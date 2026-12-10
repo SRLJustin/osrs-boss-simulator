@@ -13,7 +13,12 @@ glints, the fog and backdrop, and the front boss's showcase seqs, with no contro
 - `bosses=<id,id,...>`: the ring holds only these encounter ids (`src/content/index.ts`), in this order. Unknown
   and repeated ids are dropped; absent, empty or all unknown = every boss in the usual order. Each run of ids from
   one boss select group is a group on the ring (wider gap between groups).
-- `front=<id>`: the first front boss; default the first on the ring. localStorage `sim.bossSelect` is neither
+- A slot key in `bosses` may also be `npc:<id>`: any npc from the cache, by its npc id. It stands on the ring
+  as its own slot: the def's model at its def scale, idling on its stand seq, facing out, spaced by its bounding
+  cylinder measured at boot (`standingExtent`). No showcase seqs, group "More". An id with no npc def or no model
+  is dropped. `npcs=<id,id,...>` adds `npc:<id>` slots after the `bosses` ones. Mixed or alone, the one camera
+  still covers every slot.
+- `front=<id>`: the first front boss (an encounter id or an `npc:<id>` key); default the first on the ring. localStorage `sim.bossSelect` is neither
   read nor written.
 
 ## What changes
@@ -34,7 +39,7 @@ The sim acts only on messages whose `event.source` is `window.parent`:
 
 | From host | Does |
 |---|---|
-| `{ type: 'sim:select', id }` | turn the ring to that boss the short way (`__sim.select`; more than 3 slots fades through) |
+| `{ type: 'sim:select', id }` | turn the ring to that slot (an encounter id or `npc:<id>`) the short way (`__sim.select`; more than 3 slots fades through) |
 | `{ type: 'sim:hold', on }` | `__sim.hold(on)`: no showcase seqs while on |
 
 It posts to the parent with target origin `'*'` (the messages carry no private data); a host should still check
@@ -42,5 +47,5 @@ It posts to the parent with target origin `'*'` (the messages carry no private d
 
 | To host | When |
 |---|---|
-| `{ type: 'sim:ready', bosses: [ids] }` | once, the first time the ring rests (ids = the ring, in order) |
+| `{ type: 'sim:ready', bosses: [ids] }` | once, the first time the ring rests (the ring's slot keys in order, dropped npc ids left out) |
 | `{ type: 'sim:selected', id }` | a turn settles on a new front boss |

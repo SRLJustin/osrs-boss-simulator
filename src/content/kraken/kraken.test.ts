@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  CYCLES_PER_TICK, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type TickReport,
+  CYCLES_PER_TICK, type CombatEvent, type Encounter, type EncounterContext, type HitSpec, type InputPacket, type Loadout, type NpcState, type TickReport,
   type WorldSnapshot as Snapshot,
 } from '../../shared';
 import { createEngine, createItemTables } from '../../engine';
@@ -11,8 +11,8 @@ import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, BRIDGE_TOP, DESPAWN, FIRST_ATTACK, FLIGHT, KRAKEN_SEQ, MAX_HIT, MSG, NPC, PLAYER_START, POOL_TILE, SIZE, SPOT, TENTACLE_SEQ,
-  flightEnd, landTicks, rangedOnKraken, tentacleTile,
+  ATTACK_SPEED, BRIDGE_TOP, DESPAWN, EXPLOSIVE, EXPLOSIVE_RANGE, FIRST_ATTACK, FLIGHT, KRAKEN_SEQ, MAX_HIT, MSG, NPC, PLAYER_START, POOL_TILE, SIZE, SPOT, TENTACLE_SEQ,
+  flightEnd, missTicks, SURFACE, rangedOnKraken, tentacleTile,
 } from './data';
 import { createFight, type KrakenInstance } from './fight';
 import { krakenEncounter } from '.';
@@ -74,6 +74,12 @@ function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loa
   return { engine, inst: () => inst, ctx: () => ctx, s: () => inst.state, heal };
 }
 type Run = ReturnType<typeof start>;
+/** Everything up before tick 1 (the practice action). */
+function blown(options: Record<string, boolean | string> = {}, seed = 1, lo: Loadout = SANG): Run {
+  const r = start(options, seed, lo);
+  r.inst().practice!('explosive', r.ctx());
+  return r;
+}
 
 function runN(r: Run, n: number, each?: (tick: number) => InputPacket[], heal = true, snaps?: Snapshot[]): TickReport[] {
   const out: TickReport[] = [];
@@ -142,7 +148,7 @@ describe('Kraken: waking', () => {
     expect([t0.spawn.npcId, t0.spawn.name, t0.spawn.combatLevel]).toEqual([NPC.tentacle, 'Enormous Tentacle', 112]);
     expect(snaps[woke - 1]!.actors.find((a) => a.npcId === NPC.tentacle)?.actionSeq?.seqId).toBe(TENTACLE_SEQ.spawn);
     const at = r.s().attacks.filter((a) => a.index === t0.index).map((a) => a.tick);
-    expect(at[0]).toBe(woke + FIRST_ATTACK);
+    expect(at[0]).toBe(woke + FIRST_ATTACK.tentacle);
     for (let i = 1; i < at.length; i++) expect(at[i]! - at[i - 1]!).toBe(ATTACK_SPEED);
     for (const h of playerHits(rs)) expect(h.damage).toBeLessThanOrEqual(MAX_HIT.tentacle);
     // The player's disturbing attack lands on the tentacle.
@@ -160,20 +166,62 @@ describe('Kraken: waking', () => {
     expect([s.boss.spawn.npcId, s.boss.spawn.size, s.boss.spawn.boss, s.boss.tile]).toEqual([NPC.kraken, SIZE.kraken, true, POOL_TILE]);
     expect(snaps[woke - 1]!.actors.find((a) => a.npcId === NPC.kraken)?.actionSeq?.seqId).toBe(KRAKEN_SEQ.arise);
     const at = s.attacks.filter((a) => a.who === 'kraken').map((a) => a.tick);
-    expect(at[0]).toBe(woke + FIRST_ATTACK);
+    expect(at[0]).toBe(woke + FIRST_ATTACK.kraken);
     for (let i = 1; i < at.length; i++) expect(at[i]! - at[i - 1]!).toBe(ATTACK_SPEED);
     const kr = rs.flatMap((x) => x.events).filter((e) => e.kind === 'hit' && e.target.kind === 'player' && e.label === 'Kraken magic');
     expect(kr.length).toBeGreaterThan(0);
     for (const h of kr) expect((h as { damage: number }).damage).toBeLessThanOrEqual(MAX_HIT.kraken);
   });
 
-  it('Fishing explosive: the Kraken and all four tentacles are up on tick 0', () => {
-    const r = start({ start: 'Fishing explosive' });
+  it('Fishing explosive (practice): the Kraken and all four tentacles are up on tick 0', () => {
+    const r = blown();
     const s = r.s();
     expect(s.woke.size).toBe(5);
     expect([s.boss.spawn.npcId, ...s.tentacles.map((n) => n.spawn.npcId)]).toEqual([NPC.kraken, ...Array(4).fill(NPC.tentacle)]);
-    runN(r, FIRST_ATTACK + 1);
-    expect(s.attacks.filter((a) => a.tick === FIRST_ATTACK).length).toBe(5);
+    runN(r, FIRST_ATTACK.kraken + 1);
+    expect(s.attacks.filter((a) => a.tick === FIRST_ATTACK.tentacle).map((a) => a.who)).toEqual(Array(4).fill('tentacle'));
+    expect(s.attacks.filter((a) => a.tick === FIRST_ATTACK.kraken).map((a) => a.who)).toContain('kraken');
+  });
+
+  it('the fishing explosive item: carried by default, used on the big whirlpool it raises all five and is used up', () => {
+    const r = start();
+    const inv = () => r.engine.world.player.inventory;
+    const slot = inv().findIndex((x) => x?.id === EXPLOSIVE);
+    expect(slot).toBeGreaterThanOrEqual(0);
+    expect(krakenEncounter.assets({}).objs).toContain(EXPLOSIVE);
+    const use = (index: number): InputPacket => ({ t: pt++, frameId: 0, kind: 'useonnpc', slot, obj: EXPLOSIVE, index });
+    // On a small whirlpool: nothing, the explosive kept.
+    r.engine.runTick([use(r.s().tentacles[0]!.index)]);
+    expect(r.s().woke.size).toBe(0);
+    expect(r.engine.snapshot().chat.some((l) => l.text === MSG.nothing)).toBe(true);
+    // From the south end of the bridge the big whirlpool is out of reach.
+    r.engine.runTick([use(r.s().boss.index)]);
+    expect(r.s().woke.size).toBe(0);
+    expect(r.engine.snapshot().chat.some((l) => l.text === MSG.noReach)).toBe(true);
+    // 11 tiles out: still too far; the recorded throw was from (2278, 10024), 10 tiles out.
+    r.ctx().placePlayer({ x: 2278, y: 10023, plane: 0 });
+    r.engine.runTick([use(r.s().boss.index)]);
+    expect(r.s().blast).toBeUndefined();
+    r.ctx().placePlayer({ x: 2278, y: 10024, plane: 0 });
+    const now = r.engine.world.tick + 1;
+    const snaps: Snapshot[] = [];
+    runN(r, 1, () => [use(r.s().boss.index)], true, snaps);
+    expect(EXPLOSIVE_RANGE).toBe(10);
+    expect(inv().some((x) => x?.id === EXPLOSIVE)).toBe(false);
+    expect(snaps[0]!.chat.some((l) => l.text === MSG.thrown)).toBe(true);
+    expect(snaps[0]!.projectiles.some((p) => p.spotAnimId === SPOT.vial)).toBe(true);
+    expect(r.s().woke.size).toBe(0);
+    // Recorded: the tentacles 16 ticks after the throw, the Kraken 18.
+    runN(r, SURFACE.kraken + 1);
+    const s = r.s();
+    expect(s.tentacles.map((n) => s.woke.get(n.index))).toEqual(Array(4).fill(now + SURFACE.tentacles));
+    expect(s.woke.get(s.boss.index)).toBe(now + SURFACE.kraken);
+    expect([SURFACE.tentacles, SURFACE.kraken]).toEqual([16, 18]);
+  });
+
+  it('Whirlpools start: no explosive is given', () => {
+    const r = start({ start: 'Whirlpools' });
+    expect(r.engine.world.player.inventory.some((x) => x?.id === EXPLOSIVE)).toBe(false);
   });
 
   it('dead tentacles do not block the big whirlpool (Unnecessary Optimisation)', () => {
@@ -188,15 +236,16 @@ describe('Kraken: waking', () => {
 });
 
 describe('Kraken: attacks', () => {
-  it('flight end 35 + 18 + 5 per tile and the hit on ceil(end / 30): d 1 -> 58 -> 2, d 8 -> 93 -> 4, d 11 -> 108 -> 4', () => {
-    expect([flightEnd(1), flightEnd(8), flightEnd(11)]).toEqual([58, 93, 108]);
-    expect([landTicks(58), landTicks(93), landTicks(108), landTicks(20)]).toEqual([2, 4, 4, 1]);
-    const r = start({ start: 'Fishing explosive' });
+  it('flight 41 to 41 + 5 + 5 per tile (recorded 61 at 3, 66 at 4, 81 at 7); a miss shows on floor(end / 30)', () => {
+    expect([flightEnd(3), flightEnd(4), flightEnd(7)]).toEqual([61, 66, 81]);
+    expect([FLIGHT.startHeight, FLIGHT.endHeight, FLIGHT.slope, FLIGHT.progress]).toEqual([163, 146, 15, 11]);
+    expect([missTicks(61), missTicks(66), missTicks(81), missTicks(20), missTicks(90)]).toEqual([2, 2, 2, 1, 3]);
+    const r = blown();
     r.ctx().placePlayer(BRIDGE_TOP);
     const snaps: Snapshot[] = [];
     runN(r, 30, undefined, true, snaps);
     for (const a of r.s().attacks) {
-      expect(a.land).toBe(a.tick + landTicks(a.end));
+      expect(a.land).toBe(a.tick + missTicks(a.end));
       const snap = snaps[a.tick - 1]!;
       const ends = snap.projectiles.filter((p) => p.startCycle >= snap.tick * CYCLES_PER_TICK + FLIGHT.start - 1).map((p) => p.endCycle - snap.tick * CYCLES_PER_TICK);
       expect(ends).toContain(a.end);
@@ -206,7 +255,7 @@ describe('Kraken: attacks', () => {
   });
 
   it('typeless: Protect from Magic does not stop the hits', () => {
-    const r = start({ start: 'Fishing explosive' });
+    const r = blown();
     r.ctx().placePlayer(BRIDGE_TOP);
     (r.engine.world.player.prayers as Set<string>).add('protect_from_magic');
     const hits = playerHits(runN(r, 200));
@@ -215,9 +264,48 @@ describe('Kraken: attacks', () => {
     expect(hits.some((h) => h.label === 'Kraken magic' && h.damage > MAX_HIT.tentacle)).toBe(true);
   });
 
+  it('magical ranged: the npc Ranged roll against the player magic defence, no prayer, Protect from Missiles neither', () => {
+    const r = blown();
+    const specs: HitSpec[] = [];
+    const ctx = r.ctx() as { queueHit: EncounterContext['queueHit'] };
+    const q = ctx.queueHit.bind(ctx);
+    ctx.queueHit = (spec) => (specs.push(spec), q(spec));
+    r.ctx().placePlayer(BRIDGE_TOP);
+    (r.engine.world.player.prayers as Set<string>).add('protect_from_missiles');
+    const hits = playerHits(runN(r, 200));
+    const rolls = specs.filter((s) => s.accuracy === 'roll');
+    expect(rolls.length).toBe(r.s().attacks.length);
+    for (const s of rolls) expect([s.style, s.defenceStyle, s.blockedByPrayer, s.accuracyStyles]).toEqual(['ranged', 'magic', false, undefined]);
+    expect(hits.some((h) => h.damage > 0)).toBe(true);
+  });
+
+  it('an accurate roll splats on the attack tick, a miss shows its 0 on the miss tick with the splash (recorded)', () => {
+    const r = blown();
+    const rolls: { tick: number; land: number; hit: boolean }[] = [];
+    const ctx = r.ctx() as { queueHit: EncounterContext['queueHit'] };
+    const q = ctx.queueHit.bind(ctx);
+    ctx.queueHit = (spec) => {
+      if (spec.accuracy !== 'roll') return q(spec);
+      const a = r.s().attacks.length;
+      q({ ...spec, onRoll: (x) => { const log = r.s().attacks[a]!; rolls.push({ tick: log.tick, land: log.land, hit: x.accuracy === 'hit' }); spec.onRoll?.(x); } });
+    };
+    r.ctx().placePlayer(BRIDGE_TOP);
+    const snaps: Snapshot[] = [];
+    runN(r, 120, undefined, true, snaps);
+    expect(rolls.some((x) => x.hit) && rolls.some((x) => !x.hit)).toBe(true);
+    for (const snap of snaps) {
+      const splats = snap.hitsplats.filter((h) => h.target === snap.localPlayer && h.startCycle === snap.tick * CYCLES_PER_TICK);
+      const want = rolls.filter((x) => (x.hit ? x.tick : x.land) === snap.tick).length;
+      expect(splats.length, `tick ${snap.tick}`).toBe(want);
+      if (rolls.some((x) => !x.hit && x.tick === snap.tick)) {
+        expect(snap.actors.find((a) => a.kind === 'player')!.spotAnims.some((s) => s.spotAnimId === SPOT.splash)).toBe(true);
+      }
+    }
+  });
+
   it('ranged on the Kraken: 0 stays 0, else / 7 with a floor of 1; melee does nothing', () => {
     expect([0, 1, 6, 7, 13, 14, 70].map(rangedOnKraken)).toEqual([0, 1, 1, 1, 1, 2, 10]);
-    const r = start({ start: 'Fishing explosive' });
+    const r = blown();
     const c = r.inst().controller(r.s().boss)!;
     const src = { kind: 'player', pid: 0 } as const;
     expect(c.modifyIncoming!(r.s().boss, { source: src, style: 'ranged', damage: 30 }, r.ctx())).toBe(4);
@@ -230,7 +318,7 @@ describe('Kraken: attacks', () => {
 
 describe('Kraken: death', () => {
   it('plays 3993, is removed 3 ticks later and the run is won with tentacles alive', () => {
-    const r = start({ start: 'Fishing explosive' });
+    const r = blown();
     runN(r, 2);
     const boss = r.s().boss;
     const snaps: Snapshot[] = [];
@@ -244,7 +332,7 @@ describe('Kraken: death', () => {
   });
 
   it('with Invincible off and no food the player dies and the run is lost', () => {
-    const r = start({ invincible: false, start: 'Fishing explosive' }, 3, loadout());
+    const r = blown({ invincible: false }, 3, loadout());
     const rs = runN(r, 3000, undefined, false);
     expect(rs.at(-1)!.status).toBe('lost');
     expect(r.engine.world.player.dead).toBe(true);
@@ -294,5 +382,46 @@ describe('Kraken: asset manifest', () => {
     for (const id of [NPC.pool, NPC.tentaclePool]) expect(m.npcs).toContain(id);
     expect(m.npcs).toContain(krakenEncounter.info.lobbyNpcId);
     expect(m.regions).toEqual(krakenEncounter.regions({}));
+  });
+});
+
+/**
+ * The recorded kill (replays/community/agility/Other/OSRS-Agility-Other-20260420T1207-rev237-Leagues, ticks
+ * 11208..11304): the explosive used from (2278, 10024) on 11208, the recorder on (2280, 10031) from 11214, the
+ * tentacle at (2284, 10034) killed on 11252, the other three on 11258, the Kraken on 11300. Sim tick = recorded - 11208.
+ */
+describe('Kraken: the recorded kill, tick by tick', () => {
+  const REC = 11208;
+  const step = (from: number, to: number) => Array.from({ length: Math.floor((to - from) / 4) + 1 }, (_, i) => from + 4 * i);
+  it('surfacing, every attack tick, projectile ends, deaths and despawns match', () => {
+    const r = start();
+    r.ctx().placePlayer({ x: 2278, y: 10024, plane: 0 });
+    const s = r.s();
+    const kills = new Map<number, NpcState[]>([[11252, [s.tentacles[3]!]], [11258, s.tentacles.slice(0, 3)], [11300, [s.boss]]]);
+    const inst = r.inst() as { onTickStart?: (c: EncounterContext) => void };
+    const base = inst.onTickStart!.bind(inst);
+    inst.onTickStart = (c) => {
+      base(c);
+      if (c.now + REC >= 11211) c.placePlayer({ x: 2280, y: 10031, plane: 0 });
+      for (const n of kills.get(c.now + REC) ?? []) c.damageNpc(n, n.hp, { kind: 'player', pid: 0 });
+    };
+    const slot = r.engine.world.player.inventory.findIndex((x) => x?.id === EXPLOSIVE);
+    const gone = new Map<number, number>();
+    const rs = runN(r, 11304 - REC, (t) => {
+      // Called before tick t: an npc missing now went on tick t - 1.
+      for (const n of [s.boss, ...s.tentacles]) if (!gone.has(n.index) && !r.engine.world.npcs.some((m) => m.index === n.index)) gone.set(n.index, t - 1 + REC);
+      return t === 1 ? [{ t: pt++, frameId: 0, kind: 'useonnpc', slot, obj: EXPLOSIVE, index: s.boss.index }] : [];
+    });
+    if (!r.engine.world.npcs.some((m) => m.index === s.boss.index)) gone.set(s.boss.index, rs.at(-1)!.tick + REC);
+    expect(rs.at(-1)!.status).toBe('won');
+    const rec = (n: NpcState) => s.attacks.filter((a) => a.index === n.index).map((a) => a.tick + REC);
+    expect(s.tentacles.map((n) => s.woke.get(n.index)! + REC)).toEqual(Array(4).fill(11225));
+    expect(s.woke.get(s.boss.index)! + REC).toBe(11227);
+    expect(rec(s.tentacles[3]!)).toEqual(step(11226, 11250));
+    for (const n of s.tentacles.slice(0, 3)) expect(rec(n)).toEqual(step(11226, 11254));
+    expect(rec(s.boss)).toEqual(step(11230, 11298));
+    const ends = (n: NpcState) => new Set(s.attacks.filter((a) => a.index === n.index).map((a) => a.end));
+    expect([s.boss, ...s.tentacles].map((n) => [...ends(n)])).toEqual([[61], [81], [81], [66], [66]]);
+    expect([gone.get(s.tentacles[3]!.index), gone.get(s.tentacles[0]!.index), gone.get(s.boss.index)]).toEqual([11254, 11260, 11304]);
   });
 });

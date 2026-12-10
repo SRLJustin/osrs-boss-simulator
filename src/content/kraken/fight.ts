@@ -2,8 +2,9 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitRoll, NpcController, NpcState, World } from '../../shared';
 import {
-  ATTACK_RANGE, ATTACK_SPEED, BRIDGE_TOP, DESPAWN, FIRST_ATTACK, FLIGHT, KRAKEN_FORM, KRAKEN_SEQ, MAX_HIT, MSG, PLAYER_START, PROGRESS,
-  SPOT, TENTACLE_FORM, TENTACLE_SEQ, flightEnd, landTicks, poolSpawn, rangedOnKraken, tentaclePoolSpawn, type StartMode,
+  ATTACK_RANGE, ATTACK_SPEED, BRIDGE_TOP, DESPAWN, EXPLOSIVE, EXPLOSIVE_RANGE, FIRST_ATTACK, FLIGHT, KRAKEN_FORM, KRAKEN_SEQ, MAX_HIT, MSG,
+  PLAYER_START, RANGE, SOUND, SPLASH_HEIGHT, SPOT, SURFACE, TENTACLE_FORM, TENTACLE_SEQ, THROW_SEQ, VIAL, flightEnd, missTicks, poolSpawn,
+  rangedOnKraken, tentaclePoolSpawn, type StartMode,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -16,11 +17,11 @@ export interface KrakenOptions { readonly start: StartMode }
 
 /** A missing value is the default, so tests start plain. */
 export function readOptions(o: EncounterOptions): KrakenOptions {
-  return { start: o[START_OPTION] === 'Fishing explosive' ? 'Fishing explosive' : 'Whirlpools' };
+  return { start: o[START_OPTION] === 'Whirlpools' ? 'Whirlpools' : 'Fishing explosive' };
 }
 
 export type Who = 'kraken' | 'tentacle';
-/** One attack: the tick it was made, the tick it lands, who made it and from which npc index. */
+/** One attack: the tick it was made (an accurate roll lands then), the tick a miss shows, who made it, its npc index, flight end. */
 export interface AttackLog { readonly tick: number; readonly land: number; readonly who: Who; readonly index: number; readonly end: number }
 
 export interface KrakenState {
@@ -35,6 +36,8 @@ export interface KrakenState {
   /** Npc index -> tick it died. */
   deaths: Map<number, number>;
   attacks: AttackLog[];
+  /** A thrown fishing explosive: the ticks the tentacles and the Kraken surface. */
+  blast?: { tentacles: number; kraken: number };
 }
 
 export interface KrakenInstance extends EncounterInstance { readonly state: KrakenState }
@@ -61,32 +64,56 @@ export function createFight(ctx: EncounterContext): KrakenInstance {
     c.setTarget(n, PLAYER);
     c.face(n, PLAYER);
     s.woke.set(n.index, c.now);
-    s.next.set(n.index, c.now + FIRST_ATTACK);
+    s.next.set(n.index, c.now + (big ? FIRST_ATTACK.kraken : FIRST_ATTACK.tentacle));
+    c.soundAt(n.tile, big ? SOUND.krakenRise : SOUND.tentacleRise, RANGE.rise);
   }
 
-  /** Fishing explosive on the big whirlpool: every tentacle and the Kraken surface at once [W Kraken/Strategies]. */
+  /** Every tentacle and the Kraken surface at once (the practice action). */
   function explode(c: EncounterContext) {
     for (const n of tentacles) wake(n, c);
     wake(boss, c);
+  }
+
+  /** The fishing explosive thrown into the big whirlpool [R]: tentacles 16 ticks later, the Kraken 18. */
+  function throwExplosive(c: EncounterContext) {
+    c.playSeq(PLAYER, THROW_SEQ);
+    c.spotAnim(PLAYER, SPOT.launch, 96);
+    c.projectile({
+      spotAnimId: SPOT.vial, source: PLAYER, sourceTile: c.world.player.tile, target: refOf(boss), startCycle: VIAL.start, endCycle: VIAL.end,
+      startHeight: VIAL.startHeight, endHeight: VIAL.endHeight, slope: VIAL.slope, progress: VIAL.progress,
+    });
+    c.sound(SOUND.explosive, VIAL.end);
+    c.message(MSG.thrown);
+    s.blast = { tentacles: c.now + SURFACE.tentacles, kraken: c.now + SURFACE.kraken };
   }
 
   function attack(n: NpcState, c: EncounterContext) {
     const big = n === boss;
     const d = c.world.distance(footprint(n), playerArea(c.world));
     const end = flightEnd(d);
-    const land = c.now + landTicks(end);
+    const land = c.now + missTicks(end);
+    const label = big ? 'Kraken magic' : 'Enormous Tentacle magic';
     c.playSeq(refOf(n), big ? KRAKEN_SEQ.cast : TENTACLE_SEQ.attack);
+    if (big) c.soundAt(n.tile, SOUND.krakenCast, RANGE.cast);
     c.projectile({
       spotAnimId: big ? SPOT.kraken : SPOT.tentacle, source: refOf(n), sourceTile: n.tile, target: PLAYER, startCycle: FLIGHT.start,
-      endCycle: end, startHeight: FLIGHT.startHeight, endHeight: FLIGHT.endHeight, slope: FLIGHT.slope,
-      progress: big ? PROGRESS.kraken : PROGRESS.tentacle,
+      endCycle: end, startHeight: FLIGHT.startHeight, endHeight: FLIGHT.endHeight, slope: FLIGHT.slope, progress: FLIGHT.progress,
     });
-    // Typeless "magical ranged" [W Kraken/Strategies]: prayers do nothing, accuracy rolls on ranged.
+    // "Magical ranged" [W Kraken/Strategies]: the npc's Ranged roll against the player's magic defence; prayers do nothing.
+    // An accurate roll lands now, before the projectile arrives; a miss shows its 0 later (data.ts FLIGHT) [R].
     c.queueHit({
-      source: refOf(n), target: PLAYER, style: 'magic', accuracyStyles: ['ranged'], maxHit: big ? MAX_HIT.kraken : MAX_HIT.tentacle,
-      prayerTick: c.now, applyTick: land, accuracy: 'roll', blockedByPrayer: false, capped: true,
-      label: big ? 'Kraken magic' : 'Enormous Tentacle magic',
-      ...(big ? { onRoll: (r: HitRoll) => { if (r.accuracy !== 'hit') c.spotAnim(PLAYER, SPOT.splash, 0, end); } } : {}),
+      source: refOf(n), target: PLAYER, style: 'ranged', defenceStyle: 'magic', maxHit: big ? MAX_HIT.kraken : MAX_HIT.tentacle,
+      prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: false, capped: true, hideMiss: true, label,
+      onRoll: (r: HitRoll) => {
+        const tile = c.world.player.tile;
+        if (r.accuracy === 'hit') return void c.soundAt(tile, SOUND.hit, RANGE.impact, end);
+        c.spotAnim(PLAYER, SPOT.splash, SPLASH_HEIGHT, end);
+        c.soundAt(tile, SOUND.splash, RANGE.impact, end);
+        c.queueHit({
+          source: refOf(n), target: PLAYER, style: 'ranged', maxHit: 0, prayerTick: land, applyTick: land, accuracy: 'always',
+          blockedByPrayer: false, capped: true, label,
+        });
+      },
     });
     s.attacks.push({ tick: c.now, land, who: big ? 'kraken' : 'tentacle', index: n.index, end });
   }
@@ -114,23 +141,41 @@ export function createFight(ctx: EncounterContext): KrakenInstance {
         return hit.style === 'ranged' ? rangedOnKraken(hit.damage) : hit.damage;
       },
       onHit(n, _damage, _before, c) {
-        if (n.hp > 0 && awake(n) && s.attacks.at(-1)?.tick !== c.now) c.playSeq(refOf(n), big ? KRAKEN_SEQ.defend : TENTACLE_SEQ.block);
+        if (!awake(n)) return;
+        c.sound(big ? SOUND.krakenHurt : SOUND.tentacleHurt);
+        // Only the Kraken plays a defend seq; tentacles show none [R].
+        if (big && n.hp > 0 && s.next.get(n.index) !== c.now + ATTACK_SPEED) c.playSeq(refOf(n), KRAKEN_SEQ.defend);
       },
       onDeath(n, c) {
         s.deaths.set(n.index, c.now);
         c.playSeq(refOf(n), big ? KRAKEN_SEQ.death : TENTACLE_SEQ.death);
+        c.sound(big ? SOUND.krakenDeath : SOUND.tentacleDeath);
       },
     };
   }
   const bossController = controllerFor(true);
   const tentacleController = controllerFor(false);
 
-  if (o.start === 'Fishing explosive') explode(ctx);
+  // Carried as the wiki's setups do; a full inventory gets none.
+  if (o.start === 'Fishing explosive') ctx.giveItem(EXPLOSIVE);
 
   return {
     state: s,
     controller: (n) => (n === boss ? bossController : tentacles.includes(n) ? tentacleController : undefined),
+    onTickStart(c) {
+      if (!s.blast) return;
+      if (c.now === s.blast.tentacles) for (const n of tentacles) wake(n, c);
+      if (c.now === s.blast.kraken) wake(boss, c);
+    },
     onPacket(p, c) {
+      // The fishing explosive is used from the walkway: the whirlpools sit in water no one can stand next to.
+      if (p.kind === 'useonnpc' && p.obj === EXPLOSIVE && (p.index === boss.index || tentacles.some((n) => n.index === p.index))) {
+        const from = playerArea(c.world), to = footprint(boss);
+        if (p.index !== boss.index || awake(boss) || boss.dead || s.blast) c.message(MSG.nothing);
+        else if (c.world.distance(from, to) > EXPLOSIVE_RANGE || !c.world.collision.hasLineOfSight(from, to)) c.message(MSG.noReach);
+        else if (c.takeItem(EXPLOSIVE) === 1) throwExplosive(c);
+        return true;
+      }
       // Disturbing the big whirlpool with a small one still down: no response, no attack.
       if (p.kind === 'opnpc' && p.index === boss.index && !awake(boss) && !poolAnswers()) {
         c.message(MSG.noResponse);

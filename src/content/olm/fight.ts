@@ -200,7 +200,8 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     s.firstAction = c.now + (rise === 0 ? FIRST_ACTION.first : FIRST_ACTION.later);
     resetPhase();
     log(c, `rise ${rise} ${side} ${s.power ?? 'all'}`);
-    if (rise > 0 && s.power) c.message(POWER_MESSAGE[s.power]);
+    // First rise too (official CM3 and solo, 3/3); the claw phase has no power and no line.
+    if (s.power) c.message(POWER_MESSAGE[s.power]);
     placeLoc(c, 'head', LOC.head.spawning);
     placeLoc(c, 'left', LOC.left.spawning);
     placeLoc(c, 'right', LOC.right.spawning);

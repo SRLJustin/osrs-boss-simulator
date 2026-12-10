@@ -105,7 +105,7 @@ export const LAUNCH_SOUND_DELAY = 12;
 export const RISES = 3;
 export type Power = 'acid' | 'flame' | 'crystal';
 export const POWERS: readonly Power[] = ['acid', 'flame', 'crystal'];
-/** Power message on the rise tick S of every rise but the first and the last (9/9). */
+/** Power message on the rise tick S of every rise but the last, the first included (official CM3 / solo 3/3). */
 export const POWER_MESSAGE: { readonly [P in Power]: string } = {
   acid: 'The Great Olm rises with the power of <col=00ff00>acid</col>.',
   flame: 'The Great Olm rises with the power of <col=ff0000>flame</col>.',

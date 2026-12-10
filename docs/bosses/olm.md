@@ -48,7 +48,8 @@ Code: `src/content/olm/` (export `olmEncounter`). Numbers live in `data.ts` with
 - Rises = 3 + floor(scaled party / 8): solo 3 (5/5). The last rise is the claw phase with every power, enraged
   head seqs and the heal sign; when both claws die in it the head stays for the final stand.
 - Power per earlier rise: acid, flame or crystal, never the same twice in a row (13/13); message on the rise
-  tick for every rise but the first and the last (9/9).
+  tick for every rise but the last, the first included (official CM3 and solo: 3/3 first rises, Solo t1580; the
+  Grid Master files lack it on the first rise only, 9/9 later ones).
 - Rise S (27/27): spawning npcs and locs; spawn anims S+1 (18/27, S+2 9/27); fight npcs and alive locs S+6;
   first head action S+7 on the first rise (7/7), S+10 later (20/20). The sim's first rise is 8 ticks in
   (recorded 7-10 after the barrier).

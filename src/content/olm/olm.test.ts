@@ -185,6 +185,15 @@ describe('claws', () => {
   });
 });
 
+describe('power message', () => {
+  it('names the power on the first rise tick too (replays/bosses/cox/OSRS-COX-Solo.bin t1580)', () => {
+    const f = start({ ...PLAIN, firstPower: 'Crystal' });
+    f.run(FIRST_RISE);
+    expect(f.s.riseTick).toBe(FIRST_RISE);
+    expect(f.engine.snapshot().chat.map((c) => c.text)).toContain(POWER_MESSAGE.crystal);
+  });
+});
+
 describe('full fight', () => {
   it('three rises, the last with the heal sign, the final stand and the chest', () => {
     const f = start({ ...PLAIN, invincible: true });

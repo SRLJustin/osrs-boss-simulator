@@ -75,8 +75,7 @@ export const barrowsEncounter: Encounter = {
     name: 'Barrows Brothers',
     subtitle: 'Barrows crypts',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Barrows',
-    // Unfinished: the stat, Agility and run energy drains need an engine call (docs/bosses/barrows.md 6).
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.Dharok,
     // Dharok's only attack seq and his block (the brothers' seqs are all of the human skeleton).
     showcase: { seqs: [BROTHER.Dharok.seq.attack, BROTHER.Dharok.seq.block] },

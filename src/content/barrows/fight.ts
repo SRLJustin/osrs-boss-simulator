@@ -3,7 +3,7 @@
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitRoll, NpcController, NpcState } from '../../shared';
 import {
   AHRIM_STRENGTH_DRAIN, AREA_RANGE, BOLT_FLIGHT, BROTHER, BROTHERS, CAST_HEIGHT, DEATH_SEQ, DESPAWN_AFTER_DEATH, EFFECT_HEIGHT, EFFECT_ONE_IN,
-  FIRST_ATTACK, IMPACT_HEIGHT, KARIL_SOUND_RANGE, PRAYER_DRAIN, PRAYER_DRAIN_MESSAGE, RANGE, RISE_TEXT, SOUND, SPELL_FLIGHT, SPOT, STAT_SPELL, STAT_SPELL_HIT_ONE_IN,
+  FIRST_ATTACK, IMPACT_HEIGHT, KARIL_SOUND_RANGE, PRAYER_DRAIN, PRAYER_DRAIN_MESSAGE, RANGE, RISE_TEXT, SOUND, SPELL_FLIGHT, SPOT, STAT_SPELL, STAT_SPELL_LAND,
   STAT_SPELL_ONE_IN, TORAG_ENERGY_DRAIN, TORAG_HITS, VERAC_PRAYED_MAX, boltDelay, brotherSpawn, dharokMax, karilAgilityDrain, spellDelay,
   statSpellDrain, type Brother, type BrotherId, type StatSpell,
 } from './data';
@@ -34,10 +34,7 @@ export function readOptions(o: EncounterOptions): BarrowsOptions {
 
 /** One attack, for tests and the add-on. */
 export interface AttackLog { readonly tick: number; readonly kind: 'melee' | 'ranged' | 'magic' | StatSpell; readonly special: boolean }
-/**
- * A set effect or stat spell that went off. The engine has no skill or run energy drain yet (doc "Needs from the
- * engine"), so `stat` / `amount` record what the game lowers; the gfx is drawn.
- */
+/** A set effect or stat spell that went off: `stat` / `amount` = what it lowered (run energy in 0..10000 units). */
 export interface EffectLog { readonly tick: number; readonly kind: 'guthan' | 'karil' | 'ahrim' | 'torag' | 'verac' | StatSpell; readonly stat?: string; readonly amount?: number }
 
 export interface BarrowsState {
@@ -70,6 +67,11 @@ export function createFight(ctx: EncounterContext): BarrowsInstance {
   const chance = (c: EncounterContext, oneIn: number) => o.effects && c.world.rng.int(oneIn - 1) === 0;
   const effectGfx = (c: EncounterContext, id: number, height: number) => c.spotAnim(PLAYER, id, height);
 
+  function lower(c: EncounterContext, stat: 'attack' | 'strength' | 'defence' | 'agility', amount: number, kind: EffectLog['kind']): void {
+    c.setPlayerSkill(stat, c.world.player.skills[stat].current - amount);
+    s.effects.push({ tick: c.now, kind, stat, amount });
+  }
+
   function inReach(n: NpcState, c: EncounterContext): boolean {
     if (b.style === 'melee') return c.world.inMeleeRange(me(n), area(c));
     const d = c.world.distance(me(n), area(c));
@@ -99,6 +101,7 @@ export function createFight(ctx: EncounterContext): BarrowsInstance {
         onRoll: i === 0 ? (r) => {
           if (r.accuracy === 'hit' && chance(c, EFFECT_ONE_IN.Torag)) {
             effectGfx(c, SPOT.toragEffect, EFFECT_HEIGHT.torag);
+            c.drainRunEnergy(TORAG_ENERGY_DRAIN);
             s.effects.push({ tick: c.now, kind: 'torag', stat: 'runEnergy', amount: TORAG_ENERGY_DRAIN });
           }
         } : undefined,
@@ -137,7 +140,7 @@ export function createFight(ctx: EncounterContext): BarrowsInstance {
       onRoll: (r) => {
         if (r.accuracy !== 'hit' || !chance(c, EFFECT_ONE_IN.Karil)) return;
         effectGfx(c, SPOT.karilEffect, EFFECT_HEIGHT.karil);
-        s.effects.push({ tick: c.now, kind: 'karil', stat: 'agility', amount: karilAgilityDrain(p.skills.agility.current) });
+        lower(c, 'agility', karilAgilityDrain(p.skills.agility.current), 'karil');
       },
     });
     s.attacks.push({ tick: c.now, kind: 'ranged', special: false });
@@ -157,11 +160,13 @@ export function createFight(ctx: EncounterContext): BarrowsInstance {
       c.spotAnim(ref, sp.cast, CAST_HEIGHT);
       c.soundAt(n.tile, sp.castSound, AREA_RANGE);
       c.projectile({ ...flight, spotAnimId: sp.travel });
-      if (c.world.rng.int(STAT_SPELL_HIT_ONE_IN - 1) === 0) {
+      // A stat already below its base level is never lowered again: the spell splashes.
+      const lv = c.world.player.skills[sp.stat];
+      if (lv.current >= lv.base && c.world.rng.int(STAT_SPELL_LAND.of - 1) < STAT_SPELL_LAND.in) {
         c.spotAnim(PLAYER, sp.impact, IMPACT_HEIGHT, end);
         c.soundAt(target, sp.impactSound, AREA_RANGE, sp.impactDelayed ? end : undefined);
         c.message(sp.message);
-        s.effects.push({ tick: c.now, kind, stat: sp.stat, amount: statSpellDrain(c.world.player.skills[sp.stat].current) });
+        lower(c, sp.stat, statSpellDrain(lv.current), kind);
       } else {
         c.spotAnim(PLAYER, SPOT.splash, IMPACT_HEIGHT, end);
         c.soundAt(target, SOUND.splash, AREA_RANGE, end);
@@ -182,7 +187,7 @@ export function createFight(ctx: EncounterContext): BarrowsInstance {
         c.soundAt(target, hit ? SOUND.waveImpact : SOUND.splash, AREA_RANGE, end);
         if (!hit || !chance(c, EFFECT_ONE_IN.Ahrim)) return;
         effectGfx(c, SPOT.ahrimEffect, EFFECT_HEIGHT.ahrim);
-        s.effects.push({ tick: c.now, kind: 'ahrim', stat: 'strength', amount: AHRIM_STRENGTH_DRAIN });
+        lower(c, 'strength', AHRIM_STRENGTH_DRAIN, 'ahrim');
       },
     });
     s.attacks.push({ tick: c.now, kind: 'magic', special: false });

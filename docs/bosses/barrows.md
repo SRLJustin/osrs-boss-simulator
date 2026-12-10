@@ -70,6 +70,11 @@ not used for max hits; timings, ids, effect rules and level changes are.
   landed Weakens on the recorder). 178 of 786 casts were stat spells, about a third each. A landed one lowers Attack / Strength / Defence by floor(level * 5 / 100) + 1 on
   the cast tick (99 -> 94, 80 -> 75, 66 -> 62, 84 -> 79, 70 -> 66, 75 -> 71) with "You feel confused." (Confuse) or "You
   feel weakened." (Weaken and Curse); 38 of 107 casts with an impact or splash gfx landed.
+- A stat spell lowers only a stat at or above its base level (base = the level of the stat's experience in the file's
+  first stat update): over all eight recordings, 37 of 37 casts (impact or splash gfx on the recorder) on a stat below
+  its base splashed, and 37 of 64 on a stat at or above base landed (e.g. `replays/community/bosses/OSRS-Barrows-4057-rev237-LeaguesVI`:
+  Attack base 80, lowered to 75 at t1998, every cast while it read 76-79 splashed until it was back to 80). The sim
+  splashes below base and lands 4 casts in 7 at or above it.
 - Melee attack synths: Dharok 1319, Guthan 1325, Torag 1330, Verac 1333 (on 55-75% of the attacks; the sim plays one on
   every attack).
 - The protection prayer and the roll are read on the attack tick for every brother: the set effects that need an accurate
@@ -90,16 +95,20 @@ The sim rolls Karil's, Ahrim's and Torag's effect from the engine's accuracy rol
 still rolls, with 0 damage), Guthan's from a damaging roll, and Verac's before the attack (an always-hit with 0-15 under
 prayer). The Set effects option turns all of them off (Dharok's max stays 29).
 
+Each drain changes the player's level or energy on the attack tick (`setPlayerSkill` / `drainRunEnergy`; levels come
+back 1 every 100 ticks as in the game). Ahrim's aura and Karil's shot lower the current level again even when it is
+already below base (Strength 62 -> 40 with base 84 in `OSRS-Barrows-4057-rev237-LeaguesVI`; Agility 68 -> 55 -> 44).
+
 ## 5. UNVERIFIED
 
 - Torag's two hits are two independent rolls, max 11 and 12 (wiki, Torag's hammers: "two independently rolled hits",
   the combined max split rounded down and up; Torag the Corrupted: he matches the hammers). The one unprayed damaging
   recorded pair (4 and 4, `replays/community/bosses/OSRS-Barrows-4057-rev237-LeaguesVI` t3076) fits it. Unverified:
   which max comes first, and that his effect follows the first hit's roll.
-- Ahrim's spell choice rule (the sim: a stat spell 1 cast in 4, then each of the three equally) and the stat spell landing
-  chance (the sim: 1 in 3, not a magic accuracy roll). Recorded on the recorder: Confuse 20 landed / 18 splashed, Weaken
-  4 / 26, Curse 13 / 17, Fire Wave 164 / 145; every recorder had the stat boosted above its base. Whether a stat spell
-  can lower a stat already lowered.
+- Ahrim's spell choice rule (the sim: a stat spell 1 cast in 4, then each of the three equally) and whether a stat spell
+  on a stat at or above base lands by a magic accuracy roll rather than the sim's flat 4 in 7 (37 of 64 recorded; the
+  Leagues recorders' boosted defence keeps their rolls from testing an accuracy model; an official-world recording
+  with several unboosted Ahrim kills at known magic defence would settle it).
 - Whether a Defiler hit through Protect from Melee can be 0: 76 of 330 prayed Verac attacks did 1-15 (23%), the
   zeroes cannot be told from blocked plain hits. The sim rolls 0-15.
 - Karil's and Ahrim's attack ranges (7 and 10 tiles): recorded shots reach 7 (Karil) and 8 (Ahrim) tiles, most within 1-3.
@@ -108,9 +117,4 @@ prayer). The Set effects option turns all of them off (Dharok's max stays 29).
 
 ## 6. Needs from the engine
 
-- A player skill drain call (lower the current level of one skill, floor 0 or the game's floor): Karil's Agility drain,
-  Ahrim's Strength drain and his Confuse / Weaken / Curse. The fight records each one in `state.effects` with the skill and
-  the amount and draws its gfx, but the level does not change.
-- A run energy drain call: Torag's 500 units.
-- These change how the fight plays (Ahrim's drains lower the player's accuracy, damage and defence), so the encounter is
-  tagged Unfinished until they exist.
+Nothing open: the skill and run energy drains use `setPlayerSkill` and `drainRunEnergy` (`docs/engine.md` 17).

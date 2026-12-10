@@ -159,8 +159,12 @@ export const STAT_SPELL = {
 export type StatSpell = keyof typeof STAT_SPELL;
 /** 178 of 786 recorded Ahrim casts were a stat spell (22.6%); the sim casts one with chance 1 in 4. UNVERIFIED: the rule. */
 export const STAT_SPELL_ONE_IN = 4;
-/** A stat spell landed (impact gfx, stat lowered) on 38 of 107 casts with a recorded impact or splash: 1 in 3. */
-export const STAT_SPELL_HIT_ONE_IN = 3;
+/**
+ * A stat spell lowers a stat only while it is at or above its base level [REC: 37 of 37 casts on a stat below base
+ * splashed; 37 of 64 on a stat at or above base landed]: there it lands `in` of `of` casts (4 / 7 = 57%).
+ * UNVERIFIED: whether that is a magic accuracy roll rather than a flat chance.
+ */
+export const STAT_SPELL_LAND = { in: 4, of: 7 } as const;
 /** Lowered by floor(level * 5 / 100) + 1 [REC: 99 -> 94, 80 -> 75, 66 -> 62, 75 -> 71, 84 -> 79, 70 -> 66]. */
 export const statSpellDrain = (level: number): number => Math.floor((level * 5) / 100) + 1;
 

@@ -221,6 +221,60 @@ describe('Barrows: set effects', () => {
     expect(drains.every((e) => e.amount === statSpellDrain(99))).toBe(true);
   });
 
+  it('the effects lower the player: Karil Agility by a fifth, Ahrim Strength by 5, Torag run energy by 500', () => {
+    for (const [b, kind, seed] of [['Karil', 'karil', 13], ['Ahrim', 'ahrim', 14], ['Torag', 'torag', 15]] as const) {
+      const r = start(b, { cryptDrain: false }, seed);
+      const p = r.engine.world.player;
+      let seen = 0;
+      for (let i = 0; i < 800 && seen < 3; i++) {
+        const before = { agility: p.skills.agility.current, strength: p.skills.strength.current, energy: p.runEnergy };
+        runN(r, 1);
+        const fx = r.s().effects.filter((e) => e.kind === kind && e.tick === r.engine.world.tick);
+        if (!fx.length) continue;
+        seen++;
+        if (b === 'Karil') expect(p.skills.agility.current).toBe(before.agility - karilAgilityDrain(before.agility));
+        if (b === 'Ahrim') expect(p.skills.strength.current).toBe(Math.max(0, before.strength - 5));
+        if (b === 'Torag') {
+          expect(fx[0]!.amount).toBe(500);
+          expect(before.energy - p.runEnergy).toBeGreaterThanOrEqual(Math.min(before.energy, 500) - 100);
+        }
+      }
+      expect(seen, b).toBe(3);
+    }
+  });
+
+  it('a stat spell lowers only a stat at or above its base level, else it splashes', () => {
+    const r = start('Ahrim', { setEffects: false, cryptDrain: false }, 16);
+    const p = r.engine.world.player;
+    for (const s of ['attack', 'strength', 'defence'] as const) r.ctx().setPlayerSkill(s, p.skills[s].base - 1);
+    for (let i = 0; i < 1200; i++) {
+      for (const s of ['attack', 'strength', 'defence'] as const) if (p.skills[s].current >= p.skills[s].base) r.ctx().setPlayerSkill(s, p.skills[s].base - 1);
+      runN(r, 1);
+    }
+    expect(r.s().attacks.filter((a) => a.kind in STAT_SPELL).length).toBeGreaterThan(20);
+    expect(r.s().effects.filter((e) => e.kind in STAT_SPELL)).toEqual([]);
+    expect(r.emitted.spots.has(SPOT.splash)).toBe(true);
+    // At base the spell lands about 4 casts in 7 and the level drops by 5% + 1.
+    const q = start('Ahrim', { setEffects: false, cryptDrain: false }, 17);
+    const qp = q.engine.world.player;
+    let cast = 0;
+    let landed = 0;
+    for (let i = 0; i < 3000; i++) {
+      for (const s of ['attack', 'strength', 'defence'] as const) q.ctx().setPlayerSkill(s, qp.skills[s].base);
+      runN(q, 1);
+      const t = q.engine.world.tick;
+      if (q.s().attacks.some((a) => a.tick === t && a.kind in STAT_SPELL)) cast++;
+      const fx = q.s().effects.find((e) => e.tick === t && e.kind in STAT_SPELL);
+      if (fx) {
+        landed++;
+        expect(qp.skills[fx.stat as 'attack'].current).toBe(qp.skills[fx.stat as 'attack'].base - statSpellDrain(qp.skills[fx.stat as 'attack'].base));
+      }
+    }
+    expect(cast).toBeGreaterThan(40);
+    expect(landed / cast).toBeGreaterThan(0.4);
+    expect(landed / cast).toBeLessThan(0.75);
+  });
+
   it('sounds: Karil 2695 range 5 on every shot; Weaken impact 3010 at once, Confuse / Curse impacts at the flight end', () => {
     const k = start('Karil', { setEffects: false, cryptDrain: false });
     runN(k, 40);
@@ -228,8 +282,13 @@ describe('Barrows: set effects', () => {
     expect(shots.map((x) => x.tick)).toEqual(k.s().attacks.map((a) => a.tick));
     expect(shots.every((x) => x.range === 5 && x.delay === undefined)).toBe(true);
     const r = start('Ahrim', { cryptDrain: false }, 7);
-    runN(r, 1200);
-    const at = (id: number) => r.emitted.areaSounds.filter((x) => x.id === id);
+    const p = r.engine.world.player;
+    for (let i = 0; i < 1200; i++) {
+      // Back to base each tick, or the lowered stats make every later stat spell splash.
+      for (const s of ['attack', 'strength', 'defence'] as const) r.ctx().setPlayerSkill(s, p.skills[s].base);
+      runN(r, 1);
+    }
+    const at =(id: number) => r.emitted.areaSounds.filter((x) => x.id === id);
     expect(at(SOUND.weakenImpact).length).toBeGreaterThan(0);
     expect(at(SOUND.weakenImpact).every((x) => x.delay === undefined)).toBe(true);
     for (const id of [SOUND.confuseImpact, SOUND.curseImpact]) expect(at(id).every((x) => (x.delay ?? 0) > 0), `${id}`).toBe(true);

@@ -40,8 +40,8 @@ export const PRESETS: readonly Loadout[] = [
 
 const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
-  { kind: 'toggle', id: MADNESS_OPTION, section: 'mechanics', label: 'Madness', help: 'A green orb that deals no damage; only with a free inventory slot.', default: true },
-  { kind: 'toggle', id: CONFUSION_OPTION, section: 'mechanics', label: 'Confusion', help: 'A red orb that teleports you somewhere near him.', default: true },
+  { kind: 'toggle', id: MADNESS_OPTION, section: 'mechanics', label: 'Madness', help: 'A green orb that takes your weapon and up to three more worn items off into free inventory slots.', default: true },
+  { kind: 'toggle', id: CONFUSION_OPTION, section: 'mechanics', label: 'Confusion', help: 'A red orb that teleports you a few tiles further from him.', default: true },
 ];
 
 export const chaosElementalEncounter: Encounter = {
@@ -50,7 +50,7 @@ export const chaosElementalEncounter: Encounter = {
     name: 'Chaos Elemental',
     subtitle: 'Wilderness',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Chaos_Elemental',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
     showcase: { seqs: [SEQ.cast, SEQ.attack, SEQ.discord] },
     options: OPTIONS,

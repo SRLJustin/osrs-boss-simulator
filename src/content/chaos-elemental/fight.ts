@@ -1,9 +1,9 @@
 // The Chaos Elemental (docs/bosses/chaos-elemental.md): every 4 ticks one of three orbs from up to 15 tiles -
 // Discord (magic, ranged or crush damage), Madness (no damage, takes worn items off) or Confusion (teleports you).
 
-import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type Tile } from '../../shared';
+import { Collision, EQUIP_SLOTS, type ActorRef, type EquipSlot, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  ATTACK_SPEED, CHOICE, CONFUSION, CONFUSION_RADIUS, DESPAWN, DISCORD, FIRST_ATTACK, FLIGHT, MADNESS, MAX_HIT, PLAYER_START, RANGE, SEQ, SIZE,
+  ATTACK_SPEED, CHOICE, CONFUSION, CONFUSION_RADIUS, DESPAWN, DISCORD, FIRST_ATTACK, FLIGHT, MADNESS, MADNESS_ITEMS, MAX_HIT, PLAYER_START, RANGE, SEQ, SIZE,
   SOUND, SOUND_RANGE, SPOT_HEIGHT, STYLE_CHOICE, bossSpawn, flightEnd, landTicks, type AttackGfx,
 } from './data';
 
@@ -17,7 +17,7 @@ const under = (n: NpcState, q: Tile): boolean => q.x >= n.tile.x && q.x < n.tile
 export const MADNESS_OPTION = 'madness';
 export const CONFUSION_OPTION = 'confusion';
 
-export const LABEL = { discord: 'Chaos Elemental discord', confusion: 'Chaos Elemental confusion' } as const;
+export const LABEL = { discord: 'Chaos Elemental discord' } as const;
 
 export type Attack = 'discord' | 'madness' | 'confusion';
 export type DiscordStyle = 'magic' | 'ranged' | 'melee';
@@ -42,15 +42,17 @@ export function pickStyle(roll: number): DiscordStyle {
   return roll < STYLE_CHOICE.magic + STYLE_CHOICE.ranged ? 'ranged' : 'melee';
 }
 
-/** A Confusion in the air. */
-export interface PendingConfusion { readonly lands: number }
+/** A Madness or Confusion in the air. */
+export interface PendingSpecial { readonly kind: 'madness' | 'confusion'; readonly lands: number }
 
 export interface ElementalState {
   boss: NpcState | null;
   nextAttack: number;
   /** Practice: the next attack. */
   force: Attack | null;
-  confusions: PendingConfusion[];
+  specials: PendingSpecial[];
+  /** Worn items Madness took off this fight. */
+  unequipped: number;
   deathTick: number;
   /** Every attack in order, for tests: [tick, kind, landing tick]. */
   log: [number, Attack, number][];
@@ -72,7 +74,7 @@ export function createFight(ctx: EncounterContext): ElementalInstance {
   const boss = ctx.spawnNpc(bossSpawn());
   const bossRef = refOf(boss);
   ctx.setTarget(boss, PLAYER);
-  const s: ElementalState = { boss, nextAttack: ctx.now + FIRST_ATTACK, force: null, confusions: [], deathTick: -1, log: [] };
+  const s: ElementalState = { boss, nextAttack: ctx.now + FIRST_ATTACK, force: null, specials: [], unequipped: 0, deathTick: -1, log: [] };
 
   const free = (c: EncounterContext, q: Tile): boolean => (c.world.collision.flags(q.x, q.y, q.plane) & Collision.BlockMovementFull) === 0;
 
@@ -101,21 +103,39 @@ export function createFight(ctx: EncounterContext): ElementalInstance {
     }, () => !s.boss || s.boss.dead);
   }
 
-  /** Confusion lands: a random free tile near him, off his footprint (UNVERIFIED). */
-  function confuse(c: EncounterContext): void {
-    const n = s.boss;
-    if (!n || n.dead || c.world.player.dead) return;
+  /** Chebyshev distance from his footprint to a tile (0 = under him). */
+  const edge = (n: NpcState, q: Tile): number =>
+    Math.max(Math.max(0, n.tile.x - q.x, q.x - (n.tile.x + SIZE - 1)), Math.max(0, n.tile.y - q.y, q.y - (n.tile.y + SIZE - 1)));
+
+  /** Confusion lands: a random free tile near the player, further from him than they stood (UNVERIFIED). */
+  function confuse(c: EncounterContext, n: NpcState): void {
+    const from = c.world.player.tile;
     for (let i = 0; i < 50; i++) {
       const q = {
-        x: n.tile.x + c.world.rng.int(CONFUSION_RADIUS * 2) - CONFUSION_RADIUS,
-        y: n.tile.y + c.world.rng.int(CONFUSION_RADIUS * 2) - CONFUSION_RADIUS,
-        plane: n.tile.plane,
+        x: from.x + c.world.rng.int(CONFUSION_RADIUS * 2) - CONFUSION_RADIUS,
+        y: from.y + c.world.rng.int(CONFUSION_RADIUS * 2) - CONFUSION_RADIUS,
+        plane: from.plane,
       };
-      if (!free(c, q) || under(n, q)) continue;
+      if (!free(c, q) || edge(n, q) <= edge(n, from)) continue;
       c.placePlayer(q);
       break;
     }
     c.spotAnim(PLAYER, CONFUSION.impact, SPOT_HEIGHT.impact);
+  }
+
+  /**
+   * Madness lands: the weapon first, then random other worn slots, each into the first free inventory slot, up to
+   * MADNESS_ITEMS; nothing once the inventory is full [R weapon to slot 0; W up to four, weapon first].
+   */
+  function madness(c: EncounterContext): void {
+    const p = c.world.player;
+    const others = EQUIP_SLOTS.filter((k) => k !== 'weapon' && p.equipment[k]);
+    const order: EquipSlot[] = p.equipment.weapon ? ['weapon'] : [];
+    while (others.length) order.push(others.splice(c.world.rng.int(others.length - 1), 1)[0]!);
+    for (const k of order.slice(0, MADNESS_ITEMS)) {
+      if (!c.takeWorn(k, 'inventory')) break;
+      s.unequipped++;
+    }
   }
 
   /** The player stands under him: one random free step that keeps his footprint on open ground (UNVERIFIED). */
@@ -157,13 +177,10 @@ export function createFight(ctx: EncounterContext): ElementalInstance {
       if (a === 'discord') {
         lands = launch(c, n, DISCORD, SOUND.discord, true);
         damage(c, lands, LABEL.discord);
-      } else if (a === 'madness') {
-        // No damage [W, R]. The worn items are not taken off: the encounter API has no unequip (doc, Needs from the engine).
-        lands = launch(c, n, MADNESS, SOUND.madness, true);
       } else {
-        lands = launch(c, n, CONFUSION, SOUND.confusion, false);
-        damage(c, lands, LABEL.confusion);
-        s.confusions.push({ lands });
+        // No damage: Madness [W, R], Confusion (UNVERIFIED); their effect comes on the landing tick.
+        lands = a === 'madness' ? launch(c, n, MADNESS, SOUND.madness, true) : launch(c, n, CONFUSION, SOUND.confusion, false);
+        s.specials.push({ kind: a, lands });
       }
       s.log.push([c.now, a, lands]);
     },
@@ -182,9 +199,14 @@ export function createFight(ctx: EncounterContext): ElementalInstance {
       return l ? { kind: l[1], cast: l[0], lands: l[2] } : null;
     },
     onTickStart(c) {
-      const due = s.confusions.filter((q) => q.lands <= c.now);
-      s.confusions = s.confusions.filter((q) => q.lands > c.now);
-      if (due.length) confuse(c);
+      const due = s.specials.filter((q) => q.lands <= c.now);
+      s.specials = s.specials.filter((q) => q.lands > c.now);
+      const n = s.boss;
+      if (!n || n.dead || c.world.player.dead) return;
+      for (const q of due) {
+        if (q.kind === 'madness') madness(c);
+        else confuse(c, n);
+      }
     },
     controller: (n) => (n.index === boss.index ? controller : undefined),
     status(c) {

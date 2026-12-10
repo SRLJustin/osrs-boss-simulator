@@ -1,8 +1,9 @@
 # Chaos Elemental
 
 Wilderness boss west of the Rogues' Castle (level 50+ Wilderness). Code: `src/content/chaos-elemental/` (`data.ts`
-numbers, `fight.ts`, `index.ts`, `achievements.ts`, `chaos-elemental.test.ts`). Tagged Unfinished: Confusion is in
-no recording and Madness cannot take items off yet (section 7).
+numbers, `fight.ts`, `index.ts`, `achievements.ts`, `chaos-elemental.test.ts`). Available: Discord, Madness, range
+and line of sight rest on the recordings; Confusion follows the wiki's description with its detail UNVERIFIED
+(section 6).
 
 Sources: two recordings, cited R3889 = `replays/community/misc/OSRS-Session-3889-rev235.bin` (ticks 25-63: he roams,
 then 5 attacks at 42-60, one a Madness) and R3886 = `replays/community/combat/OSRS-TzhaarKet-3886-rev235.bin` (ticks
@@ -13,7 +14,8 @@ seq / spotanim names, map collision of regions 12861 / 13117).
 ## 1. Arena
 
 - Regions 12861 and 13117, plane 0. Recorded tiles of his south-west corner span x 3236..3270, y 3912..3937, across
-  the x 3264 square edge. Open ground with trees and rocks (collision dump in the test).
+  the x 3264 square edge. Open ground with trees and rocks: the test's mask is the cache collision ('#' blocks
+  walking and sight, 'o' walking only, wall edges left out).
 - Spawn: the wiki's map pin (3261, 3929) taken as his centre, south-west tile (3260, 3928), UNVERIFIED. The player
   starts on (3261, 3919), 10 tiles south of his centre.
 
@@ -53,9 +55,11 @@ All three are the same orb attack with their own gfx and sounds:
   south-west tile (range 10). Confusion's impact gfx is sent on its landing tick instead (UNVERIFIED).
 - Range: he casts with his footprint within 15 tiles of the player, edge to edge, and walks toward the player when
   further (R3886: casts at 2564 / 2569 / 2585 / 2592 all at 15, centre to player 16; he walked 2586-2591 while the
-  player stood 16-17 away). A line of sight check is UNVERIFIED: R3889 t57 / t61 / t62 he stepped toward a player in
-  range with trees between. A player under him makes him step to a free side (R3889 t54 / t55); the sim picks a
-  random open side (UNVERIFIED).
+  player stood 16-17 away). He also needs line of sight from his footprint to the player: over the cache collision
+  of the two regions, R3889 t42-62 fits on all 17 ticks - he casts or waits with sight and steps toward the player
+  without it (t57, t61, t62; at t57 the sight from the player to him is clear, so it is his line, not theirs).
+  A player under him makes him step to a free side (R3889 t54 / t55); the sim picks a random open side
+  (UNVERIFIED).
 - Choice [R]: 9 Discord, 2 Madness, 0 Confusion in 11 attacks; W (Changes, 8 February 2018): Confusion is used
   "less frequently than before". The sim's weights are UNVERIFIED: Discord 6, Madness 2, Confusion 1 of 9. Madness is
   never used with no free inventory slot [W Strategies]; a Discord comes instead.
@@ -63,11 +67,15 @@ All three are the same orb attack with their own gfx and sounds:
   rolls magic 2, ranged 1, melee 1 of 4 (UNVERIFIED), with an accuracy roll; the matching protection prayer blocks it.
   Largest recorded hit 25.
 - Madness: no damage [W Strategies; R: no hitsplat on either landing, R3889 t64 and R3886 t2575]. On the landing tick
-  the weapon goes into the inventory (both recordings: the bow to slot 0, no chat message); the wiki says up to four
-  worn items, weapon first. The sim sends the attack but takes nothing off (section 7).
-- Confusion [W]: teleports the player "somewhere nearby, away from it". UNVERIFIED in full: it lands like the others,
-  rolls a Discord-style hit (0..28) and moves the player to a random free tile up to 6 tiles from his south-west
-  tile, off his footprint, at the start of the landing tick.
+  the weapon goes into the first free inventory slot with no chat message (both recordings: the bow, the only worn
+  item, to slot 0, with 6 and 1 slots free); the player re-wields it (R3889 t67, R3886 t2576). [W Strategies]: up to
+  four worn items, the weapon always first, one free slot each; an inventory filled before it lands negates it.
+  The sim takes the weapon, then random other worn slots, until four or the inventory is full, at the start of the
+  landing tick.
+- Confusion [W]: teleports the player "somewhere nearby, away from it", "a short space or several spaces away from
+  it" [W Strategies]; the wiki gives it no damage. UNVERIFIED in detail: no damage, and at the start of the landing
+  tick the player goes to a random free tile up to 6 tiles from where they stand, further from his footprint than
+  before, with the impact gfx 555 on them.
 
 ## 4. Death
 
@@ -81,16 +89,27 @@ All three are the same orb attack with their own gfx and sounds:
 - Options: Madness (on), Confusion (on); a turned-off special is a Discord. Practice: back to the start, Madness next,
   Confusion next, heal him.
 - Combat achievements: The Flincher (no damage from his attacks), Chaos Elemental Adept (10 kills), Veteran (25).
-  Left out: Hoarder (no item unequipped), which needs Madness to take items off.
+  Left out: Hoarder (no item unequipped): the judges see only combat events and none says Madness took an item
+  (the fight counts them in `state.unequipped`).
 
 ## 6. UNVERIFIED
 
-- Confusion: how often, its damage, where it sends the player, its gfx timing and its sounds 344 / 346.
-- The attack weights (6 / 2 / 1) and Discord's style weights (2 / 1 / 1).
-- The line of sight rule and the step off a player under him.
-- The death seq 3147 and the 3-tick despawn; the spawn tile and his facing (south).
+Recordings searched: every transcript in `replays/_transcripts/poh` for "chaos elemental" / `chaoselemental` by
+name (69 files), then each for npc lines of 2054, and the recording index for his seqs 3144-3149 and travel gfx
+551 / 554 / 557. Only R3889 and R3886 hold his attacks; `replays/community/misc/OSRS-Session-462-rev233` shows him
+roaming only (SW tiles 3255-3258, 3913-3919, no attack). The other 554 / 552 gfx (`replays/community/minigames/OSRS-CastleWars-3931-rev236` from t584, x 2976-2981,
+y 3844-3856) come from something else reusing them: that file has no Chaos Elemental npc.
+
+- Confusion: how often it comes, where it sends the player, whether it can hit, its gfx timing and sounds 344 / 346.
+  Settled by any recording of a Confusion on the recorder (the travel gfx 554 from him).
+- The attack weights (6 / 2 / 1 of 9; recorded 9 / 2 / 0 of 11) and Discord's style weights (2 / 1 / 1). Settled by a
+  longer recording, a few hundred of his attacks; the style needs prayed and unprayed landings counted per prayer.
+- Which worn slots Madness takes after the weapon, and whether it always takes four when slots allow. Settled by a
+  Madness landing on a player wearing several items with free slots.
+- The step off a player under him. The death seq 3147 and the 3-tick despawn (a recorded kill); the spawn tile and
+  his facing (a recording of his respawn).
 
 ## 7. Needs from the engine
 
-- An unequip call on the encounter context (move up to four worn items, weapon first, to free inventory slots;
-  nothing when the inventory is full) for Madness.
+- A combat event (or run field) the achievement judges can read when an encounter takes a worn item off, for
+  Hoarder.

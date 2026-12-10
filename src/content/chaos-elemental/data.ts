@@ -3,7 +3,7 @@
 // replays/community/combat/OSRS-TzhaarKet-3886-rev235 (ticks 2552-2592: 5 attacks, 1 Madness); [W] = the wiki as
 // fetched 2026-12-11 (Chaos_Elemental oldid 15346650, Chaos_Elemental/Strategies oldid 15417795); [CACHE] = the
 // default cache via a SIM_NET dump (seq / spotanim names: RuneLite gameval). UNVERIFIED = neither recorded nor on the
-// wiki: a value that plays the fight. Confusion (the teleport) is in no recording.
+// wiki: a value that plays the fight. Confusion (the teleport) is in no recording; collision = regions 12861 / 13117.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 
@@ -63,7 +63,8 @@ export const FIRST_ATTACK = 2;
 /**
  * He casts with his footprint within 15 tiles of the player, edge to edge, and walks toward the player beyond it
  * [R 3886: casts at 2564 / 2569 / 2585 / 2592 all at 15, walking 2586-2591 while the player stood at 16-17].
- * The line of sight check is UNVERIFIED (he stepped at 3889 t57 / t61 with the player in range, past trees).
+ * He also needs line of sight from his footprint to the player over the cache collision: R 3889 t42-62, 17 of 17
+ * ticks cast / wait with it and step toward the player without it (t57 / t61 / t62, past trees and walls).
  */
 export const RANGE = 15;
 /** [W] max hit 28 (the largest recorded Discord was 25). */
@@ -93,14 +94,18 @@ export const STYLE_CHOICE = { of: 4, magic: 2, ranged: 1, melee: 1 } as const;
 
 /**
  * Madness deals no damage [W Strategies; R: no hitsplat on either landing, 3889 t64 and 3886 t2575] and takes the
- * weapon off into the inventory on the landing tick [R, both times]; up to four items, weapon first [W].
+ * weapon off into the first free inventory slot on the landing tick, with no chat line [R, both times: the bow, the
+ * only worn item, to slot 0 with 6 and 1 slots free]. Up to four worn items, the weapon always first, one free slot
+ * each; a full inventory on landing negates it [W Strategies]. Which other slots go, and in what order, is
+ * UNVERIFIED (the sim takes random worn slots after the weapon).
  */
 export const MADNESS_ITEMS = 4;
 
 /**
- * Confusion [W]: teleports the player "somewhere nearby, away from it". UNVERIFIED: it lands like the others, rolls a
- * Discord-style hit (0..28) and moves the player to a random free tile up to 6 tiles from his south-west tile, off his
- * footprint, with the impact gfx on the player on the landing tick.
+ * Confusion [W]: teleports the player "somewhere nearby, away from it" / "a short space or several spaces away from
+ * it" [W Strategies]; the wiki lists no damage for it (Madness, the other special, recorded none). UNVERIFIED: no
+ * damage, and on the landing tick the player goes to a random free tile up to 6 tiles from where they stand that is
+ * further from his footprint than they were, with the impact gfx on the player.
  */
 export const CONFUSION_RADIUS = 6;
 

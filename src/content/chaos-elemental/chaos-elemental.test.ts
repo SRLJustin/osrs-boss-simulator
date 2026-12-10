@@ -1,12 +1,15 @@
 // The Chaos Elemental on the real engine over the ground round his spawn (regions 12861 / 13117 collision dump):
-// the recorded attack speed, flight, landing ticks, range and Madness pinned, the UNVERIFIED choice and Confusion
-// checked as built, a kill with each preset and a death with Invincible off.
+// the recorded attack speed, flight, landing ticks, range, line of sight and Madness pinned, the UNVERIFIED choice and
+// Confusion checked as built, a kill with each preset and a death with Invincible off.
 
 import { describe, expect, it } from 'vitest';
-import type { CombatEvent, Encounter, EncounterContext, EncounterOptions, InputPacket, Loadout, NpcController, Tile, TickReport } from '../../shared';
+import {
+  Collision, type CombatEvent, type Encounter, type EncounterContext, type EncounterOptions, type InputPacket, type Loadout, type NpcController, type Tile,
+  type TickReport,
+} from '../../shared';
 import type { AchievementRun } from '../../shared/achievements';
 import { createEngine, createItemTables } from '../../engine';
-import { collisionFromMask, createCollisionMap, type MutableCollisionMap } from '../../engine/collision';
+import { createCollisionMap, type MutableCollisionMap } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
@@ -19,51 +22,65 @@ import { chaosElementalEncounter, PRESETS } from '.';
 
 const T = (x: number, y: number): Tile => ({ x, y, plane: 0 });
 
-/** Plane 0 round his spawn, x 3225.. (top row y 3945): full blocks as '#'. */
+/**
+ * Plane 0 round his spawn, x 3225.. (top row y 3945), from the cache collision of regions 12861 / 13117 (a SIM_NET
+ * dump): '#' blocks walking and line of sight (trees, rocks), 'o' walking only; wall edges left out.
+ */
 const MASK = [
-  '..........................#######................##....#..........', // 3945
-  '....#....#..#.....#.....######.##.....................#...........', // 3944
-  '......#..............#.#######..................#....#............', // 3943
-  '...#............##....########......................#.............', // 3942
-  '#.........#..##.##..#####.##.......................#......#.##....', // 3941
-  '##...........##..#######..........................#........#......', // 3940
-  '##..##...#......######................................#.##.#..#...', // 3939
-  '###.##........######..##.....................#.......#....#..###..', // 3938
-  '####..####..######....##.............................#.##.#...###.', // 3937
-  '#################.##.......................#.........#.##.#.#...##', // 3936
-  '###############...##.......................###.......#....#.#..###', // 3935
-  '..#############..##.......................###.........#..#.....###', // 3934
-  '..##...##....##..##...............................#.#....#.....###', // 3933
-  '.......##.........................................#.#....##....##.', // 3932
-  '..................................................#.#..........##.', // 3931
+  '..........................ooooooo................##....#..........', // 3945
+  '....o....o..o.....o.....oooooo.oo.....................#...........', // 3944
+  '......o..............o.ooooooo..................#....#............', // 3943
+  '...o............oo....oooooooo......................#.............', // 3942
+  'o.........o..oo.oo..ooooo.oo.......................#......#.##....', // 3941
+  'oo...........oo..ooooooo..........................#........#......', // 3940
+  'oo..oo...o......oooooo................................#.##.#..#...', // 3939
+  'ooo.oo........oooooo..oo.....................#.......#....#..###..', // 3938
+  'oooo..####..oooooo....oo.............................#.##.#...###.', // 3937
+  'oooooo####ooooooo.oo.......................o.........#.##.#.o...##', // 3936
+  'ooooooooooooooo...oo.......................ooo.......#....#.#..###', // 3935
+  '..ooooooooooooo..oo.......................ooo.........#..#.....###', // 3934
+  '..oo...oo....oo..oo...............................#.#....#.....###', // 3933
+  '.......oo.........................................#.o....oo....##.', // 3932
+  '..................................................#.o..........##.', // 3931
   '.......................................................#..#.......', // 3930
-  '..................................................#.#..#.##.....#.', // 3929
-  '................................#......................####....###', // 3928
-  '................................##............##.................#', // 3927
-  '.......................#.......####...........##..#......#.#..#..#', // 3926
-  '...................................................#.....##...###.', // 3925
+  '..................................................#.#..#.o#.....o.', // 3929
+  '................................o......................####....#oo', // 3928
+  '................................oo............##.................#', // 3927
+  '.......................o.......oooo...........##..#......#.#..#..#', // 3926
+  '...................................................#.....oo...ooo.', // 3925
   '................................................#...#.............', // 3924
   '.....................................................#............', // 3923
   '......................................................#...........', // 3922
   '..................................................#...............', // 3921
-  '.......................................................####.....##', // 3920
+  '.......................................................oooo.....oo', // 3920
   '..................................................................', // 3919
-  '...............................................#..................', // 3918
-  '.............................................##...................', // 3917
-  '..........#.................................###...................', // 3916
-  '........###...................................#........#..........', // 3915
-  '.........##..............................##..........###..........', // 3914
-  '..........#..............................##...........##..........', // 3913
-  '...............................#......................#...........', // 3912
+  '...............................................o..................', // 3918
+  '.............................................oo...................', // 3917
+  '..........o.................................ooo...................', // 3916
+  '........ooo...................................o........o..........', // 3915
+  '.........oo..............................##..........ooo..........', // 3914
+  '..........o..............................##...........oo..........', // 3913
+  '...............................o......................o...........', // 3912
   '..................................................................', // 3911
   '..................................................................', // 3910
   '..................................................................', // 3909
-  '..#..............................................##...............', // 3908
+  '..o..............................................##...............', // 3908
   '.................................................##...............', // 3907
   '..................................................................', // 3906
   '..................................................................', // 3905
 ];
 const MASK_X = 3225, MASK_Y = 3905;
+
+function maskCollision(): MutableCollisionMap {
+  const m = createCollisionMap(MASK_X, MASK_Y, MASK[0]!.length, MASK.length);
+  MASK.forEach((row, i) => {
+    for (let j = 0; j < row.length; j++) {
+      if (row[j] === '#') m.add(MASK_X + j, MASK_Y + MASK.length - 1 - i, 0, Collision.Object | Collision.LosFull);
+      if (row[j] === 'o') m.add(MASK_X + j, MASK_Y + MASK.length - 1 - i, 0, Collision.Object);
+    }
+  });
+  return m;
+}
 
 interface Emits { npcs: Set<number>; seqs: Set<number>; spots: Set<number>; sounds: Set<number>; flights: { id: number; end: number; start: number; at: number }[] }
 
@@ -92,7 +109,7 @@ function wrapCtx(c: EncounterContext, e: Emits): EncounterContext {
 /** Open ground (no trees) for the tests that move him or the player far from the spawn. */
 const OPEN = () => createCollisionMap(MASK_X - 32, MASK_Y - 32, 160, 120);
 
-function start(options: EncounterOptions = {}, seed = 1, lo: Loadout = loadout(), collision: MutableCollisionMap = collisionFromMask(MASK, MASK_X, MASK_Y)) {
+function start(options: EncounterOptions = {}, seed = 1, lo: Loadout = loadout(), collision: MutableCollisionMap = maskCollision()) {
   let inst!: ElementalInstance;
   let ctx!: EncounterContext;
   const e: Emits = { npcs: new Set(), seqs: new Set(), spots: new Set(), sounds: new Set(), flights: [] };
@@ -236,6 +253,30 @@ describe('Chaos Elemental: range and movement (recorded range 15)', () => {
     expect(far.inst().boss!.tile).toEqual(T(BOSS_START.x, BOSS_START.y - 3));
   });
 
+  it('line of sight over the cache collision: R3889 t42-62, cast / wait with it, step without it [recorded]', () => {
+    // [tick, his south-west tile, the player's tile at the tick start, what he did].
+    const ROWS: [number, Tile, Tile, 'cast' | 'wait' | 'step'][] = [
+      [42, T(3267, 3924), T(3259, 3934), 'cast'], [43, T(3267, 3924), T(3259, 3932), 'wait'],
+      [44, T(3267, 3924), T(3257, 3930), 'wait'], [45, T(3267, 3924), T(3256, 3928), 'wait'],
+      [46, T(3267, 3924), T(3255, 3926), 'cast'], [47, T(3267, 3924), T(3254, 3924), 'wait'],
+      [50, T(3267, 3924), T(3260, 3924), 'cast'], [53, T(3267, 3924), T(3266, 3924), 'wait'],
+      [54, T(3267, 3924), T(3268, 3924), 'step'], [55, T(3268, 3924), T(3270, 3924), 'step'],
+      [56, T(3268, 3925), T(3272, 3923), 'cast'], [57, T(3268, 3925), T(3274, 3923), 'step'],
+      [58, T(3268, 3924), T(3276, 3923), 'wait'], [59, T(3268, 3924), T(3278, 3921), 'wait'],
+      [60, T(3268, 3924), T(3280, 3921), 'cast'], [61, T(3268, 3924), T(3282, 3921), 'step'],
+      [62, T(3269, 3923), T(3284, 3921), 'step'],
+    ];
+    for (const [tick, sw, pl, did] of ROWS) {
+      const r = start(DISCORD_ONLY);
+      const boss = r.inst().boss!;
+      r.ctx().moveNpc(boss, sw, 'teleport');
+      r.ctx().placePlayer(pl);
+      r.s().nextAttack = did === 'cast' ? 0 : did === 'wait' ? 1000 : 0;
+      runN(r, 1);
+      expect([tick, r.s().log.length, boss.tile.x !== sw.x || boss.tile.y !== sw.y], `t${tick}`).toEqual([tick, did === 'cast' ? 1 : 0, did === 'step']);
+    }
+  });
+
   it('with the player under him he steps off, then casts', () => {
     const r = start(DISCORD_ONLY);
     r.ctx().placePlayer(T(BOSS_START.x + 1, BOSS_START.y + 1));
@@ -257,6 +298,54 @@ describe('Chaos Elemental: Madness and Confusion', () => {
     expect(playerHits(rs)).toEqual([]);
   });
 
+  // Recorded: the bow (the only worn item) went to inventory slot 0 on the landing tick, 6 and 1 slots free.
+  const BOW = { id: 25865, qty: 1 };
+  const bowOnly = (free: number) => loadout({
+    equipment: { weapon: BOW },
+    inventory: [...Array(free).fill(null), ...Array(28 - free).fill({ id: 385, qty: 1 })],
+  });
+
+  it('Madness lands: the worn weapon goes to the first free slot on the landing tick, not before [recorded]', () => {
+    for (const free of [6, 1]) {
+      const r = start({}, 4, bowOnly(free));
+      r.inst().practice!('madness', r.ctx());
+      const land = FIRST_ATTACK + landTicks(flightEnd(D));
+      runN(r, land - 1);
+      expect(r.engine.world.player.equipment.weapon).toEqual(BOW);
+      runN(r, 1);
+      const p = r.engine.world.player;
+      expect(p.equipment.weapon).toBeUndefined();
+      expect(p.inventory[0]).toEqual(BOW);
+      expect(r.s().unequipped).toBe(1);
+    }
+  });
+
+  it('Madness: weapon first, up to four items, one free slot each', () => {
+    const worn = { weapon: BOW, head: { id: 1169, qty: 1 }, body: { id: 2503, qty: 1 }, legs: { id: 2497, qty: 1 }, hands: { id: 2491, qty: 1 }, feet: { id: 6328, qty: 1 } };
+    const land = FIRST_ATTACK + landTicks(flightEnd(D));
+    for (const [free, taken] of [[10, 4], [2, 2], [1, 1]] as const) {
+      const r = start({}, 4, loadout({ equipment: worn, inventory: [...Array(free).fill(null), ...Array(28 - free).fill({ id: 385, qty: 1 })] }));
+      r.inst().practice!('madness', r.ctx());
+      runN(r, land);
+      const p = r.engine.world.player;
+      expect(p.equipment.weapon).toBeUndefined();
+      expect(p.inventory[0]).toEqual(BOW);
+      expect(Object.keys(p.equipment).length).toBe(6 - taken);
+      expect(r.s().unequipped).toBe(taken);
+    }
+  });
+
+  it('Madness: an inventory filled while it flies negates it [W]', () => {
+    const r = start({}, 4, bowOnly(1));
+    r.inst().practice!('madness', r.ctx());
+    runN(r, FIRST_ATTACK);
+    expect(of(r, 'madness').length).toBe(1);
+    expect(r.ctx().giveItem(385)).toBe(true);
+    runN(r, landTicks(flightEnd(D)));
+    expect(r.engine.world.player.equipment.weapon).toEqual(BOW);
+    expect(r.s().unequipped).toBe(0);
+  });
+
   it('forced Madness with a full inventory is a Discord', () => {
     const r = start({}, 4, FULL);
     r.inst().practice!('madness', r.ctx());
@@ -264,20 +353,20 @@ describe('Chaos Elemental: Madness and Confusion', () => {
     expect(r.s().log.map(([, a]) => a)).toEqual(['discord']);
   });
 
-  it('Confusion: lands with the flight, moves the player near him and off his footprint, rolls a hit', () => {
+  it('Confusion (UNVERIFIED): on the landing tick the player goes up to 6 tiles, further from him; no hit', () => {
+    const edge = (b: Tile, q: Tile) => Math.max(Math.max(0, b.x - q.x, q.x - (b.x + 2)), Math.max(0, b.y - q.y, q.y - (b.y + 2)));
     for (const seed of [1, 2, 3, 4, 5]) {
       const r = start({}, seed);
       r.inst().practice!('confusion', r.ctx());
       const land = FIRST_ATTACK + landTicks(flightEnd(D));
       const rs = runN(r, land - 1);
       expect(r.engine.world.player.tile).toEqual(PLAYER_START);
-      // The teleport comes at the start of the landing tick, the hit on it.
       rs.push(...runN(r, 1));
       const p = r.engine.world.player.tile;
       const b = r.inst().boss!.tile;
-      expect(Math.max(Math.abs(p.x - b.x), Math.abs(p.y - b.y))).toBeLessThanOrEqual(CONFUSION_RADIUS);
-      expect(p.x >= b.x && p.x < b.x + 3 && p.y >= b.y && p.y < b.y + 3).toBe(false);
-      expect(hitsBy(rs, LABEL.confusion).map((h) => h.at)).toEqual([land]);
+      expect(Math.max(Math.abs(p.x - PLAYER_START.x), Math.abs(p.y - PLAYER_START.y))).toBeLessThanOrEqual(CONFUSION_RADIUS);
+      expect(edge(b, p)).toBeGreaterThan(edge(b, PLAYER_START));
+      expect(playerHits(rs)).toEqual([]);
       expect(r.e.spots.has(CONFUSION.impact)).toBe(true);
     }
   });
@@ -327,7 +416,14 @@ describe('Chaos Elemental: whole fights', () => {
       const r = start({ quickPrayersOn: true }, 7, lo);
       const idx = r.inst().boss!.index;
       let pt = 0;
-      const rs = runN(r, 1000, () => [{ t: pt++, frameId: 0, kind: 'opnpc', index: idx, op: 2 }]);
+      // Wear again whatever Madness took off, then attack.
+      const worn = new Set(Object.values(lo.equipment).flatMap((x) => (x ? [x.id] : [])));
+      const rs = runN(r, 1000, () => {
+        const inv = r.engine.world.player.inventory;
+        const slot = inv.findIndex((x) => x !== null && worn.has(x.id));
+        const out: InputPacket[] = slot >= 0 ? [{ t: pt++, frameId: 0, kind: 'inv', slot, obj: inv[slot]!.id, op: 1 }] : [];
+        return [...out, { t: pt++, frameId: 0, kind: 'opnpc', index: idx, op: 2 }];
+      });
       expect(r.s().deathTick).toBeGreaterThan(0);
       expect(rs.at(-1)!.status).toBe('won');
     });
@@ -352,9 +448,9 @@ describe('Chaos Elemental: combat achievements', () => {
 
   it('The Flincher: any damage from his attacks fails it; 0s do not', () => {
     const t = task('the_flincher');
-    expect(t.check(run([hit(LABEL.discord, 0), hit(LABEL.confusion, 0)]), { kills: 1 })).toBe(true);
+    expect(t.check(run([hit(LABEL.discord, 0)]), { kills: 1 })).toBe(true);
     expect(t.check(run([hit(LABEL.discord, 3)]), { kills: 1 })).toBe(false);
-    expect(t.failed!(run([hit(LABEL.confusion, 5)]))).toBeTruthy();
+    expect(t.failed!(run([hit(LABEL.discord, 5)]))).toBeTruthy();
   });
 
   it('kill counts', () => {

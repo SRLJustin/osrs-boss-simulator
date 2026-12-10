@@ -1,5 +1,5 @@
 // Chaos Elemental combat achievements (wiki Chaos_Elemental, Combat Achievements). Left out: Hoarder (no item
-// unequipped): the sim's Madness cannot take items off yet.
+// unequipped): Madness takes items off, but the judges see only combat events and no event says so.
 
 import { hitsOnPlayer, killCount, unless } from '../../achievements/judges';
 import type { AchievementRun, EncounterAchievements } from '../../shared/achievements';

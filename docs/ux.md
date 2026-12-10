@@ -50,9 +50,9 @@ code).
   `src/render/fx.ts`). No hard edges, no outline. It follows the ring (`spotlights` in `src/app/ring.ts`): at rest
   it is all on the front boss; a step hands it from the old front boss to the new one as the ring turns; a far
   jump moves it under the fade. Portrait cards get a faint still spotlight (weight 0.5), no glints.
-- Glints: small star-like points twinkle on and round the front boss inside its cylinder (`SPARKLE`,
-  `sparkleField` in `src/render/fx.ts`): each fades in, flares briefly and fades out at a scattered place, drifting
-  up slowly, then shows again somewhere else; about two thirds of the 40 slots are alive at once, varied in size
+- Glints: faint soft specks of dust catch the light on and round the front boss inside its cylinder (`SPARKLE`,
+  `sparkleField` in `src/render/fx.ts`), kept subtle: each fades in, brightens a little and fades out at a scattered
+  place, drifting up slowly, then shows again somewhere else; about two thirds of the slots are alive at once, varied in size
   and timing, in a warm white tinted a little toward the group's colour, added on. A pure function of time (no
   random numbers, no allocation per frame); they fade with the spotlight's weight.
 - The camera sits outside the ring looking in at the front boss, so every boss is seen from its front (never its

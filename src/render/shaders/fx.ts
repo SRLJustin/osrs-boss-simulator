@@ -10,7 +10,7 @@
 // lit patch under each, its cover thinned there (uSpotLook: gain, cover taken off, patch radius, the shaft's top
 // width share). uMode 4: the
 // shaft, a quad through the axis (normal: across -1..1, up 0..1) shaped soft and narrowing upward, added on.
-// uMode 5: a glint, a screen-facing quad (normal: corner, half size px; uPx = 2 / viewport) drawn as a small star,
+// uMode 5: a glint, a screen-facing quad (normal: corner, half size px; uPx = 2 / viewport) drawn as a soft round speck,
 // added on. Both carry colour in rgb and brightness in alpha.
 
 export const FX_VERT = `#version 300 es
@@ -133,10 +133,9 @@ void main() {
     float mist = 0.55 + 0.9 * fbm(vec2(vWorld.x + vWorld.z, vWorld.y) / 520.0 + vec2(0.0, uTime * 0.04));
     outColor = vec4(vColor.rgb * (vColor.a * a * mist), 1.0);
   } else if (uMode == 5) {
-    // A small star: a bright core and two thin crossed rays, nothing past the quad's inscribed circle.
+    // A soft round speck of dust in the light, nothing past the quad's inscribed circle.
     float r2 = dot(vClip, vClip);
-    float rays = exp(-abs(vClip.x) * 20.0 - vClip.y * vClip.y * 3.0) + exp(-abs(vClip.y) * 20.0 - vClip.x * vClip.x * 3.0);
-    float g = (exp(-r2 * 20.0) * 1.4 + rays * 0.55) * (1.0 - smoothstep(0.55, 1.0, sqrt(r2)));
+    float g = exp(-r2 * 5.0) * (1.0 - smoothstep(0.55, 1.0, sqrt(r2)));
     outColor = vec4(vColor.rgb * (vColor.a * g), 1.0);
   } else {
     float sc = vColor.r / 1000.0;

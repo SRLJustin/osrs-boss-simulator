@@ -122,11 +122,11 @@ export const REFLECTION = { gain: 0.75, falloff: 170, tint: [0.82, 0.86, 0.95] }
  * boss's top, times the top, plus `shaftExtra` units).
  */
 export const SPOTLIGHT = {
-  lift: 0.32,
+  lift: 0.22,
   floorRadius: 1.5,
-  floorGain: 0.55,
+  floorGain: 0.35,
   floorReflect: 0.45,
-  shaft: 0.2,
+  shaft: 0.1,
   shaftWidth: 1.25,
   shaftTop: 0.45,
   shaftHeight: 1.6,
@@ -147,14 +147,14 @@ export function spotColor(tint: readonly [number, number, number], out: [number,
  * with one brief `flare`; `strength` scales them all.
  */
 export const SPARKLE = {
-  count: 64,
-  life: [0.7, 1.8],
-  rest: [0.2, 1.1],
+  count: 28,
+  life: [1.6, 3.6],
+  rest: [0.4, 1.6],
   fill: 0.92,
-  drift: 18,
-  size: [5, 13],
-  flare: 1.8,
-  strength: 1,
+  drift: 10,
+  size: [1.5, 3.5],
+  flare: 1.25,
+  strength: 0.32,
 } as const;
 
 /** Floats per glint in a sparkleField: dx, dz (from the axis, units), height over the floor, half size (px), brightness. */

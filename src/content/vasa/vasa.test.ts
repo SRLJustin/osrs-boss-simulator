@@ -148,13 +148,16 @@ describe('Vasa wake and teleport special', () => {
     expect(r.engine.world.player.skills.hitpoints.current).toBe(BLAST_LEAVES);
   });
 
-  it('ignores attacks S..S+12', () => {
+  it('ignores attacks S..S+11, takes them from S+12 (820 t1774, 843 t1302)', () => {
     const r = start();
     const S = toSpecial(r);
     const c = r.inst().controller(r.boss())!;
     run(r, 5);
     expect(c.modifyIncoming!(r.boss(), { source: PLAYER, style: 'ranged', damage: 40 }, r.ctx())).toBe(0);
-    run(r, S + SPECIAL.immuneUntil + 1 - r.engine.world.tick);
+    run(r, S + 11 - r.engine.world.tick);
+    expect(c.modifyIncoming!(r.boss(), { source: PLAYER, style: 'ranged', damage: 40 }, r.ctx())).toBe(0);
+    run(r, 1);
+    expect(r.engine.world.tick).toBe(S + 12);
     expect(c.modifyIncoming!(r.boss(), { source: PLAYER, style: 'ranged', damage: 40 }, r.ctx())).toBe(40);
   });
 });
@@ -186,6 +189,18 @@ describe('Vasa crystals', () => {
     expect(logged(r!, 'siphon')[0]).toBe(arrive + SIPHON_AFTER_ARRIVAL);
     expect(r!.boss().tile).toEqual(CRYSTALS[corner].dock);
     expect(r!.boss().spawn.npcId).toBe(NPC.healing);
+  });
+
+  it('each step sends the step sound twice, the second 5..9 cycles later (843 t1303-1314)', () => {
+    const r = firstCorner(3);
+    expect(r.s().phase).toBe('out');
+    for (let i = 0; i < 6; i++) {
+      tick(r);
+      const steps = r.engine.snapshot().sounds.filter((x) => x.soundId === 3834).map((x) => x.startCycle).sort((a, b) => a - b);
+      expect(steps.length).toBe(2);
+      expect(steps[1]! - steps[0]!).toBeGreaterThanOrEqual(5);
+      expect(steps[1]! - steps[0]!).toBeLessThanOrEqual(9);
+    }
   });
 
   it(`a full siphon (${SIPHON_TICKS} ticks) heals 1% a pulse (33%), then he walks back and casts the special 2 ticks after reaching the middle`, () => {

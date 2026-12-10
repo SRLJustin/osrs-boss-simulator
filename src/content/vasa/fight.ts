@@ -7,7 +7,7 @@ import {
 import {
   BACK, BLAST_LEAVES, BLAST_PROJ, BLAST_RING, BOOK_TILE, BOULDER, BROKEN, CENTRE, CORNERS, CRYSTALS, CRYSTAL_MAGIC_DIVISOR,
   DEATH_TICKS, FIRE_TILE, FULL, HEALING, LIGHT_AFTER_SPECIAL, LOC, MSG, NPC, PLAYER_START, PLAYER_TELE_SEQ, PULSE, SEQ, SIPHON_AFTER_ARRIVAL,
-  SIPHON_TICKS, SIZE, SOUND, SOUND_DELAY, SOUND_RANGE, SPECIAL, SPOT, STOMP, STUN_HEIGHT, TELE_RING, VASA_COMBAT, WAKE, WAKE_RANGE, WALKING,
+  SIPHON_TICKS, SIZE, SOUND, SOUND_DELAY, SOUND_RANGE, SPECIAL, SPOT, STEP_ECHO, STOMP, STUN_HEIGHT, TELE_RING, VASA_COMBAT, WAKE, WAKE_RANGE, WALKING,
   crystalSpawn, vasaSpawn, type Corner,
 } from './data';
 
@@ -87,6 +87,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     s.pos = { x: s.pos.x + sign(to.x - s.pos.x), y: s.pos.y + sign(to.y - s.pos.y), plane: 0 };
     c.moveNpc(boss, s.pos, 'walk');
     c.soundAt(middle(), SOUND.step, SOUND_RANGE.step);
+    c.soundAt(middle(), SOUND.step, SOUND_RANGE.step, STEP_ECHO.min + c.world.rng.int(STEP_ECHO.max - STEP_ECHO.min));
     if (same(s.pos, to)) s.path.shift();
     return s.path.length === 0;
   };
@@ -189,7 +190,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
       }
     });
   };
-  /** S..S+12: attacks on him are refused (recorded message). */
+  /** S..S+11: attacks on him are refused (recorded message). */
   const immune = (now: number): boolean => s.special >= 0 && now >= s.special && now <= s.special + SPECIAL.immuneUntil;
 
   // ---- siphon ----

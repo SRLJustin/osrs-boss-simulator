@@ -46,15 +46,19 @@ Code: `src/content/vasa/` (export `vasaEncounter`). Numbers live in `data.ts` wi
 - Boulder: projectile 1329 from the centre, start 0 (5 and 10 for the 2nd and 3rd target), end 90, heights 150 -> 10,
   angle 5, progress 30; impact mapanim 1330 on landing.
 - Sounds (area, range): wake 1724 (15) + 1595 (15, delay 15); blast cast 1781 (15), landing 3428 (15, delay 5);
-  boulder 781 (15) at the centre, landing 1021 (8) on the target; siphon pulse 2885 (12); step 3834 (12). Local:
+  boulder 781 (15) at the centre, landing 1021 (8) on the target; siphon pulse 2885 (12); step 3834 (12) twice a step,
+  delay 0 and 5..9 cycles (843 t1303-1314, 13/13). Local:
   199 on S, 2727 on the teleport.
 - Messages: "Vasa Nistirio has blocked your use of prayers." (refused prayer clicks S+5..S+7), "Vasa Nistirio is
-  preparing a powerful spell and can ignore your puny attack." (attacks S+6..S+11).
+  preparing a powerful spell and can ignore your puny attack." (attacks S+6..S+11). An attack on S+12 goes through
+  (820 t1774 S+12 bow shot, no message; 843 t1302 the same), so he is attackable from S+12.
 
 ## 3. Wake and teleport special
 
 - The rocks wake (7408) when the player comes near: recorded on the tick the player stepped next to them (820) and 2
-  ticks after (843). The sim wakes at 2 tiles from the footprint (UNVERIFIED).
+  ticks after (843). The sim wakes at 2 tiles from the footprint (UNVERIFIED: exact in 820 t1757, one tick early
+  in 843 t1285). A larger range is ruled out: in 843 the player stood 3 tiles from his centre at the end of t1283
+  and 5 at t1282, and in 820 6 at t1755, with no wake.
 - Wake W: fire loc 30019 over the way in (3311,5281) W+4, first special S = W+5 (3/3), the rocks becoming 7566 on S.
 - Special: player teleported and stunned S+3 (8/8) to a tile 1-2 from his footprint (7/7 tiles); prayers switched
   off; blast cast S+8 (8/8), damage S+12 (8/8). Solo damage = current hitpoints - 5 (wiki). First step and the
@@ -98,8 +102,13 @@ is not offered: no recording gives solo CM numbers.
 ## 7. UNVERIFIED
 
 - Boulder max hit 30, 15 with Protect from Missiles (no solo recording; 820 4-man max 31 / 20 prayed, CM2 prayed 18).
-- Stomp low end (1) and its spread; the wake distance; the end of the prayer block (S+12) and of the attack immunity
-  (S+12); the light tick after a special (S+14); the boulder range metric.
+- Stomp low end (1) and its spread; the wake distance; the end of the prayer block (S+12; refusals recorded
+  S+5..S+7, the first recorded re-pray S+16 in 820 x3); the light tick after a special (S+14; 820 S+15, S+12,
+  S+14); the boulder range metric.
+- Whether he takes damage while siphoning: hits land on the healing form only on its first 1-2 ticks in 820
+  (t1793-1794, t1907, t2018-2019), which can be attacks launched before; nobody attacked him later in a siphon.
+- A finished siphon's heal: 1% a pulse (33%) and a full heal agree with every recording (820 heals 1176, 1646,
+  2185, 2442 each = his missing hp, all under 33%).
 - Siphon speed-up after several destroyed crystals (wiki strategies) is not modelled.
 - Team scaling (hp, blast split between teleported players, half teleported to the walls) is not modelled.
 

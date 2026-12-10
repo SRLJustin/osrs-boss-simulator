@@ -51,6 +51,8 @@ export const SOUND = {
 export const SOUND_RANGE = { wake: 15, blast: 15, boulder: 15, boulderLand: 8, siphon: 12, step: 12 } as const;
 /** 1595 plays 15 cycles after 1724; 3428 5 cycles into the blast landing tick (CM2, 820, 843). */
 export const SOUND_DELAY = { wakeLate: 15, blastLand: 5 } as const;
+/** Each step sends 3834 twice: delay 0 and a second 5..9 cycles later (843 t1303-1314: 13 of 13 steps). */
+export const STEP_ECHO = { min: 5, max: 9 } as const;
 
 export const LOC = { crystalOn: 29774, crystalOff: 29775, fire: 30019, book: 30020 } as const;
 /** Magical fire over the way in, 2x2 (3/3 wakes). */
@@ -87,9 +89,10 @@ export const WAKE = { fire: 4, cast: 5 } as const;
 /**
  * The teleport special from S: teleport + stun S+3 (8/8); prayers off and refused from the teleport through the
  * blast (refusals recorded S+5..S+7; the end is UNVERIFIED); blast cast S+8 (8/8), damage S+12 (8/8); first step after
- * the stun S+14 (CM2: clicks S+6..S+13 did nothing); attacks on him refused S..S+12 (recorded S+6..S+11).
+ * the stun S+14 (CM2: clicks S+6..S+13 did nothing); attacks on him refused S..S+11 (recorded S+6..S+11; an attack
+ * launched S+12 in 820 t1774 and 843 t1302).
  */
-export const SPECIAL = { teleport: 3, cast: 8, land: 12, stunUntil: 13, prayerUntil: 12, immuneUntil: 12, walk: 14 } as const;
+export const SPECIAL = { teleport: 3, cast: 8, land: 12, stunUntil: 13, prayerUntil: 12, immuneUntil: 11, walk: 14 } as const;
 /** Teleported players land 1..2 tiles from his footprint (7/7 recorded tiles). */
 export const TELE_RING = { min: 1, max: 2 } as const;
 /** Solo blast damage: current hitpoints minus 5 (wiki Mechanics). */

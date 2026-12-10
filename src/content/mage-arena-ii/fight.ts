@@ -4,9 +4,9 @@
 
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  ATTACK_SPEED, BALL, BALL_FLIGHT, BARRAGE, BIND_TICKS, BOSS, BOUND_MELEE_SPEED, DESPAWN, GOD_SPELL, IMPACT_DELAY, MAGIC_LAND, MAX_HIT, MELEE_CHANCE,
-  MELEE_LAND, MESSAGE, NPC, RANGE, SEQ, RISE_SOUND_RANGE, RISE_TICKS, SIZE, SOUND, SPECIAL_CHANCE, SPOT, SPOT_HEIGHT, WAVE_FLIGHT, ballEnd, ballSpawn,
-  landTicks, porazdirBallDamage, prayedMax, risingSpawn, type BossKey,
+  AGGRESSIVE, ATTACK_SPEED, BALL, BALL_FLIGHT, BARRAGE, BIND_TICKS, BOSS, BOUND_MELEE_SPEED, DESPAWN, DRAIN_SKILL, GOD_SPELL, IMPACT_DELAY, MAGIC_LAND,
+  MAX_HIT, MELEE_CHANCE, MELEE_LAND, MESSAGE, NPC, PASSIVE_FIRST_ATTACK, RANGE, SEQ, RISE_SOUND_RANGE, RISE_TICKS, SIZE, SOUND, SPECIAL_CHANCE, SPOT,
+  SPOT_HEIGHT, WAVE_FLIGHT, ballEnd, ballSpawn, drainAmount, landTicks, porazdirBallDamage, prayedMax, risingSpawn, type BossKey,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -59,6 +59,8 @@ export interface MageArenaState {
   riseEnd: number;
   risen: boolean;
   nextAttack: number;
+  /** Attacked by the player, or aggressive (Derwen): attacks on its clock from then on. */
+  engaged: boolean;
   /** The player is bound by the shock wave through this tick. */
   boundUntil: number;
   /** Practice: the next attack. */
@@ -98,9 +100,16 @@ export function createFight(ctx: EncounterContext): MageArenaInstance {
   ctx.playSeq(bossRef, def.rise);
   ctx.soundAt(centre(boss), SOUND.rise, RISE_SOUND_RANGE);
   const s: MageArenaState = {
-    key: k, boss, riseEnd: ctx.now + RISE_TICKS[k], risen: false, nextAttack: ctx.now + RISE_TICKS[k], boundUntil: -1, force: null,
+    key: k, boss, riseEnd: ctx.now + RISE_TICKS[k], risen: false,
+    nextAttack: ctx.now + (AGGRESSIVE[k] ? RISE_TICKS[k] : PASSIVE_FIRST_ATTACK), engaged: AGGRESSIVE[k], boundUntil: -1, force: null,
     pending: [], balls: [], lastSpell: undefined, deathTick: -1, log: [], heals: [],
   };
+
+  function engage(c: EncounterContext): void {
+    if (s.engaged) return;
+    s.engaged = true;
+    s.nextAttack = Math.min(s.nextAttack, Math.max(s.riseEnd, c.now + 1));
+  }
 
   const free = (c: EncounterContext, q: Tile): boolean => (c.world.collision.flags(q.x, q.y, q.plane) & Collision.BlockMovementFull) === 0;
   const alive = (): boolean => !!s.boss && !s.boss.dead;
@@ -115,8 +124,12 @@ export function createFight(ctx: EncounterContext): MageArenaInstance {
         if (r.accuracy === 'hit') {
           c.spotAnim(PLAYER, def.impact.id, def.impact.height, IMPACT_DELAY);
           c.sound(def.hitSound, IMPACT_DELAY);
-          if (k === 'porazdir') c.message(MESSAGE.pDrain);
-          if (k === 'derwen') c.message(MESSAGE.dDrain);
+          if (k === 'porazdir' || k === 'derwen') {
+            c.message(k === 'porazdir' ? MESSAGE.pDrain : MESSAGE.dDrain);
+            const skill = DRAIN_SKILL[k];
+            const cur = c.world.player.skills[skill].current;
+            c.setPlayerSkill(skill, Math.max(0, cur - drainAmount(cur)));
+          }
         } else {
           c.spotAnim(PLAYER, SPOT.splash, SPOT_HEIGHT.splash, IMPACT_DELAY);
           c.sound(def.splashSound, IMPACT_DELAY);
@@ -296,6 +309,7 @@ export function createFight(ctx: EncounterContext): MageArenaInstance {
       const bound = k === 'justiciar' && a === 'melee' && c.now <= s.boundUntil;
       s.nextAttack = c.now + (bound ? BOUND_MELEE_SPEED : ATTACK_SPEED);
       s.log.push([c.now, a]);
+      s.engaged = true;
     },
     onHit(_n, damage, _before, c) {
       if (damage > 0) c.sound(def.hurt);
@@ -355,8 +369,14 @@ export function createFight(ctx: EncounterContext): MageArenaInstance {
       s.pending = s.pending.filter((q) => q.lands > c.now);
       for (const q of due) land(c, q);
     },
+    onPacket(p, c) {
+      // [R] the passive ones answer the tick after the attack click (Porazdir opnpc t6008, cast t6009).
+      if ((p.kind === 'opnpc' || p.kind === 'cast') && p.index === boss.index) engage(c);
+      return false;
+    },
     onPlayerAttack(target, c, spell) {
       if (target.index !== boss.index) return;
+      engage(c);
       s.lastSpell = spell;
       // [R] the defend seq comes with the player's cast, unless he attacks that tick.
       if (s.risen && !target.dead && s.log.at(-1)?.[0] !== c.now) c.playSeq(bossRef, def.defend);

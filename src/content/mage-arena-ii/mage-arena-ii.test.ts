@@ -9,8 +9,8 @@ import { createCollisionMap } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, BALL, BIND_TICKS, BOSS, BOSS_KEYS, BOUND_MELEE_SPEED, DESPAWN, IMPACT_DELAY, MAX_HIT, NPC, RANGE, RISE_TICKS, SEQ, SOUND, SPOT,
-  ballEnd, landTicks, porazdirBallDamage, prayedMax, type BossKey,
+  AGGRESSIVE, ATTACK_SPEED, BALL, BIND_TICKS, BOSS, BOSS_KEYS, BOUND_MELEE_SPEED, DESPAWN, IMPACT_DELAY, MAX_HIT, NPC, PASSIVE_FIRST_ATTACK, RANGE,
+  RISE_TICKS, SEQ, SOUND, SPOT, ballEnd, drainAmount, landTicks, porazdirBallDamage, prayedMax, type BossKey,
 } from './data';
 import { BARRAGE_OPTION, BOSS_OPTION, createFight, GOD_SPELL_OPTION, LABEL, SPECIAL_OPTION, VARIANT, type MageArenaInstance } from './fight';
 import { mageArenaIIEncounter, PRESETS } from '.';
@@ -90,15 +90,13 @@ const PRAY_MAGIC = loadout({ quickPrayers: ['protect_from_magic'] });
 
 describe('Mage Arena II: rise and spawn', () => {
   for (const k of BOSS_KEYS) {
-    it(`${BOSS[k].name}: rises as ${BOSS[k].rising}, turns into ${BOSS[k].npc} ${RISE_TICKS[k]} ticks later and casts on the turn`, () => {
+    it(`${BOSS[k].name}: rises as ${BOSS[k].rising}, turns into ${BOSS[k].npc} ${RISE_TICKS[k]} ticks later`, () => {
       const r = start(k, PLAIN);
       const b = r.inst().boss!;
       expect([b.spawn.npcId, b.maxHp, b.spawn.size, b.tile]).toEqual([BOSS[k].rising, 320, 3, BOSS[k].bossTile]);
       expect(r.engine.world.player.tile).toEqual(BOSS[k].playerTile);
       runN(r, RISE_TICKS[k] + 1);
       expect(r.inst().boss!.spawn.npcId).toBe(BOSS[k].npc);
-      // Porazdir starts 11 out (recorded) and steps in first.
-      if (k !== 'porazdir') expect(r.s().log[0]).toEqual([RISE_TICKS[k], 'magic']);
       expect(r.e.sounds.has(SOUND.rise)).toBe(true);
     });
   }
@@ -106,6 +104,25 @@ describe('Mage Arena II: rise and spawn', () => {
   it('recorded rises: Zachariah 2 ticks (7964), Derwen 3 (7844)', () => {
     expect([RISE_TICKS.justiciar, RISE_TICKS.derwen]).toEqual([2, 3]);
     expect([BOSS.justiciar.rise, BOSS.derwen.rise]).toEqual([7964, 7844]);
+  });
+
+  it('first attack: Derwen (aggressive) on the turn; Zachariah unattacked 25 ticks after the rise [recorded t5662 -> t5687]', () => {
+    expect([AGGRESSIVE.derwen, AGGRESSIVE.justiciar, AGGRESSIVE.porazdir]).toEqual([true, false, false]);
+    const d = start('derwen', PLAIN);
+    runN(d, 10);
+    expect(d.s().log[0]).toEqual([RISE_TICKS.derwen, 'magic']);
+    const z = start('justiciar', PLAIN);
+    runN(z, 30);
+    expect(z.s().log[0]).toEqual([PASSIVE_FIRST_ATTACK, 'magic']);
+  });
+
+  it('first attack: a passive one answers the tick after the attack click [recorded Porazdir opnpc t6008, cast t6009]', () => {
+    const z = start('justiciar', PLAIN);
+    const idx = z.inst().boss!.index;
+    runN(z, 8);
+    const click = runN(z, 1, () => [{ t: 0, frameId: 0, kind: 'opnpc', index: idx, op: 2 }])[0]!.tick;
+    runN(z, 3);
+    expect(z.s().log[0]).toEqual([click + 1, 'magic']);
   });
 });
 
@@ -140,13 +157,15 @@ describe('Mage Arena II: the god spell (recorded)', () => {
     expect(hits.some((h) => h.damage > 0)).toBe(true);
   });
 
-  it('a Flames of Zamorak / Claws of Guthix hit says its drain line', () => {
-    const p = start('porazdir', PLAIN, 2);
-    runN(p, 120);
-    expect(p.e.msgs).toContain('You feel your magical powers weaken.');
-    const d = start('derwen', PLAIN, 2);
-    runN(d, 120);
-    expect(d.e.msgs).toContain('You feel weakened.');
+  it('a Flames of Zamorak / Claws of Guthix hit says its drain line and drains Magic / Defence by 1 + 5%', () => {
+    expect([drainAmount(99), drainAmount(80), drainAmount(19), drainAmount(0)]).toEqual([5, 5, 1, 1]);
+    for (const [k, skill, line] of [['porazdir', 'magic', 'You feel your magical powers weaken.'], ['derwen', 'defence', 'You feel weakened.']] as const) {
+      const r = start(k, PLAIN, 2);
+      const base = r.engine.world.player.skills[skill].current;
+      for (let i = 0; i < 120 && !r.e.msgs.includes(line); i++) runN(r, 1);
+      expect(r.e.msgs.filter((m) => m === line).length, k).toBe(1);
+      expect(r.engine.world.player.skills[skill].current, k).toBe(base - drainAmount(base));
+    }
   });
 });
 
@@ -154,7 +173,7 @@ describe('Mage Arena II: range and melee', () => {
   it('Porazdir walks in from beyond 10 tiles, then casts', () => {
     // Recorded: he stepped twice from (3146, 3859) and cast from 10 out.
     const r = start('porazdir', PLAIN);
-    runN(r, RISE_TICKS.porazdir + 4);
+    runN(r, PASSIVE_FIRST_ATTACK + 1);
     const b = r.inst().boss!;
     const p = r.engine.world.player.tile;
     const d = Math.max(Math.max(0, p.x - (b.tile.x + 2), b.tile.x - p.x), Math.max(0, b.tile.y - p.y, p.y - (b.tile.y + 2)));
@@ -208,7 +227,7 @@ describe('Mage Arena II: specials (UNVERIFIED but Derwen ball flight)', () => {
     const r = start('porazdir', { ...PLAIN, quickPrayersOn: true }, 7, PRAY_MAGIC);
     runN(r, RISE_TICKS.porazdir + 3);
     r.inst().practice!('special', r.ctx());
-    const rs = runN(r, 12);
+    const rs = runN(r, PASSIVE_FIRST_ATTACK + 6);
     const hits = hitsBy(rs, LABEL.pBall);
     expect(hits.length).toBe(1);
     expect(hits[0]!.prayed).toBeNull();

@@ -47,7 +47,13 @@ was first seen at (3146, 3859), the player fought from (3159, 3847), region 1260
 - Rise: the rising form plays its rise seq and turns into the fight form on the same npc (an xform, one index
   each): Zachariah 2 ticks later (t5662 -> t5664), Derwen 3 (t5827 -> t5830), casting on that tick. Porazdir came into
   view already up (t6006, the summon line at t5992 out of view), so his rise is the seq's length, 150 cycles = 5
-  ticks (UNVERIFIED). Zachariah walked in and waited until t5687 before his first cast; the sim casts on the turn.
+  ticks (UNVERIFIED). His summon sound 1930 played at t5992 out of view at (3140, 3868); seen at (3146, 3859) at
+  t6006, about 8 steps from there, so a rise of 5-6 ticks fits.
+- First attack: Derwen (aggressive [W]) cast on the turn (t5830). Zachariah (not aggressive [W]) walked in, stood 3
+  out in line of sight from t5671 and cast first at t5687 = 25 ticks after his rise, before the player's first cast
+  (t5689). Porazdir (not aggressive [W]) cast at t6009, the tick after the player's first attack click (opnpc t6008).
+  The sim: Derwen on the turn; the other two the tick after the player's attack click on them, at the latest 25
+  ticks after the rise.
 - Attack speed 6: Zachariah t5687 5693 5699 5705 5711 5717 5723; Derwen t5830 5836 5842 5848 5854 5860 5866 5872
   5878 5884; Porazdir t6009 6015 6021.
 - Magic has no projectile: on the cast tick the player gets the god spell gfx (delay 30) and the hit synth (delay 30),
@@ -56,7 +62,8 @@ was first seen at (3146, 3859), the player fought from (3159, 3847), region 1260
 - Range: Porazdir stepped toward the player while 12+ tiles out (edge to edge) and cast from 10 (t6007-6009); Derwen
   stopped walking 9 out (t5832). The sim casts within 10 with line of sight and steps in otherwise.
 - Drains: a Flames of Zamorak hit says "You feel your magical powers weaken." (t6021), a Claws of Guthix hit "You
-  feel weakened." (t5854), on the cast tick.
+  feel weakened." (t5854), on the cast tick. [W Porazdir, Derwen] it lowers Magic / Defence by 1 + 5%; the sim
+  drains the current level by 1 + floor(5%) with the line (rounding UNVERIFIED).
 - Defend seq on the player's cast tick, not on the splat.
 - Death: the death seq on the fatal hit, despawn 5 ticks later (Zachariah t5724 -> 5729) or 3 (Derwen t5886 -> 5889,
   Porazdir t6024 -> 6027).
@@ -103,13 +110,20 @@ level set is UNVERIFIED as something players bring. Every item resolves in the c
   its 1514 flight copied from Derwen's 1512; uses his magic seq.
 - Shock wave: seq 7963 (by name), flight end 30 + 10 per tile, landing floor(end / 30) ticks later, bind 5 ticks.
 - Derwen's ball tile rule; heal repeat every 10 ticks, landing with the 1513 flight.
-- Porazdir's rise (7515 with 7842, 5 ticks) and the first attack on the turn for Zachariah (recorded 23 ticks later).
+- Porazdir's rise (7515 with 7842, 5 ticks; a recording of him rising in view settles it).
+- The passive first attack: 25 ticks from one sample (Zachariah), the click trigger from one (Porazdir); more summons
+  recorded from the summon on settle both.
+- Protection prayers "reduce the accuracy and strength" [W]: only the strength cut (half) is modelled; the accuracy
+  factor needs many prayed and unprayed casts (the recording has prayed casts only).
 - Line of sight before casting; facing south at the rise.
+
+How the recordings were searched (2026-12-11): every transcript under `replays/_transcripts/poh/` grepped for the
+npc ids 5977 / 7513 / 7515 / 7514 / 7858 / 7859 / 7860 in both id forms, the gameval names `ma2_boss` / `ma2_guthix`
+and the boss names (439 name hits, each then checked for an npc line), plus the old replay index for those npc ids:
+only the recording above holds them (also filed as `replays/community/bosses/dt2/OSRS-Vardorvis-3344-rev235-GridMaster`).
 
 ## 8. Needs from the engine
 
 - Casting Saradomin Strike, Claws of Guthix and Flames of Zamorak (3311 / 3309 / 3310 are spell rows without a
   `COMBAT_SPELLS` entry), with Charge's boost: needed before "God spell only" can default on.
-- Lowering a player skill from an encounter: Flames of Zamorak drains Magic and Claws of Guthix Defence by 1 + 5%
-  [W]; only the chat line is sent.
 - Tele Block: nothing in the sim teleports during a fight but the home teleport; not modelled.

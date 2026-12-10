@@ -175,9 +175,21 @@ export const porazdirBallDamage = (distance: number, bonus: number): number =>
 export const WAVE_FLIGHT = { start: 30, base: 30, perTile: 10, startHeight: 40, endHeight: 0, slope: 0, progress: 0 } as const;
 
 /**
- * Chat lines [R]: Flames of Zamorak and Claws of Guthix hits drain a stat (Magic / Defence by 1 + 5% [W]; the drain
- * itself is not modelled, see the doc). [W] the energy ball line.
+ * Chat lines [R]: Flames of Zamorak and Claws of Guthix hits drain a stat [W: Magic / Defence by 1 + 5%]. [W] the
+ * energy ball line.
  */
+export const DRAIN_SKILL = { porazdir: 'magic', derwen: 'defence' } as const;
+/** [W] 1 + 5% of the current level (rounded down: UNVERIFIED), floor 0. */
+export const drainAmount = (current: number): number => 1 + Math.floor(current * 0.05);
+
+/**
+ * First attack [R, W]: Derwen is aggressive [W] and cast on the turn (t5830). Zachariah and Porazdir are not
+ * aggressive [W]: Zachariah cast first 25 ticks after his rise with no attack from the player (t5662 -> t5687),
+ * Porazdir the tick after the player's first attack on him (opnpc t6008, cast t6009, 17 ticks after his rise). The sim:
+ * the tick after the player's first attack, at the latest 25 ticks after the rise (one recorded sample each).
+ */
+export const PASSIVE_FIRST_ATTACK = 25;
+export const AGGRESSIVE: { readonly [K in BossKey]: boolean } = { justiciar: false, derwen: true, porazdir: false };
 export const MESSAGE = {
   pDrain: 'You feel your magical powers weaken.',
   dDrain: 'You feel weakened.',
@@ -187,7 +199,7 @@ export const MESSAGE = {
 /**
  * The rise [R]: Zachariah's rising form 5977 plays 7964 and turns into 7858 2 ticks later (t5662 -> t5664), Derwen's
  * 7513 plays 7844 and turns 3 ticks later (t5827 -> t5830) and casts on that tick. Porazdir's 7515 plays 7842 (150
- * cycles = 5 ticks, UNVERIFIED: the recording shows him already up). Each attacks first on the turn (Derwen [R]).
+ * cycles = 5 ticks, UNVERIFIED: the recording shows him already up). First attack: AGGRESSIVE below.
  */
 export const RISE_TICKS: { readonly [K in BossKey]: number } = { justiciar: 2, derwen: 3, porazdir: 5 };
 

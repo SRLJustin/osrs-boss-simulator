@@ -8,8 +8,8 @@ import {
   Collision, type ActorRef, type EncounterContext, type EncounterInstance, type NpcController, type NpcState, type Prayer, type Tile,
 } from '../../shared';
 import {
-  BOSS_START, CHARGE, DEMONBANE_SPELLS, DEMONBANE_WEAPONS, DESPAWN_TICKS, FIRST_ATTACK, FLOOR, FRESH_ROCK_CHANCE, LOC, LOC_SHAPE, PLAYER_START, SEQ, SHIELD,
-  SOUND, SPOT, TONGUE_MAX, TURNS_BEFORE_SHOCKWAVE, bossSpawn, delveRules, regionBase, regionFor, rockChance, tongueTicks, type DelveRules, type Form,
+  BEAM_SEGMENTS, BOSS_START, CHARGE, DEMONBANE_SPELLS, DEMONBANE_WEAPONS, DESPAWN_TICKS, FIRST_ATTACK, FLOOR, LOC, LOC_SHAPE, PLAYER_START, SEQ, SHIELD,
+  SOUND, SPOT, TONGUE_MAX, TURNS_BEFORE_SHOCKWAVE, bossSpawn, delveRules, freshRockChance, regionBase, regionFor, rockChance, tongueTicks, type DelveRules, type Form,
 } from './data';
 import { Acid, Larvae, Rocks, Shockwave, holyWater } from './hazards';
 import { Burrow } from './burrow';
@@ -342,7 +342,7 @@ export class Fight implements Room {
       });
       return tongueTicks(rules);
     }
-    const odds = this.orbsSinceRock === null ? FRESH_ROCK_CHANCE : rockChance(rules.delve)[Math.min(this.orbsSinceRock, 3)]!;
+    const odds = this.orbsSinceRock === null ? freshRockChance(rules.delve) : rockChance(rules.delve)[Math.min(this.orbsSinceRock, 3)]!;
     if (!this.chance(odds)) {
       this.orbsSinceRock = (this.orbsSinceRock ?? 0) + 1;
       this.throwOrb();
@@ -396,16 +396,15 @@ export class Fight implements Room {
   fireBeam(): void {
     const { c } = this;
     const centre = tileOf(this.centre());
-    const segment = (spot: number, startCycle: number, endCycle: number): void =>
+    // Burrowed, the beam comes out of the ground: three segments and no seq of his [R].
+    const burrowed = this.burrow.burrowed;
+    for (const [spot, startCycle, endCycle] of burrowed ? BEAM_SEGMENTS.burrowed : BEAM_SEGMENTS.standing) {
       c.projectile({
         spotAnimId: spot, source: this.bossRef(), sourceTile: centre, target: PLAYER,
         startCycle, endCycle, startHeight: 100, endHeight: 100, slope: 0, progress: 0,
       });
-    segment(SPOT.beamHead, 0, 25);
-    segment(SPOT.beamMiddle, 1, 27);
-    segment(SPOT.beamEnd, 2, 29);
-    // Burrowed, the beam comes out of the ground: no seq of his for it was recorded.
-    if (!this.burrow.burrowed) this.bossSeq(SEQ.beamFire);
+    }
+    if (!burrowed) this.bossSeq(SEQ.beamFire);
     this.later(1, () => {
       if (c.world.player.dead) return;
       c.spotAnim(PLAYER, SPOT.beamImpact, 50);
@@ -456,7 +455,7 @@ export class Fight implements Room {
     if (s.cancelledAt === this.now) this.bossSeq(SEQ.beamCancel);
     else this.chargeLoop(this.now === s.raisedAt + 2 || this.now === s.cancelledAt + 2);
     if (this.now >= s.nextLarvaAt) {
-      s.nextLarvaAt = this.now + this.int(7, 9);
+      s.nextLarvaAt = this.now + this.int(...this.rules.shieldLarvaGap);
       this.larvae.spawn(true);
     }
     return false;

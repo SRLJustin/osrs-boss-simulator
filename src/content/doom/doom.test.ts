@@ -9,7 +9,8 @@ import { createEngine, createItemTables } from '../../engine';
 import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import {
-  BOSS_START, LOC, NPC, PLAYER_START, SEQ, SHIELD, SOUND, SPOT, delveRules, regionBase, regionFor, tongueTicks,
+  BOSS_START, CHARGE, LOC, NPC, PLAYER_SHOVE_SEQ, PLAYER_START, SEQ, SHIELD, SOUND, SPOT, delveRules, freshRockChance, regionBase, regionFor, rockChance,
+  tongueTicks,
 } from './data';
 import type { DoomInstance } from './fight';
 import { holyWater } from './hazards';
@@ -105,8 +106,18 @@ describe('data', () => {
     expect(rules.map((r) => r.punishDelay)).toEqual([8, 8, 7, 7, 7, 7, 6, 6]);
   });
 
+  it('pins the throw odds, the charge chance and the larva rates measured over the recorded floors [R]', () => {
+    expect(rockChance(1)).toEqual([0.04, 0.45, 0.76, 1]);
+    expect(rockChance(3)).toEqual([0.03, 0.39, 0.77, 1]);
+    expect([1, 2, 3, 8].map(freshRockChance)).toEqual([0.25, 0.25, 0.37, 0.37]);
+    expect(CHARGE).toEqual({ chance: 0.44, delay: 2, ticks: 13 });
+    const rules = [1, 2, 3, 4, 5, 6, 7, 8].map(delveRules);
+    expect(rules.map((r) => r.larvaChance)).toEqual([0.3, 0.2, 0.15, 0.15, 0.15, 0.15, 0.15, 0.15]);
+    expect(rules.slice(2).map((r) => r.shieldLarvaGap)).toEqual([[7, 9], [7, 9], [5, 7], [5, 7], [4, 6], [4, 6]]);
+  });
+
   it('keeps each delve in the room the recordings put it in', () => {
-    expect([1, 2, 4, 5, 8].map(regionFor)).toEqual([5269, 13668, 13668, 14180, 14180]);
+    expect([1, 2, 4, 5, 6, 8].map(regionFor)).toEqual([5269, 13668, 13668, 13668, 14180, 14180]);
     expect(doomEncounter.regions({ delve: '6' })).toEqual([14180]);
     expect(doomEncounter.assets({ delve: '6' }).regions).toEqual([14180]);
     expect(doomEncounter.assets({}).regions).toEqual([5269]);
@@ -213,6 +224,25 @@ describe('the melee charge', () => {
       const beam = r.hits('Doom of Mokhaiotl beam');
       expect(beam).toEqual([{ tick: 15, damage: r.rules.beamMax, label: 'Doom of Mokhaiotl beam' }]);
     }
+  });
+
+  it('fires the beam as five segments standing and three burrowed [R: 0-25, 1-26, 1-27, 1-28, 2-29; burrowed 0-25, 1-28, 2-31]', () => {
+    const segments = (r: Run, tick: number) =>
+      r.ticks.find((t) => t.tick === tick)!.snap.projectiles
+        .filter((p) => [SPOT.beamHead, SPOT.beamMiddle, SPOT.beamEnd].includes(p.spotAnimId as 3409))
+        .map((p) => [p.spotAnimId, p.endCycle - p.startCycle]).sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!);
+    const r = start({ delve: '4' });
+    r.run(1);
+    r.f().startCharge();
+    r.until(15);
+    expect(segments(r, 14)).toEqual([[3409, 25], [3410, 25], [3410, 26], [3410, 27], [3411, 27]]);
+    const b = start({ delve: '5' });
+    b.run(1);
+    b.f().practice('burrow');
+    b.until(28);
+    const fired = b.ticks.find((t) => t.snap.projectiles.some((p) => p.spotAnimId === SPOT.beamHead))!;
+    expect(fired.seq).not.toBe(SEQ.beamFire);
+    expect(segments(b, fired.tick)).toEqual([[3409, 25], [3410, 27], [3411, 29]]);
   });
 
   it('lets only a melee hit through, which ends the charge, holds him and adds a hitsplat of its own [R: 1164 t296-298]', () => {
@@ -362,6 +392,38 @@ describe('larvae', () => {
     expect(r.f().larvae.charge).toBe(1);
   });
 
+  it('a giant puts the charge up by 3 and heals him 27 plus it, the player taking the charge, with no cap [R: heal 45 / hit 18 at charge 18]', () => {
+    const r = larva(8);
+    const l = r.npcs('larva')[0]!;
+    r.f().larvae.charge = 15;
+    const c = r.f().centre();
+    r.ctx().setNpcHp(r.boss()!, 100);
+    r.ctx().moveNpc(l, { x: c[0], y: c[1], plane: 0 }, 'teleport');
+    r.run(3);
+    expect(r.f().larvae.charge).toBe(18);
+    expect(r.boss()!.hp).toBe(145);
+    expect(r.hits('Demonic larva').map((h) => h.damage)).toEqual([18]);
+  });
+
+  it('drops the shield larvae faster deeper [R: 7-9 / 5-7 / 4-6 ticks apart]', () => {
+    for (const [delve, lo, hi] of [[3, 7, 9], [5, 5, 7], [7, 4, 6]] as const) {
+      const r = start({ delve: String(delve) });
+      r.run(1);
+      r.f().practice('shield');
+      const drops: number[] = [];
+      for (let i = 0; i < 16; i++) {
+        const before = new Set(r.npcs('larva').map((n) => n.index));
+        r.step();
+        if (r.npcs('larva').some((n) => !before.has(n.index))) drops.push(r.engine.world.tick);
+      }
+      expect(drops.length).toBeGreaterThan(1);
+      for (let i = 1; i < drops.length; i++) {
+        expect(drops[i]! - drops[i - 1]!).toBeGreaterThanOrEqual(lo);
+        expect(drops[i]! - drops[i - 1]!).toBeLessThanOrEqual(hi);
+      }
+    }
+  });
+
   it('bursts on him for 5-10 when it dies in his reach [W]', () => {
     const r = larva(1);
     const l = r.npcs('larva')[0]!;
@@ -387,8 +449,10 @@ describe('rocks', () => {
       expect(r.f().rocks.standing.size).toBe(0);
       r.until(burst + 3);
       expect(r.f().rocks.standing.size).toBe(1);
-      // The player was on the marked tile: pushed aside.
+      // The player was on the marked tile: pushed aside, to the south-west tile when it is free [R: 5 of 6 shoves].
       expect(r.engine.world.player.tile).not.toEqual(player);
+      if (delve > 1) expect(r.engine.world.player.tile).toEqual({ ...player, x: player.x - 1, y: player.y - 1 });
+      expect(r.ticks.find((t) => t.tick === burst + 3)!.snap.actors.find((a) => a.kind === 'player')!.actionSeq?.seqId).toBe(PLAYER_SHOVE_SEQ);
       const land = burst + 3;
       r.until(land + 8);
       const orbs = r.hits(/^Doom of Mokhaiotl (ranged|magic)$/).map((h) => h.tick);
@@ -424,14 +488,14 @@ describe('rocks', () => {
 });
 
 describe('volatile earth', () => {
-  it('comes up on 19-28 tiles and slams 15 / 17 / 19 ticks on, landing 21, 23, 25 for 26-42 [R: delve 5, 2390 -> 2405 / 2407 / 2409, hits 2411 / 2413 / 2415]', () => {
+  it('comes up on 18-29 tiles and slams 15 / 17 / 19 ticks on, landing 21, 23, 25 for 26-42 [R: delve 5, 2390 -> 2405 / 2407 / 2409, hits 2411 / 2413 / 2415]', () => {
     const r = start({ delve: '5' });
     r.run(1);
     r.f().nextAt = 999;
     r.f().shockwave.start();
     const earth = r.npcs('earth').length;
-    expect(earth).toBeGreaterThanOrEqual(19);
-    expect(earth).toBeLessThanOrEqual(28);
+    expect(earth).toBeGreaterThanOrEqual(18);
+    expect(earth).toBeLessThanOrEqual(29);
     r.until(30);
     expect(seqTicks(r, SEQ.areaCharge)).toEqual([16]);
     expect(seqTicks(r, SEQ.areaLoop)).toEqual([18]);
@@ -532,12 +596,12 @@ describe('the burrow', () => {
     // He trampled the player in his way [W: 10 at delve 5].
     r.until(20);
     expect(r.hits('Doom of Mokhaiotl').map((h) => h.damage)).toContain(10);
-    // Surfaces 9 ticks after the last eye (22), attacks 5 on, the earth 6 on.
+    // Surfaces 5 ticks after the last zoom's last step, attacks 5 on, the earth 6 on.
     r.until(32);
     expect(r.boss()!.spawn.npcId).toBe(NPC.doom);
     expect(r.f().burrow.burrowed).toBe(false);
     r.until(39);
-    expect(r.npcs('earth').length).toBeGreaterThanOrEqual(19);
+    expect(r.npcs('earth').length).toBeGreaterThanOrEqual(18);
   });
 
   it('fires the beam if it is left alone 20 ticks, and any hit restarts the charge [W]', () => {
@@ -552,23 +616,42 @@ describe('the burrow', () => {
     expect(beam[0]!.damage).toBeLessThanOrEqual(80);
   });
 
-  it('throws orbs as he zooms and slams the floor from delve 6, rocks sheltering the player [W]', () => {
+  it('throws arcing orbs on even ticks as he zooms and slams the tick after his last step from delve 6, landing 6 ticks later [R]', () => {
     const r = start({ delve: '6' });
     r.run(1);
     r.f().practice('burrow');
-    r.until(45);
-    expect(r.ticks.some((t) => t.snap.mapAnims.filter((m) => SPOT.floorSlam.includes(m.spotAnimId as 3405)).length > 100)).toBe(true);
+    r.until(70);
+    // The slam seq starts 120 cycles on.
+    const slams = r.ticks.filter((t) => {
+      const s = t.snap.actors.find((a) => a.kind === 'npc' && a.npcId === NPC.burrowed)?.actionSeq;
+      return s?.seqId === SEQ.burrowAttack && s.startCycle >= t.snap.cycleBase && s.startCycle < t.snap.cycleBase + 150 && !r.ticks.some((u) => u.tick === t.tick - 1 && u.snap.actors.some((a) => a.actionSeq?.seqId === SEQ.burrowAttack && a.actionSeq.startCycle === s.startCycle));
+    }).map((t) => t.tick);
+    expect(slams.length).toBe(3);
+    const painted = r.ticks.filter((t) => t.snap.mapAnims.filter((m) => SPOT.floorSlam.includes(m.spotAnimId as 3405) && m.startCycle >= t.snap.cycleBase).length > 100).map((t) => t.tick);
+    expect(painted).toEqual(slams.map((s) => s + 6));
+    // The next eye 10 ticks after a slam [R: eyes t8 / t24 / t40 at delve 6 with three-step zooms].
+    const eyes = r.ticks.filter((t) => t.snap.mapAnims.some((m) => m.spotAnimId === SPOT.eye && m.startCycle >= t.snap.cycleBase)).map((t) => t.tick);
+    expect(eyes.slice(1)).toEqual(slams.slice(0, 2).map((s) => s + 10));
+    const orbs = r.ticks.filter((t) => t.snap.projectiles.some((p) => [SPOT.orb.ranged, SPOT.orb.magic, SPOT.orb.melee].includes(p.spotAnimId as 3378) && p.startCycle === t.snap.cycleBase && p.startHeight === 387));
+    expect(orbs.length).toBeGreaterThan(0);
+    expect(orbs.every((t) => t.tick % 2 === 0)).toBe(true);
+    // He surfaces 6 ticks after the last slam.
+    const up = r.ticks.find((t) => t.tick > slams[2]! && t.seq === SEQ.emerge)!;
+    expect(up.tick).toBe(slams[2]! + 6);
   });
 });
 
 describe('a whole fight', () => {
-  /** Attacks him every tick with the setup's weapon; the engine drops the interaction when he changes form. */
-  function kill(delve: number, preset: number, seed: number): { r: Run; reports: TickReport[] } {
-    const r = start({ delve: String(delve) }, PRESETS[preset]!, seed);
+  /**
+   * Attacks him every tick with the setup's weapon; the engine drops the interaction when he changes form. Every larva
+   * is cleared as it drops: one that reaches him heals him by 9 plus a charge that never stops growing.
+   */
+  function kill(delve: number, preset: number, seed: number, options: EncounterOptions = {}): { r: Run; reports: TickReport[] } {
+    const r = start({ delve: String(delve), ...options }, PRESETS[preset]!, seed);
     const reports: TickReport[] = [];
-    // Larvae first (the Doom heals on each that reaches him), then him.
     const packet = (): InputPacket[] => {
-      const target = r.npcs('larva')[0] ?? r.boss();
+      for (const l of r.npcs('larva')) r.ctx().damageNpc(l, l.hp, { kind: 'player', pid: 0 });
+      const target = r.boss();
       return target ? [{ t: 0, frameId: 0, kind: 'opnpc', index: target.index, op: 2 }] : [];
     };
     for (let i = 0; i < 3000; i++) {
@@ -592,6 +675,13 @@ describe('a whole fight', () => {
     const { r, reports } = kill(1, 0, 3);
     expect(reports.at(-1)!.status).toBe('won');
     expect(r.engine.world.npcs.filter((n) => !n.dead && n.data.role !== 'boss')).toHaveLength(0);
+  });
+
+  it('kills a player who stands still with Invincible off', () => {
+    const r = start({ delve: '8', invincible: false });
+    let last: TickReport | null = null;
+    for (let i = 0; i < 3000 && (!last || last.status === 'running'); i++) last = r.step().report;
+    expect(last!.status).toBe('lost');
   });
 });
 

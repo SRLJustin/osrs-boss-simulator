@@ -18,7 +18,8 @@ spikes, pools and Icicle Crash as R (no Unstable Ice in it). UNVERIFIED = no sou
   is up the fight start camera looks at her spot (`cameraTarget`).
 - First attack 4 ticks after she appears (R 7 of 7, L), then one every 8 ticks.
 - After 2-4 standard attacks (W) a special: Icicle Crash or Unstable Ice, random at first, then alternating (W; R kills
-  5 and 7: Unstable Ice then Icicle Crash). R: first special after 3, 4, 3, 4, 4, 4, 4 attacks, later ones after 2.
+  5 and 7: Unstable Ice then Icicle Crash). The first special of a kill comes after 3-4 (R 3, 4, 3, 4, 4, 4, 4, L 4:
+  8 of 8, never 2), later ones after 2-4 (R kills 5 and 7: 2).
 - Movement (R, L, every tick of every kill): she stands still for 2 ticks after she appears (first step R t16 =
   spawn + 3), then steps toward you only when you are 3 or more tiles from her body (R t16, 17, 175, 647, 649, 650);
   at 1-2 tiles she stays (R 33 ticks, L 2, e.g. t18, 28, 69, 226), so she is no melee chaser and attacks from wherever
@@ -128,8 +129,8 @@ standard hit on its tick and 0 under Protect from Magic; spike tiles (your tile,
 spikes rising at +3, the pool and its sound (none on a pool already); pool damage from age 3; Icicle Crash (prayers
 off, +5 land, +9 next; dropped once she is dead); Unstable Ice (+1, +7, blocks on the lattice, shatter / burst / gone
 at +12 / +14 / +15 with heals, burst sounds and diamond pools, a melee break, magic does nothing); the way in gives
-only Icicle Crash; movement (2-tick hold, 3+ tiles to follow, the step out from under her); 2-4 attacks between
-alternating specials; death on the killing tick and a tick late within 6 of her attack, a full kill with preset 0, a
+only Icicle Crash; movement (2-tick hold, 3+ tiles to follow, the step out from under her); 3-4 attacks before the
+first special and 2-4 between alternating specials; death on the killing tick and a tick late within 6 of her attack, a full kill with preset 0, a
 death with Invincible off; the asset manifest holding every id a fight emits.
 
 `src/content/amoxliatl/amoxliatl.replay.test.ts` (fixture `replayKills.ts`, cut from R): the kills from R t111, t208

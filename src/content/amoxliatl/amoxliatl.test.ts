@@ -385,8 +385,9 @@ describe('Amoxliatl movement', () => {
 });
 
 describe('Amoxliatl special order', () => {
-  it('2-4 standard attacks between specials, alternating after the first', () => {
-    for (let seed = 1; seed <= 5; seed++) {
+  it('3-4 standard attacks before the first special (R 7 of 7, L), 2-4 between later ones, alternating after the first', () => {
+    const firsts = new Set<number>();
+    for (let seed = 1; seed <= 12; seed++) {
       const r = start({}, seed);
       beside(r);
       run(r, 300);
@@ -403,11 +404,13 @@ describe('Amoxliatl special order', () => {
           run_ = 0;
         }
       }
+      firsts.add(runs[0]!);
       for (const n of runs) {
         expect(n).toBeGreaterThanOrEqual(2);
         expect(n).toBeLessThanOrEqual(4);
       }
     }
+    expect([...firsts].sort()).toEqual([3, 4]);
   });
 });
 

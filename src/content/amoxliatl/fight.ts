@@ -1,5 +1,5 @@
 // Amoxliatl (docs/bosses/amoxliatl.md): a magic attack every 8 ticks that raises ice spikes round you and leaves an
-// icy pool where you stood; after 2-4 of them a special, Icicle Crash (prayers off, a shard 5 ticks later) or Unstable
+// icy pool where you stood; after 3-4 of them (2-4 later on) a special, Icicle Crash (prayers off, a shard 5 ticks later) or Unstable
 // Ice (1-4 blocks that burst into pools and heal her unless broken with melee), alternating after a random first.
 
 import type { ActorRef, EncounterContext, EncounterInstance, NpcController, NpcState, Prayer, Tile } from '../../shared';
@@ -8,7 +8,7 @@ import {
   DEATH_TICKS, EXIT_TILES, FIRST_ATTACK, FOLLOW_DISTANCE, ICE_BURST, ICE_COUNT, ICE_GONE, ICE_HEAL, ICE_LANDS, ICE_PROJECTILE, ICE_REACH,
   ICE_SHATTER_SEQ, ICE_STEP, ICICLE_PROJECTILE, ICICLE_TICKS, LATE_DEATH, LOC, MAX_HIT, NPC, PLAYER_START, POOL_ACTIVE, POOL_DAMAGE,
   POOL_SHAPE, SEQ, SIZE, SOUND, SPAWN_ANGLE, SPAWN_DELAY, SPAWN_LINE, SPIKE_DAMAGE, SPIKE_DELAY, SPIKE_REACH, SPIKE_RING_CHANCE, SPOT,
-  STANDARDS_BETWEEN, UNSTABLE_DELAY, WALK_HOLD, bossSpawn, iceSpawn, onFloor, onPathway, onPlatform,
+  STANDARDS_BETWEEN, STANDARDS_FIRST, UNSTABLE_DELAY, WALK_HOLD, bossSpawn, iceSpawn, onFloor, onPathway, onPlatform,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -69,7 +69,7 @@ export function createFight(ctx: EncounterContext): AmoxliatlInstance {
     pools: new Map(), spikes: [], blocks: [], icicleLands: -1, killedAt: -1, deathTick: -1, tasks: [], log: [],
   };
   const rnd = (c: EncounterContext, lo: number, hi: number): number => lo + c.world.rng.int(hi - lo);
-  s.specialAfter = rnd(ctx, STANDARDS_BETWEEN[0], STANDARDS_BETWEEN[1]);
+  s.specialAfter = rnd(ctx, STANDARDS_FIRST[0], STANDARDS_FIRST[1]);
 
   ctx.placePlayer(PLAYER_START);
   // R t8: the ice blockage behind you is the way out; nothing walks past it.

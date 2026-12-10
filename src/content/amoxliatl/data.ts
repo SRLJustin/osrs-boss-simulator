@@ -158,8 +158,10 @@ export const AFTER_ICICLE = 9;
 /** R: Unstable Ice comes 9 after the attack before it (440 -> 449, 632 -> 641) and the next attack 7 after (-> 456, -> 648). */
 export const UNSTABLE_DELAY = 1;
 export const AFTER_UNSTABLE = 7;
-/** W: a special after every 2-4 standard attacks (R first specials after 3 or 4, later ones after 2-4). */
+/** W: a special after every 2-4 standard attacks (R kills 5 and 7: 2 after the first special). */
 export const STANDARDS_BETWEEN: readonly [number, number] = [2, 4];
+/** The first special of a kill comes after 3-4 standard attacks: R 3, 4, 3, 4, 4, 4, 4 and L 4 (8 of 8, never 2). */
+export const STANDARDS_FIRST: readonly [number, number] = [3, 4];
 
 /** R: the spikes rise and the pool forms 3 ticks after the attack (t17 -> 20, 25 -> 28, ... every attack of R and L). */
 export const SPIKE_DELAY = 3;

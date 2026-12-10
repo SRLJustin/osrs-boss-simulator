@@ -7,8 +7,8 @@ import { Collision } from '../../shared';
 import type { ActorRef, EncounterContext, EncounterInstance, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import type { InputPacket } from '../../shared';
 import {
-  AFTER_SPAWN, ATTACK_TICKS, BOSS_SIZE, BOSS_START, CHANGE_TICKS, CLOSE_IN, DEATH_TICKS, ENRAGED_ATTACK_TICKS, FIRE, FIRST_ATTACK, FLIGHT,
-  GEYSER_SEQ, HEADS, HITPOINTS, LAST_FORM_AFTER, LIGHTNING, LIGHTNING_CENTRE, MESSAGES, NPC, OCTANTS, PHASE_BELOW, PLAYER_START,
+  AFTER_SPAWN, ATTACK_TICKS, BOSS_SIZE, BOSS_START, CHANGE_TICKS, CLOSE_IN, DEATH_TICKS, ENRAGED_ATTACK_TICKS, ENRAGED_FIRST, FIRE, FIRST_ATTACK, FLIGHT,
+  GEYSER_SEQ, HEADS, HITPOINTS, LAST_FORM_AFTER, LIGHTNING, LIGHTNING_CENTRE, MESSAGES, NPC, OCTANTS, PHASE_BELOW, PLAYER_SHOVE_SEQ, PLAYER_START,
   POISON, POISON_INTERVAL, REACH, ROAR, SCAN, SEQ, SHIELD_PHASE, SHIELD_SHARE, SOUND, SPECIAL_AT, SPECIAL_EVERY, SPOT, STYLES, STYLE_EVERY,
   SWAY_AFTER, VENTS, VENT_COUNTS_AFTER, VENT_EVERY, VENT_LOC, VENT_ON_TICKS, VENT_SHAPE, WEAKENED_BY, bossSpawn, deadSpawn,
   empoweredMax, flightEnd, hitDelay, poisonHit, transitionSpawn, type Colour,
@@ -54,6 +54,8 @@ export interface HydraState {
   currents: Current[];
   flames: Flame[];
   trackers: { tile: Tile; until: number }[];
+  /** Where the tracking fire last stood (a scorch during the special restarts the chase from here). */
+  lastTracker: Tile | null;
   blocked: { tiles: Tile[]; until: number } | null;
   fire: { stage: 'walk' | 'breath'; since: number; diagonal: string; releaseAt?: number } | null;
   burn: { since: number; hits: number } | null;
@@ -68,7 +70,7 @@ export function createFight(ctx: EncounterContext): HydraInstance {
   const s: HydraState = {
     boss: null, phase: 0, changing: false, dead: false, deathTick: -1, shielded: true, empowered: false,
     style: ctx.world.rng.int(1) === 0 ? 'ranged' : 'magic', basics: 0, attacks: 0, nextAttack: FIRST_ATTACK,
-    ventOffset: ctx.world.rng.int(VENT_EVERY - 1), lastEruption: null, pools: [], currents: [], flames: [], trackers: [], blocked: null,
+    ventOffset: ctx.world.rng.int(VENT_EVERY - 1), lastEruption: null, pools: [], currents: [], flames: [], trackers: [], lastTracker: null, blocked: null,
     fire: null, burn: null, poison: null, log: [],
   };
   let epoch = 0;
@@ -92,9 +94,9 @@ export function createFight(ctx: EncounterContext): HydraInstance {
   const middle = (): Tile => T((s.boss?.tile.x ?? BOSS_START.x) + (BOSS_SIZE >> 1), (s.boss?.tile.y ?? BOSS_START.y) + (BOSS_SIZE >> 1));
   const alive = (): boolean => !!s.boss && !s.boss.dead && !s.dead && !s.changing;
 
-  const hurt = (c: EncounterContext, label: string, range: readonly [number, number] | readonly number[], splat?: 'poison'): void => {
+  const hurt = (c: EncounterContext, label: string, range: readonly [number, number] | readonly number[], splat?: 'poison', after = 0): void => {
     const spec: HitSpec = {
-      source: bossRef(), target: PLAYER, style: 'typeless', minHit: range[0]!, maxHit: range[1]!, prayerTick: c.now, applyTick: c.now,
+      source: bossRef(), target: PLAYER, style: 'typeless', minHit: range[0]!, maxHit: range[1]!, prayerTick: c.now, applyTick: c.now + after,
       accuracy: 'always', blockedByPrayer: false, capped: false, label, ...(splat ? { splat } : {}),
     };
     c.queueHit(spec);
@@ -133,11 +135,14 @@ export function createFight(ctx: EncounterContext): HydraInstance {
     s.attacks = 0;
     s.changing = false;
     s.nextAttack = Math.max(s.nextAttack, c.now + 1);
+    // The enraged form alternates from the opposite of this, so its first attack is ENRAGED_FIRST.
+    if (phase === 3) s.style = opposite(ENRAGED_FIRST);
   };
 
   const clearSpecials = (c: EncounterContext, keepFire: boolean): void => {
     s.currents = [];
     s.trackers = [];
+    s.lastTracker = null;
     if (!keepFire) {
       s.flames = [];
       if (s.blocked) for (const t of s.blocked.tiles) c.setBlocked(t, false);
@@ -220,13 +225,15 @@ export function createFight(ctx: EncounterContext): HydraInstance {
     const end = flightEnd(tiles);
     const delay = hitDelay(tiles);
     c.playSeq(refOf(boss), SEQ[style][s.phase]!);
+    c.soundAt(p.tile, style === 'ranged' ? SOUND.rangedHit : SOUND.magicHit, 1, end);
     launchTiles(style, p.tile, base.hits).forEach((from, i) => {
       c.projectile({
         spotAnimId: style === 'ranged' ? SPOT.ranged : SPOT.magic, source: refOf(boss), sourceTile: from, target: PLAYER,
         startCycle: FLIGHT.start, endCycle: end, startHeight: FLIGHT.startHeights[i]!, endHeight: FLIGHT.endHeight, slope: 0, progress: FLIGHT.progress[i]!,
       });
       c.queueHit({
-        source: refOf(boss), target: PLAYER, style: style === 'ranged' ? 'ranged' : 'magic', maxHit, prayerTick: c.now + delay, applyTick: c.now + delay,
+        // The prayer of the attack tick counts (FLIGHT): read now, land later.
+        source: refOf(boss), target: PLAYER, style: style === 'ranged' ? 'ranged' : 'magic', maxHit, prayerTick: c.now, applyTick: c.now + delay,
         accuracy: 'roll', blockedByPrayer: true, capped: true, label: `Hydra ${style}`,
       });
     });
@@ -268,15 +275,16 @@ export function createFight(ctx: EncounterContext): HydraInstance {
     while (tiles.length < count && around.length) tiles.push(around.splice(c.world.rng.int(around.length - 1), 1)[0]!);
     const from = launchTiles('ranged', centre, 1)[0]!;
     c.playSeq(refOf(boss), SEQ.special[s.phase]!);
+    const startHeight = s.phase === 3 ? POISON.flight.startHeightEnraged : POISON.flight.startHeight;
     tiles.forEach((tile, i) => {
       const end = POISON.flight.base + POISON.flight.perTile * cheb(from, tile);
       c.projectileToTile({
         spotAnimId: SPOT.poison, source: refOf(boss), sourceTile: from, targetTile: tile, startCycle: POISON.flight.start, endCycle: end,
-        startHeight: POISON.flight.startHeight, endHeight: POISON.flight.endHeight, slope: 0, progress: 0,
+        startHeight, endHeight: POISON.flight.endHeight, slope: 0, progress: 0,
       });
       c.mapAnim(tile, SPOT.poisonSplash, 0, end);
       c.soundAt(tile, SOUND.poison, 5, end);
-      later(c, POISON.landTicks, (cc) => landBlob(cc, tile, i === 0), true);
+      later(c, Math.max(1, Math.floor(end / 30)), (cc) => landBlob(cc, tile, i === 0), true);
     });
     log(c, 'poison', tiles.length);
   };
@@ -327,7 +335,7 @@ export function createFight(ctx: EncounterContext): HydraInstance {
       if (!p.dead && same(cur.tile, p.tile)) {
         hurt(c, 'Hydra lightning', LIGHTNING.damage);
         c.message(MESSAGES.paralysed);
-        c.holdPlayer(c.now + LIGHTNING.bindTicks - 2, false);
+        c.holdPlayer(c.now + LIGHTNING.bindTicks - 1, false);
         log(c, 'shock');
         continue;
       }
@@ -346,7 +354,7 @@ export function createFight(ctx: EncounterContext): HydraInstance {
   };
   const flame = (c: EncounterContext, tile: Tile, delayCycles: number): void => {
     c.mapAnim(tile, SPOT.fire, 0, delayCycles);
-    s.flames.push({ tile, activeAt: c.now + Math.max(1, Math.ceil(delayCycles / 30)), until: c.now + Math.floor((delayCycles + FIRE.fireLastsCycles) / 30) });
+    s.flames.push({ tile, activeAt: c.now + FIRE.activeAfter(delayCycles), until: c.now + Math.floor((delayCycles + FIRE.fireLastsCycles) / 30) });
   };
   const fireTravel = (c: EncounterContext, boss: NpcState, to: Tile): void => {
     const f = FIRE.travel;
@@ -355,22 +363,33 @@ export function createFight(ctx: EncounterContext): HydraInstance {
       startCycle: f.start, endCycle: f.end, startHeight: f.startHeight, endHeight: f.endHeight, slope: 0, progress: 0,
     });
   };
-  /** A wall 4 wide and 8 long out of one side of its footprint. */
-  const breath = (c: EncounterContext, boss: NpcState, dir: string): void => {
+  /** Row k of a breath: a straight wall 4 wide out of a side, or a diagonal band's L of 5 tiles off a corner. */
+  const breathRow = (boss: NpcState, dir: string, k: number): Tile[] => {
     const [dx, dy] = FIRE.steps[dir]!;
     const { x, y } = boss.tile;
+    const out: Tile[] = [];
+    if (dx === 0 || dy === 0) {
+      for (let i = 1; i <= FIRE.wall.width; i++) {
+        out.push(T(dx === 0 ? x + i : dx > 0 ? x + BOSS_SIZE + k : x - 1 - k, dy === 0 ? y + i : dy > 0 ? y + BOSS_SIZE + k : y - 1 - k));
+      }
+    } else {
+      const bx = (dx > 0 ? x + BOSS_SIZE - 1 : x) + dx * (1 + k);
+      const by = (dy > 0 ? y + BOSS_SIZE - 1 : y) + dy * (1 + k);
+      for (let j = 0; j <= 2; j++) out.push(T(bx, by - dy * j));
+      for (let j = 1; j <= 2; j++) out.push(T(bx - dx * j, by));
+    }
+    return out.filter(isFloor);
+  };
+  /** A breath out of one side or corner of its footprint (FIRE.sides). */
+  const breath = (c: EncounterContext, boss: NpcState, dir: string): void => {
+    const [dx, dy] = FIRE.steps[dir]!;
+    const straight = dx === 0 || dy === 0;
     faceDirection(c, boss, dir);
     c.playSeq(refOf(boss), SEQ.special[s.phase]!);
-    const w = FIRE.wall;
-    for (let k = 0; k < w.length; k++) {
-      const row: Tile[] = [];
-      for (let i = 1; i <= w.width; i++) {
-        const tx = dx === 0 ? x + i : dx > 0 ? x + BOSS_SIZE + k : x - 1 - k;
-        const ty = dy === 0 ? y + i : dy > 0 ? y + BOSS_SIZE + k : y - 1 - k;
-        const tile = T(tx, ty);
-        if (isFloor(tile)) row.push(tile);
-      }
-      const delay = w.first + w.perTile * k;
+    const length = straight ? FIRE.wall.length : FIRE.band.length;
+    for (let k = 0; k < length; k++) {
+      const row = breathRow(boss, dir, k);
+      const delay = straight ? FIRE.wall.first + FIRE.wall.perTile * k : FIRE.band.first + FIRE.band.perStep * k;
       for (const tile of row) {
         if (k === 0) fireTravel(c, boss, tile);
         flame(c, tile, delay);
@@ -379,20 +398,38 @@ export function createFight(ctx: EncounterContext): HydraInstance {
     }
     log(c, 'breath');
   };
+  /** The tracking fire's steps this tick toward the player's tile: two while more than a tile off, none on it. */
+  const stepTracker = (c: EncounterContext, t: { tile: Tile }): void => {
+    const p = c.world.player.tile;
+    const count = cheb(t.tile, p) > FIRE.trackFast ? 2 : 1;
+    for (let i = 0; i < count && !same(t.tile, p); i++) {
+      t.tile = T(t.tile.x + Math.sign(p.x - t.tile.x), t.tile.y + Math.sign(p.y - t.tile.y));
+      flame(c, t.tile, FIRE.trackFire(i));
+      c.soundAt(t.tile, SOUND.tracking, 15, FIRE.trackFire(i));
+    }
+    s.lastTracker = t.tile;
+  };
   const tracking = (c: EncounterContext, boss: NpcState, dir: string): void => {
     const [dx, dy] = FIRE.steps[dir]!;
     faceDirection(c, boss, dir);
     c.playSeq(refOf(boss), SEQ.special[s.phase]!);
-    const start = T(dx > 0 ? boss.tile.x + BOSS_SIZE : boss.tile.x - 1, dy > 0 ? boss.tile.y + BOSS_SIZE : boss.tile.y - 1);
-    s.trackers.push({ tile: start, until: c.now + FIRE.trackTicks });
-    fireTravel(c, boss, start);
-    flame(c, start, FIRE.wall.first);
-    c.soundAt(start, SOUND.tracking, 15, FIRE.wall.first);
+    const at = (d: number, base: number): number => (d > 0 ? base + BOSS_SIZE : d < 0 ? base - 1 : base + FIRE.trackSide);
+    const t = { tile: T(at(dx, boss.tile.x), at(dy, boss.tile.y)), until: c.now + FIRE.trackTicks };
+    s.trackers.push(t);
+    fireTravel(c, boss, t.tile);
+    flame(c, t.tile, FIRE.wall.first);
+    c.soundAt(t.tile, SOUND.tracking, 15, FIRE.wall.first);
+    stepTracker(c, t);
     log(c, 'tracking');
   };
-  const diagonalTo = (boss: NpcState, p: Tile): string => {
+  /** The player's octant from its footprint: a side while within its rows or columns, else a corner. */
+  const octantOf = (boss: NpcState, p: Tile): string => {
+    const { x, y } = boss.tile;
+    const ns = p.y > y + BOSS_SIZE - 1 ? 'N' : p.y < y ? 'S' : '';
+    const ew = p.x > x + BOSS_SIZE - 1 ? 'E' : p.x < x ? 'W' : '';
+    if (ns || ew) return ns + ew;
     const half = (BOSS_SIZE - 1) / 2;
-    return (p.y >= boss.tile.y + half ? 'N' : 'S') + (p.x >= boss.tile.x + half ? 'E' : 'W');
+    return (p.y >= y + half ? 'N' : 'S') + (p.x >= x + half ? 'E' : 'W');
   };
   /** Solid while its fires stand: its footprint blocked where it stands now, and a player under it pushed out. */
   const block = (c: EncounterContext, boss: NpcState): void => {
@@ -421,15 +458,15 @@ export function createFight(ctx: EncounterContext): HydraInstance {
     const p = c.world.player;
     if (f.stage === 'walk') {
       if (c.now === f.since || (!same(boss.tile, BOSS_START) && c.now - f.since < FIRE.walkTicksMax)) return;
-      s.fire = { stage: 'breath', since: c.now, diagonal: diagonalTo(boss, p.tile) };
       block(c, boss);
+      s.fire = { stage: 'breath', since: c.now, diagonal: octantOf(boss, p.tile) };
       return;
     }
     const k = c.now - f.since;
     const [first, second] = FIRE.sides[f.diagonal]!;
     if (k === FIRE.stunAfter && !p.dead) {
       c.message(MESSAGES.stunned);
-      c.holdPlayer(c.now + FIRE.stunTicks - 2, false);
+      c.holdPlayer(c.now + FIRE.stunTicks - 1, false);
     } else if (k === FIRE.breathEvery) breath(c, boss, first);
     else if (k === FIRE.breathEvery * 2) breath(c, boss, second);
     else if (k === FIRE.breathEvery * 3) {
@@ -445,14 +482,7 @@ export function createFight(ctx: EncounterContext): HydraInstance {
   const stepFire = (c: EncounterContext): void => {
     const p = c.world.player;
     s.trackers = s.trackers.filter((t) => c.now <= t.until);
-    for (const t of s.trackers) {
-      const count = cheb(t.tile, p.tile) > FIRE.trackFast ? 2 : 1;
-      for (let i = 0; i < count && !same(t.tile, p.tile); i++) {
-        t.tile = T(t.tile.x + Math.sign(p.tile.x - t.tile.x), t.tile.y + Math.sign(p.tile.y - t.tile.y));
-        flame(c, t.tile, FIRE.trackFire(i));
-        c.soundAt(t.tile, SOUND.tracking, 15, FIRE.trackFire(i));
-      }
-    }
+    for (const t of s.trackers) stepTracker(c, t);
     s.flames = s.flames.filter((f) => c.now <= f.until);
     const before = lastPlayer;
     lastPlayer = p.tile;
@@ -463,6 +493,23 @@ export function createFight(ctx: EncounterContext): HydraInstance {
     c.message(MESSAGES.scorched);
     s.burn = { since: c.now, hits: 0 };
     hurt(c, 'Hydra fire', FIRE.scorch);
+    shove(c);
+    // Caught during the special: the tracking fire chases from where it stopped.
+    if (s.fire?.stage === 'breath' && s.lastTracker) s.trackers = [{ tile: s.lastTracker, until: c.now + FIRE.chaseTicks }];
+  };
+  /** Off the burning tile, south-west first, never onto fire or its blocked footprint (FIRE.shove). */
+  const shove = (c: EncounterContext): void => {
+    const p = c.world.player.tile;
+    const burning = (t: Tile): boolean => s.flames.some((f) => same(f.tile, t));
+    const solid = (t: Tile): boolean => !!s.blocked && s.blocked.tiles.some((b) => same(b, t));
+    for (const [dx, dy] of FIRE.shove) {
+      const to = T(p.x + dx, p.y + dy);
+      if (!isFloor(to) || burning(to) || solid(to)) continue;
+      c.placePlayer(to);
+      lastPlayer = to;
+      break;
+    }
+    c.playSeq(PLAYER, PLAYER_SHOVE_SEQ);
   };
   const burnStep = (c: EncounterContext): void => {
     const b = s.burn;
@@ -470,7 +517,7 @@ export function createFight(ctx: EncounterContext): HydraInstance {
       b.hits++;
       const done = b.hits >= FIRE.burn.hits;
       c.message(done ? MESSAGES.cleared : MESSAGES.burning);
-      hurt(c, 'Burn', [FIRE.burn.damage, FIRE.burn.damage]);
+      hurt(c, 'Burn', [FIRE.burn.damage, FIRE.burn.damage], undefined, FIRE.burn.hitAfterMessage);
       if (done) s.burn = null;
     }
     if (s.blocked && c.now >= s.blocked.until) {
@@ -545,9 +592,11 @@ export function createFight(ctx: EncounterContext): HydraInstance {
     if (s.phase < 3 && s.basics === STYLE_EVERY) {
       const e = epoch;
       later(c, SWAY_AFTER, (cc) => {
-        if (e !== epoch || s.dead || s.fire?.stage === 'walk' || !s.boss) return;
-        cc.playSeq(refOf(s.boss), SEQ.sway[s.phase]!);
+        if (s.dead || !s.boss) return;
+        // The sound plays even when a falling head cuts the seq (R t648).
         cc.soundAt(middle(), SOUND.switch, 15, 5);
+        if (e !== epoch || s.changing || s.fire?.stage === 'walk') return;
+        cc.playSeq(refOf(s.boss), SEQ.sway[s.phase]!);
         log(cc, 'sway');
       });
     }
@@ -571,9 +620,8 @@ export function createFight(ctx: EncounterContext): HydraInstance {
         if (!s.dead && !s.changing && s.boss && !s.boss.dead) beginChange(cc);
       });
     },
-    modifyIncoming(n, hit, c) {
+    modifyIncoming(n, hit) {
       if (n !== s.boss || !s.shielded || hit.damage <= 0) return hit.damage;
-      c.message(MESSAGES.absorbed);
       return Math.floor(hit.damage * SHIELD_SHARE);
     },
     onDeath(n, c) {
@@ -653,6 +701,10 @@ export function createFight(ctx: EncounterContext): HydraInstance {
     },
     controller: (n) => (n.spawn.npcId >= NPC.serpentine && n.spawn.npcId <= NPC.dead ? controller : undefined),
     status: (c) => (c.world.player.dead ? 'lost' : s.dead && c.now >= s.deathTick + DEATH_TICKS ? 'won' : 'running'),
+    // The shield's message comes with each of the player's attacks, a roll of 0 too (R t22 / 26 / 31 / 35 / 39).
+    onPlayerAttack(target, c) {
+      if (s.boss && target.index === s.boss.index && s.shielded && !s.changing) c.message(MESSAGES.absorbed);
+    },
     onPacket(packet: InputPacket, c) {
       if (s.changing && packet.kind === 'opnpc' && s.boss && packet.index === s.boss.index) {
         c.message(MESSAGES.changingForm);

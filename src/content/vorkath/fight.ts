@@ -244,12 +244,13 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
         spotAnimId: SPOT.acid, source: refOf(s.boss), sourceTile: from, targetTile: tile, startCycle: f.start, endCycle: f.end,
         startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: TILE_PROGRESS,
       });
-      c.soundAt(tile, AREA_SOUND.acid[0], AREA_SOUND.acid[1], f.end);
     }
     later(c, ACID_POOLS_LAND, (c1) => {
       if (s.phase !== 'acid') return;
       s.pools = tiles;
       for (const tile of tiles) c1.addLoc({ id: ACID_LOC, tile, shape: ACID_SHAPE, rotation: c1.world.rng.int(3) });
+      // R: one area sound a pool on the tick the pools appear, delay 0.
+      for (const tile of tiles) c1.soundAt(tile, AREA_SOUND.acid[0], AREA_SOUND.acid[1]);
     });
   };
 
@@ -354,9 +355,10 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
         spotAnimId: SPOT.spawnThrown, source: refOf(s.boss), sourceTile: headTile(s.boss.tile, p.tile), targetTile: tile, startCycle: f.start, endCycle: f.end,
         startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: TILE_PROGRESS,
       });
-      c1.soundAt(tile, AREA_SOUND.spawnLand[0], AREA_SOUND.spawnLand[1], f.end);
       later(c1, SPAWN_THROW_LAND, (c2) => {
         if (s.phase !== 'spawn' || !alive() || c2.world.player.dead) return endSpawn(c2);
+        // R 196 of 196: the landing sound on the spawn's tile as it appears, delay 0.
+        c2.soundAt(tile, AREA_SOUND.spawnLand[0], AREA_SOUND.spawnLand[1]);
         const npc = c2.spawnNpc(spawnSpawn(tile));
         c2.setTarget(npc, PLAYER);
         c2.face(npc, PLAYER);

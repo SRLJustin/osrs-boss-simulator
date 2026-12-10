@@ -8,7 +8,6 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import { HEALER_BOXES, HEALER_ID, JAD_ID, PLAYER_START, SEQ, SOUND, SPAWNS, SPOT, magicHitDelay } from './data';
 import { jadEncounter } from '.';
-import { jadTickColour } from './fight';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 
@@ -380,36 +379,5 @@ describe('Jad sounds and presets (recordings)', () => {
     expect(by('Budget').styleIndex).toBe(1);
     expect(by('Budget').equipment.shield).toBeUndefined();
     expect(by('Mage').styleIndex).toBe(0);
-  });
-});
-
-describe('helper overlay on Jad', () => {
-  const at = (s: ReturnType<typeof start>, t: number) => {
-    runTo(s.engine, t);
-    return s.inst().overlay!(s.engine.world);
-  };
-
-  it('draws the prayer icon by Jad while he winds up, ticks white with the style colour on 1', () => {
-    const s = start({ style: 'Magic' });
-    let o = at(s, 4);
-    expect(o).toContainEqual({ kind: 'actorIcon', actor: 'n0', sprite: 127, dx: -6, dy: -48 });
-    // At his feet, clear of his hitsplats.
-    expect(o).toContainEqual({ kind: 'actorText', actor: 'n0', text: '3', color: '#ffffff', dy: 0 });
-    o = at(s, 6);
-    expect(o).toContainEqual({ kind: 'actorText', actor: 'n0', text: '1', color: '#00ffff', dy: 0 });
-    // After the read: no wind-up, no icon, a white count to the next attack.
-    o = at(s, 7);
-    expect(o.some((x) => x.kind === 'actorIcon')).toBe(false);
-    expect(o.filter((x) => x.kind === 'actorText').map((x) => x.kind === 'actorText' && x.color)).toEqual(['#ffffff']);
-  });
-
-  it('keeps the icon and the ticks on their own toggles', () => {
-    const s = start({ style: 'Ranged', ovPrayerJad: false });
-    const o = at(s, 4);
-    expect(o.some((x) => x.kind === 'actorIcon')).toBe(false);
-    expect(o.some((x) => x.kind === 'actorText')).toBe(true);
-    expect(jadTickColour('ranged', 8)).toBe('#00ff00');
-    expect(jadTickColour('ranged', 2)).toBe('#ffffff');
-    expect(jadTickColour(null, 1)).toBe('#ffffff');
   });
 });

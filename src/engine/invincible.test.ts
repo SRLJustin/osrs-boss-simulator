@@ -1,8 +1,7 @@
-// Default practice rules: Invincible turns a death into a reset to full hitpoints, and the engine's prayer
-// helper shows the prayer for a hit queued ahead.
+// Default practice rule: Invincible turns a death into a reset to full hitpoints.
 
 import { describe, expect, it } from 'vitest';
-import { PRAYER_HELPER_OPTION, SETUP_OPTION, type EncounterOptions, type HitSpec, type Loadout } from '../shared';
+import { SETUP_OPTION, type EncounterOptions, type HitSpec, type Loadout } from '../shared';
 import { createEngine } from './engine';
 import { loadout, scripted, spawnAt, type Script } from './enginetest';
 import { createCollisionMap } from './collision';
@@ -67,16 +66,5 @@ describe('Invincible', () => {
     expect(r.status).toBe('running');
     expect(e.world.player.skills.hitpoints.current).toBe(99);
     expect(e.world.player.deathsAvoided).toBe(1);
-  });
-});
-
-describe('engine prayer helper', () => {
-  it('shows the prayer and ticks for a hit queued ahead unless the option is off', () => {
-    const on = start(hitter(1, 3), {});
-    on.runTick([]); // tick 1 queues a hit read on tick 4
-    expect(on.snapshot().overlay).toContainEqual(expect.objectContaining({ kind: 'prayer', prayer: 'protect_from_magic', ticks: 3 }));
-    const off = start(hitter(1, 3), { [PRAYER_HELPER_OPTION]: false });
-    off.runTick([]);
-    expect((off.snapshot().overlay ?? []).some((o) => o.kind === 'prayer')).toBe(false);
   });
 });

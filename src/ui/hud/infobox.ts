@@ -1,13 +1,12 @@
-// Non-clickable HUD text: tick counter + boost infoboxes, boss bar, XP counter + drops, prayer queue box, FPS.
+// Non-clickable HUD text: tick counter + boost infoboxes, boss bar, XP counter + drops, the add-on's HUD, FPS.
 // Each plugin overlay draws at its layout.overlays spot (Alt + drag moves it) and reports the box it drew.
 
-import { HELPERS, type OverlayItem, type Settings, type Skill, type WorldSnapshot } from '../../shared';
+import type { Settings, SimAddon, Skill, WorldSnapshot } from '../../shared';
 import type { Rect } from '../menu/contextMenu';
 import { SKILL_ICON, XP_COUNTER_ICON } from '../draw/ids';
 import { stoneBox, type HudEnv } from './env';
 import { defenceColor } from './world';
 import type { OverlayPart } from './layout';
-import { activeOptions, drawPrayerQueue, type PrayerItem } from './prayerOverlay';
 import { counterNumber, counterText, createXpTracker } from './xp';
 
 const BOOSTED: readonly Skill[] = ['attack', 'strength', 'defence', 'ranged', 'magic'];
@@ -54,7 +53,7 @@ export interface Infoboxes {
   drawn(): DrawnOverlays;
 }
 
-export function createInfoboxes(env: HudEnv): Infoboxes {
+export function createInfoboxes(env: HudEnv, addon: SimAddon | null = null): Infoboxes {
   let drops: XpDrop[] = [];
   const xp = createXpTracker();
   let lastTick = -1;
@@ -79,8 +78,8 @@ export function createInfoboxes(env: HudEnv): Infoboxes {
       drawn = new Map();
       drawInfoRow(ctx, env, snap, s, drawn);
       if (s.plugins.bossHealthBar.on && snap.bossBar) drawn.set('bossBar', drawBossBar(ctx, env, snap, s));
-      const queue = drawPrayerQueue(ctx, env, prayerItems(snap), snap.hud, activeOptions(s.plugins.prayerOverlay, HELPERS));
-      if (queue) drawn.set('prayerHelper', queue);
+      const corner = addon?.drawHud?.(ctx, env, snap);
+      if (corner) drawn.set('chatCorner', corner);
       const p = s.plugins.xpDrops;
       if (p.on) {
         const c = L.overlays.xpCounter;
@@ -159,11 +158,6 @@ function drawInfoRow(ctx: CanvasRenderingContext2D, env: HudEnv, snap: WorldSnap
   const x0 = row.x + (shared ? 34 : 0);
   items.forEach(([label, value, color, icon], i) => box(x0 + i * 34, row.y, label, value, color, icon));
   drawn.set('infobox', { x: x0, y: row.y, w: items.length * 34 - 2, h: 32 });
-}
-
-/** The snapshot's prayer helper items (the encounter's, or the engine's from the queued hits). */
-export function prayerItems(snap: WorldSnapshot): PrayerItem[] {
-  return (snap.overlay ?? []).filter((o): o is PrayerItem => o.kind === 'prayer');
 }
 
 function drawBossBar(ctx: CanvasRenderingContext2D, env: HudEnv, snap: WorldSnapshot, s: Settings): Rect {

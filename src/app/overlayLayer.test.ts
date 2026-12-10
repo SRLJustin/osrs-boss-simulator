@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ActorAnchor, ActorView, Tile, TileQuad } from '../shared';
-import { actorIconAt, actorOutlinePoints, alphaBounds, outerEdges, colourSegments, timerAnchor, type AssistRenderer } from './assists';
+import { actorIconAt, actorOutlinePoints, alphaBounds, outerEdges, colourSegments, timerAnchor, type OverlayRenderer } from './overlayLayer';
 
 // Tile (x, y) projects to a unit square at (x*10, y*10); corners sw, se, ne, nw.
 const flat = (t: Tile): TileQuad => [
@@ -11,12 +11,12 @@ const boss = { key: 'n1', tile: { x: 1, y: 2, plane: 1 }, size: 3 } as unknown a
 describe('actor outline', () => {
   it('uses the posed model hull when the renderer has one (RuneLite getConvexHull)', () => {
     const hull = [{ x: 5, y: 5 }, { x: 40, y: 8 }, { x: 22, y: 60 }];
-    const r: AssistRenderer = { projectTile: flat, actorHull: (k) => (k === 'n1' ? hull : null) };
+    const r: OverlayRenderer = { projectTile: flat, actorHull: (k) => (k === 'n1' ? hull : null) };
     expect(actorOutlinePoints(r, boss)).toBe(hull);
   });
 
   it('falls back to the footprint outer corners before the first hull', () => {
-    const r: AssistRenderer = { projectTile: flat, actorHull: () => null };
+    const r: OverlayRenderer = { projectTile: flat, actorHull: () => null };
     expect(actorOutlinePoints(r, boss)).toEqual([{ x: 10, y: 20 }, { x: 40, y: 20 }, { x: 40, y: 50 }, { x: 10, y: 50 }]);
   });
 });
@@ -63,7 +63,7 @@ describe('safespot area edges', () => {
   });
 });
 
-describe('assists text', () => {
+describe('overlay text', () => {
   it('splits <col> tags into coloured segments (the Sol grapple call)', () => {
     expect(colourSegments('<col=ff0000>I\'LL BREAK YOUR <col=ffffff>LEGS<col=FF0000>!', '#ffff00')).toEqual([
       { text: "I'LL BREAK YOUR ", color: '#ff0000' }, { text: 'LEGS', color: '#ffffff' }, { text: '!', color: '#ff0000' },

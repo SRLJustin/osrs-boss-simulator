@@ -52,9 +52,9 @@ const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
   { kind: 'choice', id: START_OPTION, section: 'mechanics', label: 'Start', help: 'Standard: inside the west door. Altar-Door: the southern tile of the altar lane with him lined up on it. 6:0: the south-east start tile.', choices: START_MODES, default: 'Standard' },
   { kind: 'toggle', id: BODYGUARDS_OPTION, section: 'mechanics', label: 'Bodyguards', help: 'Sergeants Strongstack, Steelwill and Grimspike stand with him.', default: true },
-  { kind: 'toggle', id: OV.ticks, section: 'assists', label: 'Attack countdown', help: 'The ticks to his next attack at his feet.', default: true },
-  { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'assists', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
-  { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'The prayer for each bodyguard shot in flight.', default: true },
+  { kind: 'toggle', id: OV.ticks, section: 'extra', label: 'Attack countdown', help: 'The ticks to his next attack at his feet.', default: true },
+  { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
+  { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The prayer for each bodyguard shot in flight.', default: true },
 ];
 
 export const graardorEncounter: Encounter = {

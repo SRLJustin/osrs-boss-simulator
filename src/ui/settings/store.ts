@@ -2,7 +2,7 @@
 // storage fall back to in-memory settings. Stored values are merged over DEFAULT_SETTINGS leaf by leaf,
 // so a stored value of the wrong type (or a renamed key) never breaks a newer build.
 
-import { DEFAULT_SETTINGS, SETTINGS_VERSION, type CreateSettingsStore, type Settings, type SettingsSection, type SettingsStore } from '../../shared';
+import { DEFAULT_SETTINGS, SETTINGS_VERSION, type CreateSettingsStore, type Settings, type SettingsSection, type SettingsStore, type SimAddon } from '../../shared';
 
 /** The slice of Storage the store uses (tests pass a fake). */
 export interface KeyValueStorage {
@@ -64,27 +64,12 @@ export function migrateStored(stored: Json): Json {
     out = { ...out, audio: { ...audio, master, soundEffects, areaSounds } };
   }
   if (version < 3) {
-    // Every helper overlay is on by default now; older builds saved the attack timer off.
+    // The attack timer is on by default now; older builds saved it off.
     const plugins = isObject(out.plugins) ? out.plugins : {};
     const timer = isObject(plugins.attackTimer) ? plugins.attackTimer : {};
     out = { ...out, plugins: { ...plugins, attackTimer: { ...timer, on: true } } };
   }
-  if (version < 4) {
-    // The prayer helper box moved to the spot above the chatbox: an offset saved for the old spot is dropped.
-    const ui = isObject(out.interface) ? out.interface : null;
-    if (ui && typeof ui.hudPositions === 'string' && ui.hudPositions) {
-      try {
-        const all = JSON.parse(ui.hudPositions) as Record<string, Record<string, unknown>>;
-        for (const screen of Object.keys(all)) {
-          delete all[screen]!.prayerHelper;
-          if (Object.keys(all[screen]!).length === 0) delete all[screen];
-        }
-        out = { ...out, interface: { ...ui, hudPositions: Object.keys(all).length ? JSON.stringify(all) : '' } };
-      } catch {
-        // Malformed positions read as none anyway (parsePositions).
-      }
-    }
-  }
+  // 4 dropped the offset of an overlay part that has since been renamed: parsePositions ignores the old name.
   if (version < 5) {
     // Input lag default 0 -> 30 ms: a saved 0 (the old default) takes the new one; a chosen value stays.
     const sim = isObject(out.simulation) ? out.simulation : null;
@@ -107,14 +92,23 @@ function defaultStorage(): KeyValueStorage | null {
   }
 }
 
+/** DEFAULT_SETTINGS with each add-on plugin's defaults under plugins.<key>. */
+export function settingsDefaults(addon: SimAddon | null): Settings {
+  const extra = addon?.plugins ?? [];
+  if (extra.length === 0) return DEFAULT_SETTINGS;
+  const plugins: Record<string, unknown> = { ...DEFAULT_SETTINGS.plugins };
+  for (const p of extra) plugins[p.key] = { ...p.defaults };
+  return { ...DEFAULT_SETTINGS, plugins: plugins as unknown as Settings['plugins'] };
+}
+
 /** Store over an explicit storage (null = memory only). */
-export function makeSettingsStore(storageKey: string, storage: KeyValueStorage | null): SettingsStore {
-  let current: Settings = DEFAULT_SETTINGS;
+export function makeSettingsStore(storageKey: string, storage: KeyValueStorage | null, defaults: Settings = DEFAULT_SETTINGS): SettingsStore {
+  let current: Settings = defaults;
   try {
     const raw = storage?.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw) as Json;
-      current = mergeOverDefaults(DEFAULT_SETTINGS, migrateStored(parsed));
+      current = mergeOverDefaults(defaults, migrateStored(parsed));
       // Write the migrated copy back so a step never runs over a later change.
       if (!isObject(parsed) || parsed.version !== SETTINGS_VERSION) {
         try {
@@ -125,7 +119,7 @@ export function makeSettingsStore(storageKey: string, storage: KeyValueStorage |
       }
     }
   } catch {
-    current = DEFAULT_SETTINGS;
+    current = defaults;
   }
   const subs = new Set<(s: Settings) => void>();
 
@@ -146,11 +140,12 @@ export function makeSettingsStore(storageKey: string, storage: KeyValueStorage |
       commit({ ...current, [section]: merged });
     },
     reset(path?: string): void {
-      if (!path) return commit(DEFAULT_SETTINGS);
-      const d = getPath(DEFAULT_SETTINGS, path);
+      if (!path) return commit(defaults);
+      const d = getPath(defaults, path);
       if (d === undefined) return;
       commit(setPath(current, path, d));
     },
+    defaults: () => defaults,
     subscribe(fn) {
       subs.add(fn);
       return () => void subs.delete(fn);
@@ -158,4 +153,4 @@ export function makeSettingsStore(storageKey: string, storage: KeyValueStorage |
   };
 }
 
-export const createSettingsStore: CreateSettingsStore = (storageKey) => makeSettingsStore(storageKey, defaultStorage());
+export const createSettingsStore: CreateSettingsStore = (storageKey, addon = null) => makeSettingsStore(storageKey, defaultStorage(), settingsDefaults(addon));

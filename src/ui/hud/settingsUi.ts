@@ -2,7 +2,7 @@
 // handling the Settings tab and the All Settings window share. Every control reads and writes the one
 // settings store, so the tab, the window and the DOM drawers always show the same values.
 
-import { DEFAULT_SETTINGS, type KeyAction, type SettingsSection, type SettingsStore } from '../../shared';
+import { type KeyAction, type SettingsSection, type SettingsStore } from '../../shared';
 import { COMBAT_BOX_OFF, COMBAT_BOX_ON, SETTINGS, type FontName } from '../draw/ids';
 import { chordLabel } from '../input/keys';
 import type { Rect } from '../menu/contextMenu';
@@ -49,7 +49,7 @@ export function writeValue(store: SettingsStore, path: string, value: unknown): 
 }
 
 export function isDefault(store: SettingsStore, path: string): boolean {
-  return JSON.stringify(getPath(store.get(), path)) === JSON.stringify(getPath(DEFAULT_SETTINGS, path));
+  return JSON.stringify(getPath(store.get(), path)) === JSON.stringify(getPath(store.defaults(), path));
 }
 
 // --- Sliders -----------------------------------------------------------------------------------------

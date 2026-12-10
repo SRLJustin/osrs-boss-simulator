@@ -6,6 +6,7 @@ import type { HitSpec, NpcSpawn, NpcState, World } from './engine';
 import type { InputPacket } from './input';
 import type { OverlayItem } from './scene';
 import type { ActorRef, Tile, TickNo } from './types';
+import type { SimAddon } from './addon';
 
 /** A loc an encounter adds at runtime. Collision follows the loc def (interact type, size, shape). */
 export interface DynamicLoc {
@@ -28,12 +29,12 @@ interface Flight {
   readonly progress: number;
 }
 
-/** One option in the encounter modal (Preparation / Mechanics / Assists). */
+/** One option in the encounter modal (Preparation / Mechanics / the add-on's Extra section). */
 export type EncounterOptionDef =
   | { readonly kind: 'toggle'; readonly id: string; readonly section: OptionSection; readonly label: string; readonly help?: string; readonly default: boolean }
   | { readonly kind: 'choice'; readonly id: string; readonly section: OptionSection; readonly label: string; readonly help?: string; readonly choices: readonly string[]; readonly default: string };
 
-export type OptionSection = 'preparation' | 'mechanics' | 'assists';
+export type OptionSection = 'preparation' | 'mechanics' | 'extra';
 
 /** Chosen option values by id. */
 export type EncounterOptions = Readonly<Record<string, boolean | string>>;
@@ -52,53 +53,33 @@ export const SETUP_OPTIONS: readonly EncounterOptionDef[] = [
   { kind: 'toggle', id: SETUP_OPTION.onTask, section: 'preparation', label: 'On slayer task', help: 'The boss counts as your slayer task: a slayer helmet or black mask gives its bonus.', default: false },
 ];
 
-/**
- * Assist option id of the prayer helper. An encounter whose overlay draws no 'prayer' item gets the engine's,
- * built from the queued hits whose prayer is read on a later tick; only false turns it off.
- */
-export const PRAYER_HELPER_OPTION = 'ovPrayer';
-
-/** Option id of auto pray (src/engine/autopray.ts); the app clicks the prayer helper's prayers while it is true. */
-export const AUTO_PRAY_OPTION = 'autoPray';
-
-/** Auto pray, added to every encounter's helpers by the setup screen (withAutoPray); off by default. */
-export const AUTO_PRAY: EncounterOptionDef = {
-  kind: 'toggle', id: AUTO_PRAY_OPTION, section: 'assists', label: 'Auto pray', default: false,
-  help: "Prayer overlay auto pray: clicks the prayer helper's prayers for you, each at a random tick of its window, flicks on their 1.",
-};
-
-/** The encounter's info with Auto pray in its helpers (once). */
-export function withAutoPray(info: EncounterInfo): EncounterInfo {
-  return info.options.some((o) => o.id === AUTO_PRAY_OPTION) ? info : { ...info, options: [...info.options, AUTO_PRAY] };
-}
-
-/** The setup options the page shows: without helpers, no 'assists' option and no Auto pray. */
-export function visibleOptions(info: EncounterInfo, helpers: boolean): EncounterInfo {
-  return helpers ? withAutoPray(info) : { ...info, options: info.options.filter((o) => o.section !== 'assists') };
+/** The setup the page shows: the add-on's (src/shared/addon.ts) when there is one, else no 'extra' option. */
+export function visibleOptions(info: EncounterInfo, addon: SimAddon | null): EncounterInfo {
+  if (addon) return addon.setupInfo?.(info) ?? info;
+  return { ...info, options: info.options.filter((o) => o.section !== 'extra') };
 }
 
 /**
- * Option values that switch every helper off: each 'assists' option (toggle false, choice its 'Off' choice, else
- * its first) and Auto pray. Explicit values, since an absent prayer helper reads as on.
+ * Option values that switch every 'extra' option off (toggle false, choice its 'Off' choice, else its first), and
+ * LEGACY_EXTRA_OPTION false (an absent value reads as on).
  */
-export function helperValuesOff(info: EncounterInfo): EncounterOptions {
-  const off: Record<string, boolean | string> = { [AUTO_PRAY_OPTION]: false };
-  for (const o of info.options) if (o.section === 'assists') off[o.id] = o.kind === 'toggle' ? false : o.choices.includes('Off') ? 'Off' : o.choices[0]!;
+export function extraValuesOff(info: EncounterInfo): EncounterOptions {
+  const off: Record<string, boolean | string> = { [LEGACY_EXTRA_OPTION]: false };
+  for (const o of info.options) if (o.section === 'extra') off[o.id] = o.kind === 'toggle' ? false : o.choices.includes('Off') ? 'Off' : o.choices[0]!;
   return off;
 }
 
-/** The options a fight runs with: without helpers, `options` over the helper-off values. */
-export function fightOptions(info: EncounterInfo, options: EncounterOptions, helpers: boolean): EncounterOptions {
-  return helpers ? options : { ...options, ...helperValuesOff(info) };
+/** The options a fight runs with: with no add-on, every 'extra' option forced off whatever was saved. */
+export function fightOptions(info: EncounterInfo, options: EncounterOptions, addon: SimAddon | null): EncounterOptions {
+  return addon ? options : { ...options, ...extraValuesOff(info) };
 }
 
-/**
- * Assist option id of the attack tiles: the
- * engine marks every live boss npc with an 'attackTiles' item while it is true.
- */
+// LEGACY (docs/addons.md): option ids and colours encounters not yet moved to the add-on still use. They go
+// with the last of them.
+/** Option id read as on unless false. */
+export const LEGACY_EXTRA_OPTION = 'ovPrayer';
+export const PRAYER_HELPER_OPTION = LEGACY_EXTRA_OPTION;
 export const ATTACK_TILES_OPTION = 'ovAttackTiles';
-
-/** Attack colours of the inferno helper: normal, and on the last tick to switch (ticks 1). */
 export function attackColor(style: 'unknown' | 'melee' | 'ranged' | 'magic', ticks: number): string {
   const c = { unknown: ['#ffffff', '#808080'], melee: ['#ffc800', '#ff0000'], ranged: ['#00ff00', '#008000'], magic: ['#00ffff', '#0000ff'] }[style];
   return c[ticks === 1 ? 1 : 0]!;
@@ -219,7 +200,7 @@ export interface EncounterContext {
   holdPlayer(untilTick: TickNo, stun: boolean): void;
   /** Fight-wide player modifiers (Colosseum Frailty and Myopia). */
   modifyPlayer(m: { readonly maxHitpoints?: number; readonly attackRangeDelta?: number }): void;
-  /** Mark tiles for the assists overlay until untilTick. */
+  /** Mark tiles in the overlay until untilTick. */
   markTiles(tiles: readonly Tile[], kind: 'danger' | 'safe', untilTick: TickNo): void;
   /** Runtime collision: block or free a tile for movement. */
   setBlocked(tile: Tile, blocked: boolean): void;
@@ -267,7 +248,7 @@ export interface EncounterInstance {
   onPlayerHit?(damage: number, label: string, ctx: EncounterContext): void;
   /** The player attacked an npc this tick (the tick of their attack animation); `spell` = a cast's spell obj id. */
   onPlayerAttack?(target: NpcState, ctx: EncounterContext, spell?: number): void;
-  /** Assist overlay for this tick, built after the tick into WorldSnapshot.overlay. */
+  /** Overlay items for this tick, built after the tick into WorldSnapshot.overlay. */
   overlay?(world: World): readonly OverlayItem[];
   /**
    * Where the fight's start camera looks while no npc is up (a boss that rises later: the Great Olm); `height` =

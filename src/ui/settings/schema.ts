@@ -1,6 +1,8 @@
 // What the Settings drawer, the Plugins drawer and the All Settings window show: one row per setting leaf, in the
 // order and with the labels of docs/ux.md 5-6. Defaults come from DEFAULT_SETTINGS via the path.
 
+import type { SimAddon } from '../../shared';
+
 export type RowKind =
   | { readonly kind: 'toggle' }
   | { readonly kind: 'choice'; readonly choices: readonly { readonly value: string | number; readonly label: string }[] }
@@ -162,18 +164,6 @@ export const PLUGIN_GROUPS: readonly RowGroup[] = [
     rows: [],
   },
   {
-    title: 'Prayer Overlay',
-    toggle: 'plugins.prayerOverlay.on',
-    help: "The prayer overlay, fed by each boss's Prayer helper: the prayer to use with the ticks left, and the prayers coming up above it.",
-    rows: [
-      toggle('plugins.prayerOverlay.queue', 'Show queue overlay'),
-      num('plugins.prayerOverlay.upcoming', 'Upcoming prayers', 0, 3),
-      toggle('plugins.prayerOverlay.ticks', 'Show tick count'),
-      toggle('plugins.prayerOverlay.widget', 'Show on the prayer book'),
-      toggle('plugins.prayerOverlay.redOnOne', 'Colour on 1'),
-    ],
-  },
-  {
     title: 'Defence Tracker',
     toggle: 'plugins.defenceTracker.on',
     help: "The Defence level an npc has left once something has drained it, over its head and as an infobox.",
@@ -216,9 +206,16 @@ export const PLUGIN_GROUPS: readonly RowGroup[] = [
   },
 ];
 
-/** The Plugins drawer's groups: without helpers, no Prayer Overlay. */
-export function pluginGroups(helpers: boolean): readonly RowGroup[] {
-  return helpers ? PLUGIN_GROUPS : PLUGIN_GROUPS.filter((g) => g.toggle !== 'plugins.prayerOverlay.on');
+/** The Plugins drawer's groups: the built-in ones with each add-on plugin's placed before its `drawerBefore`. */
+export function pluginGroups(addon: SimAddon | null): readonly RowGroup[] {
+  const extra = addon?.plugins ?? [];
+  if (extra.length === 0) return PLUGIN_GROUPS;
+  const out = [...PLUGIN_GROUPS];
+  for (const p of extra) {
+    const i = p.drawerBefore ? out.findIndex((g) => g.title === p.drawerBefore) : -1;
+    out.splice(i < 0 ? out.length : i, 0, p.group);
+  }
+  return out;
 }
 
 /** Every path a row (or a plugin toggle) edits. */

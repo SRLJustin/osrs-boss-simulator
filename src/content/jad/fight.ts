@@ -1,11 +1,11 @@
 // The running Jad fight: Jad's controller, the Yt-HurKot controllers and the instance (docs/bosses/jad.md 10).
 
-import { attackColor, PRAYER_HELPER_OPTION, type ActorRef, type Area, type CombatStyle, type EncounterContext, type EncounterInstance, type NpcController, type NpcState, type OverlayItem, type Tile, type World } from '../../shared';
+import type { ActorRef, Area, CombatStyle, EncounterContext, EncounterInstance, NpcController, NpcState, Tile } from '../../shared';
 import {
   ATTACK_RANGE, ATTACK_SPEED, DESPAWN_AFTER_DEATH, FIRST_ATTACK, HEAL_AMOUNT, HEAL_EVERY, HEAL_SPOT_HEIGHT, HEALER_BOXES,
   HEALER_COUNT, HEALER_DESPAWN_AFTER_DEATH, HEALER_FIRST_ATTACK, HEALER_GIVE_UP, HEALER_HP, HEALER_MAX_HIT, HEALER_SEQ, HEALERS_DESPAWN_AFTER_JAD,
-  LAUNCH_HEIGHT, MAGIC_PROJECTILES, MAX_HIT, MELEE_SPEED, PLAYER_START, PRAYER_ICON, PRAYER_ICON_OFFSET, PROJ, RANGED_HIT, RANGED_IMPACT_DELAY, READ_OFFSET,
-  SEQ, SMASH_HEIGHT, SOUND, SPAWNS, SPOT, STYLE_COLOUR, healerSpawn, jadSpawn, magicHitDelay,
+  LAUNCH_HEIGHT, MAGIC_PROJECTILES, MAX_HIT, MELEE_SPEED, PLAYER_START, PROJ, RANGED_HIT, RANGED_IMPACT_DELAY, READ_OFFSET,
+  SEQ, SMASH_HEIGHT, SOUND, SPAWNS, SPOT, healerSpawn, jadSpawn, magicHitDelay,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -45,22 +45,23 @@ export interface JadFightOptions {
   readonly healers: boolean;
   readonly spawn: string;
   readonly style: 'Random' | 'Magic' | 'Ranged';
-  readonly prayerHelper: boolean;
-  readonly ticksJad: boolean;
-  readonly prayerJad: boolean;
 }
 
-/** The helper tick colour on Jad: white, the coming attack's style colour on 1 and 8. */
-export function jadTickColour(style: keyof typeof STYLE_COLOUR | null, ticks: number): string {
-  return style && (ticks === 1 || ticks === 8) ? STYLE_COLOUR[style] : '#ffffff';
+/** The running fight as code outside it reads it (game state only). */
+export interface JadInstance extends EncounterInstance {
+  readonly jad: NpcState;
+  /** Jad has died. */
+  readonly killed: boolean;
+  /** Tick of his next attack anim. */
+  readonly nextAttack: number;
+  /** A magic / ranged attack wound up: the tick its prayer is read (and the magic launch), and its style. */
+  readonly pending: { readonly tick: number; readonly style: 'magic' | 'ranged' } | null;
 }
 
 export function readOptions(o: EncounterContext['options']): JadFightOptions {
   const style = o.style === 'Magic' || o.style === 'Ranged' ? o.style : 'Random';
   return {
     attacks: o.jadAttacks !== false, healers: o.healers !== false, spawn: typeof o.spawn === 'string' ? o.spawn : 'Centre', style,
-    prayerHelper: o[PRAYER_HELPER_OPTION] !== false, ticksJad: o.ovTicksJad !== false,
-    prayerJad: o.ovPrayerJad !== false,
   };
 }
 
@@ -79,7 +80,7 @@ function nearestTileOf(n: NpcState, p: Tile): Tile {
   return { x: Math.min(Math.max(p.x, n.tile.x), n.tile.x + s - 1), y: Math.min(Math.max(p.y, n.tile.y), n.tile.y + s - 1), plane: n.tile.plane };
 }
 
-export function createFight(ctx: EncounterContext): EncounterInstance {
+export function createFight(ctx: EncounterContext): JadInstance {
   const opts = readOptions(ctx.options);
   const names = Object.keys(SPAWNS);
   const spawnName = opts.spawn in SPAWNS ? opts.spawn : names[ctx.world.rng.int(names.length - 1)]!;
@@ -312,18 +313,15 @@ export function createFight(ctx: EncounterContext): EncounterInstance {
       return ctl;
     },
     status: () => (killed ? 'won' : 'running'),
-    overlay(w: World): readonly OverlayItem[] {
-      // Ticks on Jad and the prayer helper; 1 = the last tick to switch (prayer is read on js.pending.tick).
-      if (killed || jad.dead) return [];
-      const p = js.pending;
-      const ticks = p ? p.tick - w.tick : js.nextAttack - w.tick;
-      if (ticks <= 0) return [];
-      const out: OverlayItem[] = [];
-      if (opts.ticksJad) out.push({ kind: 'actorText', actor: jad.key, text: String(ticks), color: jadTickColour(p ? p.style : null, ticks), dy: 0 });
-      // The prayer for the attack he winds up, by his feet.
-      if (p && opts.prayerJad) out.push({ kind: 'actorIcon', actor: jad.key, sprite: PRAYER_ICON[p.style], ...PRAYER_ICON_OFFSET });
-      if (p && opts.prayerHelper) out.push({ kind: 'prayer', prayer: p.style === 'magic' ? 'protect_from_magic' : 'protect_from_missiles', ticks, color: attackColor(p.style, ticks) });
-      return out;
+    jad,
+    get killed() {
+      return killed;
+    },
+    get nextAttack() {
+      return js.nextAttack;
+    },
+    get pending() {
+      return js.pending;
     },
     practice(id, c) {
       if (id === 'spawnHealers' && !killed) spawnHealers(c);

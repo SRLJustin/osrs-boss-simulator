@@ -106,14 +106,14 @@ export function createVariantChooser(info: EncounterInfo, done: (v: EncounterVar
 export const OPTION_SECTIONS: readonly { readonly id: EncounterOptionDef['section']; readonly title: string }[] = [
   { id: 'preparation', title: 'Fight start' },
   { id: 'mechanics', title: 'Boss mechanics' },
-  { id: 'assists', title: 'Helpers' },
+  { id: 'extra', title: 'Extra' },
 ];
 
 /** Non-empty sections; in each, the choices come first so the toggles pair up two to a row with no gaps. */
-export function optionSections(opts: readonly EncounterOptionDef[]): { id: EncounterOptionDef['section']; title: string; choices: EncounterOptionDef[]; toggles: EncounterOptionDef[] }[] {
+export function optionSections(opts: readonly EncounterOptionDef[], extraTitle?: string): { id: EncounterOptionDef['section']; title: string; choices: EncounterOptionDef[]; toggles: EncounterOptionDef[] }[] {
   return OPTION_SECTIONS.map((s) => {
     const list = opts.filter((o) => o.section === s.id);
-    return { id: s.id, title: s.title, choices: list.filter((o) => o.kind === 'choice'), toggles: list.filter((o) => o.kind === 'toggle') };
+    return { id: s.id, title: s.id === 'extra' && extraTitle ? extraTitle : s.title, choices: list.filter((o) => o.kind === 'choice'), toggles: list.filter((o) => o.kind === 'toggle') };
   }).filter((s) => s.choices.length + s.toggles.length > 0);
 }
 
@@ -220,6 +220,8 @@ interface IconDeps {
   readonly renderer: Renderer;
   readonly assets: Assets;
   readonly items: ItemTables;
+  /** Heading of the 'extra' section (the add-on's); absent = Extra. */
+  readonly extraTitle?: string;
 }
 
 // --- catalogue (built once per assets + item tables) -------------------------------------------------------
@@ -1196,16 +1198,16 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
 
   const opts = h('div', { class: 'opts' });
   const renderOptions = (): void => {
-    const sections = optionSections(info.options);
+    const sections = optionSections(info.options, deps.extraTitle);
     opts.replaceChildren(
       ...(sections.length
         ? sections.map((s) => {
-            if (s.id !== 'assists') return h('div', { class: 'grp' }, h('div', { class: 'lbl', text: s.title }), ...s.choices.map(optionControl), ...s.toggles.map(optionControl));
-            // The helpers: three to a row in their own scroll box, which takes what height the other sections leave.
+            if (s.id !== 'extra') return h('div', { class: 'grp' }, h('div', { class: 'lbl', text: s.title }), ...s.choices.map(optionControl), ...s.toggles.map(optionControl));
+            // The extra options: three to a row in their own scroll box, which takes what height the other sections leave.
             const rows = [...s.choices.map(optionControl), ...s.toggles.map(optionControl)];
             const box = h('div', { class: 'hbox' }, h('div', { class: 'hgrid' }, ...rows));
             addScrollCue(box, () => rows);
-            return h('div', { class: 'grp helpers' }, h('div', { class: 'lbl', text: s.title }), box);
+            return h('div', { class: 'grp extra' }, h('div', { class: 'lbl', text: s.title }), box);
           })
         : [h('div', { class: 'dim', text: 'This encounter has no options.' })]),
     );

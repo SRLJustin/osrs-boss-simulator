@@ -26,7 +26,7 @@ const PRESETS: readonly Loadout[] = [
   }, [26219, 22322], 22461, ['rigour'], 1),
 ];
 
-const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'assists', label, help, default: true }) as const;
+const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
 const flat = (o: object): number[] => Object.values(o).flatMap((v) => (typeof v === 'number' ? [v] : Array.isArray(v) ? v.flatMap((x) => (typeof x === 'number' ? [x] : flat(x as object))) : flat(v as object)));
 
 export const wardensEncounter: Encounter = {
@@ -56,7 +56,7 @@ export const wardensEncounter: Encounter = {
       ov(OV.ground, 'Boulders and bombs', "Ba-Ba's boulders and Kephri's bombs, counted to the hit."),
       ov(OV.lightning, 'Red lightning', 'Each P4 lightning tile, counted to the strike, in three colours by tick.'),
       ov(OV.collapse, 'Floor collapse', 'The next P4 floor row to fall, counted to its first tile.'),
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: "The protection prayer for each phantom attack (Zebak's rock, Akkha's shot).", default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: "The protection prayer for each phantom attack (Zebak's rock, Akkha's shot).", default: true },
     ],
     presets: PRESETS,
     practice: [

@@ -3,10 +3,12 @@
 // Flow: loading -> lobby -> encounter modal -> countdown -> fight -> summary -> restart / lobby.
 
 import {
-  AUTO_PRAY_OPTION, DEFAULT_CACHE_ID, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, HELPERS, REGION_SIZE, fightOptions, trackDevicePixels,
+  DEFAULT_CACHE_ID, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, fightOptions, trackDevicePixels,
   type CollisionMap, type CombatEvent, type Encounter, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
-  type RenderOptions, type RunSummary, type Settings, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
+  type AddonFight, type RenderOptions, type RunSummary, type Settings, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
 } from '../shared';
+// The build's add-on, or null (docs/addons.md): the one place it is imported; everything else gets it passed in.
+import addon from 'sim:addon';
 import { createAssets, loadItemIndex, synthesizeSound } from '../cache';
 import { createAudio } from '../audio';
 import { buildCollision, createCollisionMap, createEngine, createInputQueue, createItemTables, createTickClock, playerAssets } from '../engine';
@@ -18,10 +20,8 @@ import { achievementStore, createTracker } from '../achievements';
 import type { AchievementOutcome } from '../shared/achievements';
 import { createLoadingScreen } from './loading';
 import { LOBBY_CAMERA, LOBBY_LOADOUT, lobbyCollision, lobbyEncounter, lobbyLayout, lobbyScene, lobbySquares } from './lobby';
-import { createAssistLayer, type GroundMark } from './assists';
+import { createOverlayLayer, type GroundMark } from './overlayLayer';
 import { argbOf, cssOf, groundMarkerStore, visibleMarkers } from '../ui/settings/groundMarkers';
-import { bossAlive, createAutoPray, type AutoPray } from '../engine/autopray';
-import { createRng } from '../engine/rng';
 import { bootManifest, fightManifest } from './manifest';
 import { frameTime } from './timeline';
 import {
@@ -54,11 +54,11 @@ async function boot(): Promise<void> {
   const root = document.getElementById('ui') as HTMLElement;
   const loading = createLoadingScreen(document.body);
 
-  const settings = createSettingsStore('sim.settings');
+  const settings = createSettingsStore('sim.settings', addon);
   const assets = createAssets({ cacheId: DEFAULT_CACHE_ID, baseUrl: DEFAULT_OPENRS2_BASE, concurrency: DEFAULT_FETCH_CONCURRENCY, useIndexedDb: true });
   // Offline preset tables until the cache item index loads (they cover every preset's ids).
   let items = createItemTables();
-  const engine = createEngine();
+  const engine = createEngine({ addon });
   const input = createInputQueue();
   const clock = createTickClock({ maxCatchUp: 5 });
   const limiter = createFrameLimiter(settings.get().graphics.fpsCap);
@@ -124,8 +124,8 @@ async function boot(): Promise<void> {
     return;
   }
   setGraphicsInfo(`${renderer.context}, ${renderer.software.renderer}${renderer.software.detected ? ' (software)' : ''}`);
-  const assistSprites = createSpriteCache(assets);
-  const assists = createAssistLayer(gameCanvas, renderer, (id, frame) => assistSprites.frame(id, frame));
+  const overlaySprites = createSpriteCache(assets);
+  const overlayLayer = createOverlayLayer(gameCanvas, renderer, (id, frame) => overlaySprites.frame(id, frame));
   const audio = createAudio({ pcm: (id) => synthesizeSound(assets.soundBytes(id)) }, settings.get());
   let sceneKey = '';
   let sceneRegions: ReadonlySet<number> = new Set();
@@ -188,8 +188,8 @@ async function boot(): Promise<void> {
   type Phase = 'lobby' | 'countdown' | 'fight' | 'over' | 'replay';
   let phase: Phase = 'lobby';
   let lastReq: StartRequest | null = null;
-  /** Auto pray of the fight running, null when its option is off. */
-  let autoPray: AutoPray | null = null;
+  /** The add-on's state for the fight running, null when it has none. */
+  let addonFight: AddonFight | null = null;
   let countdownLeft = 0;
   let damage: Hit[] = [];
   let result: { status: 'won' | 'lost'; tick: number; shown: boolean } | null = null;
@@ -211,7 +211,7 @@ async function boot(): Promise<void> {
   let menuPaused = false;
 
   const ui = createUi({
-    root, overlay, gameCanvas, renderer, assets, settings, items,
+    root, overlay, gameCanvas, renderer, assets, settings, items, addon,
     // Every click goes straight into the queue with its event time; the log is for the debug hook below.
     input: { push: (p) => pushInput(p) },
     encounters: ENCOUNTERS.map((e) => e.info),
@@ -324,7 +324,7 @@ async function boot(): Promise<void> {
     if (!enc) return void showList(`This replay is of an encounter this build does not have (${rec.encounterId}).`);
     if (starting) return;
     endRecording();
-    const options = fightOptions(enc.info, rec.options, HELPERS);
+    const options = fightOptions(enc.info, rec.options, addon);
     const arena = await prepare(enc, options, rec.loadout);
     closeList();
     stopWatching();
@@ -402,8 +402,8 @@ async function boot(): Promise<void> {
   async function startFight(req: StartRequest): Promise<void> {
     const enc = ENCOUNTERS.find((e) => e.info.id === req.encounterId);
     if (!enc || starting) return;
-    // The one place a fight's options are fixed: without helpers every helper is forced off, whatever was saved.
-    const options = fightOptions(enc.info, req.options as EncounterOptions, HELPERS);
+    // The one place a fight's options are fixed: with no add-on its options are forced off, whatever was saved.
+    const options = fightOptions(enc.info, req.options as EncounterOptions, addon);
     const arena = await prepare(enc, options, req.loadout);
     endRecording();
     stopWatching();
@@ -423,8 +423,8 @@ async function boot(): Promise<void> {
     });
     tracker.begin(enc.info, options, engine.world);
     achievements = null;
-    // Its own stream off the fight's seed; its clicks are recorded as packets, so a replay never re-runs it.
-    autoPray = options[AUTO_PRAY_OPTION] === true ? createAutoPray(createRng((seed ^ 0x9a7e) >>> 0 || 1)) : null;
+    // Its clicks are recorded as packets, so a replay never re-runs it.
+    addonFight = addon?.startFight?.(options, seed) ?? null;
     recorder = createRecorder({ build: SIM_BUILD, encounterId: enc.info.id, name: enc.info.name, options, loadout: req.loadout, seed, at: Date.now() });
     showScene(arena.key, arena.spec);
     if (fromLobby) frameCamera(FIGHT_ZOOM, FIGHT_PITCH);
@@ -449,7 +449,7 @@ async function boot(): Promise<void> {
   async function prepare(enc: Encounter, options: EncounterOptions, loadout: Loadout): Promise<{ key: string; spec: SimSceneSpec; collision: CollisionMap }> {
     starting = true;
     const screen = loaded.has(enc.info.id) ? null : createLoadingScreen(document.body);
-    const manifest = fightManifest(enc, options, loadout);
+    const manifest = fightManifest(enc, options, loadout, addon?.fightSprites?.(enc.info.id, options) ?? []);
     const progress = (p: LoadProgress): void => screen?.progress(`Loading ${enc.info.name}`, p);
     const warn = (e: unknown): void => console.warn(`[sim] ${enc.info.id} assets`, e);
     await assets.require(manifest, progress).catch(warn);
@@ -519,8 +519,8 @@ async function boot(): Promise<void> {
     // Home teleport: back to the lobby (in the lobby it lands you on the spawn).
     if (r.homeTeleport) return startLobby();
     if (phase === 'lobby') return;
-    if (autoPray) {
-      const click = autoPray.decide(snap.tick, snap.overlay ?? [], snap.hud.activePrayers, bossAlive(engine.world));
+    if (addonFight) {
+      const click = addonFight.afterTick(snap, engine.world);
       if (click) ui.pressPrayer(click.prayer, click.on, snap);
     }
     for (const e of r.events) if (e.kind === 'hit' && e.target.kind === 'player') damage.push(e);
@@ -587,7 +587,7 @@ async function boot(): Promise<void> {
       const focus = phase === 'replay' ? watching?.free ?? undefined : undefined;
       const res = renderer.render({ snapshot, now, cycle, alpha, focus });
       if (fitBoss && phase !== 'lobby') fitBossStep(sized.w / sized.dpr, sized.h / sized.dpr);
-      assists.draw(snapshot, res.anchors, groundMarks(snapshot), phase !== 'lobby');
+      overlayLayer.draw(snapshot, res.anchors, groundMarks(snapshot), phase !== 'lobby');
       ui.update({ snapshot, frame: res, now, cycle, fps: limiter.fps });
     }
     requestAnimationFrame(frame);

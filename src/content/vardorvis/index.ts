@@ -31,7 +31,7 @@ const PRESETS: readonly Loadout[] = [
   }),
 ];
 
-const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'assists', label, help, default: true }) as const;
+const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
 
 export const vardorvisEncounter: Encounter = {
   info: {
@@ -44,13 +44,13 @@ export const vardorvisEncounter: Encounter = {
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: CAPTCHA_OPTION, section: 'mechanics', label: 'Blood captcha', help: 'Auto: the strangle spores are destroyed for you. Off: the tendrils tighten (the sim has no spore screen).', default: true },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'Protect from Melee, and each head projectile until it lands.', default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'Protect from Melee, and each head projectile until it lands.', default: true },
       ov(OV.marker, 'Boss marker', 'His 2x2.'),
       ov(OV.ticks, 'Attack ticks', 'Ticks to his next attack, at his feet below the hitsplats.'),
       ov(OV.spikes, 'Spikes', 'Each crack, counted to the last tick to step off it.'),
       ov(OV.axes, 'Axe path', 'The tendrils, their lanes and each axe footprint counted.'),
       ov(OV.bounds, 'Awakened bounds', 'The tiles outside the middle and the pillar cross (awakened).'),
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'assists', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
+      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
     ],
     presets: PRESETS,
     practice: [

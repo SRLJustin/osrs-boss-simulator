@@ -198,7 +198,7 @@ export function createGroundMarkerStore(key: string, storage: MarkerStorage | nu
 }
 
 let shared: GroundMarkerStore | null = null;
-/** The page's one store (the menu, the Plugins drawer and the assist layer share it). */
+/** The page's one store (the menu, the Plugins drawer and the overlay layer share it). */
 export function groundMarkerStore(): GroundMarkerStore {
   if (!shared) {
     let storage: MarkerStorage | null = null;

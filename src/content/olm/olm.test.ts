@@ -120,7 +120,7 @@ describe('module', () => {
     expect(new Set(info.options.map((o) => o.id)).size).toBe(info.options.length);
     expect(new Set(info.practice.map((o) => o.id)).size).toBe(info.practice.length);
     for (const o of info.options) if (o.kind === 'choice') expect(o.choices).toContain(o.default);
-    for (const o of info.options) if (o.section === 'assists') expect(o.default).toBe(true);
+    for (const o of info.options) if (o.section === 'extra') expect(o.default).toBe(true);
     const m = olmEncounter.assets({});
     expect(m.npcs).toContain(info.lobbyNpcId);
     expect(m.regions).toEqual(olmEncounter.regions({}));

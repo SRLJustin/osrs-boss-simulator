@@ -23,7 +23,7 @@ export const maggotKingEncounter: Encounter = {
         kind: 'toggle', id: POISON_IMMUNE_OPTION, section: 'mechanics', label: 'Poison immunity', default: true,
         help: 'Serpentine helm and anti-venom+: his ranged spit and the poisonous bile do not poison you (the bile still hits and wears the immunity).',
       },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'The protection prayer for each spit and slam until it lands.', default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The protection prayer for each spit and slam until it lands.', default: true },
     ],
     presets: PRESETS,
     practice: [

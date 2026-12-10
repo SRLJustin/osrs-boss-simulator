@@ -29,7 +29,7 @@ const PRESETS: readonly Loadout[] = [
   }, ['piety', 'protect_from_melee'], 1),
 ];
 
-const toggle = (id: string, section: 'mechanics' | 'assists', label: string, help: string): EncounterOptionDef =>
+const toggle = (id: string, section: 'mechanics' | 'extra', label: string, help: string): EncounterOptionDef =>
   ({ kind: 'toggle', id, section, label, help, default: true });
 
 const OPTIONS: readonly EncounterOptionDef[] = [
@@ -38,13 +38,13 @@ const OPTIONS: readonly EncounterOptionDef[] = [
   toggle('flares', 'mechanics', 'Gas flares', 'He spits gas into the vent nearest you; stay out of its 3x3.'),
   toggle('bile', 'mechanics', 'Bile', 'Awakened, below 65%: you drip poison pools for a few ticks; keep moving.'),
   toggle('orb', 'mechanics', 'Orb of Darkness', 'Awakened, below 32%: an orb rolls along the row in front of him.'),
-  toggle(OV.ticks, 'assists', 'Attack countdown', 'The ticks to his next attack at his feet.'),
-  toggle(OV.spikes, 'assists', 'Melee ground attacks', 'The spike row until the slam.'),
-  toggle(OV.vents, 'assists', 'Vent attacks', 'Each gassed vent, counted to its last puff.'),
-  toggle(OV.poison, 'assists', 'Outline on poison', 'Your outline and a count while you drip bile.'),
-  toggle(OV.orb, 'assists', 'Ball of darkness', "The orb's path ahead of it."),
-  toggle(ATTACK_TILES_OPTION, 'assists', 'Attack tiles', 'Left-click a tile under him to attack him.'),
-  toggle(PRAYER_HELPER_OPTION, 'assists', 'Prayer helper', 'Magic for his magic shot, else Melee.'),
+  toggle(OV.ticks, 'extra', 'Attack countdown', 'The ticks to his next attack at his feet.'),
+  toggle(OV.spikes, 'extra', 'Melee ground attacks', 'The spike row until the slam.'),
+  toggle(OV.vents, 'extra', 'Vent attacks', 'Each gassed vent, counted to its last puff.'),
+  toggle(OV.poison, 'extra', 'Outline on poison', 'Your outline and a count while you drip bile.'),
+  toggle(OV.orb, 'extra', 'Ball of darkness', "The orb's path ahead of it."),
+  toggle(ATTACK_TILES_OPTION, 'extra', 'Attack tiles', 'Left-click a tile under him to attack him.'),
+  toggle(PRAYER_HELPER_OPTION, 'extra', 'Prayer helper', 'Magic for his magic shot, else Melee.'),
 ];
 
 const AWAKENED_ONLY = ['bile', 'orb', OV.poison, OV.orb];

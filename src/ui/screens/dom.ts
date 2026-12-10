@@ -1,7 +1,6 @@
 // Tiny DOM helpers and the chrome stylesheet (drawers, modals, top bar), injected once.
 
 import type { SettingsSection, SettingsStore } from '../../shared';
-import { DEFAULT_SETTINGS } from '../../shared';
 import { getPath, setPath } from '../settings/store';
 import { ACHIEVEMENT_CSS } from './achievementsCss';
 import { SETUP_CSS } from './setupCss';
@@ -35,7 +34,7 @@ export function readSetting(store: SettingsStore, path: string): unknown {
 }
 
 export function isChanged(store: SettingsStore, path: string): boolean {
-  return JSON.stringify(getPath(store.get(), path)) !== JSON.stringify(getPath(DEFAULT_SETTINGS, path));
+  return JSON.stringify(getPath(store.get(), path)) !== JSON.stringify(getPath(store.defaults(), path));
 }
 
 let injected = false;

@@ -12,7 +12,6 @@ src/content/<id>/
   fight.ts       createFight(ctx): spawns, npc controllers, win/lose status, practice actions
   index.ts       the Encounter export: info (name, options, presets, practice), regions, assets, create
   <id>.test.ts   the fight run on the real engine
-  overlay.ts     optional: assist overlay items (tile outlines, tick counters, the prayer helper)
 docs/bosses/<id>.md   the research the numbers come from (optional but expected for a real boss)
 ```
 
@@ -40,8 +39,8 @@ spotanim ids; check them in the ui harness or the render harness), or a recordin
 - `onHit`, `onDeath`, `modifyIncoming` for block anims, phase thresholds, deflects.
 - `status(ctx)`: `'running' | 'won' | 'lost'`.
 - `practice(actionId, ctx)`: the Practice panel jumps and Actions entries listed in `info.practice`.
-- `overlay(world)`: assist items drawn after the tick (`OverlayItem` in `src/shared/scene.ts`); gate each on an
-  `assists` option.
+- No overlay of its own: what an add-on draws comes from the add-on (docs/addons.md). Expose the state it needs
+  (an attack's wind-up tick, the boss npc) as plain readonly fields or getters on the instance.
 
 Projectiles, spotanims, map anims, sounds, runtime locs and tile collision all go through `EncounterContext`; the
 engine records them into the snapshot the renderer draws. Never reach into engine state directly.
@@ -49,19 +48,8 @@ engine records them into the snapshot the renderer draws. Never reach into engin
 ## 4. index.ts: what the lobby and setup screen show
 
 - `info.options`: start with `...SETUP_OPTIONS` (Auto-Prepot, Quick prayers on, Invincible: on; On slayer task: off), then
-  `toggle` / `choice` options in the `preparation`, `mechanics` or `assists` section. The fight reads them from
+  `toggle` / `choice` options in the `preparation` or `mechanics` section. The fight reads them from
   `ctx.options` by id; treat a missing value as the default so tests can start plain.
-- Prayer helper: when the overlay draws no `prayer` item, the engine draws its own from the queued hits. List
-  `{ kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', default: true }` to let
-  the player turn it off (only `false` hides it). The ui draws the items as a prayer overlay
-  (`src/ui/hud/prayerOverlay.ts`): the soonest `ticks` in the queue box, up to three more above it, and every
-  item's prayer outlined on the open prayer book; `color` is not drawn there.
-- Auto pray (`src/engine/autopray.ts`, option `AUTO_PRAY_OPTION`, added to every setup's helpers by the
-  ui, off by default) clicks from these items alone: `ticks` counts to the tick the hit reads the
-  prayer (a click shown on 1 is up then). Mark the prayers that need other handling: `exact` (an exact-tick prayer, or
-  npc-bound: clicked only on 1), `hold` (a standing prayer, no count, clicked 0-2 ticks after it appears),
-  `dropBetween` (turned off on ticks none of them reads 1, Sol's triple). `src/content/autopray.test.ts` checks a
-  whole fight's prayable hits per boss.
 - `info.presets`: at least one `Loadout` with exactly 28 inventory slots (`INVENTORY_SIZE`, `null` = empty).
 - `info.variants` (optional, a boss with phases): a chooser asked before the setup screen, from the lobby and
   from Menu > Encounters (Configure and Enter). `optionId` is the option the pick sets (keep it out of

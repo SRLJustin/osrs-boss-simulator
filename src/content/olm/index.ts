@@ -28,7 +28,7 @@ const PRESETS: readonly Loadout[] = [
 ];
 
 // Every helper is on by default, the two that start off included.
-const toggle = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'assists', label, help, default: true }) as const;
+const toggle = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
 const mech = (id: string, label: string, help?: string) => ({ kind: 'toggle', id, section: 'mechanics', label, ...(help ? { help } : {}), default: true }) as const;
 
 const seqsOf = (o: object): number[] => Object.values(o).flatMap((v) => (typeof v === 'number' ? [v] : seqsOf(v as object)));
@@ -52,7 +52,7 @@ export const olmEncounter: Encounter = {
       mech('clawSpecials', 'Claw specials', 'Crystal burst, lightning, swap and heal on every fourth slot.'),
       mech('clench', 'Left claw clench', 'A heavy hit on the left claw (1/20 of its hp) makes it clench for 44 ticks.'),
       mech('crystalRain', 'Falling crystals', 'Between phases and in the final stand.'),
-      { kind: 'toggle', id: OV.prayer, section: 'assists', label: 'Prayer helper', help: 'The protection prayer for the soonest auto or sphere, and Protect from Magic on each rise.', default: true },
+      { kind: 'toggle', id: OV.prayer, section: 'extra', label: 'Prayer helper', help: 'The protection prayer for the soonest auto or sphere, and Protect from Magic on each rise.', default: true },
       toggle(OV.cycle, 'Head counter', 'The next action and its ticks over the head, red before a claw special.'),
       toggle(OV.clench, 'Clench counter', 'Ticks until the left claw unclenches.'),
       toggle(OV.lightning, 'Lightning trail', 'The tiles the lightning bolts are on.'),

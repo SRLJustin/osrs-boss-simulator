@@ -9,6 +9,7 @@ function store(): SettingsStore {
     get: () => s,
     set: (section, patch) => void (s = { ...s, [section]: { ...s[section], ...patch } }),
     reset: () => void (s = DEFAULT_SETTINGS),
+    defaults: () => DEFAULT_SETTINGS,
     subscribe: () => () => {},
   };
 }

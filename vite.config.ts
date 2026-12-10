@@ -1,6 +1,7 @@
 import { execSync } from 'node:child_process';
 import { defineConfig, type Plugin } from 'vite';
 import { inlineSingleFile } from './build/inline-single-file';
+import { addonAliases, addonDir, ROOT } from './build/addon';
 
 /** Commit (+ when the tree has edits) and UTC build time; the dev server says dev. */
 function buildId(command: 'build' | 'serve'): string {
@@ -30,6 +31,7 @@ function hostIcon(): Plugin {
 export default defineConfig(({ command }) => {
   // Read by the page as import.meta.env.VITE_SIM_BUILD and written into index.html's sim-build meta.
   process.env.VITE_SIM_BUILD = buildId(command);
+  const addon = addonDir();
   return {
     base: './',
     build: {
@@ -44,6 +46,9 @@ export default defineConfig(({ command }) => {
         output: { codeSplitting: false },
       },
     },
+    // `sim:addon` is the add-on SIM_ADDON names, else none (docs/addons.md).
+    resolve: { alias: addonAliases() },
+    server: addon ? { fs: { allow: [ROOT, addon] } } : {},
     plugins: [hostIcon(), inlineSingleFile({ maxBytes: 2 * 1024 * 1024 })],
   };
 });

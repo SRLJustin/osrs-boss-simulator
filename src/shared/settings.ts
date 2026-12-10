@@ -1,5 +1,6 @@
 // Settings model (docs/ux.md 5-7, our names). Defaults are those of docs/ux.md 5 unless noted.
 
+import type { SimAddon } from './addon';
 import type { FpsCap } from './clock';
 import type { Unsubscribe } from './types';
 
@@ -87,8 +88,6 @@ export interface Settings {
     readonly groundMarkers: { readonly on: boolean; readonly color: string; readonly borderWidth: number; readonly fillOpacity: number };
     readonly npcHighlight: { readonly on: boolean; readonly trueTile: boolean };
     readonly xpDrops: { readonly on: boolean; readonly predictedHit: boolean; readonly group: boolean; readonly icons: boolean; readonly speed: number };
-    /** Prayer overlay: the queue box (prayer icon + ticks left) and the prayer book highlights. */
-    readonly prayerOverlay: { readonly on: boolean; readonly queue: boolean; readonly upcoming: number; readonly ticks: boolean; readonly widget: boolean; readonly redOnOne: boolean };
     /** RuneLite Mouse Tooltips: the top menu entry in a box under the cursor. */
     readonly mouseTooltips: { readonly on: boolean };
   };
@@ -178,7 +177,6 @@ export const DEFAULT_SETTINGS: Settings = {
     groundMarkers: { on: true, color: '#ffff00', borderWidth: 2, fillOpacity: 50 },
     npcHighlight: { on: true, trueTile: true },
     xpDrops: { on: true, predictedHit: true, group: true, icons: true, speed: 44 },
-    prayerOverlay: { on: true, queue: true, upcoming: 2, ticks: true, widget: true, redOnOne: true },
     mouseTooltips: { on: true },
   },
 };
@@ -186,7 +184,7 @@ export const DEFAULT_SETTINGS: Settings = {
 /**
  * Schema version stored beside the settings. Bump it with a step in migrateStored (src/ui/settings/store.ts)
  * when a new default must replace what an older build saved. 2: volumes raised from 0.1. 3: attack timer on.
- * 4: saved prayer helper positions dropped (its default moved above the chatbox). 5: input lag 0 -> 30 ms. 6: Camera plugin pitch limit expanded.
+ * 4: a moved overlay's saved offset dropped. 5: input lag 0 -> 30 ms. 6: Camera plugin pitch limit expanded.
  * A setting removed from DEFAULT_SETTINGS needs no step: mergeOverDefaults keeps only the keys it has.
  */
 export const SETTINGS_VERSION = 6;
@@ -201,8 +199,10 @@ export interface SettingsStore {
   set<S extends SettingsSection>(section: S, patch: Partial<Settings[S]>): void;
   /** Reset one dotted path ("graphics.fpsCap") or everything when omitted. */
   reset(path?: string): void;
+  /** The defaults: DEFAULT_SETTINGS plus the add-on's plugins (src/shared/addon.ts). */
+  defaults(): Settings;
   subscribe(fn: (s: Settings) => void): Unsubscribe;
 }
 
-/** Factory src/ui exports as createSettingsStore. */
-export type CreateSettingsStore = (storageKey: string) => SettingsStore;
+/** Factory src/ui exports as createSettingsStore; the add-on's plugins add their defaults under plugins. */
+export type CreateSettingsStore = (storageKey: string, addon?: SimAddon | null) => SettingsStore;

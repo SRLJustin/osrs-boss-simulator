@@ -1,6 +1,6 @@
 // Alt + drag moves HUD parts, like RuneLite's overlay move with Alt held: the minimap, chatbox and side
 // panel (canvas, by layout offset, resizable only), every plugin overlay on screen (tick counter,
-// infoboxes, boss bar, XP counter, prayer helper; every layout) and the Plugins panel (DOM). Offsets are
+// infoboxes, boss bar, XP counter, chat corner; every layout) and the Plugins panel (DOM). Offsets are
 // saved in the settings store (interface.hudPositions) per layout and window size, clamped on screen;
 // Alt + right-click resets one.
 

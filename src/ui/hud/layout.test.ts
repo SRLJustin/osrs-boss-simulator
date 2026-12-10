@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SIDE_TABS } from '../../shared';
-import { computeLayout, inside, orbCircle, inventorySlotAt, inventorySlotRect, prayerAt, prayerRect, type Layout } from './layout';
+import { CHAT_CORNER_SIZE, computeLayout, inside, orbCircle, inventorySlotAt, inventorySlotRect, prayerAt, prayerRect, type Layout } from './layout';
 import type { Rect } from '../menu/contextMenu';
 
 const within = (outer: { width: number; height: number }, r: Rect): boolean =>
@@ -59,5 +59,19 @@ describe('content grids', () => {
   it('prayer book is 5 wide', () => {
     expect(prayerRect(c, 6)).toEqual({ x: 140, y: 241, w: 37, h: 37 });
     expect(prayerAt(c, 29, 141, 242)).toBe(6);
+  });
+});
+
+describe('chat corner overlay spot', () => {
+  it('sits 50x50 above the chatbox right edge in every layout, and follows a moved chatbox', () => {
+    for (const layout of ['fixed', 'resizable-classic', 'resizable-modern'] as const) {
+      const L = computeLayout(layout, 1600, 1000, 1);
+      const r = L.overlays.chatCorner;
+      expect([r.w, r.h]).toEqual([CHAT_CORNER_SIZE, CHAT_CORNER_SIZE]);
+      expect(r.x + r.w).toBe(L.chat.x + L.chat.w - 5);
+      expect(r.y + r.h).toBe(L.chat.y - 5);
+    }
+    const moved = computeLayout('resizable-modern', 1600, 1000, 1, { chat: { dx: 200, dy: -100 } });
+    expect(moved.overlays.chatCorner.x + moved.overlays.chatCorner.w).toBe(moved.chat.x + moved.chat.w - 5);
   });
 });

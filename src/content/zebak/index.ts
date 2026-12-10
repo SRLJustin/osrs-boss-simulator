@@ -54,7 +54,7 @@ export const zebakEncounter: Encounter = {
       { kind: 'toggle', id: 'spray', section: 'mechanics', label: 'Arterial Spray (+10)', help: 'His blood magic heals more. Needs Not Just a Head.', default: false },
       { kind: 'toggle', id: 'clouds', section: 'mechanics', label: 'Blood Thinners (+5)', help: 'Three blood clouds instead of one. Needs Not Just a Head.', default: false },
       { kind: 'toggle', id: 'upset', section: 'mechanics', label: 'Upset Stomach (+15)', help: 'Acid spreads 5x5 and the jugs wash only 3x3.', default: false },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'The prayer to have on for his next attack.', default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The prayer to have on for his next attack.', default: true },
     ],
     presets: PRESETS,
     practice: [

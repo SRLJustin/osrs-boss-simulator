@@ -73,13 +73,13 @@ describe('setup modal fits its panels', () => {
   // Row heights measured in Edge at 1280x720, where the options box is 508 px tall (w9 audit: every encounter,
   // three sizes, no control outside its box). Per section: choices first, a row each (two if the buttons wrap),
   // then the toggles two to a row, a row two lines tall when either label passes 23 characters. The
-  // helpers are not counted: they scroll in their own box (at least HELPERS_MIN tall) under the other sections.
+  // extra options are not counted: they scroll in their own box (at least EXTRA_MIN tall) under the other sections.
   const OPTIONS_BOX_720 = 508;
-  const HELPERS_MIN = 92;
+  const EXTRA_MIN = 92;
   const optionsHeight = (opts: readonly EncounterOptionDef[]): number => {
-    let h = 20 + HELPERS_MIN;
+    let h = 20 + EXTRA_MIN;
     for (const s of optionSections(opts)) {
-      if (s.id === 'assists') continue;
+      if (s.id === 'extra') continue;
       h += 23;
       // Compact choices (Sol's tiers) share a row two by two.
       h += Math.ceil(s.choices.filter(compactChoice).length / 2) * 28;
@@ -99,15 +99,13 @@ describe('setup modal fits its panels', () => {
     for (const view of setupViews(enc.info)) expect(optionsHeight(view.options)).toBeLessThanOrEqual(OPTIONS_BOX_720);
   });
 
-  it.each(ENCOUNTERS)('turns every $info.id helper on by default', (enc) => {
-    const helpers = enc.info.options.filter((o) => o.section === 'assists');
-    expect(helpers.length).toBeGreaterThan(0);
-    for (const o of helpers) expect(o.default === true || (o.kind === 'choice' && o.default !== 'Off')).toBe(true);
+  it.each(ENCOUNTERS)('turns every $info.id extra option on by default', (enc) => {
+    for (const o of enc.info.options.filter((x) => x.section === 'extra')) expect(o.default === true || (o.kind === 'choice' && o.default !== 'Off')).toBe(true);
   });
 
-  it('lays the helpers three to a row in their own scroll box, with a scroll cue', () => {
+  it('lays the extra options three to a row in their own scroll box, with a scroll cue', () => {
     expect(SETUP_CSS).toMatch(/\.opts \.hgrid \{ display: grid; grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
-    expect(SETUP_CSS).toMatch(new RegExp(`\\.opts \\.grp\\.helpers \\{ flex: 1 1 0; min-height: ${HELPERS_MIN}px;`));
+    expect(SETUP_CSS).toMatch(new RegExp(`\\.opts \\.grp\\.extra \\{ flex: 1 1 0; min-height: ${EXTRA_MIN}px;`));
     expect(SETUP_CSS).toMatch(/\.opts \.hbox \{[^}]*overflow-y: auto;/);
     expect(SETUP_CSS).toMatch(/\.cue \{ position: sticky; bottom: 0;/);
   });
@@ -133,7 +131,7 @@ describe('setup modal fits its panels', () => {
     const toggle = info.options.find((o) => o.kind === 'toggle')!;
     opts[toggle.id] = !toggle.default;
     expect(changedOptions(info, opts)).toEqual([toggle.id]);
-    expect(optionTip({ kind: 'toggle', id: 'x', section: 'assists', label: 'X', help: 'Does X.', default: false })).toBe('Does X. Default: Off.');
+    expect(optionTip({ kind: 'toggle', id: 'x', section: 'extra', label: 'X', help: 'Does X.', default: false })).toBe('Does X. Default: Off.');
     expect(optionTip({ kind: 'choice', id: 'y', section: 'mechanics', label: 'Y', choices: ['Random', 'Magic'], default: 'Random' })).toBe('Default: Random.');
   });
 

@@ -29,7 +29,7 @@ covered by this project's licence.
 - Interface: side panel, minimap, chatbox, right-click menus, a gear setup screen with item search, keybinds
   and settings.
 - Encounters: a lobby with one boss per spot, each a self-contained module under `src/content/`. Practice
-  jumps to a phase or triggers one mechanic; optional helper overlays count attacks down.
+  jumps to a phase or triggers one mechanic.
 - Replays: every fight is recorded as a seed plus inputs and can be played back, scrubbed, exported and
   imported ([docs/replay.md](docs/replay.md)).
 
@@ -62,9 +62,8 @@ npm test            # Vitest unit tests; SIM_NET=1 also runs the ones that fetch
 npm run build       # one self-contained dist/index.html (fails above 2 MB)
 ```
 
-Helper overlays (the setup screen's Helpers section, Auto pray and the Prayer Overlay plugin) are compiled in only
-when `VITE_SIM_HELPERS=1` is set for `npm run dev` / `npm run build`; without it they are absent and fights start
-with them off. A site that hosts the page under its own icon builds with `VITE_SIM_ICON=<icon URL>`.
+A build can add one add-on on top of the simulator with `SIM_ADDON=<dir>` ([docs/addons.md](docs/addons.md)); this
+repository ships none. A site that hosts the page under its own icon builds with `VITE_SIM_ICON=<icon URL>`.
 
 Enable the commit hooks once per clone: `git config core.hooksPath .githooks`.
 

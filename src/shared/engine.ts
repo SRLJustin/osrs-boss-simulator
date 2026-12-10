@@ -8,6 +8,7 @@ import type { LocDef } from './defs';
 import type { WorldSnapshot } from './scene';
 import type { ActorKey, ActorRef, Area, Rng, TickNo, Tile } from './types';
 import type { Encounter, EncounterOptions } from './encounter';
+import type { SimAddon } from './addon';
 
 /** CollisionDataFlag bits (RuneLite runelite-api CollisionDataFlag.java). */
 export const Collision = {
@@ -253,5 +254,5 @@ export interface Engine {
   cameraTarget(): { readonly tile: Tile; readonly size: number; readonly height?: number } | null;
 }
 
-/** Factory src/engine exports as createEngine. */
-export type CreateEngine = () => Engine;
+/** Factory src/engine exports as createEngine; the add-on builds each snapshot's overlay list (src/shared/addon.ts). */
+export type CreateEngine = (opts?: { readonly addon?: SimAddon | null }) => Engine;

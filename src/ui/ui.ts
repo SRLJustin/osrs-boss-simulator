@@ -1,14 +1,13 @@
 // createUi: the overlay canvas HUD, the one input layer and the HTML chrome (docs/ux.md).
 // HUD drawing is in ui units (CSS px / uiScale); world overlays use game-canvas CSS px like the renderer.
 
-import { type CreateUi, type EncounterInfo, type KeyAction, type Loadout, type MenuEntry, type SideTab, type StartRequest, type Tile, type Ui, type UiDeps, type UiFrame, type WorldSnapshot, trackDevicePixels, visibleOptions, HELPERS } from '../shared';
+import { type CreateUi, type EncounterInfo, type KeyAction, type Loadout, type MenuEntry, type SideTab, type StartRequest, type Tile, type Ui, type UiDeps, type UiFrame, type WorldSnapshot, trackDevicePixels, visibleOptions } from '../shared';
 import { FONT, uiSpriteIds } from './draw/ids';
 import { createSpriteCache } from './draw/sprites';
 import { createTextRenderer } from './draw/text';
 import { createChatbox } from './hud/chatbox';
 import type { HudEnv } from './hud/env';
-import { createInfoboxes, prayerItems } from './hud/infobox';
-import { activeOptions, drawPrayerWidgets } from './hud/prayerOverlay';
+import { createInfoboxes } from './hud/infobox';
 import { computeLayout, inside, type HudLayout } from './hud/layout';
 import { createHudMover, drawMovable, screenKey } from './hud/move';
 import { createTopLayer } from './hud/top';
@@ -45,6 +44,7 @@ const TAB_ACTIONS: Readonly<Partial<Record<KeyAction, SideTab>>> = {
 
 export const createUi: CreateUi = (deps: UiDeps): Ui => {
   const { root, overlay, gameCanvas, renderer, assets, input, settings, actions } = deps;
+  const addon = deps.addon ?? null;
   injectStyles();
   root.classList.add('rl-ui');
   const ctx = overlay.getContext('2d');
@@ -95,6 +95,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     message,
     ctrl: () => pressCtrl,
     frameId: () => frameId,
+    ...(addon?.sortWorldMenu ? { sortWorldMenu: addon.sortWorldMenu } : {}),
   };
   const predict = createHudPredictor(() => settings.get().simulation.inputLagMs);
   const spellTarget: { selected: number | null } = { selected: null };
@@ -167,13 +168,13 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
       }
     },
   };
-  const allSettings = createSettingsWindow(env, { ...settingsHooks, toggled: (on) => setPaused('allSettings', on && mode !== 'lobby') });
+  const allSettings = createSettingsWindow(env, { ...settingsHooks, toggled: (on) => setPaused('allSettings', on && mode !== 'lobby') }, addon);
   const side = createSidePanel(env, { ...settingsHooks, openAll: (c) => allSettings.show(c) });
   const minimap = createMinimapPanel(env);
   const chat = createChatbox(env);
   const panels: UiPanel[] = [side, minimap, chat];
   const world = createWorldOverlay(renderer, sprites, text);
-  const infoboxes = createInfoboxes(env);
+  const infoboxes = createInfoboxes(env, addon);
   const menu = createContextMenu((s) => text.width(s, 'b12'));
 
   /** World entries with client feedback (click cross, map flag) on selection. */
@@ -247,14 +248,14 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
       };
       pendingModal = finish;
       const setup = (view: EncounterInfo, key: string, toReq: (r: StartRequest) => StartRequest): void => {
-        const shown = visibleOptions(view, HELPERS);
+        const shown = visibleOptions(view, addon);
         const loadout = last ?? lastLoadout.get(key) ?? null;
         if (direct) {
           const req = toReq({ encounterId: info.id, loadout: loadout ?? shown.presets[0] ?? emptyLoadout(), options: defaultOptions(shown) });
           lastLoadout.set(key, req.loadout);
           return finish(req);
         }
-        openLayer('modal', createEncounterModal(shown, loadout, { renderer, assets, items: deps.items }, (req) => {
+        openLayer('modal', createEncounterModal(shown, loadout, { renderer, assets, items: deps.items, extraTitle: addon?.extraTitle }, (req) => {
           if (req) lastLoadout.set(key, req.loadout);
           finish(req && toReq(req));
         }));
@@ -288,11 +289,11 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     const el =
       id === 'settings'
         ? createDrawer('left', 'Settings', settings, () => closeLayer('settings'), restartButton(), settingsHooks)
-        : createDrawer('right', 'Plugins', settings, () => closeLayer('plugins'));
+        : createDrawer('right', 'Plugins', settings, () => closeLayer('plugins'), undefined, {}, addon);
     openLayer(id, el, mode !== 'lobby');
     if (id === 'plugins') {
       // Import / Export / Clear inside the Ground Markers group (renderGroups makes one .rl-group per group, in order).
-      el.querySelectorAll('.rl-group')[pluginGroups(HELPERS).findIndex((g) => g.toggle === 'plugins.groundMarkers.on')]?.append(createMarkerControls(markers));
+      el.querySelectorAll('.rl-group')[pluginGroups(addon).findIndex((g) => g.toggle === 'plugins.groundMarkers.on')]?.append(createMarkerControls(markers));
       // A panel under the top bar's Plugins button, moved with Alt + drag.
       el.classList.add('floating');
       el.addEventListener('pointerdown', pluginsPointerDown, { capture: true });
@@ -573,7 +574,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     }
     infoboxes.draw(ctx, f.snapshot, f.now, f.fps);
     for (const p of [...panels].reverse()) p.draw(ctx, f);
-    drawPrayerWidgets(ctx, env, prayerItems(f.snapshot), f.snapshot.hud, activeOptions(s.plugins.prayerOverlay, HELPERS));
+    addon?.drawPanels?.(ctx, env, f.snapshot);
     allSettings.draw(ctx, f);
     if (altHeld || mover.dragging) drawMovable(ctx, layout, mover.dragging, infoboxes.drawn());
     const tctx = top.begin(gameCanvas, overlay.width, overlay.height);

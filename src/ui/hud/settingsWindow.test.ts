@@ -32,7 +32,7 @@ function setup(layoutName: Layout = 'resizable-modern', w = 1280, h = 720) {
   } as unknown as HudEnv;
   let captured: ((chord: string | null) => void) | null = null;
   const hooks = { pickColor: (_c: string, done: (c: string) => void) => done('#123456'), captureKey: (d: (c: string | null) => void) => void (captured = d) };
-  const win = createSettingsWindow(env, hooks, true);
+  const win = createSettingsWindow(env, hooks);
   const side = createSidePanel(env, { ...hooks, openAll: (c?: string) => win.show(c) });
   const press = (x: number, y: number): Press => ({ x, y, button: 0, shift: false, ctrl: false, t: 1 });
   const at = (r: Rect, fx = 0.5): Press => press(r.x + r.w * fx, r.y + r.h / 2);

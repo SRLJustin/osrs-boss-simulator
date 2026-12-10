@@ -39,12 +39,12 @@ const PRESETS: readonly Loadout[] = [
 const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
   { kind: 'choice', id: PROTECTION_OPTION, section: 'mechanics', label: 'Starting protection', help: 'The prayer he protects with when the fight starts; Random picks one.', choices: [...PROTECTION_CHOICES], default: 'Random' },
-  { kind: 'toggle', id: OV.ticks, section: 'assists', label: 'Attack countdown', help: 'The ticks to his next attack at his feet.', default: true },
-  { kind: 'toggle', id: OV.marker, section: 'assists', label: 'Protection outline', help: 'Outline his tiles by his protection prayer: green ranged, blue magic, red melee.', default: true },
-  { kind: 'toggle', id: OV.floor, section: 'assists', label: 'Floor tiles', help: 'The crimson tiles counted to the tick they turn orange, then the orange ones.', default: true },
-  { kind: 'toggle', id: OV.tornado, section: 'assists', label: 'Tornado tiles', help: 'Each tornado\'s tile.', default: true },
-  { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'assists', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
-  { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'The prayer for each of his attacks in flight.', default: true },
+  { kind: 'toggle', id: OV.ticks, section: 'extra', label: 'Attack countdown', help: 'The ticks to his next attack at his feet.', default: true },
+  { kind: 'toggle', id: OV.marker, section: 'extra', label: 'Protection outline', help: 'Outline his tiles by his protection prayer: green ranged, blue magic, red melee.', default: true },
+  { kind: 'toggle', id: OV.floor, section: 'extra', label: 'Floor tiles', help: 'The crimson tiles counted to the tick they turn orange, then the orange ones.', default: true },
+  { kind: 'toggle', id: OV.tornado, section: 'extra', label: 'Tornado tiles', help: 'Each tornado\'s tile.', default: true },
+  { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
+  { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The prayer for each of his attacks in flight.', default: true },
 ];
 
 export const hunllefEncounter: Encounter = {

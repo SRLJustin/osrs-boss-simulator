@@ -47,8 +47,8 @@ export const archiveGuardianEncounter: Encounter = {
     lobbyNpcId: NPC.flying,
     options: [
       ...SETUP_OPTIONS,
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'Protect from Missiles for the rocks, Melee for the slam, landing and vines, Magic for the beam.', default: true },
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'assists', label: 'Attack tiles', help: 'Left-click a tile under it to attack it.', default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'Protect from Missiles for the rocks, Melee for the slam, landing and vines, Magic for the beam.', default: true },
+      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under it to attack it.', default: true },
     ],
     presets: PRESETS,
     practice: [

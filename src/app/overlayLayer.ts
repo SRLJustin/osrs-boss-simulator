@@ -1,13 +1,12 @@
-// The encounter assists layer: a 2D canvas between the 3D view and the ui overlay that draws the snapshot's
-// overlay items (WorldSnapshot.overlay: tile outlines, ground markers, actor text, outlines and icons) and npc
-// overhead text (say), in the style of RuneLite overlays. The prayer helper box is drawn by the ui
-// (src/ui/hud/infobox.ts) so Alt + drag can move it. Read-only: it never changes state.
+// The overlay layer: a 2D canvas between the 3D view and the ui overlay that draws the snapshot's overlay items
+// (WorldSnapshot.overlay: tile outlines, ground markers, actor text, outlines and icons), the Ground Markers
+// plugin's tiles and npc overhead text (say), in the style of RuneLite overlays. Read-only: it never changes state.
 
 import { HINT_ARROW_SPRITE, trackDevicePixels, type ActorAnchor, type ActorView, type OverlayItem, type Renderer, type ScreenPoint, type Tile, type WorldSnapshot } from '../shared';
 import type { SimRenderer } from '../render';
 
 /** What the layer needs from the renderer; actorHull is optional (a footprint outline stands in without it). */
-export type AssistRenderer = Pick<Renderer, 'projectTile'> & Partial<Pick<SimRenderer, 'actorHull' | 'projectAbove'>>;
+export type OverlayRenderer = Pick<Renderer, 'projectTile'> & Partial<Pick<SimRenderer, 'actorHull' | 'projectAbove'>>;
 
 /** Sprite row height under a timer and the gaps ). */
 export const TIMER_ICON_HEIGHT = 22;
@@ -52,7 +51,7 @@ export function alphaBounds(rgba: Uint8ClampedArray, width: number, height: numb
  * Outline polygon of an actor: the posed model's screen hull (RuneLite getConvexHull) when the renderer has one
  * for this frame, else the footprint's outer corners; null when neither projects.
  */
-export function actorOutlinePoints(renderer: AssistRenderer, v: ActorView): readonly ScreenPoint[] | null {
+export function actorOutlinePoints(renderer: OverlayRenderer, v: ActorView): readonly ScreenPoint[] | null {
   const hull = renderer.actorHull?.(v.key);
   if (hull && hull.length >= 3) return hull;
   const n = v.size - 1, t = v.tile;
@@ -92,14 +91,14 @@ export interface GroundMark {
   readonly label?: string;
 }
 
-export interface AssistLayer {
-  /** Ground markers draw first, under the boss assists; `assists` false (the lobby) draws only the markers. */
-  draw(snapshot: WorldSnapshot, anchors: ReadonlyMap<string, ActorAnchor>, marks?: readonly GroundMark[], assists?: boolean): void;
+export interface OverlayLayer {
+  /** Ground markers draw first, under the overlay items; `items` false (the lobby) draws only the markers. */
+  draw(snapshot: WorldSnapshot, anchors: ReadonlyMap<string, ActorAnchor>, marks?: readonly GroundMark[], items?: boolean): void;
   clear(): void;
 }
 
 /** Game sprite frames for icon items; null until loaded (the icon is skipped). */
-export type AssistSprites = (id: number, frame?: number) => HTMLCanvasElement | null;
+export type OverlaySprites = (id: number, frame?: number) => HTMLCanvasElement | null;
 
 /**
  * Baseline of an attack timer: the actor's feet, pushed down until its digits clear the
@@ -114,7 +113,7 @@ export function actorIconAt(ground: ScreenPoint, o: { readonly dx: number; reado
   return { x: Math.round(ground.x + o.dx), y: Math.round(ground.y + o.dy) };
 }
 
-export function createAssistLayer(gameCanvas: HTMLCanvasElement, renderer: AssistRenderer, sprites: AssistSprites = () => null): AssistLayer {
+export function createOverlayLayer(gameCanvas: HTMLCanvasElement, renderer: OverlayRenderer, sprites: OverlaySprites = () => null): OverlayLayer {
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none';
   gameCanvas.after(canvas);
@@ -357,16 +356,15 @@ export function createAssistLayer(gameCanvas: HTMLCanvasElement, renderer: Assis
         return;
       }
       case 'prayer':
-        return; // the ui draws it
-      case 'attackTiles':
-        return; // the world menu reads it
+      case 'actorTag':
+        return; // data for the add-on, not drawn
     }
   };
 
   return {
-    draw(snap, anchors, marks = [], assists = true) {
-      const items = assists ? snap.overlay ?? [] : [];
-      const said = assists ? snap.actors.filter((a) => a.overheadText) : [];
+    draw(snap, anchors, marks = [], withItems = true) {
+      const items = withItems ? snap.overlay ?? [] : [];
+      const said = withItems ? snap.actors.filter((a) => a.overheadText) : [];
       if (!drawn && items.length === 0 && said.length === 0 && marks.length === 0) return;
       const dpr = fit();
       g.setTransform(1, 0, 0, 1, 0, 0);

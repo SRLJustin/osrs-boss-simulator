@@ -51,8 +51,8 @@ export function bootManifest(b: BootInputs): AssetManifest {
   };
 }
 
-/** One fight: the encounter's assets for these options plus the chosen loadout's items and spellbook sprites. */
-export function fightManifest(enc: Encounter, options: EncounterOptions, loadout: Loadout): AssetManifest {
+/** One fight: the encounter's assets for these options, the loadout's items and spellbook sprites, the add-on's sprites. */
+export function fightManifest(enc: Encounter, options: EncounterOptions, loadout: Loadout, extraSprites: readonly number[] = []): AssetManifest {
   const a = enc.assets(options);
   const w = loadoutWeaponAssets(loadout);
   return {
@@ -61,6 +61,6 @@ export function fightManifest(enc: Encounter, options: EncounterOptions, loadout
     spotAnims: uniq([...(a.spotAnims ?? []), ...w.spotAnims]),
     sounds: uniq([...(a.sounds ?? []), ...w.sounds]),
     objs: uniq([...(a.objs ?? []), ...loadoutObjs(loadout)]),
-    sprites: uniq([...(a.sprites ?? []), ...spellbookSprites(loadout.spellbook ?? 'standard')]),
+    sprites: uniq([...(a.sprites ?? []), ...spellbookSprites(loadout.spellbook ?? 'standard'), ...extraSprites]),
   };
 }

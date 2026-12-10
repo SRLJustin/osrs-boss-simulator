@@ -38,10 +38,7 @@ import {
   type World,
   type WeaponStyle,
   type WorldSnapshot,
-  ATTACK_TILES_OPTION,
-  attackColor,
   faceToward,
-  PRAYER_HELPER_OPTION,
   npcHasAttribute,
   SETUP_OPTION,
   stepDirection,
@@ -142,7 +139,8 @@ interface Run {
   assets: Assets;
 }
 
-export const createEngine: CreateEngine = () => {
+export const createEngine: CreateEngine = (opts = {}) => {
+  const addon = opts.addon ?? null;
   let tick = 0;
   let rng: Rng = createRng(1);
   /** Picks that never change a game outcome (which hit sound), kept off the combat stream. */
@@ -581,33 +579,13 @@ export const createEngine: CreateEngine = () => {
     events.push({ kind: 'death', tick, actor: PLAYER_REF });
   }
 
-  /** The prayer for the next queued hit on the player whose prayer is read after this tick. */
-  function queuedPrayerHelper(): OverlayItem | null {
-    let next: PlayerHit | null = null;
-    for (const h of playerHits) {
-      const s = h.spec;
-      if (h.resolved || s.prayerTick <= tick || s.target.kind !== 'player' || (!s.blockedByPrayer && !s.prayed)) continue;
-      if (s.style !== 'melee' && s.style !== 'ranged' && s.style !== 'magic') continue;
-      if (!next || s.prayerTick < next.spec.prayerTick) next = h;
-    }
-    if (!next) return null;
-    const style = next.spec.style as 'melee' | 'ranged' | 'magic';
-    const ticks = next.spec.prayerTick - tick;
-    return { kind: 'prayer', prayer: PROTECT_PRAYER[style], ticks, color: attackColor(style, ticks) };
-  }
-
   function overlayNow(): OverlayItem[] {
     marks = marks.filter((m) => m.until >= tick);
     const out: OverlayItem[] = [...(run?.instance.overlay?.(world) ?? [])];
     for (const m of marks) out.push({ kind: 'tiles', tiles: m.tiles, color: m.kind === 'danger' ? MARK_DANGER : MARK_SAFE, id: `mark-${m.kind}` });
-    if (startOptions[PRAYER_HELPER_OPTION] !== false && !player.dead && !out.some((o) => o.kind === 'prayer')) {
-      const p = queuedPrayerHelper();
-      if (p) out.push(p);
-    }
-    if (startOptions[ATTACK_TILES_OPTION] === true) {
-      for (const n of npcs) if (n.spawn.boss && !n.dead && n.spawn.attackable !== false) out.push({ kind: 'attackTiles', actor: n.key });
-    }
-    return out;
+    if (!run || !addon?.overlay) return out;
+    const unreadHits = playerHits.filter((h) => !h.resolved).map((h) => h.spec);
+    return [...addon.overlay({ encounterId: run.encounter.info.id, instance: run.instance, world, options: startOptions, items: out, unreadHits })];
   }
 
   function makeSnapshot(): WorldSnapshot {
@@ -1930,7 +1908,6 @@ export const createEngine: CreateEngine = () => {
 
 /** Overhead text shows for 150 client cycles (5 ticks). UNVERIFIED for npc say. */
 const OVERHEAD_TEXT_CYCLES = 5 * CYCLES_PER_TICK;
-const PROTECT_PRAYER = { melee: 'protect_from_melee', ranged: 'protect_from_missiles', magic: 'protect_from_magic' } as const;
 /** markTiles colours (our choice). */
 const MARK_DANGER = 'rgba(255, 40, 40, 0.9)';
 const MARK_SAFE = 'rgba(60, 220, 90, 0.9)';

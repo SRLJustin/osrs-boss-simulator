@@ -50,7 +50,7 @@ export const zulrahEncounter: Encounter = {
       { kind: 'choice', id: ROTATION_OPTION, section: 'mechanics', label: 'Rotation', help: 'Which of the four rotations the fight starts in (it picks another at random each time one ends).', choices: [...ROTATION_CHOICES], default: 'Random' },
       { kind: 'toggle', id: SNAKELINGS_OPTION, section: 'mechanics', label: 'Snakelings', help: 'His eggs hatch snakelings that attack you.', default: true },
       { kind: 'toggle', id: CLOUDS_OPTION, section: 'mechanics', label: 'Venom clouds', help: 'His volleys leave clouds that hurt every tick you stand in them.', default: true },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'The protection prayer for his next shot, counting down to the tick it is read.', default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The protection prayer for his next shot, counting down to the tick it is read.', default: true },
     ],
     presets: PRESETS,
     practice: [

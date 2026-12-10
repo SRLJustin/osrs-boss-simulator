@@ -188,7 +188,7 @@ export interface TileMarker {
   readonly border?: number;
 }
 
-/** What an encounter's assists draw over the 3D view (RuneLite overlay style). */
+/** What the overlay layer draws over the 3D view (RuneLite overlay style), from the encounter and the add-on. */
 export type OverlayItem =
   /**
    * Tile outlines (OverlayUtil.renderPolygon of each tile, stroke 2); `count` is drawn on the middle tile of the list
@@ -226,12 +226,11 @@ export type OverlayItem =
   | { readonly kind: 'actorClickbox'; readonly actor: ActorKey; readonly border: string; readonly fill: string; readonly pie: string; readonly progress: number }
   /** The game's hint arrow (sprite headicons_hint) pointing down at a tile. */
   | { readonly kind: 'hintArrow'; readonly tile: Tile }
-  /** Attack tiles: a world menu over a tile of the actor's footprint gets "Attack" it on top (not drawn). */
-  | { readonly kind: 'attackTiles'; readonly actor: ActorKey }
+  /** A tag on an actor for the add-on's own hooks to read (not drawn). */
+  | { readonly kind: 'actorTag'; readonly actor: ActorKey; readonly tag: string }
   /**
-   * Prayer the player needs next and in how many ticks. `exact`: a flick auto pray clicks only on 1
-   * (npc-bound entries); `hold`: a standing prayer, drawn with no count, clicked 0-2 ticks after it
-   * appears; `dropBetween`: auto pray turns the prayer off on ticks none of these reads 1 (Colosseum triple).
+   * A prayer and the ticks to the tick it is read, for the add-on (not drawn here). LEGACY (docs/addons.md): goes
+   * to the add-on with the last encounter that emits it. `exact`, `hold`, `dropBetween`: how it is clicked.
    */
   | { readonly kind: 'prayer'; readonly prayer: Prayer; readonly ticks: number; readonly color: string; readonly exact?: boolean; readonly hold?: boolean; readonly dropBetween?: boolean }
   /** Filled ground marker. */
@@ -323,7 +322,7 @@ export interface WorldSnapshot {
   readonly destination: Tile | null;
   readonly hud: PlayerHud;
   readonly bossBar: BossBar | null;
-  /** Encounter assists for this tick (EncounterInstance.overlay plus markTiles); absent = none. */
+  /** Overlay items for this tick (EncounterInstance.overlay plus markTiles, through the add-on); absent = none. */
   readonly overlay?: readonly OverlayItem[];
   /** Locs added at runtime; absent = none. */
   readonly locs?: readonly LocView[];

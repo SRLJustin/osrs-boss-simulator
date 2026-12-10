@@ -658,18 +658,6 @@ describe('Phase 4 cycle (ocellus.md 4.1, 4.2)', () => {
 });
 
 describe('helper overlays', () => {
-  it('attack tiles: on by default, the engine marks him in P1 and P4 while he lives', () => {
-    expect(ocellusEncounter.info.options.find((o) => o.id === 'ovAttackTiles')?.default).toBe(true);
-    for (const phase of ['Phase 1', 'Phase 4']) {
-      const s = start({ phase, ovAttackTiles: true, p4Rifts: false });
-      run(s, 2);
-      expect(s.engine.snapshot().overlay).toContainEqual({ kind: 'attackTiles', actor: s.boss().key });
-    }
-    const off = start({});
-    run(off, 2);
-    expect(off.engine.snapshot().overlay?.some((o) => o.kind === 'attackTiles')).toBe(false);
-  });
-
   it('P1 route (Ocellus.markRoute): the line tile beside him, reading 1 on its hit tick (decide + 1), the tick to step off', () => {
     const s = start({ p1Middle: false, p1Volleys: false });
     // Charge 15 decides 19: reads 1 on 20 (a count reads 1 on the tick after it decides), so it reads 6 on 15 and is not drawn.

@@ -1,6 +1,6 @@
 // TzTok-Jad, Fight Caves wave 63 (docs/bosses/jad.md). The content module's export: jadEncounter.
 
-import { INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { HEALER_ID, HEALER_SEQ, JAD_ID, REGION, SEQ, SOUND, SPAWNS, SPOT } from './data';
 import { createFight } from './fight';
 
@@ -48,9 +48,6 @@ export const jadEncounter: Encounter = {
       { kind: 'toggle', id: 'jadAttacks', section: 'mechanics', label: 'Jad Attacks', default: true },
       { kind: 'toggle', id: 'healers', section: 'mechanics', label: 'Healers', help: 'Four Yt-HurKot spawn on the first hit that lands while Jad is below 150 hitpoints.', default: true },
       { kind: 'choice', id: 'style', section: 'mechanics', label: 'Attack style', help: 'Force every magic/ranged attack to one style.', choices: ['Random', 'Magic', 'Ranged'], default: 'Random' },
-      { kind: 'toggle', id: 'ovTicksJad', section: 'assists', label: 'Ticks on Jad', help: 'Ticks to his next attack, white, in the colour of the attack he winds up on 1.', default: true },
-      { kind: 'toggle', id: 'ovPrayerJad', section: 'assists', label: 'Prayer on Jad', help: 'The protection prayer for the attack he winds up, drawn by Jad.', default: true },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'The prayer for his attack and the ticks left to switch; 1 is the last tick.', default: true },
     ],
     presets: PRESETS,
     practice: [

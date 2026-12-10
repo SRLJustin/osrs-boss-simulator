@@ -14,8 +14,8 @@ export interface OrbRects {
 }
 
 /** Plugin overlays drawn on the HUD; each moves on its own with Alt + drag, in every layout. */
-export type OverlayPart = 'tickCounter' | 'infobox' | 'bossBar' | 'xpCounter' | 'prayerHelper';
-export const OVERLAY_PARTS: readonly OverlayPart[] = ['tickCounter', 'infobox', 'bossBar', 'xpCounter', 'prayerHelper'];
+export type OverlayPart = 'tickCounter' | 'infobox' | 'bossBar' | 'xpCounter' | 'chatCorner';
+export const OVERLAY_PARTS: readonly OverlayPart[] = ['tickCounter', 'infobox', 'bossBar', 'xpCounter', 'chatCorner'];
 /** Each overlay's origin (top left) and nominal size, offsets applied. */
 export type OverlayRects = { readonly [K in OverlayPart]: Rect };
 
@@ -78,7 +78,8 @@ const XP_COUNTER_H = 29;
 
 const BOSS_BAR_W = 230;
 const BOSS_BAR_H = 40;
-export const PRAYER_HELPER_SIZE = 50;
+/** The chat corner overlay spot (an add-on draws there). */
+export const CHAT_CORNER_SIZE = 50;
 /** Gap RuneLite keeps between a snapped overlay and the interface it sits against. */
 const OVERLAY_BORDER = 5;
 
@@ -105,8 +106,8 @@ function overlaysOf(infobox: Rect, viewport: Rect, fixed: boolean, xpCounter: Re
     infobox: rect(infobox.x + 2, infobox.y, 32, 32),
     bossBar: rect(Math.round(viewport.x + viewport.w / 2 - BOSS_BAR_W / 2), fixed ? viewport.y + 4 : 4, BOSS_BAR_W, BOSS_BAR_H),
     xpCounter,
-    // The prayer queue overlay: a 50x50 box above the chatbox's right end; upcoming prayers stack above it.
-    prayerHelper: rect(chat.x + chat.w - PRAYER_HELPER_SIZE - OVERLAY_BORDER, chat.y - PRAYER_HELPER_SIZE - OVERLAY_BORDER, PRAYER_HELPER_SIZE, PRAYER_HELPER_SIZE),
+    // RuneLite ABOVE_CHATBOX_RIGHT: a 50x50 spot above the chatbox's right end, for an add-on's box.
+    chatCorner: rect(chat.x + chat.w - CHAT_CORNER_SIZE - OVERLAY_BORDER, chat.y - CHAT_CORNER_SIZE - OVERLAY_BORDER, CHAT_CORNER_SIZE, CHAT_CORNER_SIZE),
   };
 }
 
@@ -187,8 +188,8 @@ function movePart(L: HudLayout, part: HudPart, off: { dx: number; dy: number } |
   const sh = (r: Rect): Rect => rect(r.x + dx, r.y + dy, r.w, r.h);
   switch (part) {
     case 'chat':
-      // The prayer queue box is snapped above the chatbox and follows it.
-      return { ...L, chat: sh(L.chat), chatButtons: sh(L.chatButtons), overlays: { ...L.overlays, prayerHelper: sh(L.overlays.prayerHelper) } };
+      // The chat corner spot is snapped above the chatbox and follows it.
+      return { ...L, chat: sh(L.chat), chatButtons: sh(L.chatButtons), overlays: { ...L.overlays, chatCorner: sh(L.overlays.chatCorner) } };
     case 'side': {
       // The infoboxes sit on the side panel (infobox position "inventory") and follow it.
       const ov = L.overlays;

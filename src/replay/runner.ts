@@ -1,7 +1,7 @@
 // Re-runs a recording on an engine: step one tick, or seek to any tick (backwards restarts from tick 0 and
 // re-simulates; the engine runs a tick in well under a millisecond, so a long fight seeks in a frame or two).
 
-import type { Encounter, EncounterInstance, Engine, EngineStart, TickReport } from '../shared';
+import type { Encounter, EncounterContext, EncounterInstance, Engine, EngineStart, NpcState, TickReport } from '../shared';
 import { toPacket, type Recording } from './recording';
 import { describeTick, type TickRow } from './tracelog';
 
@@ -11,15 +11,16 @@ export function withPractice(enc: Encounter, queue: string[]): Encounter {
     ...enc,
     create(ctx) {
       const inst: EncounterInstance = enc.create(ctx);
-      return {
-        ...inst,
-        controller: (n) => inst.controller(n),
-        status: (c) => inst.status(c),
-        onTickStart(c) {
+      // Inherits the instance rather than copying it, so state it exposes through getters stays live.
+      const wrapped: EncounterInstance = Object.create(inst);
+      return Object.assign(wrapped, {
+        controller: (n: NpcState) => inst.controller(n),
+        status: (c: EncounterContext) => inst.status(c),
+        onTickStart(c: EncounterContext) {
           inst.onTickStart?.(c);
           for (const id of queue.splice(0)) inst.practice?.(id, c);
         },
-      };
+      });
     },
   };
 }

@@ -15,6 +15,7 @@ import type {
   ObjDef,
   Prayer,
   Tile,
+  WorldMenuParts,
 } from '../../shared';
 import { colTag } from '../draw/tags';
 import { RUNE_POUCH_IDS, spellRow } from '../../shared';
@@ -32,6 +33,8 @@ export interface MenuDeps {
   frameId(): number;
   /** Ground Markers plugin; absent or off = no tile entries. */
   readonly groundMarkers?: GroundMarkerMenu;
+  /** The add-on's world menu reorder (src/shared/addon.ts); absent = none. */
+  readonly sortWorldMenu?: (m: WorldMenuParts) => void;
 }
 
 /** What the Shift tile entries do (RuneLite GroundMarkerPlugin.onMenuEntryAdded). */
@@ -89,27 +92,6 @@ function npcEntries(actor: ActorView, deps: MenuDeps): { ops: MenuEntry[]; exami
   return { ops: out, examine: { ...base, option: 'Examine', select: () => deps.message(`${actor.name}${lvl}.`) } };
 }
 
-/**
- * Attack tiles: with the cursor on a
- * tile of a marked npc's footprint its "Attack" goes on top, unless it already is or another npc under the
- * cursor can be attacked.
- */
-function attackTileEntry(ctx: MenuContext, deps: MenuDeps, byKey: ReadonlyMap<ActorKey, ActorView>, attackers: ReadonlySet<ActorKey>, first: MenuEntry | undefined): MenuEntry | null {
-  const tile = ctx.tile;
-  if (!tile) return null;
-  for (const o of ctx.snapshot.overlay ?? []) {
-    if (o.kind !== 'attackTiles') continue;
-    const a = byKey.get(o.actor);
-    if (!a || a.dead || a.kind !== 'npc' || a.tile.plane !== tile.plane) continue;
-    if (tile.x < a.tile.x || tile.y < a.tile.y || tile.x >= a.tile.x + a.size || tile.y >= a.tile.y + a.size) continue;
-    if ([...attackers].some((k) => k !== a.key)) return null;
-    const attack = npcEntries(a, deps)?.ops.find((e) => e.option === 'Attack');
-    if (!attack || (first?.option === 'Attack' && attackers.has(a.key))) return null;
-    return attack;
-  }
-  return null;
-}
-
 /** Right-click menu for the 3D view. */
 export function buildWorldMenu(ctx: MenuContext, deps: MenuDeps, attackOption: AttackOption = 'always'): MenuEntry[] {
   const byKey = new Map(ctx.snapshot.actors.map((a) => [a.key, a]));
@@ -130,17 +112,7 @@ export function buildWorldMenu(ctx: MenuContext, deps: MenuDeps, attackOption: A
     }
     examines.push(e.examine);
   }
-  const tiled = attackTileEntry(ctx, deps, byKey, attackers, top[0]);
-  if (tiled) {
-    // Moved to the top, not listed twice.
-    const rm = (list: MenuEntry[]): void => {
-      const i = list.findIndex((e) => e.option === 'Attack' && e.target === tiled.target);
-      if (i >= 0) list.splice(i, 1);
-    };
-    rm(top);
-    rm(low);
-    top.unshift(tiled);
-  }
+  deps.sortWorldMenu?.({ ctx, top, low, attackers, tile: ctx.tile, npcOps: (a) => npcEntries(a, deps)?.ops ?? [] });
   const walk: MenuEntry[] = [];
   const tile = ctx.tile;
   if (tile) {

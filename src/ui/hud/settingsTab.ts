@@ -4,7 +4,6 @@
 // settings fill them where the sim has the same setting; the All Settings window holds every setting.
 
 import type { MenuEntry } from '../../shared';
-import { DEFAULT_SETTINGS } from '../../shared';
 import { SETTINGS } from '../draw/ids';
 import type { Press } from '../input/layer';
 import type { Rect } from '../menu/contextMenu';
@@ -77,7 +76,7 @@ export function createSettingsTab(env: HudEnv, hooks: SettingsTabHooks = {}): Se
     if (v > 0) {
       unmuted.set(path, v);
       writeValue(store, path, 0);
-    } else writeValue(store, path, unmuted.get(path) ?? (getPath(DEFAULT_SETTINGS, path) as number));
+    } else writeValue(store, path, unmuted.get(path) ?? (getPath(store.defaults(), path) as number));
   };
 
   const pageHits = (c: Rect): Hit[] => {

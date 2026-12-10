@@ -27,7 +27,7 @@ const PRESETS: readonly Loadout[] = [
   preset('Scythe of Vitur', { ...WITHOUT_SHIELD, weapon: one(22325) }, [24417]),
 ];
 
-const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'assists', label, help, default: true }) as const;
+const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
 const flat = (o: object): number[] => Object.values(o).flatMap((v) => (typeof v === 'number' ? [v] : Array.isArray(v) ? v.flatMap((x) => (typeof x === 'number' ? [x] : flat(x as object))) : flat(v as object)));
 
 export const phosaniEncounter: Encounter = {
@@ -41,7 +41,7 @@ export const phosaniEncounter: Encounter = {
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: WAKE_OPTION, section: 'mechanics', label: 'Wake-up countdown', help: 'She sleeps for the first 27 ticks, as when you arrive in her dream. Off: she wakes at once.', default: true },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'The protection prayer for her next attack, counted to its hit; shuffled while she has cursed you.', default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The protection prayer for her next attack, counted to its hit; shuffled while she has cursed you.', default: true },
       ov(OV.claws, 'Grasping claws', 'The portals of each set, counted to the claws.'),
       ov(OV.spores, 'Spores', 'The tiles around each spore: stay out of them.'),
       ov(OV.flowers, 'Safe flowers', 'The white flower lines of the safe quadrant.'),

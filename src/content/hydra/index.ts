@@ -43,7 +43,7 @@ export const hydraEncounter: Encounter = {
     lobbyNpcId: NPC.serpentine,
     options: [
       ...SETUP_OPTIONS,
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'Protect from Missiles or Magic for each head, until it lands.', default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'Protect from Missiles or Magic for each head, until it lands.', default: true },
     ],
     presets: PRESETS,
     practice: [

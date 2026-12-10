@@ -76,15 +76,6 @@ export const HEALERS_DESPAWN_AFTER_JAD = 3;
 /** Attack range in tiles, edge to edge (jad.md 5, wiki "up to 15 tiles"). */
 export const ATTACK_RANGE = 15;
 
-/**
- * Helper overlay: the protect prayer sprite (SpriteID
- * PRAYER_PROTECT_FROM_*) placed for a 36x36 image at Jad's ground point, then +12 x and -30 y; the tick count is
- * white, the style's colour (cyan / green / red) on 1 and 8.
- */
-export const PRAYER_ICON = { magic: 127, ranged: 128, melee: 129 } as const;
-export const PRAYER_ICON_OFFSET = { dx: -18 + 12, dy: -18 - 30 } as const;
-export const STYLE_COLOUR = { magic: '#00ffff', ranged: '#00ff00', melee: '#ff0000' } as const;
-
 /** Magic hit tick offset from T+3 for launch-to-player distance d (jad.md 3.1). */
 export function magicHitDelay(d: number): number {
   return Math.floor((2 + 8 * d) / 30);

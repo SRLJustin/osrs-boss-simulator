@@ -751,9 +751,9 @@ describe('Colosseum helper overlays', () => {
     const boss = markers(ov(s), COLOUR.boss);
     expect(boss.some((m) => m.size === 5)).toBe(false);
     expect(boss.some((m) => m.size === 1)).toBe(true);
-    const ids = solEncounter.info.options.filter((o) => o.section === 'assists').map((o) => o.id);
+    const ids = solEncounter.info.options.filter((o) => o.section === 'extra').map((o) => o.id);
     expect(ids).toEqual(expect.arrayContaining(Object.values(TILE_OPTIONS)));
-    expect(solEncounter.info.options.filter((o) => o.section === 'assists').every((o) => o.default === true)).toBe(true);
+    expect(solEncounter.info.options.filter((o) => o.section === 'extra').every((o) => o.default === true)).toBe(true);
   });
 });
 

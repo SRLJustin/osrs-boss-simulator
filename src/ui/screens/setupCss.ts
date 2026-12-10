@@ -184,7 +184,7 @@ export const SETUP_CSS = `
 .rl-setup .encpanel .opts > .grp { flex: 0 0 auto; }
 .rl-setup .opts .grp > .choice.half { grid-column: auto; flex-wrap: nowrap; column-gap: 4px; padding-right: 2px; font-size: 12px; }
 .rl-setup .opts .choice.half .seg button { min-width: 26px; padding: 0 4px; }
-.rl-setup .opts .grp.helpers { flex: 1 1 0; min-height: 92px; display: flex; flex-direction: column; margin-bottom: 0; }
+.rl-setup .opts .grp.extra { flex: 1 1 0; min-height: 92px; display: flex; flex-direction: column; margin-bottom: 0; }
 .rl-setup .opts .hbox { position: relative; flex: 1 1 0; min-height: 0; overflow-y: auto; }
 .rl-setup .opts .hgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 4px; row-gap: 2px; }
 .rl-setup .opts .hgrid .toggle { gap: 4px; padding: 1px 4px 1px 11px; font-size: 12px; line-height: 14px; }

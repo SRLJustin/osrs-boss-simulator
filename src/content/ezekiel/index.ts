@@ -59,7 +59,7 @@ export const ezekielEncounter: Encounter = {
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: LAST_PHASE_OPTION, section: 'mechanics', label: 'Start at his last phase', help: 'He starts a point under 35%: the middle 3x3 closes and the lightning begins.', default: false },
-      { kind: 'toggle', id: HAZARDS_OPTION, section: 'assists', label: 'Hazard tiles', help: 'Each sword lane, the star and each lightning bolt, counted to the tick you can dodge it on.', default: true },
+      { kind: 'toggle', id: HAZARDS_OPTION, section: 'extra', label: 'Hazard tiles', help: 'Each sword lane, the star and each lightning bolt, counted to the tick you can dodge it on.', default: true },
     ],
     presets: PRESETS,
     practice: [

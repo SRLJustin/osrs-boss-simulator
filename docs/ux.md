@@ -46,11 +46,9 @@ The modal is the "loadout + what to practise" screen; its layout and behaviour a
 - Levels: Attack, Strength, Defence, Ranged, Magic, Prayer, Hitpoints and Agility, with `All 70` / `All 90` /
   `All 99`; a boost preview; quick prayers at start; the Deadeye and Mystic Vigour unlock (replaces Eagle Eye and
   Mystic Might in the prayer book).
-- Encounter options in three sections: Preparation, Mechanics and Assists. Each is a checkbox or a choice with a
+- Encounter options in two sections: Preparation and Mechanics (an add-on may add a third, docs/addons.md). Each is a checkbox or a choice with a
   "?" hover tip. Every encounter lists the setup options Auto-Prepot, Quick prayers on, Invincible (on) and On slayer task (off) in
-  Preparation, and Auto pray (off) in Assists. Each boss adds its own; they are in docs/bosses/<boss>.md.
-  The Assists section (shown as Helpers), Auto pray and the Prayer Overlay plugin exist only in a build made with
-  `VITE_SIM_HELPERS=1`; without it they are not listed and every fight starts with them off.
+  Preparation. Each boss adds its own; they are in docs/bosses/<boss>.md.
 - Footer: `Wiki` link, `Cancel`, `Start encounter`.
 
 ## 4. Fight start, HUD and in-fight menus
@@ -146,8 +144,6 @@ in the browser's local storage.
   above its health bar, and an infobox, only while a drain (Dragon warhammer, Bandos godsword, Arclight...) holds it down.
 - Ground Markers [on]: Tile color yellow; Border width 2; Fill opacity 50. Shift+Right-click a tile to mark it.
 - Mouse Tooltips [on]: what a left click does, in a box under the cursor.
-- Prayer Overlay [on]: Show queue overlay [on]; Upcoming prayers 2; Show tick count [on]; Show on the prayer book
-  [on]; Colour on 1 [on].
 - Tick Counter [on]: Show Infobox [on]; Show Above Head [off]; Cycle Length 4; Colors: all #d2bea0, 1 #d2bea0,
   2 #d4a84b, 3 #dc8c33, 4 #d67c7c.
 - Tile Grid [off]: Color #ffffff, Opacity 30%, Line width 1.
@@ -174,8 +170,8 @@ unbinds that action.
 
 ## 8. Timing aids
 
-Tick counter infobox (cycle length and colours configurable), Attack Timer Metronome, Prayer Overlay (the prayer to
-use with the ticks left), XP-drop predicted hit, playback speed 0.5x/2x, and Input Lag (default 30 ms).
+Tick counter infobox (cycle length and colours configurable), Attack Timer Metronome, XP-drop predicted hit,
+playback speed 0.5x/2x, and Input Lag (default 30 ms).
 
 ---
 

@@ -67,30 +67,18 @@ describe('world menu order', () => {
     expect(m[1]!.option).toBe('Attack');
   });
 
-  describe('attack tiles', () => {
-    // Ocellus 3x3 on (10, 20)..(12, 22); a Void Rift beside him.
-    const boss = { ...npc(4, 'Ocellus', 1601), tile: { x: 10, y: 20, plane: 0 }, size: 3 };
-    const rift = { ...npc(5, 'Void Rift', 50), tile: { x: 14, y: 20, plane: 0 }, size: 1 };
-    const marked = { ...snap, actors: [snap.actors[0]!, boss, rift], overlay: [{ kind: 'attackTiles' as const, actor: boss.key }] };
-    const at = (x: number, y: number) => ({ x, y, plane: 0 });
-
-    it('a footprint tile off his clickbox: Attack him on top, Walk here below', () => {
-      const d = deps();
-      const m = buildWorldMenu(ctx(marked, [], at(12, 22)), d);
-      expect(m.map(entryText)).toEqual(['Attack Ocellus  (level-1601)', 'Walk here', 'Cancel']);
-      m[0]!.select(5);
-      expect(d.packets[0]).toMatchObject({ kind: 'opnpc', index: 4, op: 2 });
+  it('hands the parts to the add-on hook, which may reorder them', () => {
+    const s = { ...snap, actors: [snap.actors[0]!, npc(4, 'Ocellus', 1601), npc(5, 'Void Rift', 50)] };
+    let seen: string[] = [];
+    const d = deps({
+      sortWorldMenu: (m) => {
+        seen = [...m.attackers];
+        expect(m.npcOps(s.actors[1]!).map(entryText)).toEqual(['Attack Ocellus  (level-1601)']);
+        m.top.reverse();
+      },
     });
-
-    it('off his footprint, or without the item: Walk here', () => {
-      expect(buildWorldMenu(ctx(marked, [], at(13, 22)), deps())[0]!.option).toBe('Walk here');
-      expect(buildWorldMenu(ctx({ ...marked, overlay: [] }, [], at(11, 21)), deps())[0]!.option).toBe('Walk here');
-    });
-
-    it('lifts his Attack over Walk here once ("depends"), and leaves another npc under the cursor alone', () => {
-      expect(buildWorldMenu(ctx(marked, ['n4'], at(11, 21)), deps(), 'depends').map((e) => e.option)).toEqual(['Attack', 'Walk here', 'Examine', 'Cancel']);
-      expect(buildWorldMenu(ctx(marked, ['n5'], at(11, 21)), deps())[0]!.target).toBe('Void Rift');
-    });
+    expect(buildWorldMenu(ctx(s, ['n4', 'n5']), d).map((e) => e.target)).toEqual(['Void Rift', 'Ocellus', '', 'Ocellus', 'Void Rift', '']);
+    expect(seen).toEqual(['n4', 'n5']);
   });
 
   it('skips the local player and dead npcs; empty ground is Walk here, Cancel', () => {

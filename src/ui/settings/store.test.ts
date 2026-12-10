@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, SETTINGS_VERSION, clockSpeed } from '../../shared';
-import { makeSettingsStore, mergeOverDefaults, migrateStored, type KeyValueStorage } from './store';
+import { DEFAULT_SETTINGS, SETTINGS_VERSION, clockSpeed, type Settings, type SimAddon } from '../../shared';
+import { getPath, makeSettingsStore, mergeOverDefaults, migrateStored, settingsDefaults, type KeyValueStorage } from './store';
 
 function memory(initial: Record<string, string> = {}): KeyValueStorage & { data: Record<string, string> } {
   const data = { ...initial };
@@ -101,14 +101,19 @@ describe('settings store', () => {
     expect(makeSettingsStore('k', mem).get().plugins.attackTimer.on).toBe(false);
   });
 
-  it('drops saved prayer helper positions once for settings saved before version 4, keeping the rest', () => {
-    const pos = { 'resizable-modern:1280x720': { prayerHelper: { dx: -300, dy: 40 }, chat: { dx: 10, dy: 0 } }, 'fixed:765x503': { prayerHelper: { dx: 5, dy: 5 } } };
-    const old = { version: 3, interface: { hudPositions: JSON.stringify(pos) } };
-    const mem = memory({ k: JSON.stringify(old) });
-    expect(JSON.parse(makeSettingsStore('k', mem).get().interface.hudPositions)).toEqual({ 'resizable-modern:1280x720': { chat: { dx: 10, dy: 0 } } });
-    const moved = JSON.stringify({ 'fixed:765x503': { prayerHelper: { dx: 5, dy: 5 } } });
-    makeSettingsStore('k', mem).set('interface', { hudPositions: moved });
-    expect(makeSettingsStore('k', mem).get().interface.hudPositions).toBe(moved);
+  it("keeps an add-on plugin's values under plugins, over its defaults", () => {
+    const addon: SimAddon = { plugins: [{ key: 'extraPlugin', defaults: { on: true, size: 2 }, group: { title: 'Extra', toggle: 'plugins.extraPlugin.on', rows: [] } }] };
+    const defaults = settingsDefaults(addon);
+    expect(getPath(defaults, 'plugins.extraPlugin.size')).toBe(2);
+    expect(settingsDefaults(null)).toBe(DEFAULT_SETTINGS);
+    const mem = memory();
+    const store = makeSettingsStore('k', mem, defaults);
+    expect(store.defaults()).toBe(defaults);
+    store.reset();
+    store.set('plugins', { ...store.get().plugins, extraPlugin: { on: false, size: 2 } } as Settings['plugins']);
+    expect(getPath(makeSettingsStore('k', mem, defaults).get(), 'plugins.extraPlugin')).toEqual({ on: false, size: 2 });
+    // Without the add-on its values are dropped, the rest kept.
+    expect(getPath(makeSettingsStore('k', mem).get(), 'plugins.extraPlugin')).toBeUndefined();
   });
 
   it('turns the tick length and playback speed into one clock speed', () => {

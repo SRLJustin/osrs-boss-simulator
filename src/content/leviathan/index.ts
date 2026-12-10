@@ -36,19 +36,19 @@ const PRESETS: readonly Loadout[] = [
   }, [], ['eagle_eye']),
 ];
 
-const toggle = (id: string, section: 'mechanics' | 'assists', label: string, help: string): EncounterOptionDef => ({ kind: 'toggle', id, section, label, help, default: true });
+const toggle = (id: string, section: 'mechanics' | 'extra', label: string, help: string): EncounterOptionDef => ({ kind: 'toggle', id, section, label, help, default: true });
 
 const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
   toggle('tornado', 'mechanics', 'Tornado', 'Awakened: at 50% a tornado follows you and hits when it reaches you.'),
-  toggle(OV.hitSquares, 'assists', 'Hit squares', 'Its tiles and its bite reach.'),
-  toggle(OV.pathfinder, 'assists', 'Pathfinder', 'The abyssal pathfinder\'s aura and a hint arrow to it.'),
-  toggle(OV.barrage, 'assists', 'Shadow spell reminder', '"Shadow Barrage" on it while the orbs are at their fastest.'),
-  toggle(OV.timers, 'assists', 'Timers', 'Stun (S) and lightning (L) ticks on it, debris (R / E) on you.'),
-  toggle(OV.fallen, 'assists', 'Fallen rocks', 'The rubble left on the floor.'),
-  toggle(OV.falling, 'assists', 'Falling rocks', 'Each falling or thrown rock tile, counted to the last tick to step off.'),
-  toggle(OV.sparks, 'assists', 'Lightning sparks', 'Each spark tile, counted to its landing.'),
-  toggle(PRAYER_HELPER_OPTION, 'assists', 'Prayer helper', 'The protection prayer for each orb, on the tick it hits.'),
+  toggle(OV.hitSquares, 'extra', 'Hit squares', 'Its tiles and its bite reach.'),
+  toggle(OV.pathfinder, 'extra', 'Pathfinder', 'The abyssal pathfinder\'s aura and a hint arrow to it.'),
+  toggle(OV.barrage, 'extra', 'Shadow spell reminder', '"Shadow Barrage" on it while the orbs are at their fastest.'),
+  toggle(OV.timers, 'extra', 'Timers', 'Stun (S) and lightning (L) ticks on it, debris (R / E) on you.'),
+  toggle(OV.fallen, 'extra', 'Fallen rocks', 'The rubble left on the floor.'),
+  toggle(OV.falling, 'extra', 'Falling rocks', 'Each falling or thrown rock tile, counted to the last tick to step off.'),
+  toggle(OV.sparks, 'extra', 'Lightning sparks', 'Each spark tile, counted to its landing.'),
+  toggle(PRAYER_HELPER_OPTION, 'extra', 'Prayer helper', 'The protection prayer for each orb, on the tick it hits.'),
 ];
 
 export const leviathanEncounter: Encounter = {

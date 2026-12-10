@@ -46,7 +46,7 @@ export const madAngelEncounter: Encounter = {
       toggle(SPECIAL_OPTION.blast, 'Blast', 'The ball of light: stand on its shadow to bounce it back to her.'),
       toggle(SPECIAL_OPTION.sweep, 'Sweep', "Her sword's cleaves: step to the side opposite the sword, or behind her."),
       toggle(SPECIAL_OPTION.smite, 'Smite', 'Her lightning: Protect from Magic on the tick it strikes.'),
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'Protect from Melee for her swings; the explosion and the smite counted to their tick.', default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'Protect from Melee for her swings; the explosion and the smite counted to their tick.', default: true },
     ],
     presets: PRESETS,
     practice: [

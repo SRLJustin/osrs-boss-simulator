@@ -35,7 +35,7 @@ const PRESETS: readonly Loadout[] = [
   }, 22461, ['eagle_eye'], 1),
 ];
 
-const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'assists', label, help, default: true }) as const;
+const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
 
 const modeOf = (o: Record<string, unknown>): Mode => MODES.find((m) => m === o.mode) ?? 'Normal';
 
@@ -61,7 +61,7 @@ export const xarpusEncounter: Encounter = {
       ov(OV.exhumeTiles, 'Exhume tiles', 'Each exhume tile, counted to its end.'),
       ov(OV.stare, 'Enraged LoS', 'The quadrant he stares at; attacking from it is retaliated.'),
       ov(OV.consume, 'Consume clicks', 'An Attack click on him from the stared quadrant is ignored.'),
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'assists', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
+      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
     ],
     presets: PRESETS,
     practice: [

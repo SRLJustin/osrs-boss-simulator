@@ -19,5 +19,5 @@ export * from './ui';
 export * from './facing';
 export * from './npcstats';
 export * from './pixels';
-export * from './helpers';
+export * from './addon';
 export * from './spells';

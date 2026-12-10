@@ -2,14 +2,14 @@
 // the category list on the left (134:16, 85 wide), "Search:" and its field along the top (134:10-13) and the
 // rows with a scrollbar below it (134:14 397x256, 134:21 16 px). The rows are osrsCategories (settings/osrs.ts).
 
-import { HELPERS, type MenuEntry } from '../../shared';
+import type { MenuEntry, SimAddon } from '../../shared';
 import { SCROLL_PARCHMENT, SETTINGS } from '../draw/ids';
 import { rebind } from '../input/keys';
 import type { Press, UiPanel } from '../input/layer';
 import type { Rect } from '../menu/contextMenu';
 import { CANCEL, simpleEntry } from '../menu/entries';
 import { matchesSearch } from '../settings/schema';
-import { OSRS_CATEGORIES, categoryOf, osrsCategories, type OsrsCategory, type OsrsRow } from '../settings/osrs';
+import { OSRS_CATEGORIES, osrsCategories, type OsrsCategory, type OsrsRow } from '../settings/osrs';
 import type { HudEnv } from './env';
 import { inside } from './layout';
 import {
@@ -122,9 +122,9 @@ function rowHits(row: OsrsRow, list: Rect, y: number): Hit[] {
   }
 }
 
-/** The window; `helpers` lists the Prayer Overlay section (the page passes its build's flag). */
-export function createSettingsWindow(env: HudEnv, hooks: SettingsWindowHooks = {}, helpers: boolean = HELPERS): SettingsWindow {
-  const CATEGORIES = osrsCategories(helpers);
+/** The window; `addon` adds its plugins' sections (the page passes its own). */
+export function createSettingsWindow(env: HudEnv, hooks: SettingsWindowHooks = {}, addon: SimAddon | null = null): SettingsWindow {
+  const CATEGORIES = osrsCategories(addon);
   const store = env.settings;
   let open = false;
   let category = CATEGORIES[0]!.id;
@@ -238,7 +238,7 @@ export function createSettingsWindow(env: HudEnv, hooks: SettingsWindowHooks = {
       hooks.toggled?.(false);
     },
     reveal(path) {
-      const c = categoryOf(path);
+      const c = CATEGORIES.find((k) => k.sections.some((s) => s.rows.some((r) => r.path === path)));
       if (c && !search) category = c.id;
       let y = 2;
       for (const l of lines()) {

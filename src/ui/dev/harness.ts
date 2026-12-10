@@ -130,8 +130,8 @@ const jad: EncounterInfo = {
     { kind: 'toggle', id: 'jadAttacks', section: 'mechanics', label: 'Jad Attacks', default: true },
     { kind: 'toggle', id: 'healers', section: 'mechanics', label: 'Healers at half HP', default: true },
     { kind: 'choice', id: 'style', section: 'mechanics', label: 'Attack style', choices: ['Random', 'Mage', 'Range'], default: 'Random' },
-    { kind: 'toggle', id: 'infHp', section: 'assists', label: 'Infinite Health', default: false },
-    { kind: 'toggle', id: 'telegraph', section: 'assists', label: 'Attack telegraph', default: false },
+    { kind: 'toggle', id: 'infHp', section: 'extra', label: 'Infinite Health', default: false },
+    { kind: 'toggle', id: 'telegraph', section: 'extra', label: 'Attack telegraph', default: false },
   ],
   presets: [preset('Ranged (ACB)', 11785, 11828), preset('Budget (Blowpipe)', 12926, 11828)],
   practice: [

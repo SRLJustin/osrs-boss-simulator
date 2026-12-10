@@ -2,8 +2,8 @@
 // the game's category, with the game's label where it has the same setting (wiki "Settings"). Settings the
 // game does not have sit in the Simulator and Plugins categories at the end.
 
-import { KEY_ACTIONS, type KeyAction } from '../../shared';
-import { AUDIO_ROWS, PLUGIN_GROUPS, SETTINGS_GROUPS, type SettingRow } from './schema';
+import { KEY_ACTIONS, type KeyAction, type SimAddon } from '../../shared';
+import { AUDIO_ROWS, PLUGIN_GROUPS, SETTINGS_GROUPS, type RowGroup, type SettingRow } from './schema';
 
 export type OsrsRow = SettingRow | { readonly kind: 'keybind'; readonly path: string; readonly action: KeyAction; readonly label: string; readonly help?: string };
 
@@ -57,12 +57,18 @@ function row(path: string, label?: string): SettingRow {
   return label ? { ...r, label } : r;
 }
 
-/** A plugin as the game lists options: "<Plugin>" then "<Plugin> - <option>". */
+/** A plugin group as the game lists options: "<Plugin>" then "<Plugin> - <option>". */
+function groupRows(g: RowGroup, title?: string): SettingRow[] {
+  const name = title ?? g.title;
+  const on: SettingRow[] = g.toggle ? [{ kind: 'toggle', path: g.toggle, label: name, help: g.help }] : [];
+  return [...on, ...g.rows.map((r) => ({ ...r, label: `${name} - ${r.label}` }))];
+}
+
+/** A built-in plugin's rows (groupRows). */
 function plugin(key: string, title?: string): SettingRow[] {
   const g = PLUGIN_GROUPS.find((p) => p.toggle === `plugins.${key}.on`);
   if (!g) throw new Error(`settings: no plugin ${key}`);
-  const name = title ?? g.title;
-  return [row(g.toggle!, name), ...g.rows.map((r) => ({ ...r, label: `${name} - ${r.label}` }))];
+  return [row(g.toggle!, title ?? g.title), ...groupRows(g, title).slice(1)];
 }
 
 const tile = (key: 'trueTile' | 'hoverTile' | 'destinationTile', name: string): SettingRow[] => {
@@ -185,17 +191,25 @@ export const OSRS_CATEGORIES: readonly OsrsCategory[] = [
     sections: [
       { title: 'Attack Timer', rows: plugin('attackTimer') },
       { title: 'Defence Tracker', rows: plugin('defenceTracker') },
-      { title: 'Prayer Overlay', rows: plugin('prayerOverlay') },
       { title: 'Tick Counter', rows: plugin('tickCounter') },
       { title: 'XP Drops', rows: plugin('xpDrops') },
     ],
   },
 ];
 
-/** The window's categories: without helpers, no Prayer Overlay section. */
-export function osrsCategories(helpers: boolean): readonly OsrsCategory[] {
-  if (helpers) return OSRS_CATEGORIES;
-  return OSRS_CATEGORIES.map((c) => ({ ...c, sections: c.sections.filter((s) => s.title !== 'Prayer Overlay') }));
+/** The window's categories: each add-on plugin gets a Plugins section, placed before its `windowBefore`. */
+export function osrsCategories(addon: SimAddon | null): readonly OsrsCategory[] {
+  const extra = addon?.plugins ?? [];
+  if (extra.length === 0) return OSRS_CATEGORIES;
+  return OSRS_CATEGORIES.map((c) => {
+    if (c.id !== 'plugins') return c;
+    const sections = [...c.sections];
+    for (const p of extra) {
+      const i = p.windowBefore ? sections.findIndex((s) => s.title === p.windowBefore) : -1;
+      sections.splice(i < 0 ? sections.length : i, 0, { title: p.group.title, rows: groupRows(p.group) });
+    }
+    return { ...c, sections };
+  });
 }
 
 /** The window's row for a path (the Settings tab shows the same label and choices). */

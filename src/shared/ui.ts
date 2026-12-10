@@ -10,6 +10,7 @@ import type { FrameResult, Renderer } from './render';
 import type { WorldSnapshot } from './scene';
 import type { KeyAction, SettingsStore } from './settings';
 import type { ActorKey, Tile, Unsubscribe } from './types';
+import type { SimAddon } from './addon';
 
 /** Side panel tabs, in stone order. */
 export const SIDE_TABS = ['combat', 'skills', 'inventory', 'equipment', 'prayer', 'spellbook', 'settings'] as const;
@@ -106,6 +107,8 @@ export interface UiDeps {
   readonly items: ItemTables;
   readonly encounters: readonly EncounterInfo[];
   readonly actions: UiActions;
+  /** The page's add-on (src/shared/addon.ts); absent = none. */
+  readonly addon?: SimAddon | null;
 }
 
 /** The ui. */
@@ -122,8 +125,8 @@ export interface Ui {
   showCountdown(ticksLeft: number): void;
   showSummary(summary: RunSummary): void;
   /**
-   * Auto pray's click on a prayer button, through the player's path: lit at once (HUD prediction), the packet
-   * stamped now and applied next tick. Nothing when the button already shows `on` or the client refuses it.
+   * An add-on's click on a prayer button (AddonFight.afterTick), through the player's path: lit at once (HUD
+   * prediction), the packet stamped now and applied next tick. Nothing when the button already shows `on` or the client refuses it.
    */
   pressPrayer(prayer: Prayer, on: boolean, snapshot: WorldSnapshot): boolean;
   /** Software rendering banner + pill. */

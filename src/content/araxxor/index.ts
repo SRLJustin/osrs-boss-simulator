@@ -47,8 +47,8 @@ export const araxxorEncounter: Encounter = {
       ...SETUP_OPTIONS,
       { kind: 'choice', id: EGG_OPTION, section: 'mechanics', label: 'Eggs', help: 'The colour of the first egg to hatch, which also chooses his special: green the acid ball, white the acid spray, red the acid drip.', choices: [...COLOURS], default: 'Any' },
       { kind: 'choice', id: STYLE_OPTION, section: 'mechanics', label: 'Distant attack', help: 'What he uses from range. Auto is ranged: the sim does not read your defence rolls.', choices: [...STYLES], default: 'Auto' },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'His next ranged, magic or cleave hit and the prayer against it.', default: true },
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'assists', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'His next ranged, magic or cleave hit and the prayer against it.', default: true },
+      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
     ],
     presets: PRESETS,
     practice: [

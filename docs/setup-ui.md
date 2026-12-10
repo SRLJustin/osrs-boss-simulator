@@ -231,13 +231,12 @@ Keyboard and ARIA:
 
 - Header 44 px: "Encounter options" 15 px serif, a dim "Hover for details", and "Reset to defaults" (disabled
   while every option is at its default).
-- Option groups in order Fight start, Boss mechanics, Helpers (sections preparation, mechanics,
-  assists): 11 px gold label, then the group's choices, one row each, then its toggles two to a row. Short
-  choices (label <= 11 characters, up to four choices of <= 3 characters: Sol's modifier tiers) pair up two to
-  a row.
-  - Helpers: every overlay its own toggle, on by default, three to a row (12 px labels that may wrap) in
-    their own scroll box, which takes the height the other groups leave (at least 92 px). Rows below the box
-    show a scroll cue: a fade and "N more below - scroll" on its bottom edge (the boost preview has the same cue).
+- Option groups in order Fight start, Boss mechanics, then an add-on's group (sections preparation, mechanics,
+  extra; docs/addons.md): 11 px gold label, then the group's choices, one row each, then its toggles two to a
+  row. Short choices (label <= 11 characters, up to four choices of <= 3 characters: Sol's modifier tiers) pair
+  up two to a row.
+  - The extra group: three to a row (12 px labels that may wrap) in their own scroll box, which takes the height
+    the other groups leave (at least 92 px). Rows below the box show a scroll cue: a fade and "N more below - scroll" on its bottom edge (the boost preview has the same cue).
   - Every option is one row and one target (min 26 px): hover or focus shows a tip left of the row with the
     option's help and "Default: ...". A changed value gets a 5 px gold dot at the row's left and a gold label;
     toggling only flips classes, so nothing moves.

@@ -1,7 +1,7 @@
 // HTML chrome over the game: top bar (Menu, Plugins, Lobby, Practice, Actions, Replay), the Settings and
 // Plugins drawers, the keyboard shortcuts sheet, the software rendering toast.
 
-import { HELPERS, KEY_ACTIONS, type EncounterInfo, type SettingsStore } from '../../shared';
+import { KEY_ACTIONS, type EncounterInfo, type SettingsStore, type SimAddon } from '../../shared';
 import { chordLabel } from '../input/keys';
 import { ACTION_LABEL } from '../settings/osrs';
 import { AUDIO_ROWS, matchesSearch, pluginGroups, SETTINGS_GROUPS } from '../settings/schema';
@@ -15,8 +15,8 @@ import type { SettingsHooks } from '../hud/settingsUi';
  * A drawer (Settings left, Plugins right) with search and close. The Settings drawer ends with the Keybinds,
  * rebound like the All Settings window's (`hooks.captureKey`).
  */
-export function createDrawer(side: 'left' | 'right', title: string, store: SettingsStore, onClose: () => void, extra?: HTMLElement, hooks: SettingsHooks = {}): HTMLElement {
-  const groups = side === 'left' ? [...SETTINGS_GROUPS, { title: 'Audio', rows: AUDIO_ROWS }] : pluginGroups(HELPERS);
+export function createDrawer(side: 'left' | 'right', title: string, store: SettingsStore, onClose: () => void, extra?: HTMLElement, hooks: SettingsHooks = {}, addon: SimAddon | null = null): HTMLElement {
+  const groups = side === 'left' ? [...SETTINGS_GROUPS, { title: 'Audio', rows: AUDIO_ROWS }] : pluginGroups(addon);
   const rows = renderGroups(groups, store);
   const keys = side === 'left' ? renderKeybinds(store, hooks) : null;
   const search = h('input', {

@@ -31,7 +31,7 @@ const PRESETS: readonly Loadout[] = [
   }, 3040, ['augury'], 0, [29589]),
 ];
 
-const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'assists', label, help, default: true }) as const;
+const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
 
 export const yamaEncounter: Encounter = {
   info: {
@@ -52,8 +52,8 @@ export const yamaEncounter: Encounter = {
       ov(OV.crash, 'Hourglasses', 'Shadow crash tiles, counted.'),
       ov(OV.flares, 'Void flares', 'The void flares.'),
       ov(OV.judge, 'Judge', 'The Judge, its fire bombs and the falling spells.'),
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'The prayer for each attack, 3 ticks from its glow on you.', default: true },
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'assists', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The prayer for each attack, 3 ticks from its glow on you.', default: true },
+      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
     ],
     presets: PRESETS,
     practice: [

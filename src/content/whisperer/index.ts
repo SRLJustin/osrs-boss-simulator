@@ -29,7 +29,7 @@ const PRESETS: readonly Loadout[] = [
   }, 12926, ['augury']),
 ];
 
-const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'assists', label, help, default: true }) as const;
+const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
 
 export const whispererEncounter: Encounter = {
   info: {
@@ -41,7 +41,7 @@ export const whispererEncounter: Encounter = {
     lobbyNpcId: NPC.boss,
     options: [
       ...SETUP_OPTIONS,
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'assists', label: 'Prayer helper', help: 'The prayer for each wisp, counted to its hit; Protect from Melee beside her.', default: true },
+      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The prayer for each wisp, counted to its hit; Protect from Melee beside her.', default: true },
       ov(OV.marker, 'Hit squares', 'Her tiles.'),
       ov(OV.ticks, 'Attack ticks', 'Ticks to her next attack, at her feet.'),
       ov(OV.tentacles, 'Tentacle path', 'The tiles the tentacles are about to sweep, counted to the hit.'),
@@ -49,7 +49,7 @@ export const whispererEncounter: Encounter = {
       ov(OV.columns, 'Column order', 'The order to hide behind the floating columns, and a hint arrow on the next.'),
       ov(OV.run, 'Run reminder', '"Run" over her while her bind flies.'),
       ov(OV.freeze, 'Freeze reminder', '"Freeze" over her once it binds you.'),
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'assists', label: 'Attack tiles', help: 'Left-click a tile under her to attack her.', default: true },
+      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under her to attack her.', default: true },
     ],
     presets: PRESETS,
     practice: [

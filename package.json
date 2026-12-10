@@ -10,9 +10,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json && vite build",
+    "build": "node build/typecheck.mjs && vite build",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"
+    "typecheck": "node build/typecheck.mjs && tsc -p tsconfig.node.json"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

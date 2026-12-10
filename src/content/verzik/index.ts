@@ -36,7 +36,7 @@ const PRESETS: readonly Loadout[] = [
   }, [], ['augury'], 0),
 ];
 
-const toggle = (id: string, section: 'mechanics' | 'assists', label: string, help: string, def = true): EncounterOptionDef =>
+const toggle = (id: string, section: 'mechanics' | 'extra', label: string, help: string, def = true): EncounterOptionDef =>
   ({ kind: 'toggle', id, section, label, help, default: def });
 
 const OPTIONS: readonly EncounterOptionDef[] = [
@@ -47,19 +47,19 @@ const OPTIONS: readonly EncounterOptionDef[] = [
   toggle('yellows', 'mechanics', 'Power blast', 'P3: stand on the yellow pool when the blast lands.'),
   toggle('greenBall', 'mechanics', 'Green ball', 'P3: 75% of your Hitpoints level, solo.'),
   toggle('tornado', 'mechanics', 'Tornado', 'P3 enrage: a tornado follows you for half your hitpoints.'),
-  toggle(OV.ticks, 'assists', 'Attack ticks', 'The ticks to her next attack at her feet, red on 2.'),
-  toggle(OV.tiles, 'assists', 'Verzik tiles', 'Her tiles; red in P3 while she targets you.'),
-  toggle(OV.nextSpec, 'assists', 'Next special', 'P3, an icon of her next special and the attacks to it.'),
-  toggle(OV.bombs, 'assists', 'Urnbomb tiles', 'Each P2 urnbomb tile, counted to the last tick to step off.'),
-  toggle(OV.nylos, 'assists', 'Exploding nylo tiles', 'Each exploding nylo 2 tiles past its size, 1 once it chases you, and its tiles to you.'),
-  toggle(OV.red, 'assists', 'Matomenos tiles', 'Each Matomenos and its 30-tick count.'),
-  toggle(OV.purple, 'assists', 'Athanatos tiles', 'The Athanatos and its 50-tick count.'),
-  toggle(OV.yellows, 'assists', 'Yellow pools', 'The pool counted to the last tick to reach it, with a hint arrow.'),
-  toggle(OV.webHint, 'assists', 'Web hint arrow', 'A hint arrow to the start of the web run as she spins.'),
-  toggle(OV.green, 'assists', 'Green ball ticks', 'Your tile and outline, the ticks to its impact.'),
-  toggle(OV.tornado, 'assists', 'Tornado tile', 'Your tornado\'s true tile.'),
-  toggle(ATTACK_TILES_OPTION, 'assists', 'Attack tiles', 'Left-click a tile under Verzik to attack her.'),
-  toggle(PRAYER_HELPER_OPTION, 'assists', 'Prayer helper', 'Missiles for a P2 bomb on your tile, Magic below 35%, P3 Magic / Missiles per projectile.'),
+  toggle(OV.ticks, 'extra', 'Attack ticks', 'The ticks to her next attack at her feet, red on 2.'),
+  toggle(OV.tiles, 'extra', 'Verzik tiles', 'Her tiles; red in P3 while she targets you.'),
+  toggle(OV.nextSpec, 'extra', 'Next special', 'P3, an icon of her next special and the attacks to it.'),
+  toggle(OV.bombs, 'extra', 'Urnbomb tiles', 'Each P2 urnbomb tile, counted to the last tick to step off.'),
+  toggle(OV.nylos, 'extra', 'Exploding nylo tiles', 'Each exploding nylo 2 tiles past its size, 1 once it chases you, and its tiles to you.'),
+  toggle(OV.red, 'extra', 'Matomenos tiles', 'Each Matomenos and its 30-tick count.'),
+  toggle(OV.purple, 'extra', 'Athanatos tiles', 'The Athanatos and its 50-tick count.'),
+  toggle(OV.yellows, 'extra', 'Yellow pools', 'The pool counted to the last tick to reach it, with a hint arrow.'),
+  toggle(OV.webHint, 'extra', 'Web hint arrow', 'A hint arrow to the start of the web run as she spins.'),
+  toggle(OV.green, 'extra', 'Green ball ticks', 'Your tile and outline, the ticks to its impact.'),
+  toggle(OV.tornado, 'extra', 'Tornado tile', 'Your tornado\'s true tile.'),
+  toggle(ATTACK_TILES_OPTION, 'extra', 'Attack tiles', 'Left-click a tile under Verzik to attack her.'),
+  toggle(PRAYER_HELPER_OPTION, 'extra', 'Prayer helper', 'Missiles for a P2 bomb on your tile, Magic below 35%, P3 Magic / Missiles per projectile.'),
 ];
 
 const P2_ONLY = ['slam', OV.bombs, OV.red, OV.purple];

@@ -9,8 +9,8 @@ import {
   BIND_ROOT, BIND_TILES, BIND_TO_BLAST, BLAST_BURN, BLAST_DAMAGE, BLAST_HIT, BOSS_TILE, BURN_AMP, BURN_CAP, BURN_EVERY, BURN_FIRST, BURN_TICKS,
   CENTRE, CORPSE_DEATH_TICKS, FREEZE_TICKS, ICE_SCEPTRE, CORPSE_GONE, CORPSE_PILES, CORPSE_RISE, DEATH_TICKS, FIRE_LOC, FIRST_ATTACK, HEAL_PER_HP, LOC_SHAPE, MAGIC_DELAY,
   MAGIC_MAX, MAGIC_PER_BIND, MAGIC_PRAYED_MAX, MELEE_MAX, MELEE_PRAYED_MAX, NPC, OPENING_RANGED, PILLARS, PLAYER_START, RANGED_DELAY, RANGED_MAX,
-  RANGED_PER_CYCLE, RUBBLE_GONE, SEQ, SIZE, SOUND, SPOT, SPREAD_AFTER, SPREAD_FIRES, START_FIRES, START_FIRE_RANGE, THROWS_SOLO, THROW_GAP,
-  THROW_RING, THROW_TO_RANGED, bossSpawn, corpseSpawn, rubbleSpawn, tile,
+  RANGED_PER_CYCLE, RUBBLE_GONE, SEQ, SIZE, SOUND, SPOT, SPREAD_AFTER, SPREAD_FIRES, FIRE_LAYOUTS, THROWS_SOLO, THROW_GAP,
+  THROW_ORDERS, THROW_RING, THROW_TO_RANGED, bossSpawn, corpseSpawn, rubbleSpawn, tile,
 } from './data';
 
 /** Mechanics option: begin at phase 2 (all pillars down, fires lit). */
@@ -71,6 +71,26 @@ const SIDE_TILES: readonly Tile[] = (() => {
 })();
 const besideBoss = (t: Tile): boolean => SIDE_TILES.some((s) => s.x === t.x && s.y === t.y);
 
+/**
+ * A corpse's next tile: toward the side tile nearest it (Chebyshev, ties by the shorter Manhattan), straight along the
+ * longer axis until the gaps are equal, then diagonal (R + S: 3152 of 3152 recorded corpse steps; diagonal-first fits
+ * 1753). Null once beside him.
+ */
+export function corpseStep(at: Tile): Tile | null {
+  const man = (t: Tile): number => Math.abs(t.x - at.x) + Math.abs(t.y - at.y);
+  let goal = SIDE_TILES[0]!;
+  for (const t of SIDE_TILES) {
+    const d = cheb(t, at) - cheb(goal, at);
+    if (d < 0 || (d === 0 && man(t) < man(goal))) goal = t;
+  }
+  const dx = goal.x - at.x;
+  const dy = goal.y - at.y;
+  if (dx === 0 && dy === 0) return null;
+  if (Math.abs(dx) > Math.abs(dy)) return tile(at.x + Math.sign(dx), at.y);
+  if (Math.abs(dy) > Math.abs(dx)) return tile(at.x, at.y + Math.sign(dy));
+  return tile(at.x + Math.sign(dx), at.y + Math.sign(dy));
+}
+
 export type Phase = 'waiting' | 'p1' | 'p2' | 'dead';
 type P1Next = 'attack' | 'bind' | 'blast';
 type Slot = 'throw' | 'ranged';
@@ -101,6 +121,9 @@ export interface XarthState {
   absorbsSinceBlast: number;
   corpses: Corpse[];
   fires: Map<string, Tile>;
+  /** This fight's corpse throw order (index into THROW_ORDERS) and the corpses thrown so far. */
+  throwOrder: number;
+  thrown: number;
   burn: { attackStacks: number; attackUntil: number; fireUntil: number[]; nextAt: number };
   startTick: number;
   deathTick: number;
@@ -129,7 +152,7 @@ export function createFight(ctx: EncounterContext): XarthInstance {
 
   const s: XarthState = {
     phase: 'waiting', nextAt: Infinity, p1Next: 'attack', magics: 0, standing: PILLARS.map((_, i) => i), bind: null, blastHits: -1, slots: [],
-    absorbsSinceBlast: 0, corpses: [], fires: new Map(), burn: { attackStacks: 0, attackUntil: -1, fireUntil: [], nextAt: -1 }, startTick: -1,
+    absorbsSinceBlast: 0, corpses: [], fires: new Map(), throwOrder: ctx.world.rng.int(THROW_ORDERS.length - 1), thrown: 0, burn: { attackStacks: 0, attackUntil: -1, fireUntil: [], nextAt: -1 }, startTick: -1,
     deathTick: -1, log: [],
   };
   let tasks: Task[] = [];
@@ -199,13 +222,7 @@ export function createFight(ctx: EncounterContext): XarthInstance {
   const freeFloor = (t: Tile): boolean => inArena(t) && !underBoss(t) && !s.fires.has(keyOf(t));
   function startFires(): void {
     for (const p of CORPSE_PILES) ctx.addLoc({ id: p.loc, tile: p.tile, shape: LOC_SHAPE, rotation: 0 });
-    const pool: Tile[] = [];
-    for (let x = ARENA.minX; x <= ARENA.maxX; x++) for (let y = ARENA.minY; y <= ARENA.maxY; y++) {
-      const t = tile(x, y);
-      const d = cheb(t, CENTRE);
-      if (d >= START_FIRE_RANGE.min && d <= START_FIRE_RANGE.max && freeFloor(t)) pool.push(t);
-    }
-    for (let i = 0; i < START_FIRES && pool.length > 0; i++) light(pool.splice(ctx.world.rng.int(pool.length - 1), 1)[0]!);
+    for (const t of pick(FIRE_LAYOUTS)) light(t);
   }
   /** A new fire beside a burning one (S: every new fire touches an old one). */
   function spread(n: number): void {
@@ -288,6 +305,9 @@ export function createFight(ctx: EncounterContext): XarthInstance {
     ctx.spotAnim(PLAYER, SPOT.bindStun, 0);
     ctx.holdPlayer(now + BIND_ROOT, false);
     for (const [id, range, delay] of SOUND.bind) ctx.soundAt(CENTRE, id, range, delay);
+    ctx.sound(SOUND.bindSynth);
+    ctx.sound(SOUND.bound);
+    for (let i = 1; i <= BIND_ROOT; i++) later(i, () => s.phase !== 'dead' && ctx.sound(SOUND.bound));
     const p = playerTile();
     const tiles: Tile[] = [p];
     // S: the random tile is one of the 3x3 with his own tile in it; on his tile it is the same single projectile.
@@ -421,10 +441,11 @@ export function createFight(ctx: EncounterContext): XarthInstance {
     note('blast');
   }
 
-  /** A fireball at an edge tile; a corpse rises where it lands (R, S). */
+  /** A fireball at the next edge tile of this fight's order; a corpse rises where it lands (R, S). */
   function throwCorpse(first: boolean): void {
     ctx.playSeq(bossRef, SEQ.magic);
-    const t = pick(THROW_TILES);
+    const order = THROW_ORDERS[s.throwOrder]!;
+    const t = order[s.thrown++ % order.length]!;
     ctx.projectileToTile({
       spotAnimId: SPOT.fireball, source: bossRef, sourceTile: CENTRE, targetTile: t, startCycle: 30, endCycle: 90, startHeight: 470, endHeight: 50,
       slope: 0, progress: 160,
@@ -473,9 +494,8 @@ export function createFight(ctx: EncounterContext): XarthInstance {
       if (c.now >= k.arrivedAt + ABSORB_AFTER) absorb(k, n);
       return;
     }
-    let goal = SIDE_TILES[0]!;
-    for (const t of SIDE_TILES) if (cheb(t, n.tile) < cheb(goal, n.tile)) goal = t;
-    c.stepToward(n, goal);
+    const next = corpseStep(n.tile);
+    if (next) c.stepToward(n, next);
     if (besideBoss(live(n)?.tile ?? n.tile)) k.arrivedAt = c.now;
   }
 
@@ -541,6 +561,7 @@ export function createFight(ctx: EncounterContext): XarthInstance {
       s.blastHits = -1;
       tasks = [];
       c.playSeq(bossRef, SEQ.death);
+      ctx.spotAnim(bossRef, SPOT.death, 0);
       for (const k of s.corpses) if (live(k.npc)) c.despawnNpc(k.npc);
       s.corpses = [];
       later(DEATH_TICKS, () => live(n) && c.despawnNpc(n));

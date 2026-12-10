@@ -31,6 +31,8 @@ export const SPOT = {
   blastCharge: 4380, explosion: 3310,
   /** R: a killed corpse shows 4384 (its fire out) and 4385 on its death tick. */
   rubbleCollapse: 4382, corpseFire: 4383, corpseFireOut: 4384, corpseDeath: 4385, corpseAbsorbed: 4386, absorb: 4387,
+  /** R: on him with his death seq 14995 (replays/bosses/tfa/OSRS-TFA-Played-Guardian-Bork-Dreadnoth-Xarth-Ocellus-01). */
+  death: 4381,
 } as const;
 /** S, R: the fireball impact (height 124) and ranged hit spots land on the hit tick, not on a miss (2854: 17 of 26 zero hits, every damaging one; 4375: 302 of 366 zero hits). */
 export const IMPACT_HEIGHT = { fireball: 124, ranged: 0 } as const;
@@ -41,6 +43,8 @@ export const SOUND = {
   bind: [[9221, 15, 33], [9335, 15, 3], [9215, 15, 36]],
   blast: [[9224, 15, 30], [9210, 15, 3], [9215, 15, 36], [9259, 15, 39]],
   bindImpact: 9240,
+  /** S t171-173, R: synth 7099 to the bound player on the bind's tick, 154 on it and the next two. */
+  bindSynth: 7099, bound: 154,
   /** R: at the pillar's collapse and at each phase 2 blast, range 15 from his middle. */
   explode: 10579,
 } as const;
@@ -75,6 +79,34 @@ export const CORPSE_PILES: readonly { readonly loc: number; readonly tile: Tile 
 
 /** R + S: every corpse throw lands on the arena's edge ring, Chebyshev 8 from his middle, never a corner (185 throws). */
 export const THROW_RING = 8;
+/**
+ * R + S: a fight throws its corpses in one of these fixed orders (x, y offsets from the arena's south-west tile
+ * 4183,5527), whatever the team size: all 44 fights recorded from inside follow one from their first corpse (S follows
+ * the second for its 17). The first holds all 60 ring tiles and starts over at the 61st corpse (R: 70 in one fight);
+ * the others are as long as recorded, and starting over past their end is UNVERIFIED.
+ */
+const ORDERS: readonly string[] = [
+  '0,14 10,0 12,0 9,16 15,0 7,16 6,16 16,6 9,0 16,8 16,13 16,15 16,9 16,4 1,16 5,16 8,16 0,5 16,14 16,7 16,2 3,16 ' +
+    '0,8 14,0 14,16 15,16 6,0 0,4 0,13 11,0 13,0 13,16 16,11 4,0 10,16 12,16 0,3 11,16 4,16 7,0 0,11 2,16 16,12 ' +
+    '0,15 0,7 16,5 2,0 1,0 5,0 3,0 16,10 0,10 0,12 0,6 16,3 8,0 0,9 0,2 0,1 16,1',
+  '16,7 16,2 7,0 16,6 5,16 3,16 10,0 16,5 16,13 4,0 13,16 16,1 6,0 16,15 0,4 0,14 16,3 0,6 0,10 8,16 7,16 16,12 12,16 15,16',
+  '16,2 6,16 5,16 0,15 8,16 1,0 0,1 12,16 10,0 8,0 16,4 4,16 0,6 5,0 0,14 7,0 16,8 10,16 4,0 12,0 2,0 6,0 14,0 ' +
+    '0,3 0,7 11,0 16,7 0,10 15,16 16,9',
+  '0,15 11,16 16,5 7,16 8,0 16,10 16,13 12,16 4,16 12,0 16,2 0,1 0,12 5,0 10,0 9,16 0,3 2,16 0,10 0,8',
+  '16,8 10,16 16,5 0,13 16,13 3,16 11,16 16,12 4,0 8,16 2,0 0,6 3,16 16,4 0,12',
+  '0,10 7,16 1,0 0,3 9,16 8,0 11,16 3,0 13,0 13,0 0,3 0,11 0,12 0,15 0,4 11,16 8,0 16,10',
+  '16,10 6,0 16,2 0,13 0,4 10,0 0,9 0,15 0,12 8,0 12,0 16,2 5,16 7,0 16,1 3,16 16,15 0,2',
+  '5,0 9,0 0,8 12,0 5,0 16,13 0,8 16,1 12,0 0,11 9,0 3,0 0,13 6,16 6,0 12,0 16,3 2,0 0,4 16,8',
+  '0,14 9,0 0,4 5,16 16,2 8,0 16,10 0,3 16,7 16,9 0,8 8,0',
+  '16,8 0,9 0,4 0,3 7,16 0,7 16,14 4,0 0,15 0,3 12,0 16,3 16,2 0,2 10,0 16,6 0,8 10,16',
+  '16,7 16,3 14,0 11,16 1,16 0,9 10,16 0,8 3,16 11,0 0,11 0,12 4,0 0,4 16,6 16,7 11,0 0,14 16,15 13,16',
+];
+export const THROW_ORDERS: readonly (readonly Tile[])[] = ORDERS.map((s) =>
+  s.split(' ').map((p) => {
+    const [dx, dy] = p.split(',').map(Number);
+    return tile(4183 + dx!, 5527 + dy!);
+  }),
+);
 /** S, R (all corpses): a corpse fades in over 30 cycles as it rises (transparency 255 -> 0). */
 export const CORPSE_FADE_IN = 30;
 
@@ -221,9 +253,16 @@ export const BURN_TICKS = 20;
 
 // ---- fire (phase 2) ----
 
-/** S + R (31 kills, 217 fires): 7 fires light on the tick the last pillar collapses, 3 to 6 tiles from his middle (19 / 78 / 99 / 21). */
+/**
+ * S + R: 7 fires light on the tick the last pillar collapses, always one of these three sets (46 of 46 kills: 18 / 18 /
+ * 10; S the second), whichever pillar fell last and whatever the team size.
+ */
 export const START_FIRES = 7;
-export const START_FIRE_RANGE = { min: 3, max: 6 } as const;
+export const FIRE_LAYOUTS: readonly (readonly Tile[])[] = [
+  [tile(4187, 5539), tile(4189, 5531), tile(4189, 5538), tile(4192, 5530), tile(4193, 5540), tile(4194, 5531), tile(4196, 5535)],
+  [tile(4187, 5534), tile(4189, 5530), tile(4192, 5540), tile(4195, 5531), tile(4195, 5536), tile(4195, 5539), tile(4197, 5539)],
+  [tile(4185, 5537), tile(4186, 5533), tile(4188, 5538), tile(4191, 5530), tile(4196, 5531), tile(4196, 5533), tile(4196, 5540)],
+];
 /**
  * S + R (267 cycles): once a cycle, 3 fires spread (2 or 1 in 48) 6, 7 or 8 ticks after the cycle's last corpse rose
  * (110 / 80 / 77), every one beside a burning fire (874 of 874); one more as a phase 2 blast hits (S 4 of 6). Teams

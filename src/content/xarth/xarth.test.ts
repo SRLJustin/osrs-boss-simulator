@@ -10,9 +10,9 @@ import { loadout, pk } from '../../engine/enginetest';
 import {
   ABSORB_AFTER, AFTER_BLAST, AFTER_LAST_PILLAR, AFTER_P2_BLAST, ATTACK_SPEED, BIND_DAMAGE, BIND_LAND, BIND_TO_BLAST, BLAST_DAMAGE, BLAST_HIT, BOSS_COMBAT, BURN_FIRST, CORPSE_FADE_IN,
   CORPSE_RISE, DEATH_TICKS, FIRST_ATTACK, HEAL_PER_HP, MAGIC_DELAY, MAGIC_PRAYED_MAX, NPC, PILLARS, PLAYER_START, RANGED_DELAY, START_FIRES,
-  THROW_TO_RANGED, tile,
+  FIRE_LAYOUTS, SOUND, SPOT, THROW_ORDERS, THROW_TO_RANGED, tile,
 } from './data';
-import { PHASE2_OPTION, THROW_TILES, createFight, inArena, isExposed, type XarthInstance } from './fight';
+import { PHASE2_OPTION, THROW_TILES, corpseStep, createFight, inArena, isExposed, type XarthInstance } from './fight';
 import { xarthEncounter } from '.';
 
 interface Emitted { seqs: Set<number>; spots: Set<number>; sounds: Set<number>; locs: Set<number>; npcs: Set<number> }
@@ -269,6 +269,43 @@ describe('Xarth: phase 2 (S: one throw a cycle solo, 4 ranged, a blast after eve
     expect(r.s().corpses[0]!.npc.spawn.blocksNpcs).toBe(false);
   });
 
+  it('the 7 opening fires are one of the three recorded sets (46 of 46 kills)', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const r = start({ [PHASE2_OPTION]: true }, seed);
+      tick(r);
+      const lit = [...r.s().fires.values()].map((t) => `${t.x},${t.y}`).sort();
+      expect(FIRE_LAYOUTS.map((l) => l.map((t) => `${t.x},${t.y}`).sort())).toContainEqual(lit);
+    }
+  });
+
+  it('corpses are thrown in one of the recorded orders (S: 4199,5534 then 4199,5529 then 4190,5527)', () => {
+    const r = start({ [PHASE2_OPTION]: true });
+    r.ctx().placePlayer(tile(4185, 5540));
+    r.s().throwOrder = 1;
+    r.s().thrown = 0;
+    const rose = new Map<number, unknown>();
+    while (r.engine.world.tick < 90) {
+      tick(r);
+      for (const k of r.s().corpses) if (!rose.has(k.rose)) rose.set(k.rose, k.npc.spawn.tile);
+    }
+    expect([...rose.values()].slice(0, 3)).toEqual([tile(4199, 5534), tile(4199, 5529), tile(4190, 5527)]);
+    for (const o of THROW_ORDERS) for (const t of o) expect(THROW_TILES).toContainEqual(t);
+    expect(THROW_ORDERS[0]!).toHaveLength(60);
+  });
+
+  it('a corpse walks straight along the longer gap, then diagonally (S: 4199,5529 W, then NW x5 to 4193,5534)', () => {
+    const path = [tile(4199, 5529)];
+    for (let next = corpseStep(path[0]!); next; next = corpseStep(path[path.length - 1]!)) path.push(next);
+    expect(path).toEqual([
+      tile(4199, 5529), tile(4198, 5529), tile(4197, 5530), tile(4196, 5531), tile(4195, 5532), tile(4194, 5533), tile(4193, 5534),
+    ]);
+    // S: from 4188,5543 straight south 4 tiles, then diagonal to 4190,5537.
+    const north = [tile(4188, 5543)];
+    for (let next = corpseStep(north[0]!); next; next = corpseStep(north[north.length - 1]!)) north.push(next);
+    expect(north[4]).toEqual(tile(4188, 5539));
+    expect(north[north.length - 1]).toEqual(tile(4190, 5537));
+  });
+
   it('a corpse bound beside him is absorbed only 2 ticks after its last bound tick (W: freeze them next to him)', () => {
     const r = start({ [PHASE2_OPTION]: true });
     tick(r);
@@ -381,13 +418,28 @@ describe('Xarth: the manifest and the end', () => {
     for (const id of xarthEncounter.info.showcase!.seqs) expect(a.seqs).toContain(id);
   });
 
-  it('his death: the run is won 6 ticks after', () => {
+  it('the bind sends synth 7099 and 154 on its tick and 154 on the next two (S t171-173)', () => {
+    const r = start();
+    r.ctx().placePlayer(NORTH_SHELTER);
+    const heard: [number, number][] = [];
+    while (r.engine.world.tick < 40) {
+      tick(r);
+      for (const x of r.engine.snapshot().sounds) if (x.tile === null) heard.push([r.engine.world.tick, x.soundId]);
+    }
+    const bind = logTicks(r, 'bind')[0]!;
+    const synths = (id: number) => heard.filter((h) => h[1] === id).map((h) => h[0]);
+    expect(synths(SOUND.bindSynth)).toEqual([bind]);
+    expect(synths(SOUND.bound)).toEqual([bind, bind + 1, bind + 2]);
+  });
+
+  it('his death: spot 4381 with the death seq, the run is won 6 ticks after', () => {
     const r = start({ [PHASE2_OPTION]: true });
     runTo(r, 3);
     r.ctx().damageNpc(live(r), 5000, { kind: 'player', pid: 0 });
     tick(r);
     const died = r.s().deathTick;
     expect(died).toBeGreaterThanOrEqual(0);
+    expect(r.emitted.spots.has(SPOT.death)).toBe(true);
     const rs = runTo(r, died + DEATH_TICKS);
     expect(rs.at(-2)!.status).toBe('running');
     expect(rs.at(-1)!.status).toBe('won');

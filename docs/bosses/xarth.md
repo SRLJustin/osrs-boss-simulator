@@ -57,7 +57,9 @@ blast at 29, magic at 37 ... the bind at 88, the blast at 91, then phase 2's ran
   step on bind + 3 (87 of 99 binds). Projectiles 4378 (60-120 cycles) land on bind + 4 on the player's tile and on a
   random tile of the 3x3 round it, his own included (S: one of three solo binds sent one projectile); shadow 1446 (30
   cycles) and impact 4379 (120 cycles) on each tile; area sounds 9221 / 9335 / 9215, impact 9240 at each tile. Whoever
-  stands on a target tile at the end of bind + 3 is hit on bind + 4: 21 hits through Protect from Magic were 14 to 19
+  stands on a target tile at the end of bind + 3 is hit on bind + 4. Synth 7099 to the bound player on the bind's
+  tick and 154 on it and the next two (S t171-173, R). The bind also turns run off for 4 ticks (R: varp 173 and
+  varbit 13132 to 0 on its tick, back 4 later; not modelled). 21 hits through Protect from Magic were 14 to 19
   at 0 to 5 burn stacks (the burn does not raise it), the one unprayed hit 20 (W: up to 20).
 - The blast 14989 (30-cycle delay, spot 4380) 3 ticks after the bind; it hits 3 ticks after its animation, decided by
   the tile the player ended the tick before on. Sheltered = from every one of his 9 tiles, the line between tile middles
@@ -73,8 +75,8 @@ blast at 29, magic at 37 ... the bind at 88, the blast at 91, then phase 2's ran
 
 ## 4. Phase 2
 
-- On the third pillar's collapse 7 fires (loc 62713, walkable) light 3 to 6 tiles from his middle (31 fights, 217
-  fires: 19 / 78 / 99 / 21 at 3 / 4 / 5 / 6) and the 8 burning corpse piles (locs 62748-62762) appear on fixed tiles.
+- On the third pillar's collapse 7 fires (loc 62713, walkable) light, always one of three fixed sets (46 of 46 kills:
+  18 / 18 / 10; S the second), and the 8 burning corpse piles (locs 62748-62762) appear on fixed tiles.
 - Two ranged 4 apart open it, then the cycle: corpse throws (S: one solo; R: 2, 3 or 4 by team), 2 apart, ranged 3
   after the last throw, four ranged a cycle 4 apart, the next throw 4 after the fourth.
 - Ranged 14985: spot 4373 on him, projectile 4374 (60-120 cycles, angle 10, progress 200), lands 4 ticks on; synth 12687
@@ -82,8 +84,12 @@ blast at 29, magic at 37 ... the bind at 88, the blast at 91, then phase 2's ran
   Missiles blocks it (313 of 313). W max 34.
 - A ranged slot becomes his melee when the target stands beside him (R: 12 times in phase 2).
 - Throw: magic seq and projectile 4034 (end height 50) to an edge tile (Chebyshev 8 from his middle, never a corner;
-  185 throws). A corpse rises there 3 ticks later with spot 4383, fading in over 30 cycles (255 -> 0) and facing his
-  middle, walks a tile a tick from the next tick to the side of his 3x3 (6 tiles), is absorbed 2 ticks after it first
+  185 throws). The tiles follow one of 11 fixed orders, whatever the team size: all 44 fights recorded from inside
+  follow one from their first corpse (S the second, 17 corpses); the first holds all 60 ring tiles and starts over at
+  the 61st (R: 70 in one fight). A corpse rises there 3 ticks later with spot 4383, fading in over 30 cycles (255 -> 0)
+  and facing his middle, walks a tile a tick from the next tick to the side of his 3x3 (6 tiles) - toward the side
+  tile nearest it (Chebyshev, ties by the shorter Manhattan), straight along the longer gap until the gaps are equal,
+  then diagonally (3152 of 3152 recorded steps; diagonal-first fits 1753) - is absorbed 2 ticks after it first
   stands beside him (74 of 74 unbound: seq 15005, spots 4386 / 4387, its ops removed) and gone 2 later. Corpses walk
   through each other (two on one tile on 209 of 5713 corpse ticks). He heals twice its hitpoints (W Corpse; S 124 from
   a full one).
@@ -95,7 +101,7 @@ blast at 29, magic at 37 ... the bind at 88, the blast at 91, then phase 2's ran
 - Fire spreads once a cycle: 3 fires (2 or 1 in 48 of 267 cycles), each beside a burning fire (874 of 874), 6, 7 or 8
   ticks after the cycle's last corpse rose (110 / 80 / 77); one more as a phase 2 blast hits (S 4 of 6). Fires never go
   out. Teams that let several corpses reach him saw extra batches (not modelled, solo).
-- Death 14995; "Challenge complete" 6 ticks after it (R).
+- Death 14995 with spot 4381 on him; "Challenge complete" 6 ticks after it (R).
 
 ## 5. Burn
 
@@ -142,7 +148,11 @@ Fixed through it: corpses no longer block each other (an absorb came 31 ticks la
 - The low end of an unprayed bind hit (one recorded, 20; taken as 14-20): a run standing in binds without Protect from
   Magic would settle it.
 - Whether the burn amp is read at the cast or as the hit lands (the sim reads it at the cast): blast hits with stacks
-  added between its animation and its hit would settle it.
+  added between its animation and its hit would settle it. Blast hits at 0 stacks are 42-48 (22 recorder hits); at 2
+  and 4 stacks 43-51 and 52-67, two 67s above the 8% amp's 63.
+- The ten shorter throw orders past their recorded length (the sim starts them over).
+- Which pillar falls when two lie toward the player: the nearest one fits 115 of 122 recorder blasts, a wedge
+  toward the faced player's octant 109; neither explains the blasts that felled two.
 
 ## 10. Needs from the engine
 
@@ -152,6 +162,7 @@ Fixed through it: corpses no longer block each other (an absorb came 31 ticks la
 - 80% demonbane and magic defence from his Defence level (W).
 - A burn hitsplat and a player bleed.
 - A looping spotanim (the corpse's walking fire 4383 is sent with loop on; the sim plays it once).
+- Turning the player's run off for 4 ticks (the bind).
 
 ## 11. Lobby
 

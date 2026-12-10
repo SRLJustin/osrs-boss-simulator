@@ -36,6 +36,7 @@ const PRESETS: readonly Loadout[] = [
 
 const sounds = (): number[] => [
   SOUND.fireball, SOUND.ranged, ...SOUND.bind.map((x) => x[0]), ...SOUND.blast.map((x) => x[0]), SOUND.bindImpact, SOUND.explode,
+  SOUND.bindSynth, SOUND.bound,
 ];
 
 export const xarthEncounter: Encounter = {

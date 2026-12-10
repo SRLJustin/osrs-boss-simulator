@@ -51,7 +51,7 @@ export const madAngelEncounter: Encounter = {
     presets: PRESETS,
     practice: [
       { id: 'start', label: 'Start the fight', kind: 'phase' },
-      { id: 'enrage', label: 'Enrage (hp 350)', kind: 'phase' },
+      { id: 'enrage', label: 'Enrage (hp 347)', kind: 'phase' },
       { id: 'blast', label: 'Blast next', kind: 'action' },
       { id: 'sweep', label: 'Sweep next', kind: 'action' },
       { id: 'smite', label: 'Smite next', kind: 'action' },
@@ -65,7 +65,7 @@ export const madAngelEncounter: Encounter = {
       ...Object.values(SEQ.sweep).flatMap((side) => Object.values(side)),
     ],
     spotAnims: Object.values(SPOT),
-    sounds: [SOUND.bounce, SOUND.bounceHit, SOUND.explosion],
+    sounds: [SOUND.bounce, SOUND.explosion],
     regions: [REGION],
   }),
   create: (ctx) => createFight(ctx),

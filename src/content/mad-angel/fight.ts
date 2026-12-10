@@ -2,10 +2,10 @@
 // three swings one of three specials (blast, sweep, smite), each round of the three in an order of its own and never
 // one twice in a row. At 350 hitpoints she enrages: her specials come quicker and one after another.
 
-import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type HitSpec, type NpcController, type NpcState, type Tile } from '../../shared';
+import { type ActorRef, type EncounterContext, type EncounterInstance, type HitSpec, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  ATTACK_SPEED, AWAKE_AFTER, BLAST, DESPAWN_AFTER_DEATH, ENRAGE_HP, ENRAGE_TO_SPECIAL, FIRST_ATTACK_AFTER_WAKE, MELEE, NEXT_TURN_AFTER, PLAYER_START, ROOM,
-  SEQ, SIZE, SMITE, SOUND, SPECIALS, SPOT, STANDARDS_BETWEEN_SPECIALS, SWEEP, WAKE_TICK, npcSpawn, type SpecialName,
+  ATTACK_SPEED, AWAKE_AFTER, BLAST, DESPAWN_AFTER_DEATH, ENRAGE_HP, ENRAGE_TO_SPECIAL, FIRST_ATTACK_AFTER_WAKE, MELEE, MELEE_REACH, NEXT_TURN_AFTER, PLAYER_START,
+  RIPPLE_CYCLES, ROOM, ROOM_HOLES, SEQ, SIZE, SMITE, SOUND, SPECIALS, SPOT, STANDARDS_BETWEEN_SPECIALS, SWEEP, THROW_HOLD, WAKE_TICK, npcSpawn, type SpecialName,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -54,6 +54,17 @@ export interface MadAngelInstance extends EncounterInstance {
 }
 
 const centreOf = (n: NpcState): Tile => ({ x: n.tile.x + (SIZE >> 1), y: n.tile.y + (SIZE >> 1), plane: n.tile.plane });
+/** The 102 floor tiles the explosion and the cleaves paint (data.ts ROOM). */
+const ARENA: readonly Tile[] = (() => {
+  const tiles: Tile[] = [];
+  for (let x = ROOM.x0; x <= ROOM.x1; x++) {
+    for (let y = ROOM.y0; y <= ROOM.y1; y++) if (!ROOM_HOLES.some(([hx, hy]) => hx === x && hy === y)) tiles.push({ x, y, plane: 0 });
+  }
+  return tiles;
+})();
+/** Tiles from her footprint (0 = under her). */
+const footprintDistance = (n: NpcState, p: Tile): number =>
+  Math.max(Math.max(n.tile.x - p.x, 0, p.x - (n.tile.x + SIZE - 1)), Math.max(n.tile.y - p.y, 0, p.y - (n.tile.y + SIZE - 1)));
 const same = (a: Tile, b: Tile): boolean => a.x === b.x && a.y === b.y;
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 
@@ -74,20 +85,6 @@ export function createFight(ctx: EncounterContext): MadAngelInstance {
   let magicAtStart = false;
   const later = (ticks: number, run: (c: EncounterContext) => void): void => void tasks.push({ at: ctx.now + ticks, run });
 
-  /** The floor tiles of the nave the player can stand on. */
-  const arena = (c: EncounterContext): Tile[] => {
-    const tiles: Tile[] = [];
-    for (let x = ROOM.x0; x <= ROOM.x1; x++) {
-      for (let y = ROOM.y0; y <= ROOM.y1; y++) if ((c.world.collision.flags(x, y, 0) & Collision.BlockMovementFull) === 0) tiles.push({ x, y, plane: 0 });
-    }
-    return tiles;
-  };
-  const ownTiles = (n: NpcState): Tile[] => {
-    const tiles: Tile[] = [];
-    for (let dx = 0; dx < SIZE; dx++) for (let dy = 0; dy < SIZE; dy++) tiles.push({ x: n.tile.x + dx, y: n.tile.y + dy, plane: 0 });
-    return tiles;
-  };
-  const underBoss = (n: NpcState, p: Tile): boolean => p.x >= n.tile.x && p.x < n.tile.x + SIZE && p.y >= n.tile.y && p.y < n.tile.y + SIZE;
   const rand = (c: EncounterContext, lo: number, hi: number): number => lo + c.world.rng.int(hi - lo);
 
   const hit = (c: EncounterContext, spec: Omit<HitSpec, 'source' | 'target' | 'capped' | 'accuracy' | 'blockedByPrayer'> & Partial<HitSpec>): HitSpec => {
@@ -113,28 +110,29 @@ export function createFight(ctx: EncounterContext): MadAngelInstance {
   const nextSpecial = (): SpecialName | null => s.round.find(enabled) ?? null;
 
   // --- blast ---
-  function releaseBall(c: EncounterContext): void {
+  /** Throw the ball (her seq, or a bounce): sent this tick 30 cycles late, landing `flight` ticks on. */
+  function releaseBall(c: EncounterContext): Tile | null {
     const sp = s.special;
-    if (boss.dead || sp?.name !== 'blast') return;
+    if (boss.dead || sp?.name !== 'blast') return null;
     const p = c.world.player.tile;
     const spots: Tile[] = [];
-    const floor = arena(c);
     for (let dx = -BLAST.reach; dx <= BLAST.reach; dx++) {
       for (let dy = -BLAST.reach; dy <= BLAST.reach; dy++) {
         const t = { x: p.x + dx, y: p.y + dy, plane: 0 };
-        // UNVERIFIED: never under her own tiles (nobody can stand there).
-        if (floor.some((a) => same(a, t)) && !underBoss(boss, t)) spots.push(t);
+        // Under her too (R..R5: 2 of 87 landings).
+        if (ARENA.some((a) => same(a, t))) spots.push(t);
       }
     }
     const tile = spots.length ? spots[c.world.rng.int(spots.length - 1)]! : p;
     const flight = s.enraged ? BLAST.flightTicksEnraged : BLAST.flightTicks;
     sp.ball = { tile, landsAt: c.now + flight };
-    c.mapAnim(tile, SPOT.shadow, 0);
+    c.mapAnim(tile, SPOT.shadow, 0, BLAST.releaseCycles);
     c.projectileToTile({
-      spotAnimId: SPOT.ball, source: bossRef, sourceTile: centreOf(boss), targetTile: tile, startCycle: 0, endCycle: flight * 30,
+      spotAnimId: SPOT.ball, source: bossRef, sourceTile: centreOf(boss), targetTile: tile, startCycle: BLAST.releaseCycles, endCycle: flight * 30,
       startHeight: BLAST.flight.startHeight, endHeight: BLAST.flight.endHeight, slope: BLAST.flight.slope, progress: 0,
     });
     later(flight, landBall);
+    return tile;
   }
   function landBall(c: EncounterContext): void {
     const sp = s.special;
@@ -150,17 +148,17 @@ export function createFight(ctx: EncounterContext): MadAngelInstance {
       c.spotAnim(bossRef, SPOT.bounce, 0, BLAST.back.cycles);
       c.soundAt(tile, SOUND.bounce, SOUND.range);
       later(BLAST.bounceHitTicks, (cc) => {
-        if (boss.dead) return;
-        cc.soundAt(centreOf(boss), SOUND.bounceHit, SOUND.range);
-        cc.damageNpc(boss, rand(cc, BLAST.bounceDamage[0], BLAST.bounceDamage[1]), bossRef);
+        if (!boss.dead) cc.damageNpc(boss, rand(cc, BLAST.bounceDamage[0], BLAST.bounceDamage[1]), bossRef);
       });
       s.log.push({ tick: c.now, what: 'bounce' });
       sp.throwsLeft = (sp.throwsLeft ?? 1) - 1;
-      if (sp.throwsLeft > 0) later(BLAST.rethrowTicks, releaseBall);
+      // Rethrown on the landing tick (R t242: the bounce and the next throw in one tick).
+      if (sp.throwsLeft > 0) releaseBall(c);
       else sp.endsAt = c.now + 1;
       return;
     }
-    for (const t of arena(c)) c.mapAnim(t, SPOT.explosion, 0);
+    // A ripple out from the ball's tile, 2 cycles per tile of manhattan distance (R t188).
+    for (const t of ARENA) c.mapAnim(t, SPOT.explosion, 0, RIPPLE_CYCLES * (Math.abs(t.x - tile.x) + Math.abs(t.y - tile.y)));
     c.soundAt(tile, SOUND.explosion, SOUND.range);
     const e = BLAST.explosion;
     hit(c, { style: 'magic', minHit: e.min, maxHit: e.max, prayed: { minHit: e.prayedMin, maxHit: e.prayedMax }, prayerTick: c.now, applyTick: c.now, label: 'Mad Angel explosion' });
@@ -171,16 +169,30 @@ export function createFight(ctx: EncounterContext): MadAngelInstance {
     s.special = { name: 'blast', startedAt: c.now, endsAt: Infinity, throwsLeft: BLAST.throws, ball: null };
     c.playSeq(bossRef, SEQ.blast);
     c.spotAnim(bossRef, SPOT.blastThrow, 0);
-    later(BLAST.releaseTicks, releaseBall);
+    // The throw faces the ball's tile (R t183 and every throw); her next turn faces the player again.
+    const tile = releaseBall(c);
+    if (tile) {
+      c.faceTile(boss, tile);
+      later(THROW_HOLD, (cc) => {
+        if (!boss.dead) cc.face(boss, PLAYER);
+      });
+    }
   }
 
   // --- sweep ---
-  const quadrant = (p: Tile): Facing => {
+  /**
+   * The way the player's tile lies from her centre by the larger axis; a diagonal tie goes clockwise (S, W, N, E:
+   * (-1,1) N, R2 t132, R3 t1103), on her centre tile a random way (R..R5: 9 such cleaves, no rule).
+   */
+  const quadrant = (c: EncounterContext, p: Tile): Facing => {
     const cb = centreOf(boss);
     const u = p.x - cb.x;
     const v = p.y - cb.y;
-    if (Math.abs(u) >= Math.abs(v)) return u >= 0 ? 'E' : 'W';
-    return v >= 0 ? 'N' : 'S';
+    if (u === 0 && v === 0) return (['N', 'E', 'S', 'W'] as const)[c.world.rng.int(3)]!;
+    if (Math.abs(u) > Math.abs(v)) return u > 0 ? 'E' : 'W';
+    if (Math.abs(v) > Math.abs(u)) return v > 0 ? 'N' : 'S';
+    if (u < 0) return v > 0 ? 'N' : 'W';
+    return v > 0 ? 'E' : 'S';
   };
   /** The half a cleave sweeps: in front of her and on her sword's side, cut along a diagonal through her middle. */
   const sweptBy = (facing: Facing, side: Side): ((t: Tile) => boolean) => {
@@ -207,27 +219,35 @@ export function createFight(ctx: EncounterContext): MadAngelInstance {
     if (boss.dead || sp?.name !== 'sweep') return;
     const p = c.world.player.tile;
     const inHalf = sweptBy(sp.facing!, sp.side!);
-    const swept = [...arena(c), ...ownTiles(boss)].filter(inHalf);
+    const cb = centreOf(boss);
     const total = s.enraged ? SWEEP.cleavesEnraged : SWEEP.cleaves;
     const across = n < total && c.world.rng.next() < SWEEP.acrossChance;
     s.log.push({ tick: c.now, what: 'cleave' });
     c.playSeq(bossRef, sweepSeq(sp.side!, n === total ? 'reset' : across ? 'across' : 'cleave'));
-    for (const t of swept) c.mapAnim(t, SPOT.cleave, 0);
-    if (!c.world.player.dead && inHalf(p) && !underBoss(boss, p)) {
+    // Out from her centre, 2 cycles per ring (R t149: centre delay 0, (2536,2211) delay 10).
+    for (const t of ARENA) if (inHalf(t)) c.mapAnim(t, SPOT.cleave, 0, RIPPLE_CYCLES * Math.max(Math.abs(t.x - cb.x), Math.abs(t.y - cb.y)));
+    // Hit on a painted tile as the tick began, under her too (R..R5 142 of 142 cleaves, 14 hits under her).
+    if (!c.world.player.dead && inHalf(p)) {
       const d = SWEEP.damage;
       hit(c, { style: 'melee', meleeType: 'slash', minHit: d.min, maxHit: d.max, prayed: { minHit: d.prayedMin, maxHit: d.prayedMax }, prayerTick: c.now, applyTick: c.now, label: 'Mad Angel sweep' });
     }
     if (across) sp.side = sp.side === 'left' ? 'right' : 'left';
     // The next cleave's way is the player's tile as this tick began.
-    sp.facing = quadrant(p);
-    if (n < total) hold(c, sp.facing);
+    if (n < total) {
+      sp.facing = quadrant(c, p);
+      hold(c, sp.facing);
+    } else {
+      later(SWEEP.refaceAfter, (cc) => {
+        if (!boss.dead) cc.face(boss, PLAYER);
+      });
+    }
   }
   function startSweep(c: EncounterContext): void {
     const total = s.enraged ? SWEEP.cleavesEnraged : SWEEP.cleaves;
     const every = s.enraged ? SWEEP.everyTicksEnraged : SWEEP.everyTicks;
     // UNVERIFIED: the side she draws to first is a coin flip (the readings show left twice, right once).
     const side: Side = c.world.rng.next() < 0.5 ? 'left' : 'right';
-    const facing = quadrant(c.world.player.tile);
+    const facing = quadrant(c, c.world.player.tile);
     s.special = { name: 'sweep', startedAt: c.now, endsAt: c.now + total * every + 1, side, facing };
     hold(c, facing);
     c.playSeq(bossRef, sweepSeq(side, 'draw'));
@@ -238,11 +258,15 @@ export function createFight(ctx: EncounterContext): MadAngelInstance {
   function strike(c: EncounterContext): void {
     if (boss.dead || s.special?.name !== 'smite') return;
     const d = SMITE.damage;
+    // Run from onTickStart before magicAtStart moves on: it still holds the last tick's start.
+    const early = magicAtStart && c.world.player.prayers.has(MAGIC_PRAYER);
+    const pr = early ? SMITE.prayedEarly : SMITE.prayedLate;
     const spec: HitSpec = {
-      source: bossRef, target: PLAYER, style: 'magic', minHit: d.min, maxHit: d.max, prayed: { minHit: d.prayedMin, maxHit: d.prayedMax },
+      source: bossRef, target: PLAYER, style: 'magic', minHit: d.min, maxHit: d.max, prayed: { minHit: pr.min, maxHit: pr.max },
       prayerTick: c.now, applyTick: c.now, accuracy: 'always', blockedByPrayer: true, capped: true, label: 'Mad Angel smite',
     };
-    // Protect from Magic switched on this very tick negates it and arms a max hit (W); read after the tick's clicks.
+    // Protect from Magic switched on this very tick negates it and arms a max hit (W; R..R5 57 of 57 such strikes 0);
+    // read after the tick's clicks, when magicAtStart is this tick's start.
     c.queueHitIf(spec, () => {
       const perfect = c.world.player.prayers.has(MAGIC_PRAYER) && !magicAtStart;
       if (perfect) {
@@ -279,16 +303,16 @@ export function createFight(ctx: EncounterContext): MadAngelInstance {
   const endSpecial = (c: EncounterContext): void => {
     const name = s.special!.name;
     s.special = null;
-    if (name === 'sweep') c.face(boss, PLAYER);
+    // The blast keeps her 6-tick grid (R t237 throw, last bounce t252, smite t255).
     if (name !== 'blast') s.nextAt = Math.max(s.nextAt, c.now + NEXT_TURN_AFTER[name]);
-    else if (s.enraged) s.nextAt = Math.max(s.nextAt, c.now + BLAST.nextTurnAfter);
   };
 
   const melee = (c: EncounterContext): void => {
     c.playSeq(bossRef, SEQ.melee);
+    // Protect from Melee is read on the swing tick (data.ts MELEE).
     hit(c, {
       style: 'melee', meleeType: 'slash', maxHit: MELEE.max, prayed: { minHit: 0, maxHit: MELEE.prayedMax }, accuracy: 'roll',
-      prayerTick: c.now + MELEE.impact, applyTick: c.now + MELEE.impact, label: 'Mad Angel melee',
+      prayerTick: c.now, applyTick: c.now + MELEE.impact, label: 'Mad Angel melee',
     });
   };
 
@@ -298,12 +322,12 @@ export function createFight(ctx: EncounterContext): MadAngelInstance {
     if (c.now < s.nextAt || c.world.player.dead) return;
     // The blast lets her standard attacks go on; the others hold them till they end.
     if (s.special && s.special.name !== 'blast') return;
-    if (!s.enraged && s.enragePending) {
+    // Read at her turn, even with a ball in play (R2 t1059); the round of specials runs on through it.
+    if (!s.enraged && (s.enragePending || n.hp <= ENRAGE_HP)) {
       s.enraged = true;
       s.enragePending = false;
       c.say(n, '...!');
       s.nextAt = c.now + ENRAGE_TO_SPECIAL;
-      s.round = [];
       s.log.push({ tick: c.now, what: 'enrage' });
       return;
     }
@@ -314,7 +338,7 @@ export function createFight(ctx: EncounterContext): MadAngelInstance {
       startSpecial(c, next);
       return;
     }
-    if (!c.world.inMeleeRange({ ...n.tile, size: SIZE }, { ...c.world.player.tile, size: 1 })) return;
+    if (footprintDistance(n, c.world.player.tile) > MELEE_REACH) return;
     s.nextAt = c.now + ATTACK_SPEED;
     if (!s.special) s.standards++;
     melee(c);
@@ -334,17 +358,15 @@ export function createFight(ctx: EncounterContext): MadAngelInstance {
         if (c.now >= start + WAKE_TICK + AWAKE_AFTER) s.phase = 'fighting';
         else return;
       }
-      // She stands while she sweeps and smites; the blast leaves her walking.
-      const standing = s.special !== null && s.special.name !== 'blast';
+      // She stands while she sweeps and smites, and for the 6 ticks after a throw.
+      const sp = s.special;
+      const standing = sp !== null && (sp.name !== 'blast' || c.now < sp.startedAt + THROW_HOLD);
       const p = c.world.player;
       if (!standing && !p.dead && !c.world.inMeleeRange({ ...n.tile, size: SIZE }, { ...p.tile, size: 1 })) c.stepToward(n, p.tile);
       turn(n, c);
     },
     // Untouchable till she has woken.
     modifyIncoming: (_n, h) => (s.phase === 'waking' ? 0 : h.damage),
-    onHit(n, _damage, hpBefore) {
-      if (hpBefore > ENRAGE_HP && n.hp <= ENRAGE_HP && !s.enraged) s.enragePending = true;
-    },
     onDeath(_n, c) {
       s.phase = 'dead';
       s.deathTick = c.now;

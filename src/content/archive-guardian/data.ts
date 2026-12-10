@@ -136,7 +136,7 @@ export const CHARGE_AFTER_START = 1;
  * target 3 tiles off its west edge; the order of the others UNVERIFIED]. Bounds UNVERIFIED (they hold every SOLO landing).
  */
 export const CHARGE_SIDES: readonly (readonly [number, number])[] = [[3, -2], [-2, -7], [-7, -7], [3, -7], [-2, 3], [3, 3], [-7, -2], [-7, 3]];
-export const CHARGE_BOUNDS = { minX: 4116, maxX: 4136, minY: 5580, maxY: 5611 } as const;
+export const CHARGE_BOUNDS = { minX: 4116, maxX: 4136, minY: 5580, maxY: 5615 } as const;
 /** The glide: min(60, 30 + 2 x tiles flown) cycles [SOLO 2542: 6 tiles, 42; 2577: 10 tiles, 50]. */
 export const chargeCycles = (tiles: number): number => Math.min(60, 30 + 2 * tiles);
 /** The hit that breaks the shield, then 3 ticks to the landing [SOLO 2802 -> 2805, 3172 -> 3175]. */

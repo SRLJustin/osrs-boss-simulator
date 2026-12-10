@@ -3,13 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type NpcController, type Tile, type TickReport,
+  Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Loadout, type NpcController, type Prayer, type Tile, type TickReport,
 } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ANVIL, ANVIL_TILE, ATTACK_SEQ, CRYSTAL_TILE, DEATH, FIRE_TILE, HIT_DELAY, LOC, MAX_HIT, NPC, PLANE, PLAYER_START, SEQ, SPARK, SPARK_SOURCES,
+  ANVIL, ANVIL_TILE, ATTACK_SEQ, CRYSTAL_TILE, DEATH, FIRE_TILE, HIT_DELAY, LOC, MAX_HIT, NPC, PLANE, PLAYER_START, PRAYER_BLOCKS, SEQ, SPARK, SPARK_SOURCES,
   STANCE, WAIT_TILE, WALK_AFTER_WAKE,
 } from './data';
 import { createFight, inStruckArea, sideOf, type TektonInstance } from './fight';
@@ -203,6 +203,15 @@ describe('Tekton: stance and attacks (recorded)', () => {
     expect(new Set(r.s().attacks.map((x) => x.type)).size).toBeGreaterThan(1);
     expect(Math.max(...hits.map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT.Normal.normal);
     for (const t of ['stab', 'slash', 'crush'] as const) expect(r.emitted.seqs.has(ATTACK_SEQ[t].normal) || !r.s().attacks.some((x) => x.type === t)).toBe(true);
+  });
+
+  it('Protect from Melee does not stop his swings', () => {
+    expect(PRAYER_BLOCKS).toBe(false);
+    const r = engaged({}, 3);
+    (r.engine.world.player.prayers as Set<Prayer>).add('protect_from_melee');
+    const rs = until(r, () => r.s().phase !== 'stance');
+    expect(r.engine.world.player.prayers.has('protect_from_melee')).toBe(true);
+    expect(hitsOnPlayer(rs, 'Tekton').some((h) => h.damage > MAX_HIT.Normal.normal / 2)).toBe(true);
   });
 
   it('swings at the side the player is on and his right-hand side only', () => {

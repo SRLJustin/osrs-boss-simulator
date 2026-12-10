@@ -4,7 +4,7 @@
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, MeleeType, NpcController, NpcState, Tile } from '../../shared';
 import {
   ANVIL, ANVIL_MSG, ANVIL_TILE, ATTACK_SEQ, BOOK_OFFSET, CRYSTAL_TILE, DEATH, FIRE_TILE, HEAL_DIVISOR, HIT_DELAY, LOC, MAGIC_SHARE,
-  MAX_HIT, MELEE_TYPES, MODES, NORTH, NPC, PLAYER_START, RESTORE_TICKS, SEQ, SIZE, SMASH, SPARK, SPARKS_PER_VOLLEY, SPARK_SOURCES,
+  MAX_HIT, MELEE_TYPES, MODES, NORTH, NPC, PLAYER_START, PRAYER_BLOCKS, RESTORE_TICKS, SEQ, SIZE, SMASH, SPARK, SPARKS_PER_VOLLEY, SPARK_SOURCES,
   SPOT, STANCE, WAKE_DISTANCE, WALK_AFTER_WAKE, WAIT_TILE, form, tektonSpawn, type Mode,
 } from './data';
 
@@ -138,7 +138,7 @@ export function createFight(ctx: EncounterContext): TektonInstance {
     c.faceAngle(boss, ANGLE[side]);
     c.queueHitIf({
       source: refOf(boss), target: PLAYER, style: 'melee', meleeType: type, maxHit: enraged ? maxHit.enraged : maxHit.normal,
-      prayerTick: lands, applyTick: lands, accuracy: 'roll', blockedByPrayer: true, capped: true, label: `Tekton ${type}`,
+      prayerTick: lands, applyTick: lands, accuracy: 'roll', blockedByPrayer: PRAYER_BLOCKS, capped: true, label: `Tekton ${type}`,
     }, () => !inStruckArea(at, side, c.world.player.tile));
     s.attacks.push({ tick: c.now, type, enraged, side, lands });
     s.attacksLeft -= 1;

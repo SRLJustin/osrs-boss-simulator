@@ -15,7 +15,8 @@ const DWH = 13576, DIVINE_SCB = 23685, BREW = 6685, RESTORE = 3024, ANGLER = 134
 function setup(name: string, equipment: { [K in EquipSlot]?: ItemStack }, spec: number[], styleIndex: number): Loadout {
   const ids = [...spec, DIVINE_SCB, DIVINE_SCB, ...Array<number>(8).fill(BREW), ...Array<number>(6).fill(RESTORE)];
   const inventory: (ItemStack | null)[] = [...ids, ...Array<number>(INVENTORY_SIZE).fill(ANGLER)].slice(0, INVENTORY_SIZE).map(one);
-  const quickPrayers: Prayer[] = ['piety', 'protect_from_melee'];
+  // Protect from Melee does nothing against his swings (data.ts PRAYER_BLOCKS).
+  const quickPrayers: Prayer[] = ['piety'];
   return { name, equipment, inventory, stats: ALL_99, unlocks: { deadeyeMysticVigour: false }, quickPrayers, styleIndex };
 }
 

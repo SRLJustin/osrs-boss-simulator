@@ -110,10 +110,14 @@ export const STANCE = { firstAttack: 3, firstAttackEnraged: 2, speed: 3, firstSt
 /**
  * Hit delay from the attack seq: stab and crush 1 tick, slash 2 (820 CM1 CM2: crush 21/21, stab 12/13, slash 20/21 of
  * the attacks a recorder was hit by). The hit lands only if the player still stands in the struck area then (the
- * flinch method [WS]): the side he faces and his right side [W, WS]. UNVERIFIED which tick's prayer counts: the sim
- * reads the landing tick.
+ * flinch method [WS]): the side he faces and his right side [W, WS].
  */
 export const HIT_DELAY: { readonly [K in MeleeType]: number } = { stab: 1, slash: 2, crush: 1 };
+/**
+ * Protect from Melee does not block or reduce his swings: [820] the recorder, praying melee all fight, took 39-48 on
+ * 7 swings (t2717 40, t2719 45, t2726 42, t2731 44, t2737 41, t2874 48, t2958 39), above half the max; [CM2] t1336 35.
+ */
+export const PRAYER_BLOCKS = false;
 
 /**
  * The anvil (820: 6 visits, CM1 1, CM2 1): he steps onto ANVIL_TILE on tick R, is snapped there on R+1 and starts
@@ -176,7 +180,7 @@ function combat(mode: Mode, enraged: boolean): NpcCombat {
   };
 }
 export const COMBAT = { normal: (m: Mode) => combat(m, false), enraged: (m: Mode) => combat(m, true) } as const;
-/** Max hits [W]: 52, enraged 59; CM 78, enraged 87. Recorded with no prayer up to 48 ([820] 55 hits). */
+/** Max hits [W]: 52, enraged 59; CM 78, enraged 87. Recorded through Protect from Melee up to 48 ([820] 55 hits). */
 export const MAX_HIT: { readonly [M in Mode]: { readonly normal: number; readonly enraged: number } } = {
   Normal: { normal: 52, enraged: 59 },
   'Challenge Mode': { normal: 78, enraged: 87 },

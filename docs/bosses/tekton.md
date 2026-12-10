@@ -51,13 +51,15 @@ death 7495 (90 cycles). Seq frame sounds (3834 steps, 3836, 3847, 3317 swings) a
 
 Stats [W]: hp 300 (CM 450), attack and strength 390 (585), defence and magic 205 (246), ranged 1; melee attack
 +64; strength +20 (enraged +30); defence stab / slash / crush +155 / +165 / +105, enraged +280 / +290 / +180; max
-hit 52, enraged 59 (CM 78 / 87). Recorded max on a recorder 48 (820; 55 swings matched to a hit across 820, CM1, CM2). Ranged does nothing and
+hit 52, enraged 59 (CM 78 / 87). Recorded max on a recorder 48 (820; 55 swings matched to a hit across 820, CM1, CM2),
+taken through Protect from Melee (see 4). Ranged does nothing and
 magic a fifth [W]. Stats restore 1 per 15 ticks; since 29 Nov 2023 the anvil no longer resets his Defence [W].
 
 ## 3. Waking and the chase
 
-- The player within 4 tiles woke him (843 t941; 6 tiles did not): wake seq on W, walking form and the first step
-  on W+2 (843, CM1, CM2; the 820 team's came 18 ticks later). The sim wakes him at edge distance 5 (UNVERIFIED 4 or 5).
+- The player within 4 tiles woke him (843: at 6 tiles on t938, at 4 from t939, wake seq on t941): wake seq on W,
+  walking form and the first step on W+2 (843, CM1, CM2; the 820 team's came 18 ticks later). The sim wakes him at
+  edge distance 5 on the first tick the player is in range (UNVERIFIED: the distance, and the 2-tick wait 843 shows).
 - He walks at the player (naive step) and takes his stance on the tick his step touches the player's side (843 and
   every 820 enraged stance, 6/6), or the next tick when the player came to him. In stance his tiles are solid [W].
 
@@ -70,8 +72,12 @@ magic a fifth [W]. Stats restore 1 per 15 ticks; since 29 Nov 2023 the anvil no 
 - Style: stab, slash or crush with equal chances (139 swings: 36 / 54 / 49).
 - Hit delay: stab and crush land 1 tick after the swing (crush 21/21, stab 12/13), slash 2 (20/21). He strikes the
   side he faces and his right-hand side [W, WS]; the sim lands the hit only if the player still stands on one of
-  those two rows at the landing tick, so stepping off (the flinch method) avoids it. The sim reads the protection
-  prayer on the landing tick (UNVERIFIED).
+  those two rows at the landing tick, so stepping off (the flinch method) avoids it.
+- Protect from Melee does not block or reduce a swing: the 820 recorder prayed melee all fight (varbit 4118 on from
+  t2623) and took 40 (t2717), 45 (t2719), 42 (t2726), 44 (t2731), 41 (t2737), 48 (t2874), 39 (t2958), all above half
+  the max; CM2 t1336 35 through the prayer. The presets carry Piety only.
+- The swing on the stance's last tick keeps its attack seq: no ready-to-idle seq (7479) on 8 of 9 recorded retreats.
+- Spawn facing: north at rotation 0 (843); the rotated rooms record south (820 rot 2, CM1 CM2 rot 3).
 - No player in reach on a swing tick: he leaves for the anvil without swinging [W, WS].
 
 ## 5. The anvil
@@ -105,7 +111,7 @@ for the opening drain where it fits, brews, restores and divine super combats.
 - Spark sources in the solo room: room A's four recorded sources ((3271,5291) (3284,5285) (3290,5300) (3276,5306))
   moved by the anvil offset (+62, 0), the second moved 2 tiles further east off the corridor floor.
 - Whether the other two lava sources fire at a lone player; the anvil heal count distribution; the wake distance;
-  the first return step (+1 or +2); which tick's prayer counts against a swing; spark damage (wiki 10-20).
+  the first return step (+1 or +2); spark damage (wiki 10-20).
 - Team scaling (hp, defence, sparks per player, his random turns between players) - the fight is solo.
 - Not modelled: the first dragon warhammer / elder maul special always hitting and the Bandos godsword's minimum
   drain [W]; "stomp" damage under him while he walks back [WS]; the crystal's removal after D+4.

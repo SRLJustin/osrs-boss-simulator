@@ -3,13 +3,14 @@
 
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  AGILE_FLEE, AGILE_LIMIT, AGILE_SHOT, ARCANE_CHARGE, ARCANE_HEAVY, ARCANE_HITS, ARCANE_MOVE, ARCANE_RELEASE, ARCANE_SPOTS, ATTACK_SPEED,
-  BLOCK_LOC, BOMBER, BOSS_SIZE, BOSS_TILE, CENTRE, CORNERS, DUNG_DROP_STEP, DUNG_DROP_TICK, DUNG_HIT, DUNG_LOC, DUNG_LOC_TICK, DUNG_WARN,
-  DUNGBALL, EGG_BURST_MAX, EGG_COUNT, EGG_LAND, EGG_LAYOUTS, EGG_LIFE, FALL, FALL_DELAY, FIREBALLS_PER_SPECIAL, FIRST_ATTACK, GUARD_MAX,
-  GUARD_SPEED, GUARD_TILE, GUARDS, HATCH_EGGS, KNOCK_STUN, KNOCK_TILES, NPC, OPENING_FIREBALLS, PLAYER_START, RISE, ROOM, SEQ, SHADOW,
-  SHOT_RANGE, SHOVE_ORDER, SOLDIER_HEAL, SOUND, SOUND_RANGE, SPECIAL_GAP, SPIT, SPOT, SWARM_GAPS, SWARM_GONE, SWARM_HEAL_PERCENT,
-  SWARM_MERGE, SWARM_POINTS, SWARM_WALK_AFTER, SWARMS, WAKE_AFTER_LAST, WAKE_FIRST_ATTACK, agileSpawn, bossSpawn, cheb, eggSpawn,
-  guardSpawn, key, readSettings, scaledMax, swarmSpawn, throwDirection, trioEvery, type GuardKind, type Settings,
+  AGILE_LIMIT, AGILE_RUN_CHANCE, AGILE_SHOT, ARCANE_CHARGE, ARCANE_CHARGE_EVERY, ARCANE_CHARGES, ARCANE_HEAVY, ARCANE_HIT_DELAY, ARCANE_HITS,
+  ARCANE_MOVE, ARCANE_RING, ARCANE_SHOT, ARCANE_SPOTS, ATTACK_SPEED, BLOCK_LOC, BOMBER, BOSS_SIZE, BOSS_TILE, CENTRE, CORNERS, DUNG_DROP_STEP,
+  DUNG_DROP_TICK, DUNG_HIT, DUNG_LOC, DUNG_LOC_TICK, DUNG_WARN, DUNGBALL, EGG_BURST_MAX, EGG_LAND, EGG_LAYOUTS, EGG_LIFE, FALL, FALL_DELAY,
+  FIREBALLS_PER_SPECIAL, FIRST_ATTACK, GUARD_MAX, GUARD_SPEED, GUARD_TILE, GUARDS, HATCH_EGGS, KNOCK_SLIDE, KNOCK_STUN, KNOCK_TILES, MEDIC,
+  NPC, OPENING_FIREBALLS, OVERCHARGE_PERCENT, PLAYER_START, PRAYED_KEEP, RISE, ROOM, SEQ, SHADOW, SHOT_RANGE, SHOVE_ORDER, SOLDIER_HEAL,
+  SOUND, SOUND_RANGE, SPECIAL_GAP, SPIT, SPIT_POISON, SPOT, SWARM_GAPS, SWARM_GONE, SWARM_HEAL_SPREAD, SWARM_MERGE, SWARM_POINTS,
+  SWARM_WALK_AFTER, SWARMS, WAKE_AFTER_LAST, WAKE_FIRST_ATTACK, agileSpawn, bossSpawn, cheb, eggSpawn, guardSpawn, key, readSettings,
+  scaledMax, swarmHealPercent, swarmSpawn, throwDirection, trioEvery, type GuardKind, type Settings,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -25,7 +26,17 @@ export type Phase = 'shield' | 'stunned' | 'final' | 'dead';
 type Special = 'dung' | 'eggs';
 
 interface Blast { readonly tiles: readonly Tile[]; readonly at: number; readonly label: string }
-interface Swarm { readonly npc: NpcState; readonly born: number; readonly target: Tile; readonly heals: boolean; gone: number; merged: boolean }
+interface Swarm {
+  readonly npc: NpcState;
+  readonly born: number;
+  readonly target: Tile;
+  readonly heals: boolean;
+  /** Ticks after spawning it starts walking / may merge (Medic! swarms walk at once). */
+  readonly walkAfter: number;
+  readonly mergeAfter: number;
+  gone: number;
+  merged: boolean;
+}
 interface Egg { readonly npc: NpcState; readonly hatch: boolean; readonly burst: number }
 interface Guard {
   readonly npc: NpcState;
@@ -51,8 +62,12 @@ export interface KephriState {
   special: Special;
   layout: number;
   warnAt: number;
-  /** Shield the swarms and the soldier put back while she is stunned. */
+  /** Shield the swarms and the soldier put back while she is stunned (up to 115%). */
   recharge: number;
+  /** Shield above her max after a wake: the bar stays full and hits take this first. */
+  over: number;
+  /** Next Medic! swarm (-1 = none). */
+  nextMedic: number;
   stunTick: number;
   wakeTick: number;
   swarmTicks: number[];
@@ -92,7 +107,7 @@ export function createFight(c0: EncounterContext): KephriInstance {
   const s: KephriState = {
     phase: 'shield', broken: 0,
     next: { tick: c0.now + FIRST_ATTACK, kind: 'fireball' }, fireballsLeft: OPENING_FIREBALLS.start, special: 'dung', layout: 0, warnAt: -1,
-    recharge: 0, stunTick: -1, wakeTick: -1, swarmTicks: [], swarmsSpawned: 0, swarmPoint: 0, nextBomber: -1,
+    recharge: 0, over: 0, nextMedic: settings.medic ? c0.now + MEDIC.every[0]! + MEDIC.lead : -1, stunTick: -1, wakeTick: -1, swarmTicks: [], swarmsSpawned: 0, swarmPoint: 0, nextBomber: -1,
     blasts: [], dung: new Set(), dungDrops: [], swarms: [], eggs: [], guards: [], agiles: [], deathTick: -1, log: [],
   };
   const note = (c: EncounterContext, what: string): void => { s.log.push({ tick: c.now, what }); };
@@ -120,10 +135,14 @@ export function createFight(c0: EncounterContext): KephriInstance {
     const p = c.world.player;
     if (p.dead || !b.tiles.some((q) => q.x === p.tile.x && q.y === p.tile.y)) return;
     const max = settings.fireballMax;
-    c.queueHit({
-      source: bossRef, target: PLAYER, style: 'magic', maxHit: max, prayed: { minHit: 0, maxHit: Math.floor(max / 3) },
-      prayerTick: c.now, applyTick: c.now, accuracy: 'always', blockedByPrayer: true, capped: true, label: b.label,
-    });
+    c.queueHit({ source: bossRef, target: PLAYER, style: 'magic', ...halfToMax(max), prayerTick: c.now, applyTick: c.now, accuracy: 'always', capped: true, label: b.label });
+  }
+
+  /** Half to full max, two thirds of that under Protect from Magic (data.ts FIREBALL_MAX, PRAYED_KEEP). */
+  function halfToMax(max: number) {
+    const min = Math.floor(max / 2);
+    const keep = (v: number): number => Math.floor((v * PRAYED_KEEP.num) / PRAYED_KEEP.den);
+    return { minHit: min, maxHit: max, prayed: { minHit: keep(min), maxHit: keep(max) }, blockedByPrayer: true } as const;
   }
 
   function fireball(c: EncounterContext): void {
@@ -186,17 +205,20 @@ export function createFight(c0: EncounterContext): KephriInstance {
       dest = n;
     }
     c.message('Kephri throws you back!');
-    c.placePlayer(dest);
-    c.playSeq(PLAYER, SEQ.playerFlyback);
+    const tiles = cheb(from, dest);
+    if (tiles > 0) {
+      const end = tiles >= KNOCK_SLIDE.longTiles ? KNOCK_SLIDE.long : KNOCK_SLIDE.short;
+      c.forceMovePlayer(dest, KNOCK_SLIDE.delay, end - KNOCK_SLIDE.delay, { seq: SEQ.playerFlyback });
+    } else c.playSeq(PLAYER, SEQ.playerFlyback);
     c.spotAnim(PLAYER, SPOT.stun, 124);
     c.holdPlayer(c.now + KNOCK_STUN, true);
     const start = T(
       d.dx > 0 ? FOOT.x1 + 1 : d.dx < 0 ? FOOT.x0 - 1 : clamp(from.x, FOOT.x0, FOOT.x1),
       d.dy > 0 ? FOOT.y1 + 1 : d.dy < 0 ? FOOT.y0 - 1 : clamp(from.y, FOOT.y0, FOOT.y1),
     );
-    const tiles = line(start, dest).filter((q) => inRoom(q) && !underHer(q) && !s.dung.has(key(q)));
-    tiles.forEach((q, i) => s.dungDrops.push({ tile: q, at: c.now + DUNG_LOC_TICK + (i >= 3 ? 1 : 0) }));
-    pendingDrops.push({ at: c.now + DUNG_DROP_TICK, tiles });
+    const trail = line(start, dest).filter((q) => inRoom(q) && !underHer(q) && !s.dung.has(key(q)));
+    trail.forEach((q, i) => s.dungDrops.push({ tile: q, at: c.now + DUNG_LOC_TICK + (i >= 3 ? 1 : 0) }));
+    pendingDrops.push({ at: c.now + DUNG_DROP_TICK, tiles: trail });
     note(c, 'dung');
   }
 
@@ -212,6 +234,8 @@ export function createFight(c0: EncounterContext): KephriInstance {
       source: bossRef, target: PLAYER, style: 'typeless', minHit: DUNG_HIT, maxHit: DUNG_HIT, prayerTick: c.now, applyTick: c.now,
       accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Dung',
     });
+    c.sayPlayer('Ouch!');
+    c.playSeq(PLAYER, SEQ.ouch);
     for (const [dx, dy] of SHOVE_ORDER) {
       const n = T(q.x + dx, q.y + dy);
       if (walkable(c, n)) { c.placePlayer(n); return; }
@@ -233,7 +257,6 @@ export function createFight(c0: EncounterContext): KephriInstance {
     const layout = EGG_LAYOUTS[s.layout % EGG_LAYOUTS.length]!;
     s.layout++;
     const tiles = layout.map(([dx, dy]) => T(CENTRE.x + dx, CENTRE.y + dy)).filter((q) => !s.dung.has(key(q)));
-    while (tiles.length > EGG_COUNT) tiles.splice(roll(tiles.length), 1);
     const dark = settings.larvae ? HATCH_EGGS.larvae[0] + roll(HATCH_EGGS.larvae[1] - HATCH_EGGS.larvae[0] + 1) : HATCH_EGGS.normal;
     const order = tiles.map((q, i) => ({ q, r: R(), i })).sort((a, b) => a.r - b.r);
     const hatch = new Set(order.slice(0, dark).map((o) => o.i));
@@ -264,8 +287,9 @@ export function createFight(c0: EncounterContext): KephriInstance {
     c.soundAt(e.npc.tile, SOUND.eggBurst, SOUND_RANGE.eggBurst);
     const p = c.world.player;
     if (!p.dead && cheb(p.tile, e.npc.tile) <= 1) {
+      const max = scaledMax(EGG_BURST_MAX, settings);
       c.queueHit({
-        source: refOf(e.npc), target: PLAYER, style: 'typeless', maxHit: scaledMax(EGG_BURST_MAX, settings), prayerTick: c.now, applyTick: c.now,
+        source: refOf(e.npc), target: PLAYER, style: 'typeless', minHit: Math.floor(max / 2), maxHit: max, prayerTick: c.now, applyTick: c.now,
         accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Egg explosion',
       });
     }
@@ -273,15 +297,28 @@ export function createFight(c0: EncounterContext): KephriInstance {
 
   // ---- phases ----
 
+  const overCap = Math.floor((settings.shieldHp * OVERCHARGE_PERCENT) / 100);
+
   function restore(c: EncounterContext, amount: number): void {
     if (amount <= 0 || s.phase === 'dead') return;
     if (s.phase === 'stunned') {
-      s.recharge = Math.min(settings.shieldHp, s.recharge + amount);
-      c.setNpcHp(boss, Math.max(1, s.recharge));
+      s.recharge = Math.min(overCap, s.recharge + amount);
+      c.setNpcHp(boss, Math.max(1, Math.min(settings.shieldHp, s.recharge)));
     } else if (s.phase === 'final') {
       c.setNpcHp(boss, Math.min(settings.finalHp, boss.hp + amount));
-    } else c.heal(boss, amount, false);
+    } else {
+      // Shielded (Medic! swarms, a soldier): up to 115% too, the part above the bar kept in `over`.
+      const total = Math.min(overCap, boss.hp + s.over + amount);
+      c.setNpcHp(boss, Math.min(settings.shieldHp, total));
+      s.over = Math.max(0, total - settings.shieldHp);
+    }
   }
+
+  /** A swarm's heal on the pool she is on (data.ts swarmHealPercent). */
+  const swarmHeal = (): number => {
+    const pool = s.phase === 'final' ? settings.finalHp : settings.shieldHp;
+    return Math.floor((pool * swarmHealPercent(settings.path)) / 100) + roll(2 * SWARM_HEAL_SPREAD + 1) - SWARM_HEAL_SPREAD;
+  };
 
   function breakShield(c: EncounterContext): void {
     s.broken++;
@@ -309,7 +346,9 @@ export function createFight(c0: EncounterContext): KephriInstance {
     s.swarmsSpawned = 0;
     s.swarmPoint = roll(SWARM_POINTS.length);
     s.wakeTick = s.swarmTicks[s.swarmTicks.length - 1]! + WAKE_AFTER_LAST;
-    s.nextBomber = c.now + BOMBER.first;
+    s.nextBomber = c.now + BOMBER.first[0] + roll(BOMBER.first[1] - BOMBER.first[0] + 1);
+    s.over = 0;
+    s.nextMedic = -1;
     note(c, `stunned${i + 1}`);
   }
 
@@ -332,23 +371,44 @@ export function createFight(c0: EncounterContext): KephriInstance {
     c.transformNpc(boss, { npcId: NPC.shielded, standSeq: SEQ.stand, walkSeq: SEQ.stand, attackable: true });
     c.playSeq(bossRef, SEQ.wake);
     c.spotAnim(bossRef, SPOT.shieldReform, 0);
-    c.setNpcHp(boss, s.recharge);
+    c.setNpcHp(boss, Math.min(settings.shieldHp, s.recharge));
+    s.over = Math.max(0, s.recharge - settings.shieldHp);
     s.next = { tick: c.now + WAKE_FIRST_ATTACK, kind: 'fireball' };
     // The specials keep alternating across the intermission [REC RJ 1069, ED 1591: Mass Incubation first].
-    s.fireballsLeft = s.special === 'dung' ? OPENING_FIREBALLS.wakeDung : OPENING_FIREBALLS.wakeEggs;
+    s.fireballsLeft = R() < OPENING_FIREBALLS.wakeFive ? OPENING_FIREBALLS.wake[1] : OPENING_FIREBALLS.wake[0];
+    if (settings.medic) s.nextMedic = c.now + medicEvery() + MEDIC.lead;
     note(c, 'wake');
   }
 
   function startFinal(c: EncounterContext): void {
     s.phase = 'final';
     c.transformNpc(boss, { npcId: NPC.final, standSeq: SEQ.stand, walkSeq: SEQ.stand, attackable: true });
+    // A pool of her own: the bar starts full [REC S3429 665: 285 / 285].
+    c.setNpcMaxHp(boss, settings.finalHp);
     c.setNpcHp(boss, settings.finalHp);
     // Her Defence is restored for the final phase [W].
-    Object.assign(boss, { defence: boss.spawn.combat.defence });
+    c.setNpcDefence(boss, boss.spawn.combat.defence);
     dungStrike(c);
     s.next = { tick: c.now + SPECIAL_GAP.dung.after, kind: 'fireball' };
     s.fireballsLeft = FIREBALLS_PER_SPECIAL;
+    s.over = 0;
+    if (settings.medic && s.nextMedic < 0) s.nextMedic = c.now + medicEvery();
     note(c, 'final');
+  }
+
+  /** Medic! cadence by shield phase: 12, 10, then 8 (third and final) [data.ts MEDIC]. */
+  const medicEvery = (): number => MEDIC.every[Math.min(s.broken, MEDIC.every.length - 1)]!;
+
+  function spawnMedic(c: EncounterContext): void {
+    const p = SWARM_POINTS[roll(SWARM_POINTS.length)]!;
+    const along = p.x === ROOM.x0 || p.x === ROOM.x1 ? { dx: 0, dy: 1 } : { dx: 1, dy: 0 };
+    const o = roll(3) - 1;
+    const q = T(p.x + along.dx * o, p.y + along.dy * o);
+    const npc = c.spawnNpc(swarmSpawn(q));
+    c.playSeq(refOf(npc), SEQ.swarmSpawn);
+    c.setNpcAttackable(npc, true);
+    s.swarms.push({ npc, born: c.now, target: swarmTarget(q), heals: true, walkAfter: 0, mergeAfter: MEDIC.merge, gone: -1, merged: false });
+    note(c, 'medic');
   }
 
   // ---- her clock ----
@@ -394,7 +454,7 @@ export function createFight(c0: EncounterContext): KephriInstance {
         const npc = c.spawnNpc(swarmSpawn(q));
         c.playSeq(refOf(npc), SEQ.swarmSpawn);
         c.setNpcAttackable(npc, true);
-        s.swarms.push({ npc, born: c.now, target: swarmTarget(q), heals: n < swarmPlan(i).heal, gone: -1, merged: false });
+        s.swarms.push({ npc, born: c.now, target: swarmTarget(q), heals: n < swarmPlan(i).heal, walkAfter: SWARM_WALK_AFTER, mergeAfter: SWARM_MERGE, gone: -1, merged: false });
       }
     }
   }
@@ -440,13 +500,20 @@ export function createFight(c0: EncounterContext): KephriInstance {
         if (c.now >= s.wakeTick) wake(c);
         return;
       }
+      if (s.nextMedic >= 0 && c.now >= s.nextMedic) { spawnMedic(c); s.nextMedic = c.now + medicEvery(); }
       runCycle(c);
     },
     // Stunned she takes nothing: the rest of a multi-hit swing that broke the shield is lost.
     modifyIncoming: (_n, hit) => (s.phase === 'stunned' || s.phase === 'dead' ? 0 : hit.damage),
-    onHit(n, _damage, _before, c) {
+    onHit(n, damage, _before, c) {
       if (s.phase === 'shield') {
         c.soundAt(CENTRE, SOUND.shieldHit, SOUND_RANGE.shieldHit);
+        // Overcharge takes the hit first; the bar shows full until it is gone [REC 744 / 670 at a full bar, LJ 1059].
+        if (s.over > 0 && damage > 0) {
+          const back = Math.min(s.over, damage);
+          s.over -= back;
+          c.setNpcHp(n, n.hp + back);
+        }
         if (n.hp <= 0) breakShield(c);
       }
     },
@@ -474,22 +541,22 @@ export function createFight(c0: EncounterContext): KephriInstance {
       if (!w) return;
       if (w.gone >= 0) { if (c.now >= w.gone) c.despawnNpc(n); return; }
       if (n.dead || w.merged) return;
-      if (c.now < w.born + SWARM_WALK_AFTER) return;
+      if (c.now < w.born + w.walkAfter) return;
       const at = n.tile.x === w.target.x && n.tile.y === w.target.y;
       if (!at) {
         c.moveNpc(n, T(n.tile.x + Math.sign(w.target.x - n.tile.x), n.tile.y + Math.sign(w.target.y - n.tile.y)), 'walk');
         return;
       }
-      if (c.now < w.born + SWARM_MERGE) return;
+      if (c.now < w.born + w.mergeAfter) return;
       w.merged = true;
       c.playSeq(refOf(n), SEQ.swarmMerge);
       c.setNpcAttackable(n, false);
       w.gone = c.now + SWARM_GONE.merge;
-      if (w.heals && s.phase === 'stunned') restore(c, Math.floor((settings.shieldHp * SWARM_HEAL_PERCENT) / 100));
+      if (w.heals) restore(c, swarmHeal());
       note(c, 'merge');
     },
-    // The player always deals their max hit to a swarm [W]: any hit kills it.
-    modifyIncoming: (n) => n.hp,
+    // The player always deals their max hit to a swarm [W Strategies].
+    modifyIncoming: (_n, h) => h.maxHit ?? h.damage,
     onDeath(n, c) {
       const w = swarmOf(n);
       c.playSeq(refOf(n), SEQ.swarmDeath);
@@ -499,7 +566,8 @@ export function createFight(c0: EncounterContext): KephriInstance {
 
   const eggController: NpcController = {
     tick() { /* eggs only wait; the boss controller bursts them */ },
-    modifyIncoming: (n) => n.hp,
+    // The player always deals their max hit to an egg [W Egg]: a 35 hp egg takes two hits below 35.
+    modifyIncoming: (_n, h) => h.maxHit ?? h.damage,
     onDeath(n, c) { c.despawnNpc(n); },
   };
 
@@ -564,14 +632,20 @@ export function createFight(c0: EncounterContext): KephriInstance {
         g.leaving = -1;
         return;
       }
-      if (c.now === g.arrived + ARCANE_CHARGE) c.mapAnim(n.tile, SPOT.arcaneCharge, 0);
-      if (c.now === g.arrived + ARCANE_CHARGE + ARCANE_RELEASE) {
+      // A swarm grows round it one ring tile every 3 ticks, then it releases at the player [data.ts ARCANE_*].
+      const k = c.now - g.arrived - ARCANE_CHARGE;
+      if (k >= 0 && k % ARCANE_CHARGE_EVERY === 0 && k / ARCANE_CHARGE_EVERY < ARCANE_CHARGES) {
+        for (const [dx, dy] of ARCANE_RING.slice(0, k / ARCANE_CHARGE_EVERY + 1)) c.mapAnim(T(n.tile.x + dx, n.tile.y + dy), SPOT.arcaneCharge, 0);
+      }
+      if (k === ARCANE_CHARGES * ARCANE_CHARGE_EVERY) {
         c.playSeq(refOf(n), SEQ.arcaneCast);
-        const max = scaledMax(GUARD_MAX.arcane, settings);
-        c.queueHit({
-          source: refOf(n), target: PLAYER, style: 'magic', maxHit: max, prayed: { minHit: 0, maxHit: Math.floor(max / 3) },
-          prayerTick: c.now + 1, applyTick: c.now + 1, accuracy: 'always', blockedByPrayer: true, capped: true, label: 'Arcane Scarab',
+        c.sound(SOUND.arcaneRelease);
+        c.projectileToTile({
+          spotAnimId: SPOT.arcaneCharge, source: refOf(n), sourceTile: T(n.tile.x + 1, n.tile.y + 1), targetTile: p.tile,
+          startCycle: 0, endCycle: ARCANE_SHOT.end, startHeight: 0, endHeight: 0, slope: ARCANE_SHOT.slope, progress: 0,
         });
+        const at = c.now + ARCANE_HIT_DELAY;
+        c.queueHit({ source: refOf(n), target: PLAYER, style: 'magic', ...halfToMax(scaledMax(GUARD_MAX.arcane, settings)), prayerTick: at, applyTick: at, accuracy: 'always', capped: true, label: 'Arcane Scarab' });
         leave(c, g);
       }
     },
@@ -604,18 +678,19 @@ export function createFight(c0: EncounterContext): KephriInstance {
       const p = c.world.player;
       if (p.dead) return;
       const d = cheb(n.tile, p.tile);
-      if (d <= AGILE_FLEE) {
-        // Runs from the player [W "retreat from players at running speed"]: two steps straight away (UNVERIFIED route).
+      if (c.now < a.nextAttack || d > SHOT_RANGE) {
+        // Runs two tiles on about 3 ticks in 10, whatever the distance [data.ts AGILE_RUN_CHANCE]; random direction.
+        if (R() >= AGILE_RUN_CHANCE) return;
+        const dx = roll(3) - 1, dy = roll(3) - 1;
         let at = n.tile;
-        for (let i = 0; i < 2; i++) {
-          const q = T(at.x + Math.sign(at.x - p.tile.x || 1), at.y + Math.sign(at.y - p.tile.y));
+        for (let i = 0; i < 2 && (dx || dy); i++) {
+          const q = T(at.x + dx, at.y + dy);
           if (!walkable(c, q)) break;
           at = q;
         }
         if (at !== n.tile) c.moveNpc(n, at, 'run');
         return;
       }
-      if (c.now < a.nextAttack || d > SHOT_RANGE) return;
       c.face(n, PLAYER);
       c.playSeq(refOf(n), SEQ.flyAttack);
       shoot(c, n, AGILE_SHOT, GUARD_MAX.agile, 'Agile Scarab', false);
@@ -660,6 +735,9 @@ export function createFight(c0: EncounterContext): KephriInstance {
       }
     },
     status: (c) => (c.world.player.dead ? 'lost' : s.phase === 'dead' ? 'won' : 'running'),
+    onPlayerHit(damage, label, c) {
+      if (label === 'Spitting Scarab' && damage > 0) c.poisonPlayer(SPIT_POISON);
+    },
     practice(id, c) {
       if (s.phase === 'dead') return;
       if (id === 'dung' || id === 'eggs') {

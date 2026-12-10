@@ -4,7 +4,8 @@
 //            Arcane / Agile Scarab, Egg (Tombs of Amascut)
 //   [REC]    replays/bosses/toa/OSRS-TOA-LEFT-JUSTIN (duo, "LJ"), -toa-left-alex, -toa-right-alex, -TOA-RIGHT-JUSTIN,
 //            -TOA-Expert-Deaths ("ED"), replays/community/bosses/OSRS-ToA-3429 / -3431 / -844 (solo, "S3429" ...);
-//            a tick is the transcript's tick.
+//            a tick is the transcript's tick. "rsprox N" = replays/...rsprox-N captures (24 fights in all,
+//            docs/bosses/kephri.md lists them); rsprox 14 is an official-world solo kill.
 //   UNVERIFIED = neither the wiki nor a recording at hand confirms it.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
@@ -76,6 +77,8 @@ export const SEQ = {
   swarmDeath: 9608,
   eggSpawn: 8630,
   playerFlyback: 9799,
+  /** The player under falling dung, with "Ouch!" [REC RA 1458, RJ 1193]. */
+  ouch: 1114,
 } as const;
 
 export const SPOT = {
@@ -115,6 +118,8 @@ export const SOUND = {
   eggLand: 6446,
   eggBurst: 6436,
   spitHit: 6596,
+  /** Arcane Scarab release [REC rsprox 14 t1267]. */
+  arcaneRelease: 6473,
 } as const;
 export const SOUND_RANGE = { fall: 12, explode: 6, shieldHit: 9, throwArea: 9, dungDrop: 10, eggLand: 7, eggBurst: 5, spitHit: 9 } as const;
 
@@ -136,13 +141,19 @@ export const fallCycles = (path: number): number => (path >= 4 ? 60 : path >= 2 
 /** Rise projectile 1481 [REC: start 39, end 90, angle 50, heights 700 -> 1000] and fall 2266 [REC: angle 115, 1000 -> 38]. */
 export const RISE = { start: 39, end: 90, slope: 50, from: 700, to: 1000 } as const;
 export const FALL = { slope: 115, from: 1000, to: 38 } as const;
-/** Max hit 24 [W infobox]; magic; Protect from Magic takes about two thirds [W Strategies "~66%"]. */
-export const FIREBALL_MAX = 24;
 /**
- * Fireballs before her first special: 3 at the start [REC every file]; after a wake 4 before Dung Strike and 5 before
- * Mass Incubation [REC LJ 1060, RJ 977 / 1069, ED 1591]; 2-3 also seen (ED 1284, and other runs), UNVERIFIED rule.
+ * Max hit 24 [W infobox], scaled; magic. The roll is half to full max [REC: 9 of 11 unprayed centre hits in official
+ * fights at 0.75-0.96 of the max (ED 61 / 70 / 64 / 70, RA 47, LA 49 ...); ED 19 and 34 lie below half].
  */
-export const OPENING_FIREBALLS = { start: 3, wakeDung: 4, wakeEggs: 5 } as const;
+export const FIREBALL_MAX = 24;
+/** Protect from Magic keeps two thirds [REC rsprox 1844 t1359 34 and 1753 t8729 26 at max 73: above a third's 24]. */
+export const PRAYED_KEEP = { num: 2, den: 3 } as const;
+/**
+ * Fireballs before her first special: 3 at the start [REC every file]; after a wake 4 or 5 whichever special is next
+ * [REC 33 wakes in 24 fights: Dung Strike after 4 (5) or 5 (9), Mass Incubation after 4 (8) or 5 (11)]; 2-3 also seen
+ * (9 wakes, UNVERIFIED why).
+ */
+export const OPENING_FIREBALLS = { start: 3, wake: [4, 5], wakeFive: 0.6 } as const;
 /** Fireballs between specials [REC: every 5th slot in LJ, ED, RA]. */
 export const FIREBALLS_PER_SPECIAL = 5;
 /**
@@ -150,7 +161,7 @@ export const FIREBALLS_PER_SPECIAL = 5;
  * Incubation 6 and 6 [REC LJ 876 -> 887 -> 895, 919 -> 925 -> 931; ED 993 -> 1004 -> 1012, 1036 -> 1042 -> 1048].
  */
 export const SPECIAL_GAP = { dung: { before: 11, after: 8 }, eggs: { before: 6, after: 6 } } as const;
-/** First fireball after a wake: 7 ticks [REC LJ 1060 -> 1067, S844 720 -> 727; also 10 and 12 seen: UNVERIFIED]. */
+/** First fireball after a wake: 7 ticks [REC LJ 1060 -> 1067, S844 720 -> 727; 45 of 92 wakes, 8-13 in the rest: UNVERIFIED]. */
 export const WAKE_FIRST_ATTACK = 7;
 /** With this many agile scarabs alive Mass Incubation becomes Dung Strike [W "if too many scarabs"; count UNVERIFIED]. */
 export const AGILE_LIMIT = 4;
@@ -174,6 +185,8 @@ export function throwDirection(dx: number, dy: number): { dx: number; dy: number
 }
 /** Stunned for the throw tick and two more [REC LJ 887 thrown, first step 890; W "stunning them for 2 seconds"]. */
 export const KNOCK_STUN = 3;
+/** The throw slide: from 5 cycles, ending at 60 for a 5-tile throw, else 30 [REC LJ / ED exactmove delay1 5, delay2 60 / 30]. */
+export const KNOCK_SLIDE = { delay: 5, long: 60, short: 30, longTiles: 5 } as const;
 /** Drop map anims 2 ticks after the throw, 10 cycles apart; drop sound 17 + 10 i cycles [REC LJ 889]. */
 export const DUNG_DROP_TICK = 2;
 export const DUNG_DROP_STEP = 10;
@@ -196,14 +209,19 @@ export const EGG_LAYOUTS: readonly (readonly (readonly [number, number])[])[] = 
   [[-6, -2], [-6, 2], [-4, 0], [-2, -6], [-2, 6], [0, -4], [0, 4], [2, -6], [2, 6], [4, 0], [6, -2], [6, 2]],
   [[-6, 0], [-4, -4], [-4, 4], [-2, -6], [-2, 6], [0, -4], [0, 4], [2, -6], [2, 6], [4, -4], [4, 4], [6, 0]],
 ];
-/** Eggs laid: 10 of the 12 [REC 10-12 seen in duos; solo count UNVERIFIED]. */
-export const EGG_COUNT = 10;
-/** Dark (hatching) eggs: 2, or 3-5 with Lively Larvae [W]. */
-export const HATCH_EGGS = { normal: 2, larvae: [3, 5] } as const;
-/** Egg: 35 hitpoints [CACHE]; the player always deals their max hit to it [W] (here: any hit breaks it, UNVERIFIED). */
+/**
+ * Every layout tile not under dung gets an egg [REC solo rsprox 14 / 1779 / 1751 / 1762 / 101: 11-12 eggs, the
+ * missing ones on dung tiles]. Dark (hatching) eggs: 2 [REC rsprox 14: 2, 2, 2; W], 4-6 with Lively Larvae [REC solo
+ * Leagues fights: 4, 5, 5, 5, 5, 5, 6, 6; the wiki says 3-5].
+ */
+export const HATCH_EGGS = { normal: 2, larvae: [4, 6] } as const;
+/** Egg: 35 hitpoints [CACHE]; the player always deals their max hit to it [W Egg]. */
 export const EGG_HP = 35;
-/** A bursting egg hits the 3x3 round it (UNVERIFIED damage, the wiki gives none). */
-export const EGG_BURST_MAX = 12;
+/**
+ * A bursting egg hits the 3x3 round it: 10 scaled like her fireball, half to full [REC 9 hits of 13-27 next to a
+ * bursting egg at raid 380-530, path 4 (max 30): ZebakLVL4-1 t1205 21, rsprox 1779 t13759 19 ...]; base UNVERIFIED.
+ */
+export const EGG_BURST_MAX = 10;
 
 // ---- the intermissions ----
 
@@ -235,12 +253,30 @@ export const SWARM_WALK_AFTER = 3;
 export const SWARM_MERGE = 10;
 /** Swarm despawn: 3 ticks after merging, 2 after dying [REC S3429 585 -> 588, 561 -> 563]. */
 export const SWARM_GONE = { merge: 3, death: 2 } as const;
-/** Each healing swarm adds a tenth of her shield [W "~10%"; REC S3429 530 -> +52..55]. */
-export const SWARM_HEAL_PERCENT = 10;
+/**
+ * A swarm heals floor(max x pct / 100) - 2 .. + 2 of the pool she is on, pct by path level: 9 at path 0-1, 10 at 3, 11
+ * at 4, whatever the party [REC 24 fights, 1-7 players: 13 at 150 (rsprox 14), 29 at 330, 60 at 670 (LJ duo); 53 at
+ * 530 (S3429), 149 at 1490 (trio); 60 at 550 (S3431), 177 at 1610, 287 at 2610; 86 at 960 (path 1)]. Path 2 and
+ * 5-6 follow +1 a level from 3 (UNVERIFIED).
+ */
+export const swarmHealPercent = (path: number): number => 9 + Math.max(0, path - 2);
+export const SWARM_HEAL_SPREAD = 2;
+/** Heals stop at floor(115%) of the shield [REC 18 fights reach it, none pass: 1012 / 880, 632 / 550, 172 / 150 ...; W "~15%"]. */
+export const OVERCHARGE_PERCENT = 115;
 /** Swarm: 10 hitpoints [CACHE]; the player always deals their max hit [W] (any hit kills it). */
 export const SWARM_HP = 10;
-/** Bomber scarabs: first 7 ticks after the stun, then every 12 [REC S3429 553, 565 ...; LJ +6]; land 4 ticks on [REC 120 cycles]. */
-export const BOMBER = { first: 7, every: 12, flight: 120, slope: 115, from: 450, to: 38 } as const;
+/**
+ * Bomber scarabs: first 4-10 ticks after the stun (each value seen), then every 12, from a random corner [REC 48
+ * intermissions in 24 fights; one bomber per player]; land 4 ticks on [REC 120 cycles].
+ */
+export const BOMBER = { first: [4, 10], every: 12, flight: 120, slope: 115, from: 450, to: 38 } as const;
+/**
+ * Medic!: a swarm outside the intermissions every 12 ticks in her first shield phase, 10 in the second, 8 in the third
+ * and the final phase [REC rsprox 1757 t26983 / 26995, 27073-27103, 27169-27251; rsprox 553 / 554 final phases], the
+ * first 7 ticks after one interval from a wake [REC 1757 t27056 -> 27073, 27154 -> 27169]; from the start UNVERIFIED.
+ * They walk at once and merge 6 ticks after spawning [REC 1757 t27215 -> 27221, 554 t9485 -> 9491], healing as above.
+ */
+export const MEDIC = { every: [12, 10, 8], lead: 7, merge: 6 } as const;
 export const CORNERS: readonly Tile[] = [t(3543, 5416), t(3559, 5416), t(3559, 5400), t(3543, 5400)];
 
 /** Guardian tiles (SW of 3x3) [REC]: spitting NE, soldier E, arcane SE. */
@@ -259,11 +295,28 @@ export const ARCANE_SPOTS: readonly Tile[] = [t(3556, 5401), t(3544, 5413), t(35
 export const ARCANE_HITS = 3;
 export const ARCANE_HEAVY = 39;
 export const ARCANE_MOVE = 2;
-/** Charge map anim 5 ticks after it lands [REC LJ 1012 -> 1017, 1023 -> 1028]; release 15 later (UNVERIFIED, never recorded). */
+/**
+ * Charge: map anim 2149 5 ticks after it lands, then every 3 ticks one more tile of the ring round its 3x3 (8 in all),
+ * the release 3 ticks after the eighth (29 after landing): seq 9597, synth 6473, projectile 2149 (0 -> 115 cycles) to
+ * the player, the hit 3 ticks later, and it moves on 2 ticks after the release [REC rsprox 14 t1238 lands, 1243 ...
+ * 1264 charges, 1267 release, 1269 moved, 1270 hit 40; LJ 1012 -> 1017].
+ */
 export const ARCANE_CHARGE = 5;
-export const ARCANE_RELEASE = 15;
-/** Max hits [W]: soldier 17 slash (speed 7), spitter 10 ranged (speed 3 [REC S3429 551, 554]), arcane 22 magic, agile 5 ranged (speed 4 [REC]). */
-export const GUARD_MAX = { soldier: 17, spitter: 10, arcane: 22, agile: 5 } as const;
+export const ARCANE_CHARGE_EVERY = 3;
+export const ARCANE_CHARGES = 8;
+export const ARCANE_HIT_DELAY = 3;
+/** The release projectile 2149: start 0, end 115, angle 20, heights 0 [REC rsprox 14 t1267]. */
+export const ARCANE_SHOT = { end: 115, slope: 20 } as const;
+/** Ring round the 3x3 from its south-west tile, in the recorded order [REC rsprox 14 t1243-1264]. */
+export const ARCANE_RING: readonly (readonly [number, number])[] = [[0, 0], [0, 1], [0, 2], [1, 2], [2, 2], [2, 1], [2, 0], [1, 0]];
+/**
+ * Max hits [W]: soldier 17 slash (speed 7), spitter 10 ranged (speed 3 [REC S3429 551, 554]), agile 5 ranged (speed 4
+ * [REC]). The arcane release: 65 scaled, half to full [W Strategies "well over 65"; REC rsprox 14 40 unprayed at raid 0,
+ * above the infobox 22]; shape and prayer share UNVERIFIED (two thirds kept, as the fireball).
+ */
+export const GUARD_MAX = { soldier: 17, spitter: 10, arcane: 65, agile: 5 } as const;
+/** Spitting Scarab poison: 6 on the first damaging spit [W; REC rsprox 1779 t13583 hit 23, poison 6 from t13612]. */
+export const SPIT_POISON = 6;
 export const GUARD_SPEED = { soldier: 7, spitter: 3, agile: 4 } as const;
 /** Spit: 36 cycles + 6 a tile [REC 2152: 90 at 9 tiles]; agile 60 + 5 a tile (UNVERIFIED fit of 65-80). */
 export const SPIT = { start: 36, perTile: 6, slope: 16, progress: 64, from: 96, to: 124 } as const;
@@ -274,8 +327,12 @@ export const AGILE_SHOT = { start: 60, perTile: 5, slope: 16, progress: 64, from
  * with its hp in RJ 11 -> 9].
  */
 export const SOLDIER_HEAL = { first: 8, every: 6, permille: 18 } as const;
-/** Agile scarab runs when the player is this close (UNVERIFIED) and shoots from up to 8 tiles. */
-export const AGILE_FLEE = 2;
+/**
+ * Agile scarabs run two tiles on about 3 ticks in 10, at any distance from the player, back and forth with no flee
+ * from a close player [REC 2468 runs and 31 walks in 7910 agile ticks over 9 transcripts: 26% at 0-2 tiles, 31% in
+ * all]; the direction here is random (UNVERIFIED). They shoot from up to 8 tiles.
+ */
+export const AGILE_RUN_CHANCE = 0.31;
 export const SHOT_RANGE = 8;
 
 // ---- stats and scaling ----
@@ -288,15 +345,17 @@ export const scaleDamage = (v: number, raid: number): number => Math.floor((v * 
 export const pathPercent = (path: number): number => (path === 0 ? 100 : 103 + 5 * path);
 
 /** Invocation points [W]. */
-export const INVOCATION_POINTS = { aerial: 10, larvae: 5, overlords: 15 } as const;
+export const INVOCATION_POINTS = { aerial: 10, larvae: 5, overlords: 15, medic: 15 } as const;
 
 /**
- * Hitpoints scaled by raid and path, to the nearest 5 [REC S3429: shield 530 and final 285 = 150 / 80 x 3.54 (raid
- * 500, path 3) both round to these; other levels UNVERIFIED].
+ * Hitpoints scaled by raid and path: below 300 to the nearest 5, else the nearest 10 [REC 6100 in 24 fights: 283.2 ->
+ * 285, 176 -> 175, 296.4 -> 295, but 336 -> 340, 553.5 -> 550, 555.8 -> 560, 672.6 -> 670; the cut between 296 and 336
+ * is UNVERIFIED].
  */
 export const scaledHp = (base: number, raid: number, path: number): number => {
   const v = (base * (250 + raid) * pathPercent(path)) / 250 / 100;
-  return Math.round(v / 5) * 5;
+  const step = v < 300 ? 5 : 10;
+  return Math.round(v / step) * step;
 };
 
 /** Shield 150, final phase 80 hitpoints [CACHE 11719 / 11721 stats]. */
@@ -312,6 +371,7 @@ export interface Settings {
   readonly aerial: boolean;
   readonly larvae: boolean;
   readonly overlords: boolean;
+  readonly medic: boolean;
   readonly fall: number;
   readonly shieldHp: number;
   readonly finalHp: number;
@@ -325,14 +385,17 @@ export function readSettings(o: Readonly<Record<string, boolean | string>>): Set
   const aerial = o.aerial === true;
   const larvae = o.larvae === true;
   const overlords = o.overlords === true;
-  const raid = other + (aerial ? INVOCATION_POINTS.aerial : 0) + (larvae ? INVOCATION_POINTS.larvae : 0) + (overlords ? INVOCATION_POINTS.overlords : 0);
+  const medic = o.medic === true;
+  const raid = other + (aerial ? INVOCATION_POINTS.aerial : 0) + (larvae ? INVOCATION_POINTS.larvae : 0) + (overlords ? INVOCATION_POINTS.overlords : 0)
+    + (medic ? INVOCATION_POINTS.medic : 0);
   return {
-    raid, path, aerial, larvae, overlords,
+    raid, path, aerial, larvae, overlords, medic,
     fall: fallCycles(path),
     shieldHp: scaledHp(SHIELD_HP, raid, path),
     finalHp: scaledHp(FINAL_HP, raid, path),
     guardHp: scaledHp(GUARD_HP, raid, path),
-    // [REC ED: 61 / 70 hits at expert raid levels = 24 x 2.5 x path 118% (70.8)]; Aerial Assault's extra damage UNVERIFIED (not added).
+    // 24 x the capped raid factor x the path factor [REC ED (raid 380, path 4, max 73): 70, 70; RA (raid 340): 47 of 56].
+    // Every official recording ran Aerial Assault, so this is its max; without it UNVERIFIED (one Leagues hit of 42).
     fireballMax: Math.floor((scaleDamage(FIREBALL_MAX, raid) * pathPercent(path)) / 100),
   };
 }

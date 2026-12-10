@@ -34,7 +34,7 @@ export const kephriEncounter: Encounter = {
     name: 'Kephri',
     subtitle: 'Tombs of Amascut - Path of Scabaras',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Kephri',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.shielded,
     showcase: { seqs: [SEQ.attack, SEQ.special, SEQ.stunned] },
     options: [
@@ -42,8 +42,9 @@ export const kephriEncounter: Encounter = {
       { kind: 'choice', id: 'path', section: 'mechanics', label: 'Path level', help: 'Her fireballs fall faster every two levels, swarms come in threes from level 2, and her hitpoints and damage grow with each level.', choices: PATHS, default: '0' },
       { kind: 'choice', id: 'other', section: 'mechanics', label: 'Raid level', help: 'Raid level from the invocations not listed below: +0.4% hitpoints, defence, accuracy and damage per level.', choices: RAIDS, default: '0' },
       { kind: 'toggle', id: 'aerial', section: 'mechanics', label: 'Aerial Assault (+10)', help: 'Her fireballs and the bomber scarabs hit a 3x3 area.', default: false },
-      { kind: 'toggle', id: 'larvae', section: 'mechanics', label: 'Lively Larvae (+5)', help: 'Three to five dark eggs hatch scarabs instead of two.', default: false },
+      { kind: 'toggle', id: 'larvae', section: 'mechanics', label: 'Lively Larvae (+5)', help: 'Four to six dark eggs hatch scarabs instead of two.', default: false },
       { kind: 'toggle', id: 'overlords', section: 'mechanics', label: 'More Overlords (+15)', help: 'An extra guardian in each intermission: a Soldier Scarab in the first, a Spitting Scarab in the second.', default: false },
+      { kind: 'toggle', id: 'medic', section: 'mechanics', label: 'Medic! (+15)', help: 'Scarab swarms keep coming from the walls outside the intermissions and heal her.', default: false },
     ],
     presets: PRESETS,
     practice: [

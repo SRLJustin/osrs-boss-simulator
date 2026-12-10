@@ -8,8 +8,9 @@ import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { pk } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, BOSS_TILE, DUNG_HIT, DUNG_WARN, EGG_LAND, EGG_LIFE, FIRST_ATTACK, NPC, PLAYER_START, SEQ, SPECIAL_GAP, SPOT, SWARMS,
-  SWARM_MERGE, readSettings, scaledHp, throwDirection,
+  ARCANE_CHARGE, ARCANE_CHARGE_EVERY, ARCANE_CHARGES, ATTACK_SPEED, BOSS_TILE, DUNG_HIT, DUNG_WARN, EGG_LAND, EGG_LAYOUTS, EGG_LIFE,
+  FIRST_ATTACK, MEDIC, NPC, PLAYER_START, SEQ, SOUND, SPECIAL_GAP, SPOT, SWARMS, SWARM_MERGE, readSettings, scaledHp, swarmHealPercent,
+  throwDirection,
 } from './data';
 import type { KephriInstance } from './fight';
 import { kephriEncounter } from '.';
@@ -102,7 +103,7 @@ function start(options: EncounterOptions = {}, preset = 1, seed = 1) {
   };
   const engine = createEngine();
   engine.start({
-    encounter: enc, options: { quickPrayersOn: false, ...options }, loadout: kephriEncounter.info.presets[preset]!, collision: collisionFromMask(MASK, 3536, 5396),
+    encounter: enc, options: { quickPrayersOn: false, invincible: true, ...options }, loadout: kephriEncounter.info.presets[preset]!, collision: collisionFromMask(MASK, 3536, 5396),
     items: createItemTables(), assets: NO_ASSETS, seed,
   });
   return { engine, s: () => inst.state, inst: () => inst, ctx: () => ctx, seen };
@@ -163,16 +164,25 @@ describe('Kephri', () => {
     expect(hitsOn(reps, 'Kephri fireball')).toEqual([]);
   });
 
-  it('Protect from Magic takes the fireball to a third', () => {
-    const s = readSettings({ other: '300' });
-    let worst = 0;
-    for (let seed = 1; seed <= 8; seed++) {
-      const r = start({ other: '300' }, 1, seed);
-      tick(r, [pk.pray('protect_from_magic')]);
-      for (const h of hitsOn(run(r, 40), 'Kephri fireball')) worst = Math.max(worst, h.damage);
+  it('rolls the fireball from half to full max, two thirds of that under Protect from Magic (ED 61 / 70, rsprox 1844 34)', () => {
+    const s = readSettings({ other: '380', path: '4' });
+    // ED: raid 380, path 4 -> 73; LJ: raid 340, path 0 -> 56.
+    expect(s.fireballMax).toBe(73);
+    expect(readSettings({ other: '340' }).fireballMax).toBe(56);
+    for (const pray of [false, true]) {
+      const seen: number[] = [];
+      for (let seed = 1; seed <= 8; seed++) {
+        const r = start({ other: '380', path: '4' }, 1, seed);
+        tick(r, pray ? [pk.pray('protect_from_magic')] : []);
+        for (let i = 0; i < 40; i++) {
+          Object.assign(r.engine.world.player.skills.hitpoints, { current: 99 });
+          seen.push(...hitsOn([tick(r)], 'Kephri fireball').map((h) => h.damage));
+        }
+      }
+      expect(seen.length).toBeGreaterThan(0);
+      const lo = pray ? Math.floor((36 * 2) / 3) : 36, hi = pray ? Math.floor((73 * 2) / 3) : 73;
+      for (const d of seen) { expect(d).toBeGreaterThanOrEqual(lo); expect(d).toBeLessThanOrEqual(hi); }
     }
-    expect(worst).toBeGreaterThan(0);
-    expect(worst).toBeLessThanOrEqual(Math.floor(s.fireballMax / 3));
   });
 
   it('warns with flies 5 ticks before Dung Strike, throws the player away from her and drops a line of dung', () => {
@@ -195,7 +205,10 @@ describe('Kephri', () => {
     const f = logTicks(r, 'fireball').filter((t) => t > d && t < e);
     expect(f).toHaveLength(5);
     run(r, EGG_LAND);
-    expect(r.engine.world.npcs.filter((n) => n.spawn.npcId === NPC.eggExplode || n.spawn.npcId === NPC.eggHatch).length).toBe(10);
+    // Every layout tile not under dung (solo rsprox 14 / 1779 / 1751: 11-12 eggs, the missing ones on dung).
+    const free = EGG_LAYOUTS[0]!.filter(([dx, dy]) => !r.s().dung.has(`${3551 + dx},${5408 + dy}`)).length;
+    expect(free).toBeGreaterThanOrEqual(11);
+    expect(r.engine.world.npcs.filter((n) => n.spawn.npcId === NPC.eggExplode || n.spawn.npcId === NPC.eggHatch).length).toBe(free);
     run(r, EGG_LIFE);
     expect(r.engine.world.npcs.filter((n) => !n.dead && n.spawn.npcId === NPC.agile).length).toBe(2);
   });
@@ -213,9 +226,121 @@ describe('Kephri', () => {
     expect(r.engine.world.npcs.some((n) => n.spawn.npcId === NPC.spitter)).toBe(true);
     until(r, 80, () => r.s().phase === 'shield');
     expect(r.engine.world.tick).toBe(ticks[ticks.length - 1]! + 1);
-    // Every swarm leaked: the first 18 heal a tenth each, capped at the full shield.
+    // Every swarm leaked: the bar is full and the rest up to 115% (172 of 150) is overcharge.
     expect(r.inst().boss.hp).toBe(r.inst().settings.shieldHp);
+    expect(r.s().over).toBe(172 - 150);
     expect(r.inst().boss.spawn.npcId).toBe(NPC.shielded);
+    // A hit takes the overcharge first.
+    r.ctx().damageNpc(r.inst().boss, 10, { kind: 'player', pid: 0 });
+    expect(r.inst().boss.hp).toBe(150);
+    expect(r.s().over).toBe(12);
+  });
+
+  it('rounds hitpoints below 300 to 5, else to 10 (S3431 550 / 295, rsprox 553 340, rsprox 1751 560 / 295)', () => {
+    expect(scaledHp(150, 500, 4)).toBe(550);
+    expect(scaledHp(80, 500, 4)).toBe(295);
+    expect(scaledHp(150, 310, 0)).toBe(340);
+    expect(scaledHp(80, 300, 0)).toBe(175);
+    expect(scaledHp(150, 535, 3)).toBe(560);
+    expect(scaledHp(80, 535, 3)).toBe(295);
+    expect(scaledHp(150, 300, 3)).toBe(390);
+  });
+
+  it('heals floor(9 / 10 / 11% of the shield) +-2 per swarm at path 0 / 3 / 4 (S3429 51-55 at 530)', () => {
+    expect([0, 1, 3, 4].map(swarmHealPercent)).toEqual([9, 9, 10, 11]);
+    const r = start({ other: '500', path: '3' });
+    r.inst().practice!('intermission1', r.ctx());
+    expect(r.inst().settings.shieldHp).toBe(530);
+    let checked = 0;
+    let last = r.s().recharge;
+    for (let i = 0; i < 50; i++) {
+      tick(r);
+      const now = r.engine.world.tick;
+      const merges = r.s().log.filter((l) => l.what === 'merge' && l.tick === now).length;
+      // Below the 115% cap (609) every merge adds 51-55 (trios merge together).
+      if (merges && r.s().recharge < 609) {
+        expect(r.s().recharge - last).toBeGreaterThanOrEqual(51 * merges);
+        expect(r.s().recharge - last).toBeLessThanOrEqual(55 * merges);
+        checked++;
+      }
+      last = r.s().recharge;
+    }
+    expect(checked).toBeGreaterThan(3);
+  });
+
+  it('starts the final phase on a full bar of its own', () => {
+    const r = start({ other: '500', path: '3' });
+    r.inst().practice!('final', r.ctx());
+    expect(r.inst().boss.hp).toBe(285);
+    expect(r.inst().boss.maxHp).toBe(285);
+  });
+
+  it('charges the arcane scarab every 3 ticks and releases 29 ticks after it lands, the hit 3 ticks later (rsprox 14 t1238 -> 1267 -> 1270)', () => {
+    const r = start({ other: '0' });
+    r.inst().practice!('intermission2', r.ctx());
+    tick(r);
+    const arcane = r.engine.world.npcs.find((n) => n.spawn.npcId === NPC.arcane)!;
+    const landed = r.engine.world.tick;
+    const reps = run(r, ARCANE_CHARGE + ARCANE_CHARGES * ARCANE_CHARGE_EVERY + 4);
+    const hit = hitsOn(reps, 'Arcane Scarab')[0]!;
+    expect(hit.tick).toBe(landed + ARCANE_CHARGE + ARCANE_CHARGES * ARCANE_CHARGE_EVERY + 3);
+    // Raid 0: 65, half to full (rsprox 14: 40).
+    expect(hit.damage).toBeGreaterThanOrEqual(32);
+    expect(hit.damage).toBeLessThanOrEqual(65);
+    expect(r.seen.sounds.has(SOUND.arcaneRelease)).toBe(true);
+    expect(arcane.tile).not.toEqual({ x: 3556, y: 5401, plane: 0 });
+  });
+
+  it('poisons the player for 6 with a damaging spit (rsprox 1779 t13583 -> poison 6)', () => {
+    const r = start({ other: '300' });
+    r.inst().practice!('intermission1', r.ctx());
+    // Within the spitter's 8 tiles.
+    r.ctx().placePlayer({ x: 3552, y: 5413, plane: 0 });
+    let poisoned = false;
+    for (let i = 0; i < 40 && !poisoned; i++) {
+      const rep = tick(r);
+      const spit = hitsOn([rep], 'Spitting Scarab').some((h) => h.damage > 0);
+      if (spit) { expect(r.engine.world.player.effects?.poison?.severity).toBe(30); poisoned = true; }
+    }
+    expect(poisoned).toBe(true);
+  });
+
+  it('sends Medic! swarms outside the intermissions every 12 ticks in the first phase', () => {
+    const r = start({ medic: true });
+    run(r, 60);
+    const m = logTicks(r, 'medic');
+    expect(m[0]).toBe(MEDIC.every[0] + MEDIC.lead);
+    expect(m[1]! - m[0]!).toBe(12);
+    const plain = start();
+    run(plain, 60);
+    expect(logTicks(plain, 'medic')).toEqual([]);
+  });
+
+  it('opens a shield phase after a wake with 4 or 5 fireballs (33 recorded wakes)', () => {
+    const counts = new Set<number>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const r = start({}, 1, seed);
+      r.inst().practice!('intermission1', r.ctx());
+      until(r, 80, () => r.s().phase === 'shield');
+      counts.add(r.s().fireballsLeft);
+    }
+    expect([...counts].sort()).toEqual([4, 5]);
+  });
+
+  it('sends the first bomber 4-10 ticks after the stun, then every 12', () => {
+    const firsts = new Set<number>();
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = start({}, 1, seed);
+      r.inst().practice!('intermission1', r.ctx());
+      const t0 = r.engine.world.tick;
+      until(r, 30, () => logTicks(r, 'bomber').length > 0);
+      firsts.add(logTicks(r, 'bomber')[0]! - t0);
+      until(r, 20, () => logTicks(r, 'bomber').length > 1);
+      const b = logTicks(r, 'bomber');
+      expect(b[1]! - b[0]!).toBe(12);
+    }
+    for (const f of firsts) { expect(f).toBeGreaterThanOrEqual(4); expect(f).toBeLessThanOrEqual(10); }
+    expect(firsts.size).toBeGreaterThan(3);
   });
 
   it('merges a swarm into her 10 ticks after it spawns', () => {
@@ -314,7 +439,7 @@ describe('Kephri', () => {
   }, 60_000);
 
   it('kills a player who stands still with Invincible off', () => {
-    const r = start({ other: '400', path: '2', aerial: true });
+    const r = start({ other: '400', path: '2', aerial: true, invincible: false });
     let rep: TickReport = tick(r);
     for (let i = 0; i < 600 && rep.status === 'running'; i++) rep = tick(r);
     expect(rep.status).toBe('lost');

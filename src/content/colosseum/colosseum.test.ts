@@ -129,14 +129,17 @@ describe('waves (wiki Fortis_Colosseum/Strategies)', () => {
     expect(localOf(placed.find((p) => p.role === 'quartet')!.tile)).toEqual([a[0] + 1, a[1] - 1]);
   });
 
-  it('reinforcements stand in the north row (y 48) from y >= 33, else the south row; the largest first, the next to its west', () => {
-    const north = reinforcementSpawns(10, local(23, 36), createRng(1));
-    const minotaur = north.find((p) => p.kind === 'minotaur')!;
-    const shaman = north.find((p) => p.kind === 'shaman')!;
-    expect(localOf(minotaur.tile)[1]).toBe(48);
-    expect([32, 33]).toContain(localOf(minotaur.tile)[0]);
-    expect(localOf(shaman.tile)).toEqual([localOf(minotaur.tile)[0] - 1, 48]);
-    expect(localOf(reinforcementSpawns(10, local(23, 30), createRng(1))[0]!.tile)[1]).toBe(20);
+  it('reinforcements stand in the north row (y 48) from y >= 34, else the south row; each on its own x of 31-33', () => {
+    const xs = new Set<number>();
+    for (let seed = 1; seed <= 30; seed++) {
+      const north = reinforcementSpawns(10, local(23, 34), createRng(seed));
+      const tiles = north.map((p) => localOf(p.tile));
+      expect(tiles.every(([, y]) => y === 48)).toBe(true);
+      expect(new Set(tiles.map(([x]) => x)).size).toBe(2);
+      for (const [x] of tiles) xs.add(x);
+    }
+    expect([...xs].sort()).toEqual([31, 32, 33]);
+    expect(localOf(reinforcementSpawns(10, local(23, 33), createRng(1))[0]!.tile)[1]).toBe(20);
   });
 });
 
@@ -219,7 +222,8 @@ describe('the monsters (wiki monster pages, recordings per data.ts)', () => {
     }
     const high = byLabel(s.queued, 'Javelin Colossus javelin');
     expect(high.length).toBeGreaterThanOrEqual(1);
-    expect(high[0]!.spec.applyTick - high[0]!.tick).toBe(JAVELIN.landTicks);
+    // Queued when the tile is picked, 2 ticks after the throw.
+    expect(high[0]!.spec.applyTick - high[0]!.tick).toBe(JAVELIN.landTicks - JAVELIN.aimTicks);
     expect(high[0]!.spec.style).toBe('typeless');
     expect(high[0]!.spec.blockedByPrayer).toBe(false);
     // 4 plain throws, then the high one (WIKI: every fifth attack).
@@ -248,10 +252,9 @@ describe('the monsters (wiki monster pages, recordings per data.ts)', () => {
     expect(orbs.slice(3, 6).map((q) => q.spec.label)).toEqual(v1.map((q) => q.spec.label));
   });
 
-  it('shockwave colossus: magic 56 landing floor((2 x steps + 4) / 7) + 2 ticks after the clap', () => {
-    expect([3, 4, 5].map(SHOCKWAVE.delay)).toEqual([3, 3, 4]);
-    expect(SHOCKWAVE.delay(1)).toBe(2);
-    expect(SHOCKWAVE.delay(10)).toBe(5);
+  it('shockwave colossus: magic 56, flight 76 + 8 x centre distance, landing floor(flight / 30) ticks after the clap', () => {
+    expect([2, 5, 6, 9, 10, 12, 13, 16].map(SHOCKWAVE.delay)).toEqual([3, 3, 4, 4, 5, 5, 6, 6]);
+    expect([2, 11, 16].map(SHOCKWAVE.end)).toEqual([92, 164, 204]);
     const s = start({ warband: false, startWave: 7, reinforcements: false });
     runTo(s.engine, WAVE_START_DELAY + 40);
     const claps = byLabel(s.queued, 'Shockwave Colossus magic');
@@ -415,19 +418,19 @@ describe('modifiers', () => {
     expect(mods).toEqual([{ maxHitpoints: 79 }, { attackRangeDelta: -6 }]);
   });
 
-  it('Volatility: a dead monster explodes on the tick after it is gone, hurting 16-25 within 1 tile (2 at level II)', () => {
+  it('Volatility: a dead monster explodes on the tick it is gone, hurting 16-25 within 1 tile (2 at level II)', () => {
     const s = start({ warband: false, reinforcements: false, mod_volatility: 'I' });
     runTo(s.engine, WAVE_START_DELAY + 1);
     const m = [...s.s().mons.values()][0]!;
     const k = s.engine.world.tick;
     s.ctx().moveNpc(m.npc, { x: s.engine.world.player.tile.x + 1, y: s.engine.world.player.tile.y, plane: 0 }, 'teleport');
     s.ctx().damageNpc(m.npc, m.npc.hp, PLAYER);
-    runTo(s.engine, k + DEATH_TICKS.shaman);
+    runTo(s.engine, k + DEATH_TICKS.shaman - 1);
     expect(byLabel(s.queued, 'Volatility')).toHaveLength(0);
-    runTo(s.engine, k + DEATH_TICKS.shaman + 1);
+    runTo(s.engine, k + DEATH_TICKS.shaman);
     const v = byLabel(s.queued, 'Volatility');
     expect(v).toHaveLength(1);
-    expect(v[0]!.tick).toBe(k + DEATH_TICKS.shaman + 1);
+    expect(v[0]!.tick).toBe(k + DEATH_TICKS.shaman);
     expect(v[0]!.spec).toMatchObject({ minHit: 16, maxHit: 25, style: 'typeless', blockedByPrayer: false });
     expect(s.engine.snapshot().mapAnims.some((a) => a.spotAnimId === SPOT.explosion.human)).toBe(true);
   });
@@ -467,6 +470,111 @@ describe('modifiers', () => {
     const burns = byLabel(s.queued, 'Molten sand');
     expect(burns.length).toBeGreaterThan(0);
     expect(burns[0]!.spec).toMatchObject({ minHit: 6, maxHit: 8, blockedByPrayer: false });
+  });
+});
+
+describe('recorded details (docs/bosses/colosseum.md 3)', () => {
+  type Rec = { tick: number; what: string; args: unknown[] };
+  /** Render-only ctx calls recorded with their tick (and not drawn). */
+  function recording(options: Record<string, boolean | string | number>, seed = 1) {
+    const log: Rec[] = [];
+    let now = 0;
+    const rec = (what: string) => (...args: unknown[]) => void log.push({ tick: now, what, args });
+    const s = start(options, { sound: rec('sound'), projectile: rec('projectile'), spotAnim: rec('spotAnim'), mapAnim: rec('mapAnim') } as Partial<EncounterContext>, seed);
+    const step = (to: number): void => {
+      while (s.engine.world.tick < to) {
+        now = s.engine.world.tick + 1;
+        s.engine.runTick([]);
+      }
+    };
+    return { ...s, log, step };
+  }
+  const centreDistance = (n: NpcState, t: Tile): number => Math.max(Math.abs(t.x - (n.tile.x + 1)), Math.abs(t.y - (n.tile.y + 1)));
+
+  it('shockwave flight and synth from its centre tile: 76 + 8 x distance, splat floor(end / 30) later', () => {
+    const r = recording({ warband: false, startWave: 7, reinforcements: false });
+    const claps: { tick: number; end: number; d: number }[] = [];
+    while (r.engine.world.tick < WAVE_START_DELAY + 40) {
+      const before = r.log.length;
+      r.step(r.engine.world.tick + 1);
+      const sw = [...r.s().mons.values()].find((m) => m.kind === 'shockwave');
+      for (const e of r.log.slice(before)) {
+        const p = e.args[0] as { spotAnimId?: number; endCycle?: number };
+        if (e.what === 'projectile' && p.spotAnimId === SPOT.shockwave && sw) claps.push({ tick: e.tick, end: p.endCycle!, d: centreDistance(sw.npc, r.engine.world.player.tile) });
+      }
+    }
+    expect(claps.length).toBeGreaterThan(2);
+    for (const c of claps) {
+      expect(c.end).toBe(76 + 8 * c.d);
+      expect(r.log.some((e) => e.what === 'sound' && e.tick === c.tick && e.args[0] === SHOCKWAVE.sound && e.args[1] === c.end)).toBe(true);
+    }
+    for (const q of byLabel(r.queued, 'Shockwave Colossus magic')) expect(q.spec.applyTick - q.tick).toBe(Math.floor(claps.find((c) => c.tick === q.tick)!.end / 30));
+  });
+
+  it('shaman: impact and synth 8339 (delayed by the flight) come only with an accurate roll', () => {
+    const always = recording({ warband: false, reinforcements: false, mod_relentless: 'III' });
+    always.step(WAVE_START_DELAY + 40);
+    const casts = byLabel(always.queued, 'Serpent shaman magic').length;
+    const sounds = always.log.filter((e) => e.what === 'sound' && e.args[0] === SHAMAN.sound);
+    expect(casts).toBeGreaterThan(3);
+    expect(sounds).toHaveLength(casts);
+    expect(always.log.filter((e) => e.what === 'spotAnim' && e.args[1] === SPOT.shaman.impact)).toHaveLength(casts);
+    for (const snd of sounds) expect([80, 83, 87, 91, 95, 99, 103, 107]).toContain(snd.args[1]);
+  });
+
+  it('high javelin: aimed at the tile the player held at the end of the next tick, marked 3 ticks after the throw, lands at 6', () => {
+    const r = recording({ warband: false, startWave: 2, reinforcements: false });
+    const a = local(30, 24);
+    const b = local(31, 24);
+    let thrown = -1;
+    while (thrown < 0 && r.engine.world.tick < WAVE_START_DELAY + 80) {
+      r.step(r.engine.world.tick + 1);
+      if (r.log.some((e) => e.what === 'spotAnim' && e.tick === r.engine.world.tick && e.args[1] === SPOT.javelinHigh.launch)) thrown = r.engine.world.tick;
+      else r.ctx().placePlayer(local(30, 25));
+    }
+    expect(thrown).toBeGreaterThan(0);
+    r.ctx().placePlayer(a);
+    r.step(thrown + 1);
+    r.ctx().placePlayer(b);
+    r.step(thrown + JAVELIN.landTicks);
+    expect(r.s().javelins.at(-1)).toEqual({ tile: b, land: thrown + JAVELIN.landTicks });
+    const at = (what: string, id: number) => r.log.filter((e) => e.what === what && (e.args[1] === id || e.args[0] === id)).map((e) => e.tick);
+    expect(at('mapAnim', SPOT.javelinHigh.shadow)).toEqual([thrown + 3]);
+    expect(at('mapAnim', SPOT.javelinHigh.falling)).toEqual([thrown + 3]);
+    expect(at('sound', JAVELIN.landSound)).toEqual([thrown + 3]);
+    expect(at('mapAnim', SPOT.javelinHigh.blast)).toEqual([thrown + 6]);
+    const high = byLabel(r.queued, 'Javelin Colossus javelin').at(-1)!;
+    expect(high.spec).toMatchObject({ applyTick: thrown + 6, minHit: 15, maxHit: 40 });
+  });
+
+  it('manticore: held orbs re-sent every tick of the charge, two on the throw tick; a Mantimayhem copy leaves at cycle 5', () => {
+    const r = recording({ warband: false, startWave: 4, reinforcements: false, mod_mantimayhem: 'I' });
+    r.step(WAVE_START_DELAY + 40);
+    const m = [...r.s().mons.values()].find((x) => x.kind === 'manticore')!;
+    const orbIds = Object.values(SPOT.orb);
+    const held = (t: number) => r.log.filter((e) => e.what === 'spotAnim' && e.tick === t && (e.args[0] as { index?: number }).index === m.npc.index && orbIds.includes(e.args[1] as number)).length;
+    const throws = r.log.filter((e) => e.what === 'sound' && e.args[0] === MANTICORE.sound).map((e) => e.tick);
+    expect(throws.length).toBeGreaterThanOrEqual(2);
+    const t = throws[1]!;
+    expect([t - 5, t - 4, t - 3, t - 2, t - 1, t].map(held)).toEqual([1, 2, 3, 3, 3, 2]);
+    const first = r.log.filter((e) => e.what === 'projectile' && e.tick === t && orbIds.includes((e.args[0] as { spotAnimId: number }).spotAnimId));
+    expect(first.map((e) => (e.args[0] as { startCycle: number }).startCycle)).toEqual([0, MANTICORE.flight.extraStart]);
+  });
+
+  it('a Quartet extra attacks on its own role tick; the minotaur heal graphic sits at 64 on a shaman', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const s = start({ mod_quartet: true, reinforcements: false }, {}, seed);
+      runTo(s.engine, WAVE_START_DELAY + 40);
+      const first: Record<string, number> = { 'Fremennik warband berserker': 3, 'Fremennik warband seer': 4, 'Fremennik warband archer': 5 };
+      for (const q of s.queued.filter((x) => x.spec.label.startsWith('Fremennik warband'))) expect((q.tick - WAVE_START_DELAY - first[q.spec.label]!) % 6).toBe(0);
+    }
+    expect(MINOTAUR.healHeight(1)).toBe(64);
+    expect(MINOTAUR.healHeight(3)).toBe(128);
+    expect(DEATH_TICKS.shockwave).toBe(4);
+  });
+
+  it('lists every synth the waves send in the manifest', () => {
+    expect(colosseumEncounter.assets({}).sounds).toEqual(expect.arrayContaining([8339, 8348, 8356, 8382, 599, 5774, 7961]));
   });
 });
 

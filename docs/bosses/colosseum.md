@@ -5,8 +5,9 @@ Fremennik warband, Minimus' modifier offer, and the hand-over to Sol's fight. Co
 (`data.ts` every number, `waves.ts` layout and offer, `monsters.ts` one turn per monster, `fight.ts` the flow).
 Tags: [WIKI page oldid], [CACHE] (OpenRS2 cache 2746), [REC] checked by tick in our recordings
 (`replays/_transcripts/poh/community_bosses_OSRS-Colosseum-1232-rev238-LeaguesVI.txt`, waves 1-3, and
-`...-1239-rev238-LeaguesVI.txt`, waves 1-11), UNVERIFIED = no source above confirms it (a third-party simulator's
-number or observation, or a guess). `S` = the tick the wave's monsters are placed.
+`...-1239-rev238-LeaguesVI.txt`, waves 1-11), [REC all] = counted over every Colosseum transcript there
+(`replays/_transcripts/poh/*Colosseum*.txt`, 59 files, 451 wave starts), UNVERIFIED = no source above confirms it (a
+third-party simulator's number or observation, or a guess). `S` = the tick the wave's monsters are placed.
 
 ## 1. Sources and what each confirmed
 
@@ -21,6 +22,8 @@ number or observation, or a guess). `S` = the tick the wave's monsters are place
   reappears 3 ticks after the line, is gone 4 ticks later, and the next wave is placed 5 ticks after that.
 - [REC 1239]: a jaguar reinforcement arrives 66 ticks after S (waves 2 and 3, on the south row at y 20 with the player
   south); a manticore's charge animation starts S+7 (first orb S+13).
+- [REC all]: the spawn layout, reinforcement rows, every flight, hit tick, death tick and synth in sections 2 and 3 (counts
+  next to each value in `data.ts`).
 
 ## 2. Arena and flow
 
@@ -32,11 +35,12 @@ number or observation, or a guess). `S` = the tick the wave's monsters are place
   none of its monsters is left (the tick after the last one went) -> the line -> 3 ticks later Minimus offers the next.
   After wave 11 the pick leads into Sol's fight.
 - Spawn layout (`waveSpawns`): archer on a random tile of x 28-34, y 33-39, seer 2 east, berserker 1 east and 1 north
-  [REC offsets]; the wave's monsters shuffled onto the shuffled twelve spawn points that are more than 4 tiles from the
-  player (the list and the exclusion are UNVERIFIED). Monsters take turns in the order warband, manticore, shaman,
-  javelin, shockwave, jaguar, minotaur.
-- Reinforcement row (`reinforcementSpawns`): north gate y 48 when the player is at y >= 33, else south y 20 [REC 1239];
-  the largest monster first at x 32/33 north (UNVERIFIED) or 31/33 south [REC], each next one to its west by its size.
+  (REC all: 322 of 322 waves), Quartet's extra 1 east and 1 south of the archer whatever its role (129 of 129); the wave's
+  monsters shuffled onto the shuffled twelve spawn points that are more than 4 tiles (Chebyshev) from the player (REC all:
+  1144 of 1171 spawns on those twelve, 1 at 4 tiles, none nearer). Monsters take turns in the order warband, manticore,
+  shaman, javelin, shockwave, jaguar, minotaur. Warbanders first step on S+2, the rest on S+1 [REC all].
+- Reinforcement row (`reinforcementSpawns`): north gate y 48 when the player stood at y >= 34 the tick before, else south
+  y 20; each monster on its own x of 31-33, shuffled (REC all: 102 batches, y <= 33 always south, >= 34 always north).
 - Practice: Wave 1-11 and Sol jumps (Practice panel), "Take modifier 1-3" (Actions). Hidden option `startWave` and
   `mod_<id>` (a tier or true) start a run on a wave or with modifiers already taken (tests, replays).
 
@@ -44,17 +48,18 @@ number or observation, or a guess). `S` = the tick the wave's monsters are place
 
 | Monster | Attack | Evidence |
 |---|---|---|
-| Serpent shaman | magic 28, reach 10, every 5; hit 3 ticks after the cast (4 from 9 tiles) | first cast S+3 and 5-tick cadence [REC]; hit delay and projectile cycles UNVERIFIED |
-| Jaguar warrior | three slash hits of 47 each with own rolls on the attack tick, every 5 | [WIKI]; the hit tick UNVERIFIED |
-| Javelin Colossus | ranged 48, hit 3 ticks later; every fifth attack lands on the player's tile of the throw 6 ticks later, typeless 0-40, ignores prayer, nothing if the player left the tile | [WIKI] ranged / every fifth; launch graphic delay 60 [REC]; 0-40 and the 6 ticks UNVERIFIED |
-| Manticore | charge 10 ticks, then three orbs on consecutive ticks (ranged / magic either order, melee last; 36 / 31 / 31), each lands 1 tick later; another manticore within 15 tiles and in sight copies the order; a ready one is held back 5 ticks when another throws | [WIKI]; charge timing [REC]; orb timing and heights UNVERIFIED |
-| Shockwave Colossus | magic 56 every 5; hit floor((2 x steps + 4) / 7) + 2 ticks after the clap | [WIKI] max hit; delay UNVERIFIED |
-| Minotaur | crush 74 every 5, hit and prayer read 1 tick after the swing [WIKI]; while the player is out of melee reach (diagonals count as in) it heals a monster below 75% hp, centre within 7 tiles and in sight, to full | [WIKI]; that a heal replaces an attack on its timer is UNVERIFIED |
-| Warband | walks to a slot beside the player (berserker north, archer west, seer east, the Quartet extra south, south as the fallback), two tiles a tick; attacks from the slot only, S+3 berserker / S+4 seer / S+5 archer then every 6; hit lands 1 tick later; max 29 / 12 / 14 | [WIKI] max hits and speed; attack ticks and slots UNVERIFIED |
+| Serpent shaman | magic 28, reach 10, every 5; flight 67 -> max(80, 67 + 4 x tiles); hit 3 ticks after the cast (4 from 9 tiles); impact graphic and synth 8339 (delayed by the flight) only on an accurate roll | first cast S+3 and 5-tick cadence [REC 1232]; flights 1907 of 1907, hit ticks, impact / synth 1171 with, 726 without [REC all] |
+| Jaguar warrior | three slash hits of 47 each with own rolls on the attack tick, every 5 | [WIKI]; three splats on the seq tick in 112 of 147 [REC all] |
+| Javelin Colossus | ranged 48, spearhead 58 -> 90, hit 3 ticks later, synth 8348 delayed 90; every fifth attack is thrown high: aimed at the tile the player held at the end of the next tick, shadow and falling javelin there (and synth 8356) 3 ticks after the throw, blast and hit 6 after, typeless 15-40, ignores prayer, nothing off the tile | [WIKI] every fifth, 40 max; tile 444 of 448, marks 438, blast 433, on-tile damage 15-45 in 102 of 104 (Relentless included), launch graphic delay 60 [REC all] |
+| Manticore | charge seq 4 ticks after a throw, the next throw 6 later (10 a cycle); held orbs appear one a tick from the charge and are re-sent every tick, the throw tick re-sends the two left; three orbs on consecutive ticks (ranged / magic either order, about even, melee last; 36 / 31 / 31), each 0 -> 30 and landing 1 tick later; synth 8382 on the throw, 599 on death; a manticore keeps its order all wave; another manticore within 15 tiles and in sight copies the order; a ready one is held back 5 ticks when another throws | [WIKI] orders and maxes; charges 640 of 640, flights 2262, order never changed (253 manticores: 132 / 121) [REC all]; copy and hold-back [WIKI], hold-back length UNVERIFIED |
+| Shockwave Colossus | magic 56 every 5; flight 50 -> 76 + 8 x the distance from its centre tile; hit floor(end / 30) ticks after the clap; synth 5774 delayed by the flight on every clap, impact graphic only on an accurate roll | [WIKI] max hit; flights 753 of 753, hit ticks, impacts 593 with / 160 without [REC all] |
+| Minotaur | crush 74 every 5, hit 1 tick after the swing, prayer read then [WIKI]; while the player is out of melee reach (diagonals count as in) it heals a monster below 75% hp, centre within 7 tiles and in sight, to full: heal splat on the seq tick, graphic 444 at height 64 on a shaman, 128 on a colossus | hit tick 63 of 64, heal splat 28 of 28, heal graphic heights 4 / 23 [REC all]; prayer read unsettled (4 swings prayed only at +1 took 0, 1 took 24); that a heal replaces an attack on its timer and the jaguar's heal height UNVERIFIED |
+| Warband | walks to a slot beside the player (berserker north, archer west, seer east, the Quartet extra south, south as the fallback), two tiles a tick; attacks from the slot only, S+3 berserker / S+4 seer / S+5 archer then every 6 (a Quartet extra on its own role's tick); hit lands 1 tick later; max 29 / 12 / 14; seer synth 7961 every cast, its impact only on an accurate roll | [WIKI] max hits and speed; attack ticks 2716 of 2716, sides 2706 of 2716 own or south, berserker hit +1 in 827 of 887, seer impact 881 with / 83 without [REC all]; the Quartet extra's slot UNVERIFIED |
 
-A monster takes its first turn on S+1 and cannot attack before S+3. A dead monster is gone 3 ticks after the kill (4
-for the manticore and minotaur, UNVERIFIED) and blocks other npcs meanwhile. Monsters walk with the engine's naive step
-(no routefinding: the minotaur is safespottable behind a pillar, as in the game without Red Flag).
+A monster takes its first turn on S+1 and cannot attack before S+3. A dead monster is gone 3 ticks after its death seq
+(4 for the manticore, shockwave and minotaur) [REC all: 2331 of 2331 / 405 of 405] and blocks other npcs meanwhile.
+Monsters walk with the engine's naive step (no routefinding: the minotaur is safespottable behind a pillar, as in the
+game without Red Flag).
 
 ## 4. Modifiers (`MODIFIERS` in `data.ts`)
 
@@ -68,7 +73,7 @@ the level for the rest of the run, including Sol's fight (the levels become Sol'
 | Blasphemy | prayer drained 20 / 40 / 60% of damage taken [WIKI] | |
 | Doom | a stack per damaging hit, death at 15 / 10 / 5, reset when a wave is cleared [WIKI] | |
 | Frailty, Myopia | max hitpoints -10 / 20 / 40%, attack range -2 / 4 / 6 [WIKI] | the no-overheal rule |
-| Volatility | a dead monster explodes the tick after it is gone: 1 tile round its footprint (2 at II / III), 16-25 typeless, III leaves sand; explosion spotanims by monster family | the gib npcs; damage range UNVERIFIED |
+| Volatility | a dead monster explodes on the tick it is gone: 1 tile round its footprint (2 at II / III), 16-25 typeless, III leaves sand; explosion spotanims by monster family [REC all: 2713 human at death + 3, 2721 manticore + 4, 2722 colossus + 3 / + 4] | the gib npcs; damage range UNVERIFIED |
 | Bees! | 1 / 2 / 3 swarms of size 2, move every 12 ticks, 15-20 typeless under the player, 1 hp, respawn after 30 s [WIKI] | |
 | Quartet | a fourth warbander of a random role on the south slot, one south-east of the archer | placement UNVERIFIED |
 | Mantimayhem | I: every orb is two hits; III: any orb order [WIKI] | II's venom |
@@ -85,10 +90,11 @@ setup toggle `intro` (throne jump) shares its option id.
 
 ## 6. UNVERIFIED summary
 
-Shaman, shockwave and manticore orb timings and projectile flights beyond what section 1 confirms; the jaguar and
-warband hit ticks; the high javelin's damage and landing tick; death ticks; the spawn point list and exclusion radius;
-the offer order after wave 1; Quartet and Reentry placement; Volatility's damage; the warband's weakness to one style
-(a hit of that style always max) is not simulated.
+The offer order after wave 1; the Quartet extra's attack slot and Reentry placement; Volatility's damage; the manticore
+hold-back length; the minotaur's prayer read tick (wiki: the tick after the swing; recordings split) and its heal height
+on a jaguar; the warband's weakness to one style (a hit of that style always max) is not simulated. A prayer-blocked
+shaman, seer or shockwave hit always shows its impact here (the engine does not roll accuracy under prayer; in the game a
+blocked miss shows none).
 
 ## 7. Combat achievements (`achievements.ts`)
 

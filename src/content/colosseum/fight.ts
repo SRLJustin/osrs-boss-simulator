@@ -5,7 +5,7 @@ import { Collision, type EncounterContext, type EncounterInstance, type Encounte
 import { createFight as createSolFight } from '../sol/fight';
 import { SOL_COMBAT } from '../sol/data';
 import {
-  BEES, BEES_ID, BEES_SEQ, BLASPHEMY_DRAIN, DEATH_TICKS, DOOM_LIMIT, FRAILTY_PERCENT, GREETING, INTERMISSION_DELAY, JAVELIN, LAST_WAVE,
+  BEES, BEES_ID, BEES_SEQ, BLASPHEMY_DRAIN, DEATH_TICKS, DOOM_LIMIT, FRAILTY_PERCENT, GREETING, INTERMISSION_DELAY, JAVELIN, LAST_WAVE, MANTICORE,
   MINIMUS, MINIMUS_START, MODIFIERS, MONSTERS, MYOPIA_TILES, PLAYER_START, REENTRY_EXTRA, REINFORCEMENT_DELAY, SAND, SAND_LOC, SPOT, TIERS,
   VOLATILITY, WAVE_START_DELAY, local, monsterSpawn, tierOf, type Kind, type ModifierId, type Tier,
 } from './data';
@@ -81,7 +81,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     get relentless() { return lv('relentless'); },
     get mantimayhem() { return lv('mantimayhem'); },
     mons: () => [...s.mons.values()],
-    highJavelin: (c, tile, landTick) => highJavelin(c, tile, landTick),
+    highJavelin: (c) => highJavelin(c),
   };
 
   const applyLevels = (c: EncounterContext): void => {
@@ -140,14 +140,12 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     if (lv('volatility') >= 3) coverSand(c, centre);
   };
 
-  /** A dead monster is gone 3-4 ticks after the kill; with Volatility it explodes on the next tick. */
+  /** A dead monster is gone 3-4 ticks after the kill; with Volatility it explodes on that tick. */
   const remove = (c: EncounterContext, m: Mon): void => {
     s.mons.delete(m.npc.index);
+    const tile = m.npc.tile;
     c.despawnNpc(m.npc);
-    if (lv('volatility') > 0) {
-      const tile = m.npc.tile;
-      at(c.now + 1, (cc) => explosion(cc, m.kind, tile, m.npc.spawn.size));
-    }
+    if (lv('volatility') > 0) explosion(c, m.kind, tile, m.npc.spawn.size);
   };
 
   const monCtl: NpcController = {
@@ -165,6 +163,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
       if (!m) return;
       m.deathTick = c.now;
       c.playSeq(refOf(n), MONSTERS[m.kind].seq.death);
+      if (m.kind === 'manticore') c.sound(MANTICORE.deathSound);
       at(c.now + DEATH_TICKS[m.kind], (cc) => remove(cc, m));
     },
   };
@@ -186,27 +185,36 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     }
   };
 
-  const highJavelin = (c: EncounterContext, tile: Tile, landTick: number): void => {
+  /** Thrown at `c.now`: aimed at the player's tile 2 ticks later (where they stood at the end of the next tick), marked at +3, lands at +6. */
+  const highJavelin = (c: EncounterContext): void => {
     const wave = s.wave;
-    const f = JAVELIN.cycles;
-    c.mapAnim(tile, SPOT.javelinHigh.shadow, 0, f.fall);
-    c.mapAnim(tile, SPOT.javelinHigh.falling, 0, f.fall);
-    c.mapAnim(tile, SPOT.javelinHigh.blast, 0, f.blast);
-    s.javelins = [...s.javelins.filter((j) => j.land >= c.now), { tile, land: landTick }];
-    const on = (cc: EncounterContext): boolean => cc.world.player.tile.x === tile.x && cc.world.player.tile.y === tile.y;
-    // Ignores prayer (WIKI); a player one tile off took nothing (UNVERIFIED, third-party observation).
-    c.queueHitIf({
-      source: PLAYER, target: PLAYER, style: 'typeless', maxHit: JAVELIN.highMax, minHit: JAVELIN.highMin, prayerTick: landTick, applyTick: landTick,
-      accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Javelin Colossus javelin',
-    }, () => s.phase !== 'wave' || s.wave !== wave || !on(ctx));
-    if (lv('reentry') > 0) {
-      const extra = REENTRY_EXTRA.slice(0, lv('reentry') - 1).map(([dx, dy]) => ({ x: tile.x + dx, y: tile.y + dy, plane: tile.plane }));
-      at(landTick, (cc) => {
-        if (s.phase !== 'wave') return;
-        coverSand(cc, tile);
-        for (const t of extra) coverSand(cc, t);
+    const thrown = c.now;
+    const landTick = thrown + JAVELIN.landTicks;
+    const live = (): boolean => s.phase === 'wave' && s.wave === wave;
+    at(thrown + JAVELIN.aimTicks, (ca) => {
+      if (!live()) return;
+      const tile = { ...ca.world.player.tile };
+      s.javelins = [...s.javelins.filter((j) => j.land >= ca.now), { tile, land: landTick }];
+      const on = (cc: EncounterContext): boolean => cc.world.player.tile.x === tile.x && cc.world.player.tile.y === tile.y;
+      // Ignores prayer (WIKI); a player off the tile takes nothing.
+      ca.queueHitIf({
+        source: PLAYER, target: PLAYER, style: 'typeless', maxHit: JAVELIN.highMax, minHit: JAVELIN.highMin, prayerTick: landTick, applyTick: landTick,
+        accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Javelin Colossus javelin',
+      }, () => !live() || !on(ctx));
+      at(thrown + JAVELIN.markTicks, (cm) => {
+        if (!live()) return;
+        cm.mapAnim(tile, SPOT.javelinHigh.shadow, 0, JAVELIN.markDelay);
+        cm.mapAnim(tile, SPOT.javelinHigh.falling, 0, JAVELIN.markDelay);
+        cm.sound(JAVELIN.landSound);
       });
-    }
+      at(landTick, (cl) => {
+        if (!live()) return;
+        cl.mapAnim(tile, SPOT.javelinHigh.blast, 0);
+        if (lv('reentry') === 0) return;
+        coverSand(cl, tile);
+        for (const [dx, dy] of REENTRY_EXTRA.slice(0, lv('reentry') - 1)) coverSand(cl, { x: tile.x + dx, y: tile.y + dy, plane: tile.plane });
+      });
+    });
   };
 
   const spawnBee = (c: EncounterContext, tile: Tile): void => {

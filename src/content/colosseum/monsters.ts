@@ -35,8 +35,8 @@ export interface Rules {
   readonly mantimayhem: Tier;
   /** Every live monster, in turn order. */
   mons(): readonly Mon[];
-  /** A javelin thrown high: lands on `tile` at `landTick`. */
-  highJavelin(c: EncounterContext, tile: Tile, landTick: number): void;
+  /** A javelin thrown high this tick: the fight picks its tile and lands it (JAVELIN.aimTicks / landTicks). */
+  highJavelin(c: EncounterContext): void;
 }
 
 const dist = (c: EncounterContext, m: Mon): number => c.world.distance(areaOf(m.npc), playerArea(c));
@@ -66,14 +66,19 @@ interface Shot {
   readonly apply: number;
   readonly prayerAt?: number;
   readonly meleeType?: 'slash' | 'crush' | 'stab';
+  /** Runs when the hit is rolled unless the accuracy roll missed (impact graphics: none on a miss). */
+  readonly onLanded?: () => void;
 }
 
 /** A hit on the player; Relentless adds its bonus and, at III, skips the accuracy roll. */
 function hit(c: EncounterContext, m: Mon, r: Rules, s: Shot, cancelIf?: () => boolean): void {
+  const landed = s.onLanded;
   const spec: HitSpec = {
     source: refOf(m.npc), target: PLAYER, style: s.style, ...(s.meleeType ? { meleeType: s.meleeType } : {}),
     maxHit: s.max + RELENTLESS_BONUS[r.relentless], prayerTick: s.prayerAt ?? c.now, applyTick: s.apply,
     accuracy: r.relentless === 3 ? 'always' : 'roll', blockedByPrayer: true, capped: true, label: s.label,
+    // A prayed hit is not rolled by the engine; the game still shows its impact (on an accurate roll), so it counts as landed.
+    ...(landed ? { onRoll: (roll) => void (roll.accuracy !== 'miss' && landed()) } : {}),
   };
   if (cancelIf) c.queueHitIf(spec, cancelIf);
   else c.queueHit(spec);
@@ -93,8 +98,13 @@ function shaman(c: EncounterContext, m: Mon, r: Rules): void {
     spotAnimId: SPOT.shaman.projectile, source: refOf(m.npc), sourceTile: m.npc.tile, target: PLAYER, startCycle: SHAMAN.projectile.start, endCycle: end,
     startHeight: SHAMAN.projectile.startHeight, endHeight: SHAMAN.projectile.endHeight, slope: SHAMAN.projectile.slope, progress: 0,
   });
-  c.spotAnim(PLAYER, SPOT.shaman.impact, SHAMAN.impact.height, end);
-  hit(c, m, r, { style: 'magic', max: SHAMAN.maxHit, label: 'Serpent shaman magic', apply: c.now + delay });
+  hit(c, m, r, {
+    style: 'magic', max: SHAMAN.maxHit, label: 'Serpent shaman magic', apply: c.now + delay,
+    onLanded: () => {
+      c.spotAnim(PLAYER, SPOT.shaman.impact, SHAMAN.impact.height, end);
+      c.sound(SHAMAN.sound, end);
+    },
+  });
   m.nextAttack = c.now + MONSTERS.shaman.speed;
 }
 
@@ -111,15 +121,15 @@ function javelin(c: EncounterContext, m: Mon, r: Rules): void {
   if (c.now < m.nextAttack || !inReach(c, m)) return;
   m.attacks++;
   m.nextAttack = c.now + MONSTERS.javelin.speed;
-  const p = c.world.player.tile;
   if (m.attacks % JAVELIN.every === 0) {
     c.playSeq(refOf(m.npc), MONSTERS.javelin.seq.extra!);
     c.spotAnim(refOf(m.npc), SPOT.javelinHigh.launch, 0, JAVELIN.cycles.launch);
-    r.highJavelin(c, { ...p }, c.now + JAVELIN.landTicks);
+    r.highJavelin(c);
     return;
   }
   const f = JAVELIN.projectile;
   c.playSeq(refOf(m.npc), MONSTERS.javelin.seq.attack!);
+  c.sound(JAVELIN.sound, JAVELIN.soundDelay);
   c.projectile({
     spotAnimId: SPOT.javelin, source: refOf(m.npc), sourceTile: m.npc.tile, target: PLAYER, startCycle: f.start, endCycle: f.end,
     startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: 0,
@@ -142,12 +152,14 @@ function chooseOrder(c: EncounterContext, m: Mon, r: Rules): readonly Style[] {
 function throwOrb(c: EncounterContext, m: Mon, r: Rules, i: number): void {
   const style = m.order![i]!;
   const f = MANTICORE.flight;
-  c.projectile({
-    spotAnimId: SPOT.orb[style], source: refOf(m.npc), sourceTile: m.npc.tile, target: PLAYER, startCycle: 0, endCycle: f.cycles,
-    startHeight: MANTICORE.heights[i]!, endHeight: f.endHeight, slope: f.slope, progress: 0,
-  });
-  c.spotAnim(PLAYER, SPOT.orbImpact[style], MANTICORE.impactHeight, f.cycles);
   const hits = r.mantimayhem >= 1 ? 2 : 1;
+  for (let k = 0; k < hits; k++) {
+    c.projectile({
+      spotAnimId: SPOT.orb[style], source: refOf(m.npc), sourceTile: m.npc.tile, target: PLAYER, startCycle: k === 0 ? 0 : f.extraStart, endCycle: f.cycles,
+      startHeight: MANTICORE.heights[i]!, endHeight: f.endHeight, slope: f.slope, progress: 0,
+    });
+  }
+  c.spotAnim(PLAYER, SPOT.orbImpact[style], MANTICORE.impactHeight, f.cycles);
   for (let k = 0; k < hits; k++) {
     hit(c, m, r, {
       style, max: MANTICORE.max[style], label: `Manticore ${style}`, apply: c.now + MANTICORE.delay, ...(style === 'melee' ? { meleeType: 'crush' as const } : {}),
@@ -155,13 +167,11 @@ function throwOrb(c: EncounterContext, m: Mon, r: Rules, i: number): void {
   }
 }
 
-/** Held orbs drawn over the manticore while it charges: orb i appears with 5 - i ticks of the charge left, redrawn every 2 ticks (UNVERIFIED, third-party observation). */
+/** Held orbs over the manticore while it charges: orb i appears with 5 - i ticks of the charge left and every shown orb is re-sent each tick (REC all: 640 of 640 charges). */
 function drawHeld(c: EncounterContext, m: Mon): void {
   const left = m.nextAttack - c.now;
   while (m.shown.length < 3 && left <= 5 - m.shown.length) m.shown.push(c.now);
-  m.shown.forEach((t, i) => {
-    if ((c.now - t) % 2 === 0 && left + i >= 2) c.spotAnim(refOf(m.npc), SPOT.orb[m.order![i]!], MANTICORE.heights[i]!);
-  });
+  m.shown.forEach((_t, i) => c.spotAnim(refOf(m.npc), SPOT.orb[m.order![i]!], MANTICORE.heights[i]!));
 }
 
 function manticore(c: EncounterContext, m: Mon, r: Rules): void {
@@ -195,22 +205,30 @@ function manticore(c: EncounterContext, m: Mon, r: Rules): void {
   m.volleyTick = c.now;
   m.shown = [];
   c.playSeq(refOf(m.npc), MONSTERS.manticore.seq.attack!);
+  c.sound(MANTICORE.sound);
+  // The throw tick still re-sends the two orbs not yet thrown (REC all: 640 of 640).
+  for (const i of [1, 2]) c.spotAnim(refOf(m.npc), SPOT.orb[m.order![i]!], MANTICORE.heights[i]!);
   throwOrb(c, m, r, 0);
 }
 
 function shockwave(c: EncounterContext, m: Mon, r: Rules): void {
   walk(c, m);
   if (c.now < m.nextAttack || !inReach(c, m)) return;
-  const n = steps(c, m);
+  const centre = centreOf(m.npc);
+  const p = c.world.player.tile;
+  const n = Math.max(Math.abs(p.x - centre.x), Math.abs(p.y - centre.y));
   const f = SHOCKWAVE.projectile;
-  const end = f.start + f.base + f.perTile * n;
+  const end = SHOCKWAVE.end(n);
   c.playSeq(refOf(m.npc), MONSTERS.shockwave.seq.attack!);
   c.projectile({
     spotAnimId: SPOT.shockwave, source: refOf(m.npc), sourceTile: m.npc.tile, target: PLAYER, startCycle: f.start, endCycle: end,
     startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: 0,
   });
-  c.spotAnim(PLAYER, SPOT.shockwaveImpact, SHOCKWAVE.impactHeight, end);
-  hit(c, m, r, { style: 'magic', max: SHOCKWAVE.maxHit, label: 'Shockwave Colossus magic', apply: c.now + SHOCKWAVE.delay(n) });
+  c.sound(SHOCKWAVE.sound, end);
+  hit(c, m, r, {
+    style: 'magic', max: SHOCKWAVE.maxHit, label: 'Shockwave Colossus magic', apply: c.now + SHOCKWAVE.delay(n),
+    onLanded: () => c.spotAnim(PLAYER, SPOT.shockwaveImpact, SHOCKWAVE.impactHeight, end),
+  });
   m.nextAttack = c.now + MONSTERS.shockwave.speed;
 }
 
@@ -235,7 +253,7 @@ function minotaur(c: EncounterContext, m: Mon, r: Rules): void {
     if (Math.max(Math.abs(there.x - me.x), Math.abs(there.y - me.y)) > MINOTAUR.healRange) continue;
     if (!c.world.collision.hasLineOfSight({ ...me, size: 1 }, { ...there, size: 1 })) continue;
     c.playSeq(refOf(m.npc), MONSTERS.minotaur.seq.extra!);
-    c.spotAnim(refOf(o.npc), SPOT.heal, MINOTAUR.healHeight);
+    c.spotAnim(refOf(o.npc), SPOT.heal, MINOTAUR.healHeight(o.npc.spawn.size));
     c.heal(o.npc, o.npc.maxHp - o.npc.hp, true);
     m.nextAttack = c.now + MONSTERS.minotaur.speed;
     return;
@@ -261,9 +279,8 @@ function warband(c: EncounterContext, m: Mon, r: Rules): void {
   if (p.dead || c.now < m.spawnTick + WARBAND_WALK_AFTER) return;
   const slot = slotTile(c, m);
   for (let i = 0; i < 2; i++) if (m.npc.tile.x !== slot.x || m.npc.tile.y !== slot.y) c.stepToward(m.npc, slot);
-  const role = m.role ?? m.kind;
-  const base = role === 'quartet' ? WARBAND.first.quartet! : WARBAND.first[m.kind]!;
-  const since = c.now - m.spawnTick - base;
+  // A Quartet extra keeps its own role's attack tick.
+  const since = c.now - m.spawnTick - WARBAND.first[m.kind]!;
   if (since < 0 || since % WARBAND.every !== 0) return;
   // Only from its slot, judged on the tile it stood on when the tick began (it does not attack on a tick it moved).
   const from = m.npc.prevTile;
@@ -279,10 +296,14 @@ function warband(c: EncounterContext, m: Mon, r: Rules): void {
       spotAnimId: kind === 'archer' ? SPOT.arrow : SPOT.fireblast, source: refOf(m.npc), sourceTile: m.npc.tile, target: PLAYER, startCycle: f.start, endCycle: f.end,
       startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: 0,
     });
-    if (kind === 'seer') c.spotAnim(PLAYER, SPOT.fireblastImpact, 124, f.end);
+    if (kind === 'seer') c.sound(WARBAND.seerSound);
   }
   const style: Style = kind === 'berserker' ? 'melee' : kind === 'archer' ? 'ranged' : 'magic';
-  const shot: Shot = { style, max: WARBAND.max[kind]!, label: MONSTERS[kind].name, apply: c.now + WARBAND.delay, ...(style === 'melee' ? { meleeType: 'stab' as const } : {}) };
+  const shot: Shot = {
+    style, max: WARBAND.max[kind]!, label: MONSTERS[kind].name, apply: c.now + WARBAND.delay, ...(style === 'melee' ? { meleeType: 'stab' as const } : {}),
+    // The seer's impact only on an accurate roll (REC all: 881 with, 83 without).
+    ...(kind === 'seer' ? { onLanded: () => c.spotAnim(PLAYER, SPOT.fireblastImpact, 124, WARBAND.flight.seer.end) } : {}),
+  };
   // A berserker's blow is cancelled when it dies before it lands (UNVERIFIED, inferred from the arrow / spell persisting).
   hit(c, m, r, shot, kind === 'berserker' ? () => m.npc.dead : undefined);
 }

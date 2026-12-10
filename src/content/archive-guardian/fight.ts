@@ -6,13 +6,16 @@
 
 import { COMBAT_SPELLS, Collision, type ActorRef, type EncounterContext, type EncounterInstance, type HitSpec, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  AFTER_RISE, ATTACK_SPEED, BATTERIES, BATTERY_FLAT_ARMOUR, BATTERY_SIZE, BASE_DEFENCE, BASE_MAGIC, BEAM_DAMAGE, BEAM_IMPACT, BEAM_THIRD,
-  BEAM_WALLS, BLAST_HEALTH, BLAST_SHIELD, BLAST_TICKS, BOSS_SIZE, CHASE_ATTACK_DELAY, CHASE_DISTANCE, DEATH_TICKS, DEFENCE_FLOOR, DEFENCE_LOST,
-  ENRAGED_TO_BEAM, ENRAGED_TO_MUSHROOMS, ENRAGE_BELOW, FALL_TICKS, FIRST_ATTACK, GROUNDED_TICKS, HALBERDS, HEALTH, LAND_MAX, MAGIC_GAINED,
-  MESSAGES, MUSHROOMS_AFTER, MUSHROOMS_AFTER_FIRST, MUSHROOM_DAMAGE, MUSHROOM_GONE, MUSHROOM_HIT, MUSHROOM_LOC, MUSHROOM_RIPE, MUSHROOM_SEQ,
-  MUSHROOM_SHAPE, PLAYER_START, ROCK_FLIGHT, ROCK_IMPACT, ROCK_MAX, ROCK_PRAYED_MAX, SEQ, SHIELD, SLAM_CHANCE, SLAM_IMPACT, SLAM_MAX,
+  AFTER_RISE, ATTACK_SPEED, BATTERIES, BATTERY_DEATH_SEQ, BATTERY_FLAT_ARMOUR, BATTERY_SIZE, BASE_DEFENCE, BASE_MAGIC, BEAM_DAMAGE, BEAM_IMPACT,
+  BEAM_THIRD, BEAM_WALLS, BLAST_HEALTH, BLAST_SHIELD, BLAST_TICKS, BOSS_SIZE, CHARGE_AFTER_ATTACK, CHARGE_AFTER_RISE, CHARGE_AFTER_START,
+  CHARGE_BEFORE_FOCUS, CHARGE_BOUNDS, CHARGE_SIDES, CHASE_ATTACK_DELAY, CHASE_DISTANCE, DEATH_TICKS, DEFENCE_FLOOR, DEFENCE_LOST,
+  ENRAGED_TO_BEAM, ENRAGED_TO_MUSHROOMS, ENRAGE_PERCENT, FALL_TICKS, FIRST_ATTACK, GROUNDED_STEP, GROUNDED_TICKS, HALBERDS, HEALTH, LANDING_ANIM_DELAY, LAND_HIT,
+  MAGIC_GAINED, MESSAGES, MUSHROOM_AFTER_RISE, MUSHROOM_DAMAGE, MUSHROOM_FIRST, MUSHROOM_GONE, MUSHROOM_HIT, MUSHROOM_INTERVAL, MUSHROOM_LOC,
+  MUSHROOM_MIN_SHIELD, MUSHROOM_ONE_IN, MUSHROOM_RIPE, MUSHROOM_SEQ, MUSHROOM_SHAPE, MUSHROOM_SPLASH_RANGE, MUSHROOM_SPLASH_ROLL, MUSHROOM_TRIGGER,
+  PLAYER_START, ROCK_FLIGHT, ROCK_IMPACT, ROCK_MAX, ROCK_PRAYED_MAX, SEQ, SHIELD, SLAM_IMPACT, SLAM_MAX, SLAM_ONE_IN_BESIDE, SLAM_ONE_IN_UNDER,
   SLAM_PRAYED_MAX, SOUND, SPOT, VINE_DESPAWN, VINE_EVERY, VINE_FIRST, VINE_GONE, VINE_HIT, VINE_LAST_BEFORE_RISE, VINE_PRAYED_HIT, VINE_SWIPES,
-  WAKE_TICK, WAKE_TICKS, WRECK_TICKS, batterySpawn, bossSpawn, dormantSpawn, localKey, vineSpawn, type BatteryId,
+  WAKE_TICK, WAKE_TICKS, WRECK_TICKS, batterySpawn, bossSpawn, chargeCycles, dormantSpawn, isEnrageHp, localKey, mushroomSplash, vineSpawn,
+  type BatteryId,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -53,7 +56,8 @@ const edgeDistance = (sw: Tile, size: number, p: Tile): number =>
   Math.max(Math.max(sw.x - p.x, 0, p.x - (sw.x + size - 1)), Math.max(sw.y - p.y, 0, p.y - (sw.y + size - 1)));
 const within = (sw: Tile, size: number, p: Tile): boolean => edgeDistance(sw, size, p) === 0;
 const centreOf = (sw: Tile, size: number): Tile => tileOf(sw.x + (size >> 1), sw.y + (size >> 1), sw.plane);
-const overlap = (a: Tile, aSize: number, b: Tile, bSize: number): boolean => a.x < b.x + bSize && b.x < a.x + aSize && a.y < b.y + bSize && b.y < a.y + aSize;
+/** E, NE, N, NW, W, SW, S, SE as (dx, dy), by angle from east. */
+const OCTANTS: readonly (readonly [number, number])[] = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
 export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
   const roles = new Map<number, 'boss' | 'battery' | 'vine' | 'inert'>();
@@ -70,9 +74,11 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
     phase: 'dormant', boss: spawn(ctx, 'inert', dormantSpawn()), enraged: false, nextAt: Infinity, health: HEALTH, riseAt: Infinity, vineAt: Infinity, vines: [], mushrooms: [],
     batteries: BATTERIES.map((b) => ({ ...b, npc: spawn(ctx, 'inert', batterySpawn(b.tile, 'inactive', false)), alive: true })), log: [], deathTick: -1,
   };
-  let risen = false;
-  let sinceMushrooms = 0;
-  let mushroomsAfter: number | null = null;
+  /** First tick a mushroom wave may take a slot, and the first a charge may come. */
+  let mushroomFrom = Infinity;
+  let chargeFrom = Infinity;
+  let groundings = 0;
+  let lastVine = -Infinity;
   let enragedNext: 'mushrooms' | 'beam' = 'mushrooms';
   let beamFacing = false;
   /** Spells cast at it, oldest first: an Ancient Magicks cast is refused (a magic hit takes the oldest). */
@@ -89,8 +95,6 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
     for (let dx = 0; dx < size; dx++) for (let dy = 0; dy < size; dy++) if ((c.world.collision.flags(sw.x + dx, sw.y + dy, sw.plane) & Collision.BlockMovementFull) !== 0) return false;
     return true;
   };
-  const sight = (c: EncounterContext, from: Tile, to: Tile): boolean =>
-    c.world.collision.hasLineOfSight({ x: from.x, y: from.y, plane: from.plane, size: 1 }, { x: to.x, y: to.y, plane: to.plane, size: 1 });
 
   const queue = (c: EncounterContext, spec: Omit<HitSpec, 'source' | 'target'>, cancelIf?: () => boolean): void => {
     const hit: HitSpec = { source: refOf(s.boss), target: PLAYER, ...spec };
@@ -114,6 +118,8 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
       cc.setTarget(s.boss, PLAYER);
       cc.face(s.boss, PLAYER);
       s.nextAt = cc.now + FIRST_ATTACK;
+      mushroomFrom = cc.now + MUSHROOM_FIRST;
+      chargeFrom = cc.now + CHARGE_AFTER_START;
       for (const b of s.batteries) {
         const old = b.npc;
         b.npc = spawn(cc, 'battery', batterySpawn(b.tile, 'active', b.reach !== 'none'));
@@ -130,17 +136,24 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
     if (s.phase !== 'flying' && !(s.phase === 'grounded' && s.enraged)) return;
     if (s.enraged) return enragedTurn(c);
     s.nextAt = c.now + ATTACK_SPEED;
-    if (mushroomsAfter === null) mushroomsAfter = randomInt(c, risen ? MUSHROOMS_AFTER : MUSHROOMS_AFTER_FIRST);
-    if (sinceMushrooms >= mushroomsAfter) {
-      sinceMushrooms = 0;
-      mushroomsAfter = randomInt(c, MUSHROOMS_AFTER);
+    chargeFrom = c.now + CHARGE_AFTER_ATTACK;
+    if (c.now >= mushroomFrom && s.boss.hp >= SHIELD * MUSHROOM_MIN_SHIELD && rng(c).int(MUSHROOM_ONE_IN - 1) === 0) {
+      mushroomFrom = c.now + MUSHROOM_INTERVAL;
       sowMushrooms(c);
       return;
     }
-    sinceMushrooms++;
-    // Under it the tick before (NPCs act before the player moves, so the player's tile is last tick's end).
-    if (within(s.boss.tile, BOSS_SIZE, player.tile) && rng(c).next() < SLAM_CHANCE) slam(c);
+    // The player's tile is last tick's end (NPCs act before the player moves).
+    const oneIn = slamOneIn(s.boss.tile, player.tile);
+    if (oneIn > 0 && rng(c).int(oneIn - 1) === 0) slam(c);
     else throwRocks(c);
+  };
+
+  /** 1 in N for the slam: under it, or beside an edge (not a corner); 0 = rocks only. */
+  const slamOneIn = (sw: Tile, p: Tile): number => {
+    const d = edgeDistance(sw, BOSS_SIZE, p);
+    if (d === 0) return SLAM_ONE_IN_UNDER;
+    const besideEdge = (p.x >= sw.x && p.x < sw.x + BOSS_SIZE) || (p.y >= sw.y && p.y < sw.y + BOSS_SIZE);
+    return d === 1 && besideEdge ? SLAM_ONE_IN_BESIDE : 0;
   };
 
   const enragedTurn = (c: EncounterContext): void => {
@@ -148,6 +161,9 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
       sowMushrooms(c);
       enragedNext = 'beam';
       s.nextAt = c.now + ENRAGED_TO_BEAM;
+      at(s.nextAt - CHARGE_BEFORE_FOCUS, (cc) => {
+        if (live() && s.enraged && (s.phase === 'flying' || s.phase === 'grounded')) charge(cc);
+      });
     } else {
       fireBeam(c);
       enragedNext = 'mushrooms';
@@ -165,8 +181,9 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
       spotAnimId: SPOT.rockProjectile, source: refOf(boss), sourceTile: centreOf(boss.tile, BOSS_SIZE), target: PLAYER, startCycle: ROCK_FLIGHT.start,
       endCycle: ROCK_FLIGHT.end, startHeight: ROCK_FLIGHT.startHeight, endHeight: ROCK_FLIGHT.endHeight, slope: ROCK_FLIGHT.slope, progress: ROCK_FLIGHT.progress,
     });
+    // Protect from Missiles counts on the throw tick, not the landing.
     queue(c, {
-      style: 'ranged', maxHit: ROCK_MAX, prayed: { minHit: 0, maxHit: ROCK_PRAYED_MAX }, prayerTick: c.now + ROCK_IMPACT, applyTick: c.now + ROCK_IMPACT,
+      style: 'ranged', maxHit: ROCK_MAX, prayed: { minHit: 0, maxHit: ROCK_PRAYED_MAX }, prayerTick: c.now, applyTick: c.now + ROCK_IMPACT,
       accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Archive Guardian rocks',
     });
   };
@@ -184,32 +201,32 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
 
   // ---- the chase ----
 
+  /** Between attack slots: a target out of its reach is charged; the next attack comes 3 ticks later. */
   const chase = (c: EncounterContext): void => {
-    if (s.phase !== 'flying') return;
+    if (s.phase !== 'flying' || s.enraged || c.now >= s.nextAt || c.now < chargeFrom) return;
+    if (charge(c)) {
+      s.nextAt = c.now + CHASE_ATTACK_DELAY;
+      chargeFrom = s.nextAt;
+    }
+  };
+
+  /** The glide to the first side of the player in the room's bounds; false when he is in reach. */
+  const charge = (c: EncounterContext): boolean => {
     const player = c.world.player;
     const boss = s.boss;
-    const far = edgeDistance(boss.tile, BOSS_SIZE, player.tile) >= CHASE_DISTANCE;
-    if (!far && sight(c, centreOf(boss.tile, BOSS_SIZE), player.tile)) return;
-    // The nearest place (fewest tiles to fly) with the player beside its edge, open ground, clear of the batteries and in sight; then the most nearly mid-edge.
-    let best: { place: Tile; flight: number; off: number } | null = null;
-    for (let x = player.tile.x - BOSS_SIZE; x <= player.tile.x + 1; x++) {
-      for (let y = player.tile.y - BOSS_SIZE; y <= player.tile.y + 1; y++) {
-        const place = tileOf(x, y, player.tile.plane);
-        if (edgeDistance(place, BOSS_SIZE, player.tile) !== 1 || !footprintFree(c, place, BOSS_SIZE)) continue;
-        if (s.batteries.some((b) => overlap(place, BOSS_SIZE, b.tile, BATTERY_SIZE))) continue;
-        const mid = centreOf(place, BOSS_SIZE);
-        if (!sight(c, mid, player.tile)) continue;
-        const flight = cheb(boss.tile, place);
-        const off = Math.min(Math.abs(mid.x - player.tile.x), Math.abs(mid.y - player.tile.y));
-        if (!best || flight < best.flight || (flight === best.flight && off < best.off)) best = { place, flight, off };
-      }
-    }
-    if (!best) return;
+    if (edgeDistance(boss.tile, BOSS_SIZE, player.tile) < CHASE_DISTANCE) return false;
+    const b = CHARGE_BOUNDS;
+    const inBounds = (x: number, y: number): boolean => x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
+    const side = CHARGE_SIDES.find(([dx, dy]) => inBounds(player.tile.x + dx, player.tile.y + dy)) ?? CHARGE_SIDES[0]!;
+    const place = tileOf(
+      Math.min(b.maxX, Math.max(b.minX, player.tile.x + side[0])), Math.min(b.maxY, Math.max(b.minY, player.tile.y + side[1])), player.tile.plane,
+    );
+    if (place.x === boss.tile.x && place.y === boss.tile.y) return false;
     log(c, 'chase');
-    c.moveNpc(boss, best.place, 'run');
-    c.face(boss, PLAYER);
     c.playSeq(refOf(boss), SEQ.chase);
-    s.nextAt = Math.max(s.nextAt, c.now + CHASE_ATTACK_DELAY);
+    c.forceMoveNpc(boss, place, 0, chargeCycles(cheb(boss.tile, place)));
+    c.face(boss, PLAYER);
+    return true;
   };
 
   // ---- mushrooms ----
@@ -247,23 +264,27 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
     }
   };
 
-  /** A ripe mushroom bursts when the player stands beside it. */
+  /** A ripe mushroom bursts when the player stands beside it, at the earliest MUSHROOM_TRIGGER ticks after it grew. */
   const tickMushrooms = (c: EncounterContext): void => {
     const player = c.world.player;
     for (const m of s.mushrooms) {
       if (m.burst >= 0) continue;
       if (c.now === m.born + MUSHROOM_RIPE) setMushroom(c, m, 'ripe');
-      if (c.now - m.born < MUSHROOM_RIPE || cheb(player.tile, m.tile) > 1) continue;
+      if (c.now - m.born < MUSHROOM_TRIGGER || cheb(player.tile, m.tile) > 1) continue;
       m.burst = c.now;
       log(c, 'burst');
       setMushroom(c, m, 'bursting');
       c.soundAt(m.tile, SOUND.burst[0], SOUND.burst[1], SOUND.burst[2]);
-      // The player who is two tiles off by then takes nothing [W].
-      const tick = c.now + MUSHROOM_HIT;
-      queue(c, {
-        style: 'typeless', minHit: MUSHROOM_DAMAGE, maxHit: MUSHROOM_DAMAGE, prayerTick: tick, applyTick: tick, accuracy: 'always', blockedByPrayer: false, capped: true,
-        label: 'Archive Guardian mushroom',
-      }, () => cheb(c.world.player.tile, m.tile) > 1);
+      // A tick later, by the tile he ended the burst tick on: 10 beside it, a small splash 2 tiles off.
+      at(c.now + MUSHROOM_HIT, (cc) => {
+        const d = cheb(cc.world.player.tile, m.tile);
+        if (d > MUSHROOM_SPLASH_RANGE || !live()) return;
+        const dmg = d <= 1 ? MUSHROOM_DAMAGE : mushroomSplash(rng(cc).int(MUSHROOM_SPLASH_ROLL - 1));
+        queue(cc, {
+          style: 'typeless', minHit: dmg, maxHit: dmg, prayerTick: cc.now, applyTick: cc.now, accuracy: 'always', blockedByPrayer: false, capped: true,
+          label: 'Archive Guardian mushroom',
+        });
+      });
       at(c.now + MUSHROOM_GONE, (cc) => {
         cc.removeLoc(m.tile, MUSHROOM_SHAPE);
         s.mushrooms = s.mushrooms.filter((o) => o !== m);
@@ -310,13 +331,17 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
     s.phase = 'grounded';
     if (stay) return;
     log(c, 'land');
-    s.riseAt = c.now + GROUNDED_TICKS;
+    groundings++;
+    s.riseAt = c.now + GROUNDED_TICKS + GROUNDED_STEP * (groundings - 1);
     s.vineAt = c.now + VINE_FIRST;
     s.nextAt = Infinity;
     c.playSeq(refOf(s.boss), SEQ.land);
     c.spotAnim(refOf(s.boss), SPOT.land, 0);
+    c.mapAnim(centreOf(tile, BOSS_SIZE), SPOT.landing, 0, LANDING_ANIM_DELAY);
+    // Under it or beside it by the tile he ended the last tick on.
     if (edgeDistance(tile, BOSS_SIZE, c.world.player.tile) <= 1) {
-      queue(c, { style: 'typeless', minHit: 0, maxHit: LAND_MAX, prayerTick: c.now, applyTick: c.now, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Archive Guardian landing' });
+      const dmg = randomInt(c, LAND_HIT);
+      queue(c, { style: 'typeless', minHit: dmg, maxHit: dmg, prayerTick: c.now, applyTick: c.now, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Archive Guardian landing' });
     }
   };
 
@@ -330,47 +355,69 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
     s.riseAt = Infinity;
     s.vineAt = Infinity;
     s.nextAt = c.now + AFTER_RISE;
-    risen = true;
-    sinceMushrooms = 0;
-    mushroomsAfter = null;
+    mushroomFrom = c.now + MUSHROOM_AFTER_RISE;
+    chargeFrom = c.now + CHARGE_AFTER_RISE;
     c.playSeq(refOf(s.boss), SEQ.rise);
     c.spotAnim(refOf(s.boss), SPOT.rise, 0);
   };
 
+  /** Grounded, it stops growing vines and rises 6 ticks after the last wave (at the earliest next tick); flying, the loop starts at its next slot. */
+  let enrageRiseAt = Infinity;
   const checkEnrage = (c: EncounterContext): void => {
-    if (s.enraged || health() >= HEALTH * ENRAGE_BELOW) return;
-    s.enraged = true;
-    enragedNext = 'mushrooms';
+    if (s.enraged || enrageRiseAt < Infinity || !isEnrageHp(health())) return;
     log(c, 'enrage');
-    if (s.phase === 'grounded') rise(c);
+    enragedNext = 'mushrooms';
+    if (s.phase === 'grounded') enrageRiseAt = Math.max(c.now + 1, lastVine + VINE_LAST_BEFORE_RISE);
+    else s.enraged = true;
   };
 
   // ---- vines ----
 
   const tickGrounded = (c: EncounterContext): void => {
     if (s.enraged) return;
+    if (enrageRiseAt < Infinity) {
+      if (c.now < enrageRiseAt) return;
+      enrageRiseAt = Infinity;
+      s.enraged = true;
+      return rise(c);
+    }
     if (c.now >= s.riseAt) return rise(c);
     if (c.now >= s.vineAt && c.now <= s.riseAt - VINE_LAST_BEFORE_RISE) {
       s.vineAt = c.now + VINE_EVERY;
+      lastVine = c.now;
       growVine(c);
     }
   };
 
-  /** On the far side of the player from the boss; any free tile beside him when that one is not [W]. */
+  /**
+   * Beside an edge of it (or under it): any of his 9 tiles. Farther out: the neighbour away from its centre in the
+   * nearest of 8 directions, else the mirrored one if a vine stands there, else his own tile [SOLO 3361 /
+   * 3364: (4120,5598) then the mirrored (4122,5596); the beside-an-edge roll and the own-tile fallback UNVERIFIED].
+   */
   const growVine = (c: EncounterContext): void => {
     const player = c.world.player;
-    const mid = centreOf(s.boss.tile, BOSS_SIZE);
-    const free = (t: Tile): boolean => !within(s.boss.tile, BOSS_SIZE, t) && footprintFree(c, t, 1) && !s.vines.some((v) => v.tile.x === t.x && v.tile.y === t.y);
-    const away = tileOf(player.tile.x + Math.sign(player.tile.x - mid.x), player.tile.y + Math.sign(player.tile.y - mid.y), player.tile.plane);
-    let tile: Tile | null = free(away) && cheb(away, player.tile) > 0 ? away : null;
-    if (!tile) {
-      const beside: Tile[] = [];
+    const p = player.tile;
+    const sw = s.boss.tile;
+    const taken = (t: Tile): boolean => s.vines.some((v) => v.tile.x === t.x && v.tile.y === t.y);
+    const free = (t: Tile): boolean => !within(sw, BOSS_SIZE, t) && footprintFree(c, t, 1) && !taken(t);
+    const d = edgeDistance(sw, BOSS_SIZE, p);
+    const besideEdge = (p.x >= sw.x && p.x < sw.x + BOSS_SIZE) || (p.y >= sw.y && p.y < sw.y + BOSS_SIZE);
+    let tile: Tile | null = null;
+    if (d === 0 || (d === 1 && besideEdge)) {
+      const near: Tile[] = [];
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-        const t = tileOf(player.tile.x + dx, player.tile.y + dy, player.tile.plane);
-        if ((dx || dy) && free(t)) beside.push(t);
+        const t = tileOf(p.x + dx, p.y + dy, p.plane);
+        if (free(t)) near.push(t);
       }
-      if (beside.length === 0) return;
-      tile = pick(c, beside);
+      if (near.length === 0) return;
+      tile = pick(c, near);
+    } else {
+      const a = Math.atan2(p.y - sw.y - (BOSS_SIZE >> 1), p.x - sw.x - (BOSS_SIZE >> 1));
+      const [dx, dy] = OCTANTS[(((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8)]!;
+      const away = tileOf(p.x + dx, p.y + dy, p.plane);
+      const mirrored = tileOf(p.x - dx, p.y - dy, p.plane);
+      tile = free(away) ? away : free(mirrored) ? mirrored : taken(p) ? null : p;
+      if (!tile) return;
     }
     const npc = spawn(c, 'vine', vineSpawn(tile));
     c.face(npc, PLAYER);
@@ -435,9 +482,10 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
       beamFacing = false;
       if (!live()) return;
       const { battery, wall } = beamLine(cc, cc.world.player.tile);
-      // Protect from Magic and a wall each take a third off [W]; the damage is read at its tick.
-      const full = Math.floor(BEAM_DAMAGE * (wall ? BEAM_THIRD : 1));
-      const prayed = Math.floor(BEAM_DAMAGE * BEAM_THIRD * (wall ? BEAM_THIRD : 1));
+      // Protect from Magic and a wall each take a third off; the prayer is read on its tick.
+      const total = randomInt(cc, BEAM_DAMAGE);
+      const full = Math.floor(total * (wall ? BEAM_THIRD : 1));
+      const prayed = Math.floor(total * BEAM_THIRD * (wall ? BEAM_THIRD : 1));
       queue(cc, {
         style: 'magic', minHit: full, maxHit: full, prayed: { minHit: prayed, maxHit: prayed }, prayerTick: cc.now, applyTick: cc.now, accuracy: 'always',
         blockedByPrayer: true, capped: true, label: 'Archive Guardian hyper beam',
@@ -454,7 +502,7 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
     if (!b.alive) return;
     b.alive = false;
     log(c, `battery-${b.id}`);
-    c.playSeq(refOf(b.npc), SEQ.batteryDeath);
+    at(c.now + BATTERY_DEATH_SEQ, (cc) => cc.playSeq(refOf(b.npc), SEQ.batteryDeath));
     at(c.now + WRECK_TICKS, (cc) => {
       cc.despawnNpc(b.npc);
       b.npc = spawn(cc, 'inert', batterySpawn(b.tile, 'wreck', false));
@@ -561,7 +609,7 @@ export function createFight(ctx: EncounterContext): ArchiveGuardianInstance {
       // Break the shield now; or put its true hitpoints just under the enrage line.
       if (id === 'ground' && s.phase === 'flying') c.damageNpc(s.boss, s.boss.hp, PLAYER);
       if (id === 'enrage') {
-        const low = Math.floor(HEALTH * ENRAGE_BELOW) - 1;
+        const low = Math.floor((HEALTH * ENRAGE_PERCENT) / 100) - 1;
         if (s.phase === 'grounded') c.setNpcHp(s.boss, low);
         else s.health = low;
       }

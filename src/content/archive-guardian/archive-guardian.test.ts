@@ -3,12 +3,13 @@
 // whole fight run to a kill with the first preset.
 
 import { describe, expect, it } from 'vitest';
-import { Collision, type CombatEvent, type EncounterContext, type InputPacket, type TickReport } from '../../shared';
+import { Collision, type CombatEvent, type EncounterContext, type InputPacket, type Loadout, type TickReport } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import {
-  AFTER_RISE, ATTACK_SPEED, BEAM_WALLS, BOSS_START, FALL_TICKS, FIRST_ATTACK, GROUNDED_TICKS, HEALTH, L, NPC, PLAYER_START, ROCK_IMPACT, SHIELD,
-  WAKE_TICK, WAKE_TICKS, BATTERIES, bossCombat,
+  AFTER_RISE, ATTACK_SPEED, BEAM_WALLS, BOSS_START, CHASE_ATTACK_DELAY, CHASE_DISTANCE, FALL_TICKS, FIRST_ATTACK, GROUNDED_STEP, GROUNDED_TICKS,
+  HEALTH, L, MUSHROOM_FIRST, MUSHROOM_INTERVAL, MUSHROOM_TRIGGER, NPC, PLAYER_START, ROCK_IMPACT, SHIELD, VINE_LAST_BEFORE_RISE, WAKE_TICK,
+  WAKE_TICKS, BATTERIES, bossCombat, isEnrageHp,
 } from './data';
 import type { ArchiveGuardianInstance } from './fight';
 import { createFight } from './fight';
@@ -23,12 +24,15 @@ function room() {
   return m;
 }
 
-function start(options: Record<string, boolean | string> = { invincible: true }, preset = 0) {
+function start(options: Record<string, boolean | string> = { invincible: true }, preset = 0, seed = 7, loadout: Partial<Loadout> = {}) {
   let inst!: ArchiveGuardianInstance;
   let ctx!: EncounterContext;
   const enc = { ...archiveGuardianEncounter, create: (c: EncounterContext) => ((ctx = c), (inst = createFight(c))) };
   const e = createEngine();
-  e.start({ encounter: enc, options, loadout: archiveGuardianEncounter.info.presets[preset]!, collision: room(), items: createItemTables(), assets: NO_ASSETS, seed: 7 });
+  e.start({
+    encounter: enc, options, loadout: { ...archiveGuardianEncounter.info.presets[preset]!, ...loadout }, collision: room(), items: createItemTables(),
+    assets: NO_ASSETS, seed,
+  });
   return { e, inst: () => inst, ctx: () => ctx };
 }
 
@@ -67,13 +71,56 @@ describe('archive guardian', () => {
     expect(turns.length).toBeGreaterThan(5);
   });
 
-  it('sows mushrooms after 4 to 6 regular attacks the first time', () => {
-    const { e, inst } = start();
-    run(e, 80);
-    const log = inst().state.log.filter((l) => ['rocks', 'slam', 'mushrooms'].includes(l.what));
-    const first = log.findIndex((l) => l.what === 'mushrooms');
-    expect(first).toBeGreaterThanOrEqual(4);
-    expect(first).toBeLessThanOrEqual(6);
+  it('sows mushrooms on an attack slot from MUSHROOM_FIRST ticks after it flies, then at least MUSHROOM_INTERVAL apart', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const { e, inst } = start({ invincible: true }, 0, seed);
+      run(e, 200);
+      const flew = WAKE_TICK + WAKE_TICKS;
+      const waves = ticksOf(inst(), 'mushrooms');
+      expect(waves.length).toBeGreaterThan(2);
+      expect(waves[0]! - flew).toBeGreaterThanOrEqual(MUSHROOM_FIRST);
+      for (let i = 1; i < waves.length; i++) expect(waves[i]! - waves[i - 1]!).toBeGreaterThanOrEqual(MUSHROOM_INTERVAL);
+    }
+  });
+
+  it('a ripe mushroom bursts MUSHROOM_TRIGGER ticks after it grew: 10 beside it, 2-4 two tiles off, nothing farther', () => {
+    for (const [dist, lo, hi] of [[1, 10, 10], [2, 2, 4], [3, 0, 0]] as const) {
+      const { e, inst, ctx } = start();
+      run(e, 10);
+      const m = { tile: L(31, 22), born: e.world.tick, burst: -1 };
+      inst().state.mushrooms.push(m);
+      // Beside it from the start: it waits for the trigger tick.
+      ctx().placePlayer(L(31, 23));
+      const rs: TickReport[] = [];
+      for (let i = 0; i < MUSHROOM_TRIGGER; i++) rs.push(e.runTick([]));
+      expect(m.burst).toBe(m.born + MUSHROOM_TRIGGER);
+      ctx().placePlayer(L(31, 22 + dist));
+      rs.push(...run(e, 3));
+      const hits = hitsOnPlayer(rs).filter((h) => h.label === 'Archive Guardian mushroom');
+      if (hi === 0) expect(hits).toHaveLength(0);
+      else {
+        expect(hits).toHaveLength(1);
+        expect(hits[0]!.damage).toBeGreaterThanOrEqual(lo);
+        expect(hits[0]!.damage).toBeLessThanOrEqual(hi);
+      }
+    }
+  });
+
+  it('charges a target more than 6 tiles off between slots, landing 3 tiles off its west edge; the next attack 3 ticks on', () => {
+    const { e, inst, ctx } = start();
+    run(e, WAKE_TICK + WAKE_TICKS + FIRST_ATTACK + 1);
+    const boss = inst().state.boss;
+    // 7 tiles west of its west edge, on its middle row.
+    const p = { ...boss.tile, x: boss.tile.x - 7, y: boss.tile.y + 2 };
+    ctx().placePlayer(p);
+    run(e, 4);
+    const charged = ticksOf(inst(), 'chase')[0]!;
+    expect(charged).toBeDefined();
+    expect(inst().state.boss.tile).toEqual({ x: p.x + 3, y: p.y - 2, plane: 0 });
+    run(e, 5);
+    const next = inst().state.log.find((l) => l.tick > charged && ['rocks', 'slam', 'mushrooms'].includes(l.what))!;
+    expect(next.tick - charged).toBe(CHASE_ATTACK_DELAY);
+    expect(CHASE_DISTANCE).toBe(7);
   });
 
   it('a rock lands ROCK_IMPACT ticks after the throw and Protect from Missiles leaves at most 10', () => {
@@ -191,6 +238,97 @@ describe('archive guardian', () => {
     run(e, 2);
     expect(inst().state.boss.hp).toBe(SHIELD - Math.floor(SHIELD * 0.4));
     expect(inst().state.phase).toBe('flying');
+  });
+
+  it('grounds GROUNDED_TICKS the first time and GROUNDED_STEP more each time after (recorded 35, 41, 47)', () => {
+    const { e, inst, ctx } = start();
+    run(e, 12);
+    const spans: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      inst().practice!('ground', ctx());
+      run(e, 1 + FALL_TICKS);
+      const landed = ticksOf(inst(), 'land')[i]!;
+      while (inst().state.phase !== 'flying') run(e, 1);
+      spans.push(ticksOf(inst(), 'rise')[i]! - landed);
+      run(e, 2);
+    }
+    expect(spans).toEqual([GROUNDED_TICKS, GROUNDED_TICKS + GROUNDED_STEP, GROUNDED_TICKS + 2 * GROUNDED_STEP]);
+  });
+
+  it('the landing hits a player under it or beside it for 24-30, not one 2 tiles off', () => {
+    for (const [off, hit] of [[1, true], [2, false]] as const) {
+      const { e, inst, ctx } = start();
+      run(e, 12);
+      inst().practice!('ground', ctx());
+      run(e, 1);
+      const sw = inst().state.boss.tile;
+      ctx().placePlayer({ ...sw, y: sw.y - off });
+      const rs = run(e, FALL_TICKS + 1);
+      const land = hitsOnPlayer(rs).filter((h) => h.label === 'Archive Guardian landing');
+      expect(land.length).toBe(hit ? 1 : 0);
+      if (hit) expect(land[0]!.damage).toBeGreaterThanOrEqual(24);
+      if (hit) expect(land[0]!.damage).toBeLessThanOrEqual(30);
+    }
+  });
+
+  it('Protect from Missiles counts on the throw tick: switched on after the throw, the rock still lands unprayed', () => {
+    const { e, inst } = start({ invincible: true, quickPrayersOn: false });
+    const toggle = (t: number): InputPacket => ({ t, frameId: 0, kind: 'prayer', prayer: 'protect_from_missiles' });
+    const rs: TickReport[] = [];
+    let t = 0;
+    for (let i = 0; i < 300; i++) {
+      // On the tick after each throw, off once it lands.
+      const thrown = ticksOf(inst(), 'rocks').at(-1) === e.world.tick;
+      const on = e.world.player.prayers.has('protect_from_missiles');
+      const landed = rs.length > 0 && hitsOnPlayer([rs.at(-1)!]).some((h) => h.label === 'Archive Guardian rocks');
+      rs.push(e.runTick((thrown && !on) || (landed && on) ? [toggle(t++)] : []));
+    }
+    const rocks = hitsOnPlayer(rs).filter((h) => h.label === 'Archive Guardian rocks');
+    expect(rocks.length).toBeGreaterThan(10);
+    expect(rocks.some((h) => h.damage > 10)).toBe(true);
+  });
+
+  it('enraged on the ground it grows no more vines and rises VINE_LAST_BEFORE_RISE after the last one; the floored 33% line', () => {
+    expect(isEnrageHp(373)).toBe(true);
+    expect(isEnrageHp(374)).toBe(false);
+    const { e, inst, ctx } = start();
+    run(e, 12);
+    inst().practice!('ground', ctx());
+    run(e, 1 + FALL_TICKS + 9);
+    const lastVine = ticksOf(inst(), 'vine').at(-1)!;
+    ctx().setNpcHp(inst().state.boss, 300);
+    run(e, 1);
+    while (inst().state.phase !== 'flying') run(e, 1);
+    expect(ticksOf(inst(), 'vine').at(-1)).toBe(lastVine);
+    expect(ticksOf(inst(), 'rise')[0]).toBe(lastVine + VINE_LAST_BEFORE_RISE);
+    expect(inst().state.enraged).toBe(true);
+  });
+
+  it('the breath is 60-71, two thirds of that through Protect from Magic (recorded prayed 40-46)', () => {
+    for (const [prayer, lo, hi] of [[false, 60, 71], [true, 40, 47]] as const) {
+      const { e, inst, ctx } = start({ invincible: true, quickPrayersOn: prayer }, 0, 11, prayer ? { quickPrayers: ['protect_from_magic'] } : {});
+      run(e, 12);
+      inst().practice!('enrage', ctx());
+      // Away from every battery's line: due south of its centre.
+      ctx().placePlayer(L(31, 26));
+      // Full hitpoints every tick (a hit is capped at what he has left).
+      const rs = Array.from({ length: 26 }, () => ((e.world.player.skills.hitpoints as { current: number }).current = 99, e.runTick([])));
+      const beam = hitsOnPlayer(rs).filter((h) => h.label === 'Archive Guardian hyper beam');
+      expect(beam).toHaveLength(1);
+      expect(beam[0]!.damage).toBeGreaterThanOrEqual(lo);
+      expect(beam[0]!.damage).toBeLessThanOrEqual(hi);
+    }
+  });
+
+  it('a fight with Invincible off and no food ends with the player dead', () => {
+    const { e, inst } = start({ invincible: false, quickPrayersOn: false });
+    let status: TickReport['status'] = 'running';
+    while (status === 'running' && e.world.tick < 3000) {
+      const boss = inst().state.boss;
+      const packets = !boss.dead && inst().state.phase === 'flying' && e.world.player.interaction?.npcIndex !== boss.index ? [attack(boss.index)] : [];
+      status = e.runTick(packets).status;
+    }
+    expect(status).toBe('lost');
   });
 
   it('bossCombat is the wiki infobox per form', () => {

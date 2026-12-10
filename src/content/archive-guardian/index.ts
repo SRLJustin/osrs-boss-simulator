@@ -43,7 +43,7 @@ export const archiveGuardianEncounter: Encounter = {
     name: 'Archive Guardian',
     subtitle: 'The Fractured Archive - first boss',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Archive_Guardian',
-    tags: ['Boss', 'Raid'],
+    tags: ['Boss', 'Raid', 'Unfinished'],
     lobbyNpcId: NPC.flying,
     showcase: { seqs: [SEQ.rocks, SEQ.chase, SEQ.mushrooms] },
     options: [

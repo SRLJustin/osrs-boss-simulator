@@ -10,7 +10,7 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, BOSS_START, CANDY, DEATH_TICKS, FIRST_ATTACK, FLOOR, MINION, MINION_TIMING, NPC, PLANE, PLAYER_START, REGION, SEQ, SPOT, stompDamage,
+  ATTACK_SPEED, BOSS_START, CANDY, CHALLENGE_OP, DEATH_TICKS, FIRST_ATTACK, FLOOR, MINION, MINION_TIMING, NPC, PLANE, PLAYER_START, REGION, SEQ, SPOT, stompDamage,
 } from './data';
 import { LABEL, type MimicInstance } from './fight';
 import { PRESETS } from './presets';
@@ -57,7 +57,8 @@ function wrapController(c: NpcController, out: Emitted): NpcController {
   };
 }
 
-function start(options: EncounterOptions = {}, seed = 1, l = loadout()) {
+/** A fight already challenged (the casket woken on the first tick), unless `asleep`. */
+function start(options: EncounterOptions = {}, seed = 1, l = loadout(), asleep = false) {
   let ctx!: EncounterContext;
   let inst!: MimicInstance;
   const out: Emitted = { seqs: new Set(), spots: new Set(), npcs: new Set() };
@@ -79,7 +80,8 @@ function start(options: EncounterOptions = {}, seed = 1, l = loadout()) {
   };
   const engine = createEngine();
   engine.start({ encounter: enc, options: { invincible: true, ...options }, loadout: l, collision: room(), items: createItemTables(), assets: NO_ASSETS, seed });
-  const boss = engine.world.npcs.find((n) => n.spawn.npcId === NPC.mimic)!;
+  const boss = engine.world.npcs.find((n) => n.spawn.boss)!;
+  if (!asleep) inst.practice!('start', ctx);
   return { engine, ctx: () => ctx, s: () => inst.state, inst: () => inst, boss, out };
 }
 type Run = ReturnType<typeof start>;
@@ -89,7 +91,7 @@ const hits = (reps: TickReport[], label?: string) =>
   reps.flatMap((rep) => rep.events.filter((e): e is Extract<CombatEvent, { kind: 'hit' }> => e.kind === 'hit' && e.target.kind === 'player' && (!label || e.label === label)).map((e) => ({ ...e, at: rep.tick })));
 /** The player on his south side, in the middle. */
 const southOf = (r: Run): Tile => T(r.boss.tile.x + 2, r.boss.tile.y - 1);
-const minions = (r: Run) => r.engine.world.npcs.filter((n) => n.spawn.npcId !== NPC.mimic && !n.dead);
+const minions = (r: Run) => r.engine.world.npcs.filter((n) => n.index !== r.boss.index && !n.dead);
 /** Kill him at the start of the next tick (a kill between ticks reaches no report). */
 function killInsideTick(r: Run): void {
   const inst = r.inst();
@@ -117,6 +119,28 @@ describe('The Mimic setup', () => {
     const m = room();
     for (let dx = 0; dx < 5; dx++) for (let dy = 0; dy < 5; dy++) expect(m.flags(BOSS_START.x + dx, BOSS_START.y + dy, PLANE) & Collision.BlockMovementFull).toBe(0);
     expect(m.flags(PLAYER_START.x, PLAYER_START.y, PLANE) & Collision.BlockMovementFull).toBe(0);
+  });
+
+  it('opens as the casket (7979, no Attack); Challenge walks to it and turns the same npc into the fighting Mimic', () => {
+    const r = start({}, 1, loadout(), true);
+    const idx = r.boss.index;
+    expect(r.boss.spawn.npcId).toBe(NPC.casket);
+    expect(r.boss.spawn.attackable).toBe(false);
+    run(r, 6);
+    expect(r.s().log).toEqual([]);
+    expect(r.boss.tile).toEqual(BOSS_START);
+    tick(r, [{ t: 0, frameId: 0, kind: 'opnpc', index: idx, op: CHALLENGE_OP }]);
+    let n = 0;
+    while (r.s().wokeAt < 0 && n++ < 10) tick(r);
+    expect(r.s().wokeAt).toBeGreaterThan(0);
+    // He woke when the player stood beside him.
+    expect(r.engine.world.inMeleeRange({ ...r.boss.tile, size: 5 }, { ...r.engine.world.player.tile, size: 1 })).toBe(true);
+    expect(r.boss.index).toBe(idx);
+    expect(r.boss.spawn.npcId).toBe(NPC.mimic);
+    expect(r.boss.spawn.attackable).toBe(true);
+    expect(r.boss.hp).toBe(230);
+    run(r, FIRST_ATTACK);
+    expect(r.s().log[0]![0]).toBe(r.s().wokeAt + FIRST_ATTACK);
   });
 
   it('info: Unfinished, plane 1, a showcase of his own seqs, practice for each special, one achievement', () => {

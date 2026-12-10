@@ -24,6 +24,8 @@ export const PLAYER_START = t(2719, 4315);
 export const NPC = {
   /** The fighting Mimic, 5x5 (C 8633 "The Mimic", op Attack; W Monster ID 8633). */
   mimic: 8633,
+  /** The closed casket form, 5x5, same model, stand and stats, op 1 "Challenge" and no Attack (C 7979). */
+  casket: 7979,
   /** C 8635-8637 (W Monster IDs), 1x1 each. */
   warrior: 8635,
   ranger: 8636,
@@ -105,7 +107,7 @@ export type MinionKind = keyof typeof MINION;
 
 /** W: 3 ticks between his attacks. */
 export const ATTACK_SPEED = 3;
-/** UNVERIFIED: his first attack after the fight starts. */
+/** UNVERIFIED: his first attack after the Challenge. */
 export const FIRST_ATTACK = 2;
 /**
  * UNVERIFIED weights of his turn beside you: melee, candy throw, stomp (W: he "sometimes" steps onto you).
@@ -154,10 +156,17 @@ export const MINION_TIMING = {
 export const DEATH_TICKS = 4;
 export const MINIONS_GO_AFTER = 1;
 
+/** C 7979 ops: "Challenge" is op 1. */
+export const CHALLENGE_OP = 1;
+
+/**
+ * The fight opens on the casket form; Challenge turns the same npc into 8633 (C: 7979 has only Challenge, 8633 only
+ * Attack). UNVERIFIED: the change on the tick the player reaches it, and his first attack FIRST_ATTACK after.
+ */
 export function bossSpawn(tile: Tile = BOSS_START): NpcSpawn {
   return {
-    npcId: NPC.mimic, name: 'The Mimic', combatLevel: COMBAT_LEVEL, tile, size: SIZE, standSeq: SEQ.stand, walkSeq: SEQ.walk,
-    orientation: 0, combat: COMBAT, boss: true,
+    npcId: NPC.casket, name: 'The Mimic', combatLevel: COMBAT_LEVEL, tile, size: SIZE, standSeq: SEQ.stand, walkSeq: SEQ.walk,
+    orientation: 0, combat: COMBAT, boss: true, attackable: false,
     // W Strategies: ice spells and Entangle hold him in place.
     freezable: true,
   };

@@ -1,10 +1,10 @@
-// The Mimic (docs/bosses/mimic.md): he walks in on you, swings beside you, throws six candies (three purple that
+// The Mimic (docs/bosses/mimic.md): a casket until the player clicks Challenge; then he walks in on you, swings beside you, throws six candies (three purple that
 // hurt where they land, red / green / blue that bring the Third Age Warrior, Ranger and Mage), and sometimes steps
 // onto you: standing under him hurts every tick, more the longer you stay.
 
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  ATTACK_SPEED, BESIDE, CANDY, CANDY_MINION, CANDY_SPOT, DEATH_TICKS, FIRST_ATTACK, MELEE_MAX, MINION, MINIONS_GO_AFTER, MINION_TIMING, NPC,
+  ATTACK_SPEED, BESIDE, CANDY, CANDY_MINION, CHALLENGE_OP, CANDY_SPOT, DEATH_TICKS, FIRST_ATTACK, MELEE_MAX, MINION, MINIONS_GO_AFTER, MINION_TIMING, NPC,
   PLAYER_START, SEQ, SIZE, SPOT, bossSpawn, minionSpawn, onFloor, stompDamage, type Action, type MinionKind,
 } from './data';
 
@@ -19,6 +19,8 @@ export const LABEL = {
 
 export interface MimicState {
   boss: NpcState;
+  /** Tick of the Challenge (the casket woke); -1 while he is still a casket. */
+  wokeAt: number;
   nextAt: number;
   /** Ticks in a row the player has stood under him. */
   under: number;
@@ -39,9 +41,17 @@ export function createFight(ctx: EncounterContext): MimicInstance {
   ctx.placePlayer(PLAYER_START);
   const boss = ctx.spawnNpc(bossSpawn());
   const bossRef = refOf(boss);
-  ctx.setTarget(boss, PLAYER);
-  ctx.face(boss, PLAYER);
-  const s: MimicState = { boss, nextAt: ctx.now + FIRST_ATTACK, under: 0, deathTick: -1, minions: {}, log: [], tasks: [] };
+  const s: MimicState = { boss, wokeAt: -1, nextAt: Number.MAX_SAFE_INTEGER, under: 0, deathTick: -1, minions: {}, log: [], tasks: [] };
+
+  /** Challenge: the casket becomes the fighting Mimic (same npc) and turns on the player. */
+  function wake(c: EncounterContext): void {
+    if (s.wokeAt >= 0) return;
+    s.wokeAt = c.now;
+    c.transformNpc(boss, { npcId: NPC.mimic, attackable: true });
+    c.setTarget(boss, PLAYER);
+    c.face(boss, PLAYER);
+    s.nextAt = c.now + FIRST_ATTACK;
+  }
 
   const later = (c: EncounterContext, ticks: number, fn: (cc: EncounterContext) => void): void => void s.tasks.push({ tick: c.now + ticks, fn });
   const alive = (): boolean => !boss.dead && s.deathTick < 0;
@@ -127,7 +137,11 @@ export function createFight(ctx: EncounterContext): MimicInstance {
   }
 
   const bossController: NpcController = {
+    onOp(_n, op, c) {
+      if (op === CHALLENGE_OP) wake(c);
+    },
     tick(n, c) {
+      if (s.wokeAt < 0) return;
       if (n.dead) {
         if (s.deathTick >= 0 && c.now === s.deathTick + DEATH_TICKS) c.despawnNpc(n);
         return;
@@ -229,7 +243,10 @@ export function createFight(ctx: EncounterContext): MimicInstance {
     controller: (n) => (n.index === boss.index ? bossController : kindOf(n) ? minionController : undefined),
     status: (c) => (c.world.player.dead ? 'lost' : s.deathTick >= 0 && c.now >= s.deathTick + DEATH_TICKS ? 'won' : 'running'),
     practice(id, c) {
-      if (id === 'start') c.placePlayer(PLAYER_START);
+      if (id === 'start') {
+        c.placePlayer(PLAYER_START);
+        wake(c);
+      } else if (s.wokeAt < 0) return;
       else if (id === 'candy' && alive()) {
         s.log.push([c.now, 'candy']);
         candy(c);

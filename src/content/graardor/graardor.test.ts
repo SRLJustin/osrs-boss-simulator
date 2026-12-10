@@ -182,16 +182,3 @@ describe('Graardor: a full kill with each preset', () => {
     });
   }
 });
-
-describe('Graardor: assist overlay', () => {
-  it('counts 6 .. 1 to his next attack and never shows a 0', () => {
-    const r = start({ bodyguards: false, start: 'Altar-Door' });
-    const seen = new Set<string>();
-    for (let i = 0; i < 80; i++) {
-      r.heal();
-      r.engine.runTick([]);
-      for (const it of r.inst().overlay!(r.engine.world)) if (it.kind === 'actorText') seen.add(it.text);
-    }
-    expect([...seen].sort()).toEqual(['1', '2', '3', '4', '5', '6']);
-  });
-});

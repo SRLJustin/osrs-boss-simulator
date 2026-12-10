@@ -2,7 +2,7 @@
 // pile and eats in rounds, attacking from it; at 30% he runs to the middle and stays. Stomps bring rubble down 9 ticks
 // later, he calls six giant rats, and a hit of the player's kills a rat.
 
-import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type NpcController, type NpcState, type OverlayItem, type Tile } from '../../shared';
+import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
   ATTACK_SPEED, BACK_TO_EATING, BOLT_TICKS, CENTRE, DEATH_TICKS, ENRAGED, ENRAGE_THRESHOLD, EATING, FEED_HEALS, FEED_THRESHOLD, FEEDING_SPEEDS,
   FIRST_ATTACK, FIRST_TURN, FLOOR, HEAL_WEIGHTS, IMPACT_HEIGHT, LAST_TURN_STOMP, NPC, PHASE_ONE, PILES, PLAYER_START, PROJECTILE,
@@ -15,9 +15,6 @@ const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 const same = (a: Tile, b: Tile): boolean => a.x === b.x && a.y === b.y;
 const key = (q: Tile): string => `${q.x},${q.y}`;
 const CARDINALS: readonly (readonly [number, number])[] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-
-/** Option ids of the helper overlays. */
-export const OV = { marker: 'ovMarker', ticks: 'ovTicks', bricks: 'ovBricks' } as const;
 
 export type Phase = 'one' | 'toPile' | 'feeding' | 'rising' | 'stepping' | 'between' | 'toCentre' | 'enraged' | 'dead';
 type Action = 'melee' | 'magic' | 'ranged' | 'stomp' | 'summon';
@@ -423,20 +420,6 @@ export function createFight(ctx: EncounterContext): ScurriusInstance {
       else if (id === 'enraged') practiceHp(c, ENRAGE_THRESHOLD - 0.01);
       else if (id === 'rats' && alive()) summon(c, s.phase === 'feeding');
       else if (id === 'bricks' && alive()) stomp(c, s.boss!, s.phase === 'feeding');
-    },
-    overlay(w) {
-      const n = s.boss;
-      if (!n || n.dead) return [];
-      const items: OverlayItem[] = [];
-      const o = ctx.options;
-      if (o[OV.marker] !== false) items.push({ kind: 'footprint', tile: n.tile, size: SIZE.boss, fill: 'rgba(255,200,0,0.12)', border: 'rgba(255,200,0,0.8)' });
-      if (o[OV.ticks] !== false && !s.walk && s.nextAt > w.tick && s.phase !== 'rising' && s.phase !== 'stepping') {
-        items.push({ kind: 'actorText', actor: n.key, text: String(s.nextAt - w.tick), color: '#ffffff', dy: 0 });
-      }
-      if (o[OV.bricks] !== false) {
-        for (const r of s.rubble) if (r.lands > w.tick) items.push({ kind: 'tiles', tiles: r.tiles, color: '#ff5030', id: `bricks${r.lands}`, count: r.lands - w.tick });
-      }
-      return items;
     },
   };
 }

@@ -54,7 +54,7 @@ UNVERIFIED against a recording). Killing Graardor wins the run with bodyguards s
 
 ## 5. Options and practice
 
-Start (Standard / Altar-Door / 6:0), Bodyguards (on), assists Attack countdown, Attack tiles, Prayer helper. Practice: "Back
+Start (Standard / Altar-Door / 6:0), Bodyguards (on). Practice: "Back
 to the start" (player to the chosen start tile) and the action "Heal General Graardor". Not modelled: the Red-X stall (clicking
 the door or altar while under him) and the route markers of the Altar-Door and 6:0 methods; both need an object-click path
 the engine has no packet for.

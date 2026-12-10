@@ -1,11 +1,9 @@
 // Scurrius, the Rat King (docs/bosses/scurrius.md). The content module's export: scurriusEncounter.
 
-import { ATTACK_TILES_OPTION, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type AssetManifest, type Encounter } from '../../shared';
+import { SETUP_OPTIONS, type AssetManifest, type Encounter } from '../../shared';
 import { AREA_SOUND, LAIRS, LAIR_OPTION, NPC, REGION, SEQ, SOUND, SPOT } from './data';
-import { OV, createFight } from './fight';
+import { createFight } from './fight';
 import { PRESETS } from './presets';
-
-const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
 
 export const scurriusEncounter: Encounter = {
   info: {
@@ -21,11 +19,6 @@ export const scurriusEncounter: Encounter = {
         kind: 'choice', id: LAIR_OPTION, section: 'mechanics', label: 'Lair', choices: LAIRS, default: 'Solo',
         help: 'Solo is the private instance (500 hitpoints). Public is the public lair (1,500 hitpoints, harder bolts, fur balls and bricks), fought alone.',
       },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'Protect from Melee while he is beside you, and each bolt or fur ball until it lands.', default: true },
-      ov(OV.marker, 'Boss marker', 'His 3x3.'),
-      ov(OV.ticks, 'Attack ticks', 'Ticks to his next attack, at his feet below the hitsplats.'),
-      ov(OV.bricks, 'Falling bricks', 'Each stomp\'s rubble tiles, counted to the last tick to step off.'),
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under him to attack him.', default: true },
     ],
     presets: PRESETS,
     practice: [

@@ -1,6 +1,6 @@
 // General Graardor and his three bodyguards in Bandos' Stronghold (docs/bosses/graardor.md).
 
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, OverlayItem, Tile, World } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile, World } from '../../shared';
 import {
   ATTACK_SPEED, COMBAT_TICKS, FLIGHT, GRAARDOR_DESPAWN, GRAARDOR_SEQ, GRIMSPIKE_COMBAT, HEIGHTS, MAX_HIT, MINION_DESPAWN, MINION_RANGE, MINION_SEQ,
   NPC, RANGED_MIN_HIT, RANGED_ONE_IN, SPOT, STARTS, STEELWILL_COMBAT, STEELWILL_TILE, STRONGSTACK_COMBAT, STRONGSTACK_TILE, CAST_HEIGHT,
@@ -13,9 +13,8 @@ const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 /** Option ids (index.ts lists them). */
 export const START_OPTION = 'start';
 export const BODYGUARDS_OPTION = 'bodyguards';
-export const OV = { ticks: 'ovTicks' } as const;
 
-export interface GraardorOptions { readonly start: StartMode; readonly bodyguards: boolean; readonly ticks: boolean }
+export interface GraardorOptions { readonly start: StartMode; readonly bodyguards: boolean }
 
 /** A missing value is the default, so tests start plain. */
 export function readOptions(o: EncounterOptions): GraardorOptions {
@@ -23,7 +22,6 @@ export function readOptions(o: EncounterOptions): GraardorOptions {
   return {
     start: start === 'Altar-Door' || start === '6:0' ? start : 'Standard',
     bodyguards: o[BODYGUARDS_OPTION] !== false,
-    ticks: o[OV.ticks] !== false,
   };
 }
 
@@ -198,15 +196,5 @@ export function createFight(ctx: EncounterContext): GraardorInstance {
       if (id === 'start') c.placePlayer(start.player);
       if (id === 'heal' && !boss.dead) c.setNpcHp(boss, boss.maxHp);
     },
-    overlay: (w) => overlay(s, w, o),
   };
-}
-
-/** Attack countdown at his feet; shown on ticks 1..6 only (no 0, the count rule in markers.test.ts). */
-function overlay(s: GraardorState, w: World, o: GraardorOptions): OverlayItem[] {
-  const b = s.boss ? w.npc(s.boss.index) : undefined;
-  if (!o.ticks || !b || b.dead || w.player.dead) return [];
-  const ticks = s.nextAttack - w.tick;
-  if (ticks < 1 || ticks > ATTACK_SPEED.graardor) return [];
-  return [{ kind: 'actorText', actor: b.key, text: String(ticks), color: ticks === 1 ? '#ff0000' : '#ffc800', dy: 0 }];
 }

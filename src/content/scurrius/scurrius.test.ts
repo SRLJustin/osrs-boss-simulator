@@ -3,7 +3,7 @@
 // replays/gameplay audits/OSRS-Scurrius-Manual.bin ("R2 t<tick>").
 
 import { describe, expect, it } from 'vitest';
-import { Collision, type CombatEvent, type Encounter, type EncounterContext, type EncounterOptions, type InputPacket, type OverlayItem, type TickReport, type Tile } from '../../shared';
+import { Collision, type CombatEvent, type Encounter, type EncounterContext, type EncounterOptions, type InputPacket, type TickReport, type Tile } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
@@ -132,20 +132,6 @@ describe('Scurrius stomp and bricks', () => {
     r.ctx().placePlayer(safe);
     const reps = run(r, RUBBLE.lands + 1);
     expect(hits(reps, LABEL.bricks)).toEqual([]);
-  });
-
-  it('counts the brick tiles down to 1 and stops after the landing (the assist rule: a counted tile reads 1 last)', () => {
-    const r = start();
-    beside(r);
-    r.inst().practice!('bricks', r.ctx());
-    const counts: number[] = [];
-    for (let i = 0; i < RUBBLE.lands + 1; i++) {
-      tick(r);
-      const item = (r.engine.snapshot().overlay ?? []).find((o): o is Extract<OverlayItem, { kind: 'tiles' }> => o.kind === 'tiles' && o.id.startsWith('bricks'));
-      if (item) counts.push(item.count!);
-    }
-    expect(counts[counts.length - 1]).toBe(1);
-    expect(Math.min(...counts)).toBe(1);
   });
 });
 

@@ -12,8 +12,8 @@ export const REALM_PLANE = 3;
 
 const t = (x: number, y: number, plane = PLANE): Tile => ({ x, y, plane });
 
-export type Mode = 'Normal' | 'Hard';
-export const MODES: readonly Mode[] = ['Normal', 'Hard'];
+export type Mode = 'Normal' | 'Hard' | 'Entry';
+export const MODES: readonly Mode[] = ['Normal', 'Hard', 'Entry'];
 /** Party size labels of the setup choice, index + 1 = players. */
 export const PARTY_LABELS = ['Solo', 'Duo', 'Trio', '4-man', '5-man'] as const;
 /** Maze roles for you (sotetseg.md 5): taken into the realm, or left in the arena following the glow. */
@@ -24,8 +24,9 @@ export type MazeRole = (typeof MAZE_ROLES)[number];
 export const NPC = {
   Normal: { noncombat: 8387, combat: 8388, creeper: 8389 },
   Hard: { noncombat: 10867, combat: 10868, creeper: 10869 },
+  Entry: { noncombat: 10864, combat: 10865, creeper: 10866 },
 } as const;
-export const COMBAT_LEVEL: Readonly<Record<Mode, number>> = { Normal: 995, Hard: 1195 };
+export const COMBAT_LEVEL: Readonly<Record<Mode, number>> = { Normal: 995, Hard: 1195, Entry: 336 };
 
 /** Seqs [CACHE]: one skeleton (framemap 1822) for every Sotetseg seq; 8100 the vortex; 8143 the glow tile loc. */
 export const SEQ = { stand: 8137, walk: 8136, melee: 8138, ranged: 8139, death: 8140, creeper: 8100, glow: 8143 } as const;
@@ -45,8 +46,11 @@ export const SPOT = {
 /** Impact spot heights: his orb 124, a magic split 96 [REC]. */
 export const IMPACT_HEIGHT = { orb: 124, bounce: 96 } as const;
 
-/** Tile locs, all shape 22 (sotetseg.md 0). */
-export const LOC = { plain: 33033, dark: 33034, glow: 33035, triggered: 33036 } as const;
+/**
+ * Tile locs, all shape 22 (sotetseg.md 0). Hard mode's realm path is multilocs 41750..41753 on varbit 12269: part k
+ * draws 41749 (lit) for the player whose varbit is k, else 41748 (dark) [CACHE]; the sim adds the children.
+ */
+export const LOC = { plain: 33033, dark: 33034, glow: 33035, triggered: 33036, hardDark: 41748, hardLit: 41749 } as const;
 export const LOC_SHAPE = 22;
 
 /** Area sounds [REC] (sotetseg.md 0): cast at his tile range 10, impacts range 4, bounce casts range 6. */
@@ -75,8 +79,11 @@ export const CENTRE = t(3279, 4328);
 /** The 14x15 tiled floor = the arena maze [REC 210 plain tiles]. */
 export const MAZE = { x0: 3273, x1: 3286, y0: 4310, y1: 4324 } as const;
 export const inMaze = (p: Tile): boolean => p.plane === PLANE && p.x >= MAZE.x0 && p.x <= MAZE.x1 && p.y >= MAZE.y0 && p.y <= MAZE.y1;
-/** Where you start (inside the barrier at y 4307, south of him); UNVERIFIED (the fight starts as you walk in). */
-export const PLAYER_START = t(3279, 4318);
+/**
+ * You start on the first tile past the barrier (y 4307): he wakes on the tick a player steps onto y 4308 (solo
+ * `OSRS-Contact-101` t26666) and attacks 6 later [REC].
+ */
+export const PLAYER_START = t(3279, 4308);
 /** Virtual teammates stand on the four recorded tank / range spots round him [REC OSRS-TOB-1]. */
 export const MATE_TILES: readonly Tile[] = [t(3281, 4325), t(3276, 4326), t(3282, 4330), t(3277, 4331)];
 
@@ -111,6 +118,24 @@ export const ARENA_START = t(3274, 4307);
 /** The vortex (size 3) stands with its centre on a path tile: SW = tile - (1,1); it spawns on the path start [REC]. */
 export const CREEPER_SIZE = 3;
 export const creeperSw = (p: Tile): Tile => t(p.x - 1, p.y - 1, p.plane);
+/**
+ * The vortex spawns the tick after a player first stands on the fourth maze row or beyond (row index 3, counted from
+ * the south) [REC: arena 7 of 9 mazes, Normal and Hard; realm 4 of 4 Hard / solo] and goes when every player is back
+ * on rows 0-2 [W Theatre of Blood/Strategies].
+ */
+export const VORTEX_ROW = 3;
+/** Row index of a tile in the arena maze or the realm maze (0 = south row). */
+export const rowOf = (p: Tile): number => p.y - MAZE.y0 - (p.plane === REALM_PLANE ? REALM_SHIFT.y : 0);
+/**
+ * Hard mode splits the realm path among the realm players by rows: with two, part 1 = rows 0-6 and part 2 = rows
+ * 7-14 [REC 3 of 3 realm mazes, `OSRS-hmt kev` t1634, `OSRS-HMT 1 Wipe 1 Clear` t2059 / t5244]. Part k of m covers
+ * rows floor(15 (k-1) / m) .. floor(15 k / m) - 1 (three and four parts UNVERIFIED, no five-man realm recording).
+ */
+export function partOfRow(row: number, parts: number): number {
+  const rows = MAZE.y1 - MAZE.y0 + 1;
+  for (let k = 1; k <= parts; k++) if (row < Math.floor((rows * k) / parts)) return k;
+  return parts;
+}
 
 /**
  * A maze path in arena coordinates, south to north: one tile on each odd row (y0, y0+2, ...), a horizontal run on
@@ -153,13 +178,34 @@ export const ORBS_PER_BIG = 10;
 export const MELEE_DELAY = 1;
 /** A target in melee reach gets the melee on this share of attacks (UNVERIFIED: both seen on a reachable target). */
 export const MELEE_CHANCE = 0.5;
-/** An unprayed hit turns off protection prayers through +3; you can pray again on +4 [REC 3299 t1566/1570]. */
+/**
+ * An unprayed orb turns off protection prayers on the tick before its splat (the message tick: OSRS-ToB-1163 t1041 /
+ * 1112 / 1170, OSRS-ToB-3299 t1556 / 1566 / 9034): the sim reads the prayer and rolls there. Prayers stay off through that tick + 3; on at +4 [REC 3299
+ * t1566 / 1570]. A melee hit never disables them (`OSRS-HMT 1 Wipe 1 Clear` t5440 11 and t5460 23 unprayed, no
+ * message) [REC].
+ */
 export const DISABLE_TICKS = 3;
+export const ORB_DECIDE_BEFORE = 1;
 
-/** Max hits [W]: melee 45 (crush), orbs 50. */
-export const MAX = { melee: 45, orb: 50 } as const;
-/** Big ball max by party 1..5: 188 at five [W], scaled by party size (UNVERIFIED); split among players in its 3x3. */
-export const BIG_MAX: readonly number[] = [38, 75, 113, 150, 188];
+/**
+ * Max hits per mode [W infobox]: melee (crush) 45 / 20 entry, orbs 50 / 22 entry. Protect from Melee lowers the melee
+ * to 22 [W Theatre of Blood/Strategies; REC `OSRS-hmt kev` t4673 15 through the prayer]; entry's prayed 10 UNVERIFIED.
+ */
+export const MAX: Readonly<Record<Mode, { readonly melee: number; readonly meleePrayed: number; readonly orb: number }>> = {
+  Normal: { melee: 45, meleePrayed: 22, orb: 50 },
+  Hard: { melee: 45, meleePrayed: 22, orb: 50 },
+  Entry: { melee: 20, meleePrayed: 10, orb: 22 },
+};
+/**
+ * Big ball max by party 1..5, split among the players in its 3x3 [W]. Normal / Hard: 188 at five [W], scaled by
+ * party size (UNVERIFIED; recorded hard trio lone hits 91, 98, 99 fit its 113). Entry: 15 solo, "around 80" in a
+ * group [W].
+ */
+export const BIG_MAX: Readonly<Record<Mode, readonly number[]>> = {
+  Normal: [38, 75, 113, 150, 188],
+  Hard: [38, 75, 113, 150, 188],
+  Entry: [15, 80, 80, 80, 80],
+};
 
 // ---- mazes (sotetseg.md 5) ----
 
@@ -169,14 +215,21 @@ export const MAZE_SHARES = [2 / 3, 1 / 3] as const;
 export const MAZE_TELEPORT = 3;
 /** Realm drain: spotanim on a fixed 7-tick clock (tick % 7 === 0), a 1-3 hit 2 ticks later [REC + W]. */
 export const DRAIN = { every: 7, hitAfter: 2, min: 1, max: 3 } as const;
-/** Back to combat 1 tick after the realm player returns [REC 3299 t1467/1468; others wait on the arena]. */
+/**
+ * Back to combat 1 tick after the realm player returns [REC 3299 t1467/1468, solo entry `OSRS-ToB-554` t4781/4782;
+ * the solo `OSRS-Contact-101` waited 3 and 4], or the tick after the last arena player steps out north of the maze
+ * [REC kev t1577/1578, Wipe t2178/2179, solo entry 554 t4833/4834].
+ */
 export const RESUME_AFTER = 1;
-/** Arena: the realm teammate starts 7 ticks after the move, 1 tile a tick (UNVERIFIED pace). */
-export const MATE_WALK = { start: 7, ticksPerTile: 1 } as const;
-/** Arena: the vortex appears 22 ticks after the move [REC OSRS-TOB-1 t1487/1509] and moves 1 tile a tick. */
-export const CREEPER_AFTER = 22;
-/** Arena wrong tile: floor(hp / 15) + 15 [W 6.67% of current hp + 15], 1 tick after, every tick on it [REC]. */
-export const offPathDamage = (hp: number): number => Math.floor(hp / 15) + 15;
+/**
+ * The glow of a realm runner (arena role): first glow 7 ticks after the move, then about a path tile a tick [REC
+ * OSRS-TOB-1 +7 / +8 (24 tiles in 27 ticks, 26 in 18), OSRS-ToB-1163 +8 (22 in 24); solo entry 554 t4805: with
+ * nobody in the realm a glow still walks the path from +7, 25 ticks for 26 tiles]. Hard: one glow per realm player,
+ * the sim starts them 2 ticks apart (UNVERIFIED; recorded first glows +4..+7, two or four at once).
+ */
+export const MATE_WALK = { start: 7, ticksPerTile: 1, stagger: 2 } as const;
+/** Wrong tile: floor(hp / 15) + 15 (entry + 11) [W 6.67% of current hp + 15], 1 tick after, every tick on it [REC]. */
+export const offPathDamage = (hp: number, mode: Mode = 'Normal'): number => Math.floor(hp / 15) + (mode === 'Entry' ? 11 : 15);
 /**
  * The vortex catches only a player on its centre tile (their tile at the end of last tick); the hit lands that tick, it
  * jumps back to the path start the next tick and steps on from the tick after [REC]. Damage UNVERIFIED: one recorded
@@ -188,15 +241,34 @@ export const DESPAWN_AFTER_DEATH = 3;
 
 // ---- stats (sotetseg.md 7): levels [CACHE], bonuses [W] ----
 
-/** Hp by party 1..5: 3 = 3000 and 4 = 3500 from the damage dealt in two kills [REC]; 1, 2, 5 UNVERIFIED (75 / 75 / 100%). */
-export const HP: readonly number[] = [3000, 3000, 3000, 3500, 4000];
+/**
+ * Hp by party 1..5 from the damage dealt per kill [REC]: duo 3000 (OSRS-ToB-3299, 15007 over five kills), trio 3000
+ * (OSRS-ToB-1163; hard `OSRS-hmt kev` 5997 over two), 4-man 3500 (OSRS-TOB-1), five 4000 (hard OSRS-TOB-HM and
+ * OSRS-TOB-HMT2, 4002 each; the cache's hp stat). Solo 3000 UNVERIFIED. Entry: solo 560 (`OSRS-Contact-101` 561;
+ * the cache stat), five 2240 [W infobox], 2-4 UNVERIFIED (linear).
+ */
+export const HP: Readonly<Record<Mode, readonly number[]>> = {
+  Normal: [3000, 3000, 3000, 3500, 4000],
+  Hard: [3000, 3000, 3000, 3500, 4000],
+  Entry: [560, 980, 1400, 1820, 2240],
+};
 
+/**
+ * Levels [CACHE]: attack 250 (hard 350, entry 180), strength 250 (140), defence 200 (150), ranged and magic 250 (150).
+ * Defence bonuses [W]: melee 70 (entry 30), magic 30 (10), ranged 150 (120). Defence drains stop at 100 [W].
+ */
 export function combat(mode: Mode, hitpoints: number): NpcCombat {
+  const entry = mode === 'Entry';
+  const melee = entry ? 30 : 70;
   return {
-    hitpoints, attack: mode === 'Hard' ? 350 : 250, strength: 250, defence: 200, ranged: 250, magic: 250,
-    defenceBonus: { stab: 70, slash: 70, crush: 70, magic: 30, ranged: 150 }, attackBonus: 0, attackSpeed: ATTACK_EVERY,
+    hitpoints, attack: entry ? 180 : mode === 'Hard' ? 350 : 250, strength: entry ? 140 : 250, defence: entry ? 150 : 200,
+    ranged: entry ? 150 : 250, magic: entry ? 150 : 250,
+    defenceBonus: { stab: melee, slash: melee, crush: melee, magic: entry ? 10 : 30, ranged: entry ? 120 : 150 }, attackBonus: 0,
+    attackSpeed: ATTACK_EVERY, defenceFloor: DEFENCE_FLOOR,
   };
 }
+/** His Defence cannot be drained below 100, and drains reset at each maze [W Sotetseg]. */
+export const DEFENCE_FLOOR = 100;
 
 export function sotetsegSpawn(mode: Mode, form: 'noncombat' | 'combat', hitpoints: number, hp: number): NpcSpawn {
   return {

@@ -7,10 +7,9 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  AFTER_BIG, ATTACK_EVERY, BIG, BIG_MAX, BOUNCE_AFTER, CENTRE, CREEPER_AFTER, CREEPER_HIT, DISABLE_TICKS, DRAIN, FIRST_ATTACK, HP, IMPACT_HEIGHT, LOC,
-  MATE_TILES, MAZE, MESSAGES, NPC, ORB, ORBS_PER_BIG, PORTAL, REALM_PLANE, REALM_RETURN, REALM_START, SEQ, SOUND, SPOT, bounceEnd, cheb, creeperSw,
-  hitDelay, inMelee, makePath,
-  offPathDamage, toRealm,
+  AFTER_BIG, ARENA_START, ATTACK_EVERY, BIG, BIG_MAX, BOUNCE_AFTER, CENTRE, CREEPER_HIT, DEFENCE_FLOOR, DISABLE_TICKS, DRAIN, FIRST_ATTACK, HP,
+  IMPACT_HEIGHT, LOC, MATE_TILES, MATE_WALK, MAX, MAZE, MESSAGES, NPC, ORB, ORBS_PER_BIG, PORTAL, REALM_PLANE, REALM_RETURN, REALM_START, SEQ, SOUND,
+  SPOT, VORTEX_ROW, bounceEnd, cheb, creeperSw, hitDelay, inMelee, makePath, offPathDamage, partOfRow, rowOf, toRealm, type Mode,
 } from './data';
 import { createFight, WAKE, type SotetsegInstance } from './fight';
 import { sotetsegEncounter } from '.';
@@ -64,6 +63,7 @@ function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loa
         controller: (n) => wrap(inst.controller(n)),
         status: (cc) => inst.status(cc),
         practice: (id, cc) => inst.practice!(id, recording(cc, calls)),
+        afterPlayer: (cc) => inst.afterPlayer!(recording(cc, calls)),
       };
     },
   };
@@ -130,15 +130,18 @@ describe('Sotetseg: attacks (sotetseg.md 3)', () => {
     expect([imp.tick, imp.args[2], imp.args[3]]).toEqual([h.tick, IMPACT_HEIGHT.orb, ORB.end]);
   });
 
-  it('an unprayed orb turns off protection prayers through +3 with the message; a prayed one is blocked silently', () => {
+  it('an unprayed orb turns off protection prayers the tick before its splat, through +3, with the message; a prayed one is blocked silently', () => {
     const r = start({ party: 'Solo', teamDamage: false });
     const rs = runN(r, WAKE + FIRST_ATTACK + 8);
     const h = hits(rs, 'Sotetseg magic orb')[0]!;
     expect(h).toBeDefined();
-    expect(of(r, 'message').some((c) => c.args[0] === MESSAGES.injured)).toBe(true);
+    const q = queued(r, 'Sotetseg magic orb')[0]!.args[0] as Spec;
+    expect(q.applyTick - q.prayerTick).toBe(1);
+    const msg = of(r, 'message').find((c) => c.args[0] === MESSAGES.injured)!;
+    expect(msg.tick).toBe(h.tick - 1);
     const d = of(r, 'disablePrayer');
     expect(d.map((c) => c.args[0]).sort()).toEqual(['protect_from_magic', 'protect_from_melee', 'protect_from_missiles']);
-    expect(d[0]!.args[1]).toBe(h.tick + DISABLE_TICKS);
+    expect(d[0]!.args[1]).toBe(h.tick - 1 + DISABLE_TICKS);
 
     const lo = loadout({ quickPrayers: ['protect_from_magic'] });
     const p = start({ party: 'Solo', teamDamage: false, quickPrayersOn: true }, 1, lo);
@@ -171,18 +174,22 @@ describe('Sotetseg: attacks (sotetseg.md 3)', () => {
     expect([203, 216, 156, 480].map(hitDelay)).toEqual([7, 8, 6, 16]);
   });
 
-  it('melee on a side tile: 8138 and a crush hit one tick later', () => {
+  it('melee on a side tile: 8138 and a crush hit one tick later, 22 through Protect from Melee, never turning prayers off', () => {
     const r = start({ party: 'Solo', teamDamage: false }, 3);
     const tile = T(3279, 4325);
     expect(inMelee(tile)).toBe(true);
-    runN(r, 1, () => [walk(tile.x, tile.y)]);
-    runN(r, 60);
+    r.ctx().placePlayer(tile);
+    const rs = runN(r, 60);
     const m = logOf(r, 'melee');
     expect(m.length).toBeGreaterThan(0);
     expect(seqTicks(r, SEQ.melee)).toContain(m[0]!.tick);
     const h = queued(r, 'Sotetseg melee')[0]!;
-    expect((h.args[0] as Spec).applyTick - h.tick).toBe(1);
-    expect((h.args[0] as Spec).maxHit).toBe(45);
+    const spec = h.args[0] as Spec & { prayed?: { maxHit: number }; meleeType?: string };
+    expect(spec.applyTick - h.tick).toBe(1);
+    expect([spec.maxHit, spec.prayed?.maxHit, spec.meleeType]).toEqual([45, 22, 'crush']);
+    expect(hits(rs, 'Sotetseg melee').some((x) => x.damage > 0)).toBe(true);
+    // Only orbs carry the prayer-disable check.
+    expect(of(r, 'queueHitIf').some((c) => (c.args[0] as Spec).label === 'Sotetseg melee')).toBe(false);
   });
 
   it('the big ball lands 16 ticks later, split among the players in its 3x3', () => {
@@ -197,7 +204,7 @@ describe('Sotetseg: attacks (sotetseg.md 3)', () => {
     expect(land.tick - b.tick).toBe(hitDelay(BIG.end));
     expect(land.target).toBe(2);
     const q = queued(r, 'Sotetseg big ball')[0]!.args[0] as Spec;
-    expect(q.maxHit).toBeLessThanOrEqual(Math.floor(BIG_MAX[1]! / 2));
+    expect(q.maxHit).toBeLessThanOrEqual(Math.floor(BIG_MAX.Normal[1]! / 2));
     expect(of(r, 'spotAnim').some((c) => c.args[1] === SPOT.bigImpact)).toBe(true);
   });
 
@@ -232,7 +239,7 @@ describe('Sotetseg: mazes (sotetseg.md 5)', () => {
     r.inst().practice!('maze1', recording(r.ctx(), r.calls));
     const m = r.s().mazeTick;
     expect(r.s().boss!.spawn.npcId).toBe(NPC.Normal.noncombat);
-    expect(r.s().boss!.hp).toBe(Math.floor(HP[0]! * 2 / 3));
+    expect(r.s().boss!.hp).toBe(Math.floor(HP.Normal[0]! * 2 / 3));
     expect(seqTicks(r, SEQ.ranged)).toContain(m);
     runN(r, 3);
     expect(r.engine.world.player.tile).toEqual(REALM_START);
@@ -247,15 +254,19 @@ describe('Sotetseg: mazes (sotetseg.md 5)', () => {
     r.inst().practice!('maze1', recording(r.ctx(), r.calls));
     runN(r, 3);
     const path = r.s().path;
-    r.ctx().placePlayer(path[6]!);
+    // The first path tile on the fourth row (row index 3).
+    const k = path.findIndex((p) => rowOf(p) === VORTEX_ROW);
+    r.ctx().placePlayer(path[k]!);
+    const placed = r.engine.world.tick;
     runUntil(r, () => r.s().creeper !== null, 40);
     const sp = of(r, 'spawnNpc').find((c) => (c.args[0] as { npcId: number }).npcId === NPC.Normal.creeper)!;
+    expect(sp.tick).toBe(placed + 1);
     expect((sp.args[0] as { tile: Tile }).tile).toEqual(creeperSw(path[0]!));
-    runUntil(r, () => logOf(r, 'vortex').length > 0, 20);
+    runUntil(r, () => logOf(r, 'vortex').length > 0, 40);
     const v = logOf(r, 'vortex')[0]!;
-    // Step 5 stood beside you without a catch; step 6 is your tile.
-    expect(v.tick - sp.tick).toBe(6);
-    expect(v.tile).toEqual(path[6]);
+    // One path tile a tick from the tick after it appears: step k is your tile.
+    expect(v.tick - sp.tick).toBe(k);
+    expect(v.tile).toEqual(path[k]);
     const q = queued(r, 'Sotetseg vortex')[0]!.args[0] as Spec;
     expect([q.applyTick, q.minHit, q.maxHit]).toEqual([v.tick, CREEPER_HIT.min, CREEPER_HIT.max]);
     expect(of(r, 'soundAt').some((c) => c.tick === v.tick && c.args[1] === SOUND.zap)).toBe(true);
@@ -301,45 +312,221 @@ describe('Sotetseg: mazes (sotetseg.md 5)', () => {
     expect(next.tick - logOf(r, 'combat')[0]!.tick).toBe(1);
   });
 
-  it('arena: a wrong tile flares and zaps you for hp/15 + 15 a tick later; the glow walks the path; the vortex comes at +22', () => {
+  it('arena: a wrong tile flares and zaps you for hp/15 + 15 a tick later; the glow walks the path from +7; over the tick after you step out', () => {
     const r = start({ party: 'Duo', teamDamage: false, mazeRole: 'Arena' });
     runN(r, WAKE + 1);
     r.inst().practice!('maze1', recording(r.ctx(), r.calls));
     runN(r, 3);
     const move = r.s().moveTick;
+    expect(r.engine.world.player.tile).toEqual(ARENA_START);
     const path = r.s().path;
     const wrong = [T(MAZE.x0, MAZE.y0 + 1), T(MAZE.x1, MAZE.y0 + 1)].find((p) => !path.some((q) => q.x === p.x && q.y === p.y))!;
-    const rs = runN(r, 3, () => [walk(wrong.x, wrong.y)]);
-    void rs;
-    runN(r, 6);
+    r.ctx().placePlayer(wrong);
+    runN(r, 2);
     const flare = logOf(r, 'wrongTile')[0]!;
     expect(flare.tile).toEqual(wrong);
     expect(of(r, 'addLoc').some((c) => c.tick === flare.tick && (c.args[0] as { id: number }).id === LOC.triggered)).toBe(true);
     const q = queued(r, 'Sotetseg maze').find((c) => c.tick === flare.tick)!.args[0] as Spec;
     expect(q.applyTick - flare.tick).toBe(1);
     expect(q.maxHit).toBe(offPathDamage(99));
-    expect(r.s().mateStep).toBeGreaterThanOrEqual(0);
-    runN(r, 1, () => [walk(3274, 4308)]);
-    runUntil(r, () => r.s().creeper !== null, 40);
-    expect(of(r, 'spawnNpc').find((c) => (c.args[0] as { npcId: number }).npcId === NPC.Normal.creeper)!.tick - move).toBe(CREEPER_AFTER);
-    runUntil(r, () => r.s().phase === 'combat', 200);
-    expect(logOf(r, 'combat')[0]!.tick).toBe(r.s().mateDone);
+    r.ctx().placePlayer(ARENA_START);
+    runUntil(r, () => r.engine.world.tick >= move + MATE_WALK.start + 3, 40);
+    const glow = of(r, 'addLoc').filter((c) => c.tick > move && (c.args[0] as { id: number }).id === LOC.glow);
+    expect(glow[0]!.tick - move).toBe(MATE_WALK.start);
+    expect(glow.slice(0, 3).map((c) => (c.args[0] as { tile: Tile }).tile)).toEqual(path.slice(0, 3));
+    // You stay south of the maze: no vortex, and the maze waits for you after the glow is through.
+    runUntil(r, () => r.engine.world.tick > r.s().mateDone + 3, 200);
     expect(r.s().creeper).toBeNull();
+    expect(r.s().phase).toBe('maze');
+    r.ctx().placePlayer(T(3279, MAZE.y1 + 2));
+    const out = r.engine.world.tick;
+    runN(r, 2);
+    expect(logOf(r, 'combat')[0]!.tick).toBe(out + 1);
+  });
+});
+
+/** Into the first maze with the given options; returns once you are moved. */
+function intoMaze(options: Record<string, boolean | string>, seed = 1): Run {
+  const r = start({ teamDamage: false, ...options }, seed);
+  runN(r, WAKE + 1);
+  r.inst().practice!('maze1', recording(r.ctx(), r.calls));
+  runN(r, 3);
+  return r;
+}
+const locsAt = (r: Run, tick: number, id: number) => of(r, 'addLoc').filter((c) => c.tick === tick && (c.args[0] as { id: number }).id === id).map((c) => (c.args[0] as { tile: Tile }).tile);
+
+describe('Sotetseg: maze rules from the recordings (sotetseg.md 5)', () => {
+  it('the vortex goes when you step back onto the first three rows and comes back when you return to the fourth', () => {
+    const r = intoMaze({ party: 'Duo', mazeRole: 'Arena' });
+    const path = r.s().path;
+    const row3 = path.find((p) => rowOf(p) === VORTEX_ROW)!;
+    const row2 = path.find((p) => rowOf(p) === VORTEX_ROW - 1)!;
+    r.ctx().placePlayer(row3);
+    runN(r, 2);
+    expect(r.s().creeper).not.toBeNull();
+    r.ctx().placePlayer(row2);
+    runN(r, 1);
+    expect(r.s().creeper).toBeNull();
+    expect(logOf(r, 'vortexGone')).toHaveLength(1);
+    r.ctx().placePlayer(row3);
+    runN(r, 1);
+    expect(r.s().creeper!.tile).toEqual(creeperSw(path[0]!));
+  });
+
+  it('a run passes its middle tile: a wrong middle tile flares too', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const r = intoMaze({ party: 'Duo', mazeRole: 'Arena' }, seed);
+      const path = r.s().path;
+      const on = (p: Tile) => path.some((q) => q.x === p.x && q.y === p.y);
+      // Run two tiles along row 1 from its run's first tile, off the run's side: start on the path, middle wrong.
+      const row1 = path.filter((p) => rowOf(p) === 1);
+      if (row1.length < 2) continue;
+      const a = row1[0]!;
+      const dir = Math.sign(a.x - row1[1]!.x);
+      const mid = T(a.x + dir, a.y);
+      const end = T(a.x + 2 * dir, a.y);
+      if (on(mid) || end.x < MAZE.x0 || end.x > MAZE.x1) continue;
+      r.ctx().placePlayer(a);
+      runN(r, 1);
+      runN(r, 1, () => [{ ...walk(end.x, end.y), ctrl: !r.engine.world.player.running }]);
+      expect(r.engine.world.player.tile).toEqual(end);
+      runN(r, 1);
+      const flared = logOf(r, 'wrongTile').map((l) => l.tile!);
+      expect(flared).toContainEqual(mid);
+      expect(flared).toContainEqual(end);
+      return;
+    }
+    throw new Error('no run along row 1 with a wrong middle tile in 8 seeds');
+  });
+
+  it('solo realm: the vortex chases you there from the fourth row, and a wrong realm tile flares on you', () => {
+    const r = intoMaze({ party: 'Solo' });
+    const route = r.s().path.map(toRealm);
+    const k = route.findIndex((p) => rowOf(p) === VORTEX_ROW);
+    r.ctx().placePlayer(route[k]!);
+    const placed = r.engine.world.tick;
+    runN(r, 1);
+    const sp = of(r, 'spawnNpc').find((c) => (c.args[0] as { npcId: number }).npcId === NPC.Normal.creeper)!;
+    expect(sp.tick).toBe(placed + 1);
+    expect((sp.args[0] as { tile: Tile }).tile).toEqual(creeperSw(route[0]!));
+    expect(r.s().realmCreeper).not.toBeNull();
+    const wrong = toRealm([T(MAZE.x0, MAZE.y1 - 1), T(MAZE.x1, MAZE.y1 - 1)].find((p) => !r.s().path.some((q) => q.x === p.x && q.y === p.y))!);
+    r.ctx().placePlayer(wrong);
+    runN(r, 1);
+    expect(logOf(r, 'wrongTile').at(-1)!.tile).toEqual(wrong);
+    expect(locsAt(r, r.engine.world.tick, LOC.triggered)).toEqual([wrong]);
+  });
+
+  it('duo realm: no realm vortex and a wrong realm tile does not hurt you', () => {
+    const r = intoMaze({ party: 'Duo' });
+    const route = r.s().path.map(toRealm);
+    const wrong = toRealm([T(MAZE.x0, MAZE.y1 - 1), T(MAZE.x1, MAZE.y1 - 1)].find((p) => !r.s().path.some((q) => q.x === p.x && q.y === p.y))!);
+    r.ctx().placePlayer(route.find((p) => rowOf(p) === 6)!);
+    runN(r, 2);
+    r.ctx().placePlayer(wrong);
+    runN(r, 2);
+    expect(r.s().realmCreeper).toBeNull();
+    expect(logOf(r, 'wrongTile')).toHaveLength(0);
+  });
+
+  it('hard trio realm: the path is split in two by rows, only your part lit; your teammate walks it beside you', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const r = intoMaze({ party: 'Trio', mode: 'Hard' }, seed);
+      const s = r.s();
+      expect(s.parts).toBe(2);
+      expect([1, 2]).toContain(s.part);
+      const move = s.moveTick;
+      const lit = locsAt(r, move, LOC.hardLit);
+      const dim = locsAt(r, move, LOC.hardDark);
+      const route = s.path.map(toRealm);
+      expect(lit.length + dim.length).toBe(route.length);
+      const rows = (ts: Tile[]) => [...new Set(ts.map(rowOf))].sort((a, b) => a - b);
+      expect(rows(lit)).toEqual(s.part === 1 ? [0, 1, 2, 3, 4, 5, 6] : [7, 8, 9, 10, 11, 12, 13, 14]);
+      expect(locsAt(r, move, LOC.glow)).toHaveLength(0);
+      expect([0, 6, 7, 14].map((row) => partOfRow(row, 2))).toEqual([1, 1, 2, 2]);
+      expect(s.walkers).toBe(1);
+      runUntil(r, () => r.engine.world.tick >= move + MATE_WALK.start, 20);
+      expect(locsAt(r, move + MATE_WALK.start, LOC.hardLit)).toContainEqual(route[0]);
+    }
+  });
+
+  it('hard five arena: four runners glow at once, 2 ticks apart', () => {
+    const r = intoMaze({ party: '5-man', mode: 'Hard', mazeRole: 'Arena' });
+    const s = r.s();
+    expect(s.walkers).toBe(4);
+    runUntil(r, () => r.engine.world.tick >= s.moveTick + MATE_WALK.start + 3 * MATE_WALK.stagger, 40);
+    const starts = of(r, 'addLoc').filter((c) => (c.args[0] as { id: number }).id === LOC.glow && same(c.args[0] as { tile: Tile }, s.path[0]!)).map((c) => c.tick - s.moveTick);
+    expect(starts).toEqual([0, 1, 2, 3].map((i) => MATE_WALK.start + i * MATE_WALK.stagger));
+  });
+
+  it('solo arena: nobody is taken, a glow still walks the path from +7', () => {
+    const r = intoMaze({ party: 'Solo', mazeRole: 'Arena' });
+    expect(r.engine.world.player.tile).toEqual(ARENA_START);
+    expect(r.s().walkers).toBe(1);
+    runUntil(r, () => r.engine.world.tick >= r.s().moveTick + MATE_WALK.start, 20);
+    expect(locsAt(r, r.s().moveTick + MATE_WALK.start, LOC.glow)).toEqual([r.s().path[0]]);
+  });
+});
+
+function same(a: { tile: Tile }, b: Tile): boolean {
+  return a.tile.x === b.x && a.tile.y === b.y && a.tile.plane === b.plane;
+}
+
+describe('Sotetseg: defence and modes', () => {
+  it('his Defence stops at 100 and is restored at each maze', () => {
+    const r = start({ party: 'Solo', teamDamage: false });
+    runN(r, WAKE + 1);
+    const boss = r.s().boss!;
+    expect(boss.spawn.combat.defenceFloor).toBe(DEFENCE_FLOOR);
+    r.ctx().setNpcDefence(boss, 120);
+    expect(r.s().boss!.defence).toBe(120);
+    r.inst().practice!('maze1', recording(r.ctx(), r.calls));
+    expect(r.s().boss!.defence).toBe(200);
+    expect(r.s().boss!.index).toBe(boss.index);
+  });
+
+  it('one npc through every form: noncombat, combat, noncombat in a maze, back', () => {
+    const r = start({ party: 'Solo', teamDamage: false, mode: 'Hard' });
+    runN(r, WAKE + 1);
+    expect(r.s().boss!.spawn.npcId).toBe(NPC.Hard.combat);
+    r.inst().practice!('maze1', recording(r.ctx(), r.calls));
+    expect(r.s().boss!.spawn.npcId).toBe(NPC.Hard.noncombat);
+    expect(of(r, 'spawnNpc').filter((c) => (c.args[0] as { name: string }).name === 'Sotetseg')).toHaveLength(1);
+  });
+
+  it('entry mode: its forms, 560 hp solo, max hits 20 / 22, a 15 big ball solo, wrong tiles + 11', () => {
+    const r = start({ party: 'Solo', teamDamage: false, mode: 'Entry' });
+    runN(r, WAKE + 1);
+    const b = r.s().boss!;
+    expect([b.spawn.npcId, b.maxHp, b.spawn.combat.defence, b.spawn.combatLevel]).toEqual([NPC.Entry.combat, 560, 150, 336]);
+    expect(MAX.Entry).toEqual({ melee: 20, meleePrayed: 10, orb: 22 });
+    expect(BIG_MAX.Entry[0]).toBe(15);
+    expect([offPathDamage(60, 'Entry'), offPathDamage(60, 'Normal')]).toEqual([15, 19]);
+    runN(r, FIRST_ATTACK + 2);
+    expect((queued(r, 'Sotetseg magic orb')[0]!.args[0] as Spec).maxHit).toBe(22);
+  });
+
+  it('hp by party from the recorded kills: duo and trio 3000, four 3500, five 4000', () => {
+    expect(HP.Normal).toEqual([3000, 3000, 3000, 3500, 4000]);
+    expect(HP.Hard).toEqual(HP.Normal);
+    expect(HP.Entry[0]).toBe(560);
   });
 });
 
 /** Scythe in hand (a hand item row), Protect from Magic as the quick prayer. */
 const lo = loadout({ equipment: { weapon: { id: 22325, qty: 1 } }, quickPrayers: ['protect_from_magic'] }, []);
 
-/** Attacks him in combat; in the realm walks the path one tile a tick, then the portal row. */
+/** Attacks him in combat; in a maze walks the path one tile a tick, then the portal row (realm) or out north (arena). */
 function fight(r: Run): InputPacket[] {
   const s = r.s();
   const me = r.engine.world.player.tile;
   if (s.phase === 'maze') {
-    if (me.plane !== REALM_PLANE) return [];
-    const route = s.path.map(toRealm);
+    if (r.engine.world.tick < s.moveTick) return [];
+    const realm = me.plane === REALM_PLANE;
+    const route = realm ? s.path.map(toRealm) : s.path;
     const last = route[route.length - 1]!;
     if (me.y > last.y || (me.x === last.x && me.y === last.y)) {
+      if (!realm) return me.y > MAZE.y1 + 1 ? [] : [walk(me.x, MAZE.y1 + 2)];
       return me.y >= PORTAL.y ? [] : [walk(Math.min(PORTAL.x1, Math.max(PORTAL.x0, me.x)), PORTAL.y)];
     }
     const at = route.findIndex((p) => p.x === me.x && p.y === me.y);
@@ -377,20 +564,16 @@ describe('Sotetseg: setup and manifest', () => {
   it('presets carry 28 slots and the lobby npc is the combat form', () => {
     for (const p of sotetsegEncounter.info.presets) expect(p.inventory).toHaveLength(28);
     expect(sotetsegEncounter.info.lobbyNpcId).toBe(NPC.Normal.combat);
-    expect(sotetsegEncounter.info.tags).toContain('Unfinished');
+    expect(sotetsegEncounter.info.tags).toContain('Available');
   });
 
   it('the manifest holds every npc, seq, spotanim, loc and sound the fight emits', () => {
-    for (const mode of ['Normal', 'Hard'] as const) {
+    for (const [mode, party] of [['Normal', 'Trio'], ['Hard', 'Trio'], ['Entry', 'Solo'], ['Normal', 'Solo']] as const) {
       for (const mazeRole of ['Shadow Realm', 'Arena'] as const) {
-        const r = start({ party: 'Trio', mode, mazeRole, invincible: true, quickPrayersOn: true }, 4, lo);
-        runUntil(r, () => r.s().phase === 'gone', 8000, () => {
-          const s = r.s();
-          if (s.phase === 'maze' && mazeRole === 'Arena') return r.engine.world.tick % 9 === 0 ? [walk(MAZE.x0 + (r.engine.world.tick % 14), MAZE.y0 + 2)] : [];
-          return fight(r);
-        });
+        const r = start({ party, mode, mazeRole, invincible: true, quickPrayersOn: true }, 4, lo);
+        runUntil(r, () => r.s().phase === 'gone', 8000, () => fight(r));
         expect(r.s().phase).toBe('gone');
-        const m = sotetsegEncounter.assets({ mode, mazeRole });
+        const m = sotetsegEncounter.assets({ mode, mazeRole, party });
         const npcs = of(r, 'spawnNpc').map((c) => (c.args[0] as { npcId: number }).npcId);
         const seqs = of(r, 'playSeq').map((c) => c.args[1] as number);
         const spots = [...of(r, 'projectile'), ...of(r, 'projectileToTile')].map((c) => (c.args[0] as { spotAnimId: number }).spotAnimId)

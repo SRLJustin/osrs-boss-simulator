@@ -1,14 +1,14 @@
 // The running Sotetseg fight (docs/bosses/sotetseg.md): melee, orbs that split onto the party, the big ball, two
-// mazes and death. Teammates are virtual: tiles his attacks aim at and bounce from, and (option) their damage on
-// him; they take no damage (UNVERIFIED model, sotetseg.md 8).
+// mazes and death, in Entry, Normal and Hard mode. Teammates are virtual: tiles his attacks aim at and bounce from,
+// the realm runners' glows and (option) their damage on him; they take no damage (UNVERIFIED model, sotetseg.md 6).
 
 import type { ActorRef, CombatStyle, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile } from '../../shared';
 import {
-  AFTER_BIG, AFTER_MAZE, ARENA_START, ATTACK_EVERY, BIG, BIG_MAX, BOUNCE, BOUNCE_AFTER, CENTRE, CREEPER_AFTER, CREEPER_HIT, DESPAWN_AFTER_DEATH, IMPACT_HEIGHT,
-  DISABLE_TICKS, DRAIN, FIRST_ATTACK, HP, LOC, LOC_SHAPE, MATE_TILES, MATE_WALK, MAX, MAZE_ROLES, MAZE_SHARES, MAZE_TELEPORT, MELEE_CHANCE,
-  MELEE_DELAY, MESSAGES, MODES, ORB, ORBS_PER_BIG, PARTY_LABELS, PLAYER_START, PORTAL, REALM_PLANE, REALM_RETURN, REALM_START, RESUME_AFTER,
-  SEQ, SOUND, SPOT, bounceEnd, cheb, creeperSpawn, creeperSw, hitDelay, inMaze, inMelee, makePath, mazeTiles, offPathDamage, sotetsegSpawn, toRealm,
-  type MazeRole, type Mode,
+  AFTER_BIG, AFTER_MAZE, ARENA_START, ATTACK_EVERY, BIG, BIG_MAX, BOUNCE, BOUNCE_AFTER, CENTRE, CREEPER_HIT, DESPAWN_AFTER_DEATH, IMPACT_HEIGHT,
+  DISABLE_TICKS, DRAIN, FIRST_ATTACK, HP, LOC, LOC_SHAPE, MATE_TILES, MATE_WALK, MAX, MAZE, MAZE_ROLES, MAZE_SHARES, MAZE_TELEPORT, MELEE_CHANCE,
+  MELEE_DELAY, MESSAGES, MODES, ORB, ORB_DECIDE_BEFORE, ORBS_PER_BIG, PARTY_LABELS, PLAYER_START, PORTAL, REALM_PLANE, REALM_RETURN, REALM_START,
+  RESUME_AFTER, SEQ, SOUND, SPOT, VORTEX_ROW, bounceEnd, cheb, creeperSpawn, creeperSw, hitDelay, inMaze, inMelee, makePath, mazeTiles, offPathDamage,
+  partOfRow, rowOf, sotetsegSpawn, toArena, toRealm, type MazeRole, type Mode,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -17,13 +17,14 @@ const NO_ACTOR: ActorRef = { kind: 'npc', index: -1 };
 /** Source of a virtual teammate's hit. */
 const TEAMMATE: ActorRef = { kind: 'npc', index: -2 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
-const key = (p: Tile): string => `${p.x},${p.y}`;
+const key = (p: Tile): string => `${p.x},${p.y},${p.plane}`;
+const same = (a: Tile, b: Tile): boolean => a.x === b.x && a.y === b.y && a.plane === b.plane;
 const PROTECT = ['protect_from_melee', 'protect_from_missiles', 'protect_from_magic'] as const;
-/** He wakes this many ticks after the start (UNVERIFIED: the game wakes him as the party walks in). */
-export const WAKE = 2;
+/** He wakes on the first tick: you start on the walk-in tile (sotetseg.md 3.1). */
+export const WAKE = 1;
 /** A teammate's hit: 0..max every `every` ticks, about 4.2 a tick each (OSRS-TOB-1 4-man: 3500 hp in 208 combat ticks). */
 export const TEAM_HIT = { every: 5, max: 42 } as const;
-/** The realm teammate (arena role) walks this many rows past the maze to the portal (UNVERIFIED). */
+/** A realm runner walks this many rows past the maze to the portal (UNVERIFIED). */
 const PORTAL_ROWS = 5;
 
 export interface SotetsegOptions {
@@ -46,6 +47,17 @@ export function readOptions(o: EncounterOptions): SotetsegOptions {
 
 export type Phase = 'waiting' | 'combat' | 'maze' | 'dying' | 'gone';
 
+/** A maze vortex: walks `route` (that plane's path) a tile a tick from its start. */
+export interface Vortex {
+  npc: NpcState | null;
+  readonly plane: number;
+  route: Tile[];
+  /** Path index it stands on. */
+  step: number;
+  /** 1 = it caught someone this tick and jumps back to the start next tick. */
+  wait: number;
+}
+
 /** The fight's state (tests and add-ons read it). */
 export interface SotetsegState {
   phase: Phase;
@@ -62,14 +74,19 @@ export interface SotetsegState {
   moveTick: number;
   /** Current maze path, arena coordinates, south to north. */
   path: Tile[];
-  /** Arena role: the realm teammate's path index (-1 = not started), and the tick they reach the portal. */
-  mateStep: number;
+  /** Realm runners the sim walks (their glows in the arena, or Hard teammates beside you in the realm). */
+  walkers: number;
+  /** Tick the last virtual runner reaches the portal. */
   mateDone: number;
+  /** Hard realm with several runners: your part of the path (1-based) and the number of parts; 0 = the whole path. */
+  part: number;
+  parts: number;
+  /** The arena vortex and (solo or Hard) the realm one. */
   creeper: NpcState | null;
-  creeperStep: number;
-  creeperWait: number;
-  /** Realm role: tick you stepped on the portal row. */
+  realmCreeper: NpcState | null;
+  /** Realm role: tick you stepped on the portal row, and the tick you were put back. */
   exitTick: number;
+  backTick: number;
   deathTick: number;
   log: { tick: number; what: string; tile?: Tile; target?: number }[];
 }
@@ -80,19 +97,29 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
   const opts = readOptions(ctx.options);
   const mode = opts.mode;
   const n = opts.party - 1;
-  const maxHp = HP[n]!;
+  const maxHp = HP[mode][n]!;
+  const max = MAX[mode];
   const s: SotetsegState = {
     phase: 'waiting', boss: null, maxHp, wakeTick: ctx.now + WAKE, nextAttack: -1, orbs: 0, mazes: 0, mazeTick: -1, moveTick: -1,
-    path: [], mateStep: -1, mateDone: -1, creeper: null, creeperStep: -1, creeperWait: 0, exitTick: -1, deathTick: -1, log: [],
+    path: [], walkers: 0, mateDone: -1, part: 0, parts: 0, creeper: null, realmCreeper: null, exitTick: -1, backTick: -1, deathTick: -1, log: [],
   };
   const schedule: { tick: number; run: (c: EncounterContext) => void }[] = [];
   const at = (tick: number, run: (c: EncounterContext) => void): void => void schedule.push({ tick, run });
   const mates = MATE_TILES.slice(0, n);
   const tileOf = (m: number, c: EncounterContext): Tile => (m === 0 ? c.world.player.tile : mates[m - 1]!);
   const alive = (): boolean => s.phase === 'combat' && !!s.boss && !s.boss.dead;
+  /** Realm runners: Hard sends all but one player [W, REC], the other modes one. */
+  const runners = mode === 'Hard' ? Math.max(1, opts.party - 1) : 1;
+  /** The realm vortex chases the runner only when solo [W Strategies; REC solo entry] or in Hard [REC]. */
+  const realmVortex = opts.party === 1 || mode === 'Hard';
   let pathSet = new Set<string>();
-  let glow: Tile | null = null;
+  const arena: Vortex = { npc: null, plane: 0, route: [], step: -1, wait: 0 };
+  const realm: Vortex = { npc: null, plane: REALM_PLANE, route: [], step: -1, wait: 0 };
+  /** Glowing walker tiles drawn last tick (arena or realm). */
+  let glows = new Set<string>();
   let mazeDue = false;
+  /** Tiles you stepped onto last tick, in order (a run's middle tile counts, sotetseg.md 5.3). */
+  let lastSteps: readonly Tile[] = [];
 
   ctx.placePlayer(PLAYER_START);
   s.boss = ctx.spawnNpc(sotetsegSpawn(mode, 'noncombat', maxHp, maxHp));
@@ -103,27 +130,29 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
     if (s.boss) c.setVarbit(6448, Math.floor((s.boss.hp * 1000) / s.maxHp));
   };
 
-  /** Swap his form (noncombat <-> combat) keeping hp; replays the seq on the new npc. */
+  /** His form (noncombat <-> combat) on the same npc; hp, drains and hits in flight stay. */
   const form = (c: EncounterContext, f: 'noncombat' | 'combat', seq?: number): void => {
-    const hp = s.boss!.hp;
-    c.despawnNpc(s.boss!);
-    s.boss = c.spawnNpc(sotetsegSpawn(mode, f, maxHp, hp));
-    c.faceAngle(s.boss, 0, true);
-    if (seq !== undefined) c.playSeq(refOf(s.boss), seq);
+    const b = s.boss!;
+    c.transformNpc(b, { npcId: sotetsegSpawn(mode, f, maxHp, b.hp).npcId, attackable: f === 'combat' });
+    if (seq !== undefined) c.playSeq(refOf(b), seq);
   };
 
-  /** A hit on you that, unprayed, turns off and blocks your protection prayers (sotetseg.md 3.4). */
-  const hitYou = (c: EncounterContext, style: CombatStyle, max: number, applyTick: number, label: string): void => {
-    const pray = style === 'melee' ? 'protect_from_melee' : style === 'ranged' ? 'protect_from_missiles' : 'protect_from_magic';
+  /**
+   * An orb at you: the prayer is read and the damage rolled one tick before the splat; unprayed, it turns off your
+   * protection prayers there with the message (sotetseg.md 3.4).
+   */
+  const orbAtYou = (c: EncounterContext, style: CombatStyle, applyTick: number, label: string): void => {
+    const pray = style === 'ranged' ? 'protect_from_missiles' : 'protect_from_magic';
+    const decide = applyTick - ORB_DECIDE_BEFORE;
     c.queueHitIf({
-      source: s.boss ? refOf(s.boss) : NO_ACTOR, target: PLAYER, style, ...(style === 'melee' ? { meleeType: 'crush' as const } : {}), maxHit: max,
-      prayerTick: applyTick, applyTick, accuracy: 'roll', blockedByPrayer: true, capped: false, label,
+      source: s.boss ? refOf(s.boss) : NO_ACTOR, target: PLAYER, style, maxHit: max.orb,
+      prayerTick: decide, applyTick, accuracy: 'roll', blockedByPrayer: true, capped: false, label,
     }, () => {
       const w = c.world;
       if (!w.player.dead && !w.player.prayers.has(pray)) {
-        for (const p of PROTECT) c.disablePrayer(p, applyTick + DISABLE_TICKS, MESSAGES.injured);
+        for (const p of PROTECT) c.disablePrayer(p, decide + DISABLE_TICKS, MESSAGES.injured);
         c.message(MESSAGES.injured);
-        s.log.push({ tick: applyTick, what: 'injured' });
+        s.log.push({ tick: decide, what: 'injured' });
       }
       return false;
     });
@@ -138,7 +167,13 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
     s.nextAttack = c.now + ATTACK_EVERY;
     if (inMelee(tile) && c.world.rng.next() < MELEE_CHANCE) {
       c.playSeq(refOf(boss), SEQ.melee);
-      if (target === 0) hitYou(c, 'melee', MAX.melee, c.now + MELEE_DELAY, 'Sotetseg melee');
+      if (target === 0) {
+        // Protect from Melee lowers it to 22, and it never turns prayers off (sotetseg.md 3.2, 3.4).
+        c.queueHit({
+          source: refOf(boss), target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: max.melee, prayed: { minHit: 0, maxHit: max.meleePrayed },
+          prayerTick: c.now + MELEE_DELAY, applyTick: c.now + MELEE_DELAY, accuracy: 'roll', blockedByPrayer: true, capped: false, label: 'Sotetseg melee',
+        });
+      }
       s.log.push({ tick: c.now, what: 'melee', tile, target });
       return;
     }
@@ -149,7 +184,7 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
     shoot(c, SPOT.magic, refOf(boss), CENTRE, target, ORB);
     if (target === 0) {
       c.spotAnim(PLAYER, SPOT.impact, IMPACT_HEIGHT.orb, ORB.end);
-      hitYou(c, 'magic', MAX.orb, c.now + hitDelay(ORB.end), 'Sotetseg magic orb');
+      orbAtYou(c, 'magic', c.now + hitDelay(ORB.end), 'Sotetseg magic orb');
     }
     s.log.push({ tick: c.now, what: 'orb', tile, target });
     at(c.now + BOUNCE_AFTER, (cc) => bounce(cc, target));
@@ -177,7 +212,7 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
       shoot(c, kind === 'magic' ? SPOT.magic : SPOT.ranged, NO_ACTOR, src, to, { ...BOUNCE, end });
       c.soundAt(tileOf(to, c), kind === 'magic' ? SOUND.bounce : SOUND.rangedImpact, 4, end);
       if (to === 0 && kind === 'magic') c.spotAnim(PLAYER, SPOT.impact, IMPACT_HEIGHT.bounce, end);
-      if (to === 0) hitYou(c, kind, MAX.orb, c.now + hitDelay(end), kind === 'magic' ? 'Sotetseg magic orb' : 'Sotetseg ranged orb');
+      if (to === 0) orbAtYou(c, kind, c.now + hitDelay(end), kind === 'magic' ? 'Sotetseg magic orb' : 'Sotetseg ranged orb');
       s.log.push({ tick: c.now, what: `bounce ${kind}`, tile: src, target: to });
     });
   };
@@ -206,7 +241,7 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
     const me = c.world.player.tile;
     if (c.world.player.dead || me.plane !== at0.plane || cheb(me, at0) > 1) return;
     const sharing = 1 + mates.filter((m) => cheb(m, at0) <= 1).length;
-    const dmg = Math.floor(c.world.rng.int(BIG_MAX[n]!) / sharing);
+    const dmg = Math.floor(c.world.rng.int(BIG_MAX[mode][n]!) / sharing);
     c.spotAnim(PLAYER, SPOT.bigImpact, 0);
     c.queueHit({
       source: s.boss ? refOf(s.boss) : NO_ACTOR, target: PLAYER, style: 'typeless', minHit: dmg, maxHit: dmg, prayerTick: c.now, applyTick: c.now,
@@ -228,6 +263,15 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
   // ---- mazes (sotetseg.md 5) ----
 
   const setTile = (c: EncounterContext, p: Tile, id: number): void => c.addLoc({ id, tile: p, shape: LOC_SHAPE, rotation: 0 });
+  const onPath = (p: Tile): boolean => pathSet.has(key(p.plane === REALM_PLANE ? toArena(p) : p));
+  /** The resting look of a maze tile: arena dark; realm glowing path (Hard with parts: only your part lit). */
+  const baseLoc = (p: Tile): number => {
+    if (p.plane !== REALM_PLANE) return LOC.dark;
+    if (!onPath(p)) return LOC.dark;
+    if (s.parts === 0) return LOC.glow;
+    return partOfRow(rowOf(p), s.parts) === s.part ? LOC.hardLit : LOC.hardDark;
+  };
+  const inRealmMaze = (p: Tile): boolean => p.plane === REALM_PLANE && inMaze(toArena(p));
 
   const startMaze = (c: EncounterContext): void => {
     s.phase = 'maze';
@@ -236,9 +280,15 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
     s.nextAttack = -1;
     s.path = makePath((k) => c.world.rng.int(k));
     pathSet = new Set(s.path.map(key));
-    s.mateStep = -1;
-    s.mateDone = -1;
     s.exitTick = -1;
+    s.backTick = -1;
+    s.mateDone = -1;
+    s.walkers = 0;
+    s.part = 0;
+    s.parts = 0;
+    glows = new Set();
+    // Drains are reset at each maze [W].
+    c.setNpcDefence(s.boss!, s.boss!.spawn.combat.defence);
     form(c, 'noncombat', SEQ.ranged);
     s.log.push({ tick: c.now, what: 'maze' });
     at(s.moveTick, move);
@@ -246,22 +296,48 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
 
   const move = (c: EncounterContext): void => {
     for (const p of mazeTiles()) setTile(c, p, LOC.dark);
+    arena.route = s.path;
+    realm.route = s.path.map(toRealm);
     if (opts.mazeRole === 'Shadow Realm') {
       c.placePlayer(REALM_START);
-      for (const p of mazeTiles()) setTile(c, toRealm(p), pathSet.has(key(p)) ? LOC.glow : LOC.dark);
+      if (runners > 1) {
+        s.parts = runners;
+        s.part = 1 + c.world.rng.int(runners - 1);
+      }
+      s.walkers = runners - 1;
+      for (const p of mazeTiles()) setTile(c, toRealm(p), baseLoc(toRealm(p)));
       for (let x = PORTAL.x0; x <= PORTAL.x1; x++) c.setBlocked({ x, y: PORTAL.y, plane: REALM_PLANE }, false);
     } else {
       c.placePlayer(ARENA_START);
-      s.mateDone = c.now + MATE_WALK.start + s.path.length * MATE_WALK.ticksPerTile + PORTAL_ROWS;
-      at(c.now + CREEPER_AFTER, (cc) => {
-        if (s.phase !== 'maze') return;
-        s.creeper = cc.spawnNpc(creeperSpawn(mode, creeperSw(s.path[0]!)));
-        // -1: it stands on the path start this tick and takes its first step the next.
-        s.creeperStep = -1;
-        s.creeperWait = 0;
-      });
+      // Solo: nobody is taken, a glow still walks the path [REC solo entry].
+      s.walkers = runners;
     }
+    s.mateDone = s.walkers ? c.now + MATE_WALK.start + (s.walkers - 1) * MATE_WALK.stagger + s.path.length * MATE_WALK.ticksPerTile + PORTAL_ROWS : -1;
     s.log.push({ tick: c.now, what: 'move' });
+  };
+
+  /** Path index of virtual runner i this tick (-1 = not started, >= path.length = past the maze). */
+  const walkerStep = (c: EncounterContext, i: number): number => {
+    const t0 = s.moveTick + MATE_WALK.start + i * MATE_WALK.stagger;
+    return c.now < t0 ? -1 : Math.floor((c.now - t0) / MATE_WALK.ticksPerTile);
+  };
+
+  /** Draw the runners' glows on `plane` (arena: their mapped tiles; Hard realm: your teammates beside you). */
+  const glowTick = (c: EncounterContext, plane: number): Tile[] => {
+    const now: Tile[] = [];
+    for (let i = 0; i < s.walkers; i++) {
+      const k = walkerStep(c, i);
+      if (k >= 0 && k < s.path.length) now.push(plane === REALM_PLANE ? toRealm(s.path[k]!) : s.path[k]!);
+    }
+    const next = new Set(now.map(key));
+    for (const g of glows) if (!next.has(g)) {
+      const [x, y, pl] = g.split(',').map(Number) as [number, number, number];
+      const p = { x, y, plane: pl };
+      setTile(c, p, baseLoc(p));
+    }
+    for (const p of now) if (!glows.has(key(p))) setTile(c, p, plane === REALM_PLANE ? LOC.hardLit : LOC.glow);
+    glows = next;
+    return now;
   };
 
   /** Realm chip damage while you are in the realm (sotetseg.md 5.2). */
@@ -274,63 +350,80 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
     });
   };
 
-  /** A wrong arena tile or the vortex: the tile flares and zaps you (sotetseg.md 5.3). */
+  /** A wrong tile: it flares and zaps you, a hit a tick later (sotetseg.md 5.3). */
   const explode = (c: EncounterContext, at0: Tile, why: string): void => {
     setTile(c, at0, LOC.triggered);
     c.mapAnim(at0, SPOT.explosion, 10);
     c.soundAt(at0, SOUND.explosion, 8);
     c.projectile({ spotAnimId: SPOT.zap, source: NO_ACTOR, sourceTile: at0, target: PLAYER, startCycle: 0, endCycle: 15, startHeight: 0, endHeight: 64, slope: 64, progress: 64 });
-    const dmg = offPathDamage(c.world.player.skills.hitpoints.current);
+    const dmg = offPathDamage(c.world.player.skills.hitpoints.current, mode);
     c.queueHit({
       source: NO_ACTOR, target: PLAYER, style: 'typeless', minHit: dmg, maxHit: dmg, prayerTick: c.now + 1, applyTick: c.now + 1,
       accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Sotetseg maze',
     });
-    at(c.now + 1, (cc) => { if (s.phase === 'maze' && inMaze(at0)) setTile(cc, at0, glow && key(glow) === key(at0) ? LOC.glow : LOC.dark); });
+    at(c.now + 1, (cc) => {
+      if (s.phase === 'maze') setTile(cc, at0, glows.has(key(at0)) ? (at0.plane === REALM_PLANE ? LOC.hardLit : LOC.glow) : baseLoc(at0));
+    });
     s.log.push({ tick: c.now, what: why, tile: at0 });
   };
 
-  const arenaTick = (c: EncounterContext): void => {
-    if (c.now < s.moveTick) return;
-    // The realm teammate's glow.
-    const step = Math.floor((c.now - s.moveTick - MATE_WALK.start) / MATE_WALK.ticksPerTile);
-    if (step >= 0 && step < s.path.length && step !== s.mateStep) {
-      if (glow) setTile(c, glow, LOC.dark);
-      glow = s.path[step]!;
-      setTile(c, glow, LOC.glow);
-      s.mateStep = step;
-    } else if (step >= s.path.length && glow) {
-      setTile(c, glow, LOC.dark);
-      glow = null;
+  /** The tiles you stood on last tick: a run passes the middle one (no run-skipping, [W] Strategies; REC solo realm). */
+  const steppedOn = (me: Tile): readonly Tile[] => {
+    const last = lastSteps[lastSteps.length - 1];
+    return last && same(last, me) ? lastSteps : [me];
+  };
+
+  /**
+   * A vortex: appears on the path start the tick after someone stands on the fourth row or beyond, goes when nobody
+   * does, steps a path tile a tick and catches only a player on its centre tile; after a catch it jumps back to the
+   * start, then steps on (sotetseg.md 5.3).
+   */
+  const vortexTick = (c: EncounterContext, v: Vortex, armed: boolean, me: Tile): void => {
+    if (!v.npc) {
+      if (!armed) return;
+      // On the path start this tick, its first step the next.
+      v.npc = c.spawnNpc(creeperSpawn(mode, creeperSw(v.route[0]!)));
+      v.step = 0;
+      v.wait = 0;
+      s.log.push({ tick: c.now, what: 'vortexSpawn', tile: v.route[0] });
+      return;
     }
-    const me = c.world.player.tile;
-    if (!c.world.player.dead && inMaze(me) && !pathSet.has(key(me))) explode(c, me, 'wrongTile');
-    // The vortex walks the path a tile a tick; stepping onto your tile hits you that tick, then it jumps back to the
-    // path start the next tick (sotetseg.md 5.3).
-    const cr = s.creeper;
-    if (cr && !cr.dead) {
-      if (s.creeperWait > 0) {
-        s.creeperWait = 0;
-        s.creeperStep = 0;
-        c.moveNpc(cr, creeperSw(s.path[0]!), 'teleport');
-      } else if (s.creeperStep < 0) {
-        s.creeperStep = 0;
-      } else if (s.creeperStep < s.path.length - 1) {
-        s.creeperStep++;
-        const p = s.path[s.creeperStep]!;
-        c.moveNpc(cr, creeperSw(p), 'teleport');
-        c.soundAt(p, SOUND.creeper, 6);
-        if (p.x === me.x && p.y === me.y && !c.world.player.dead) {
-          c.soundAt(p, SOUND.zap, 6);
-          c.queueHit({
-            source: NO_ACTOR, target: PLAYER, style: 'typeless', minHit: CREEPER_HIT.min, maxHit: CREEPER_HIT.max, prayerTick: c.now, applyTick: c.now,
-            accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Sotetseg vortex',
-          });
-          s.creeperWait = 1;
-          s.log.push({ tick: c.now, what: 'vortex', tile: p });
-        }
+    if (!armed) {
+      c.despawnNpc(v.npc);
+      v.npc = null;
+      s.log.push({ tick: c.now, what: 'vortexGone' });
+      return;
+    }
+    if (v.wait > 0) {
+      v.wait = 0;
+      v.step = 0;
+      c.moveNpc(v.npc, creeperSw(v.route[0]!), 'teleport');
+    } else if (v.step < v.route.length - 1) {
+      v.step++;
+      const p = v.route[v.step]!;
+      c.moveNpc(v.npc, creeperSw(p), 'teleport');
+      c.soundAt(p, SOUND.creeper, 6);
+      if (same(p, me) && !c.world.player.dead) {
+        c.soundAt(p, SOUND.zap, 6);
+        c.queueHit({
+          source: NO_ACTOR, target: PLAYER, style: 'typeless', minHit: CREEPER_HIT.min, maxHit: CREEPER_HIT.max, prayerTick: c.now, applyTick: c.now,
+          accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Sotetseg vortex',
+        });
+        v.wait = 1;
+        s.log.push({ tick: c.now, what: 'vortex', tile: p });
       }
     }
-    if (c.now >= s.mateDone) endMaze(c);
+  };
+
+  const arenaTick = (c: EncounterContext): void => {
+    if (c.now <= s.moveTick) return;
+    glowTick(c, 0);
+    const me = c.world.player.tile;
+    if (!c.world.player.dead) for (const p of steppedOn(me)) if (inMaze(p) && !onPath(p)) explode(c, p, 'wrongTile');
+    vortexTick(c, arena, !c.world.player.dead && me.plane === 0 && rowOf(me) >= VORTEX_ROW, me);
+    s.creeper = arena.npc;
+    // Over when the runners are through and you have stepped out north of the maze [REC].
+    if (c.now > s.mateDone && (c.world.player.dead || (me.plane === 0 && me.y > MAZE.y1))) endMaze(c);
   };
 
   const realmTick = (c: EncounterContext): void => {
@@ -338,21 +431,38 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
     if (c.now >= s.moveTick && c.now % DRAIN.every === 0) drain(c);
     if (c.now <= s.moveTick) return;
     const me = c.world.player.tile;
+    const mateTiles = s.walkers ? glowTick(c, REALM_PLANE) : [];
+    // Solo, a wrong realm tile flares on you [REC solo entry `OSRS-Contact-101` t26702 / t26703]; in a party it hurts
+    // the arena players.
+    if (opts.party === 1 && !c.world.player.dead) for (const p of steppedOn(me)) if (inRealmMaze(p) && !onPath(p)) explode(c, p, 'wrongTile');
+    if (realmVortex) {
+      const youIn = !c.world.player.dead && me.plane === REALM_PLANE && s.exitTick < 0 && rowOf(me) >= VORTEX_ROW;
+      // A teammate past the maze is still in the realm until the portal (mateDone).
+      const mateIn = mateTiles.some((p) => rowOf(p) >= VORTEX_ROW)
+        || (c.now <= s.mateDone && Array.from({ length: s.walkers }, (_, i) => walkerStep(c, i)).some((k) => k >= s.path.length));
+      vortexTick(c, realm, youIn || mateIn, me);
+      s.realmCreeper = realm.npc;
+    }
     if (s.exitTick < 0 && me.plane === REALM_PLANE && me.y >= PORTAL.y) {
       s.exitTick = c.now;
       at(c.now + 1, (cc) => {
         cc.placePlayer(REALM_RETURN);
+        s.backTick = cc.now;
         s.log.push({ tick: cc.now, what: 'back' });
-        at(cc.now + RESUME_AFTER, endMaze);
       });
     }
+    if (s.backTick >= 0 && c.now >= s.backTick + RESUME_AFTER && c.now > s.mateDone) endMaze(c);
   };
 
   const endMaze = (c: EncounterContext): void => {
     if (s.phase !== 'maze') return;
-    if (s.creeper) c.despawnNpc(s.creeper);
+    for (const v of [arena, realm]) {
+      if (v.npc) c.despawnNpc(v.npc);
+      v.npc = null;
+    }
     s.creeper = null;
-    glow = null;
+    s.realmCreeper = null;
+    glows = new Set();
     for (const p of mazeTiles()) setTile(c, p, LOC.plain);
     s.mazes++;
     s.phase = 'combat';
@@ -392,7 +502,7 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
     tick() {},
     onHit(npc, _damage, _before, c) {
       hud(c);
-      // The form change waits for the next tick start: never despawn him inside his own hit.
+      // The maze starts on the next tick start, never inside his own hit.
       if (s.phase === 'combat' && !npc.dead && s.mazes < MAZE_SHARES.length && npc.hp <= Math.floor(s.maxHp * MAZE_SHARES[s.mazes]!)) mazeDue = true;
     },
     onDeath(npc, c) {
@@ -418,10 +528,16 @@ export function createFight(ctx: EncounterContext): SotetsegInstance {
       if (s.phase === 'waiting' && c.now >= s.wakeTick) wake(c);
       if (mazeDue && alive()) startMaze(c);
       mazeDue = false;
-      if (c.world.player.dead) return;
-      if (alive() && c.now === s.nextAttack) attack(c);
-      if (alive()) teamTick(c);
+      if (!c.world.player.dead) {
+        if (alive() && c.now === s.nextAttack) attack(c);
+        if (alive()) teamTick(c);
+      }
       if (s.phase === 'maze') (opts.mazeRole === 'Shadow Realm' ? realmTick : arenaTick)(c);
+    },
+    afterPlayer(c) {
+      // The engine's per-tick step list is not in the shared PlayerState type yet (sotetseg.md 8).
+      const steps = (c.world.player as unknown as { readonly steps?: readonly Tile[] }).steps;
+      lastSteps = steps && steps.length ? [...steps] : [c.world.player.tile];
     },
     controller(npc) {
       return s.boss && npc.index === s.boss.index ? bossController : undefined;

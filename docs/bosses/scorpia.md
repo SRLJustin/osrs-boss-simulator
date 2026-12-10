@@ -5,9 +5,10 @@ prayer drain, the two guardians that heal her below half health, and the 27 offs
 Tags: [WIKI] OSRS wiki as fetched 2026-12-11: `Scorpia` (oldid 15422273), `Scorpia/Strategies` (oldid 15420176),
 `Scorpia's_guardian` (oldid 15265728), `Scorpia's_offspring_(monster)` (oldid 15301421), `Poison`; [PINS] the wiki
 map spawn pins of those pages; [CACHE] OpenRS2 `DEFAULT_CACHE_ID`; UNVERIFIED = no recording or wiki number.
-**No recording covers her**: no transcript under `replays/_transcripts/poh/` has an npc line for 6615, 6616 or 6617
-(the only hits are her kill-count varp and unrelated ids). Every timing below is the wiki's or the cache's, the rest
-UNVERIFIED, and the encounter is tagged Unfinished.
+**No recording covers her** (searched 2026-12-11): no npc line for 6615, 6616 or 6617, or any npc named Scorpia, in
+any transcript under `replays/_transcripts/` (`poh`, `poh_data`, `poh_test`, every rev's id form); the recordings
+index has no event on those npc ids and no file where the recorder stood in region 12961 (4538 files). Every timing
+below is the wiki's or the cache's, the rest UNVERIFIED, and the encounter is tagged Unfinished.
 
 ## 1. Npcs and stats
 
@@ -43,9 +44,10 @@ wiki pins [PINS] (list in `data.ts`).
   She walks to the player and cannot attack with the player under her. She is freezable (the wiki's usual kill freezes
   her with ice spells).
 - Each attack drains 2 Prayer points while Protect from Melee is on, hit or miss [WIKI Fight overview].
-- Poison starting at 20 [WIKI] = severity 100; a poison hit every 30 ticks of floor((severity + 4) / 5), severity down 1
-  a hit [WIKI Poison], the first 30 ticks after the poisoning. The 1 in 4 chance per attack is UNVERIFIED; the roll is
-  made hit or miss (Poison: monsters poison whether or not they deal damage). The Antipoison option (on) keeps it off.
+- Poison starting at 20 [WIKI], run by the engine's player poison (docs/engine.md 17: severity 100, a hit every 30
+  ticks, the first 30 ticks after the poisoning, potions cure it [WIKI Poison]). The 1 in 4 chance per attack is
+  UNVERIFIED; the roll is made hit or miss (Poison: monsters poison whether or not they deal damage). The Antipoison
+  option (on) keeps it off.
 - Death: seq 6256, removed 5 ticks later (124 cycles, UNVERIFIED against a recording); the run is won then. Her
   guardians go with her (UNVERIFIED: the same tick). Respawn (14 ticks [WIKI]) is not modelled.
 
@@ -79,7 +81,8 @@ Trident of the swamp in black d'hide; both pray Protect from Missiles. Items the
 
 Every timing not tagged [WIKI] above: the seq choice, start tiles, poison chance, guardian spawn tiles, shout, heal
 projectile and landing, first heal, guardian walking and npc clip, despawn with her, offspring hunt radius, range,
-hit delay and lasting aggression, death and despawn ticks. Combat achievements (Guardians No More, I Can't Reach That,
+hit delay and lasting aggression, death and despawn ticks. All of it would be settled by one recorded solo kill in
+her cave that runs past half health (guardians up), with a few ticks near the offspring. Combat achievements (Guardians No More, I Can't Reach That,
 Scorpia Adept / Veteran) are not added.
 
 ## 8. Needs from the engine

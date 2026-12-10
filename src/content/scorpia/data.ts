@@ -68,13 +68,12 @@ export const ATTACK_SPEED = { scorpia: 4, offspring: 4 } as const;
 export const PRAYER_DRAIN = 2;
 
 /**
- * Poison [W Scorpia infobox "Poisonous Yes (20)", offspring "Yes (6)"]: severity = 5 x starting damage; a hit every 30
- * ticks of floor((severity + 4) / 5), severity down 1 a hit [W Poison]. The 1 in 4 chance per attack is UNVERIFIED (the
- * wiki gives none); Scorpia's roll is made hit or miss (W Poison: monsters poison whether or not they deal damage),
- * the offspring's only on a damaging hit (UNVERIFIED).
+ * Poison starting damage [W Scorpia infobox "Poisonous Yes (20)", offspring "Yes (6)"], run by the engine's poison
+ * (severity 5 x damage, a hit every 30 ticks [W Poison]). The 1 in 4 chance per attack is UNVERIFIED (the wiki gives
+ * none); Scorpia's roll is made hit or miss (W Poison: monsters poison whether or not they deal damage), the
+ * offspring's only on a damaging hit (UNVERIFIED).
  */
-export const POISON = { scorpia: 100, offspring: 30, interval: 30, oneIn: 4 } as const;
-export const poisonDamage = (severity: number): number => Math.floor((severity + 4) / 5);
+export const POISON = { scorpia: 20, offspring: 6, interval: 30, oneIn: 4 } as const;
 
 /**
  * Guardians [W Scorpia's guardian, Scorpia/Strategies]: two come on the player's next attack once she is at 99 hp or

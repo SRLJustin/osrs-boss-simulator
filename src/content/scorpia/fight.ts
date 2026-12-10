@@ -3,7 +3,7 @@
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile } from '../../shared';
 import {
   ATTACK_SPEED, DEATH_TICKS, GUARDIAN, GUARDIAN_SHOUT, GUARDIAN_SPAWN_OFFSET, HEAL_FLIGHT, MAX_HIT, NPC, OFFSPRING, OFFSPRING_TILES,
-  PLAYER_START, POISON, PRAYER_DRAIN, SCORPIA_START, SEQ, SPOT, guardianSpawn, healEnd, healTicks, offspringSpawn, poisonDamage,
+  PLAYER_START, POISON, PRAYER_DRAIN, SCORPIA_START, SEQ, SPOT, guardianSpawn, healEnd, healTicks, offspringSpawn,
   scorpiaSpawn,
 } from './data';
 
@@ -40,7 +40,6 @@ export interface ScorpiaState {
   offspring: Offspring[];
   /** Heals in flight: the tick each lands. */
   heals: { at: number; amount: number }[];
-  poison: { severity: number; next: number } | null;
   deathTick: number;
   log: ScorpiaLog[];
 }
@@ -57,30 +56,20 @@ export function createFight(ctx: EncounterContext): ScorpiaInstance {
   const boss = ctx.spawnNpc(scorpiaSpawn(SCORPIA_START));
   ctx.setTarget(boss, PLAYER);
   const s: ScorpiaState = {
-    boss, nextAttack: ctx.now, guardiansCalled: false, guardians: [], offspring: [], heals: [], poison: null, deathTick: -1, log: [],
+    boss, nextAttack: ctx.now, guardiansCalled: false, guardians: [], offspring: [], heals: [], deathTick: -1, log: [],
   };
   const note = (c: EncounterContext, kind: ScorpiaLog['kind'], index?: number) => s.log.push({ tick: c.now, kind, ...(index === undefined ? {} : { index }) });
   const playerArea = (c: EncounterContext) => ({ ...c.world.player.tile, size: 1 });
 
-  const poisonPlayer = (c: EncounterContext, severity: number): void => {
+  // The engine's poison (schedule, cures, weaker-poison rule [W Poison]); the Antipoison option keeps it off.
+  const poisonPlayer = (c: EncounterContext, damage: number): void => {
     if (o.antipoison || c.world.player.dead) return;
-    // A weaker poison than the running one does nothing [W Poison].
-    if (s.poison && s.poison.severity >= severity) return;
-    if (!s.poison) c.message('You have been poisoned!');
-    s.poison = { severity, next: s.poison?.next ?? c.now + POISON.interval };
+    const before = c.world.player.effects?.poison;
+    c.poisonPlayer(damage);
+    const after = c.world.player.effects?.poison;
+    if (!after || after === before) return;
+    if (!before) c.message('You have been poisoned!');
     note(c, 'poisoned');
-  };
-  const poisonTick = (c: EncounterContext): void => {
-    const p = s.poison;
-    if (!p || c.now < p.next || c.world.player.dead) return;
-    const d = poisonDamage(p.severity);
-    c.queueHit({
-      source: refOf(boss), target: PLAYER, style: 'typeless', minHit: d, maxHit: d, prayerTick: c.now, applyTick: c.now, accuracy: 'always',
-      blockedByPrayer: false, capped: false, label: 'Poison', splat: 'poison',
-    });
-    p.severity--;
-    p.next = c.now + POISON.interval;
-    if (p.severity <= 0) s.poison = null;
   };
 
   function callGuardians(c: EncounterContext): void {
@@ -252,7 +241,6 @@ export function createFight(ctx: EncounterContext): ScorpiaInstance {
         }
         if (!f.npc && f.respawnAt >= 0 && c.now >= f.respawnAt) spawnOffspring(c, f);
       }
-      poisonTick(c);
     },
     controller(n) {
       if (n === boss) return bossController;

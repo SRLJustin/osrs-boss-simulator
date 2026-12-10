@@ -11,7 +11,7 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
   ATTACK_SPEED, DEATH_TICKS, GUARDIAN, MAX_HIT, NPC, OFFSPRING, OFFSPRING_TILES, PLANE, PLAYER_START, POISON, PRAYER_DRAIN, ROOM,
-  SCORPIA_START, SEQ, SPOT, healTicks, poisonDamage,
+  SCORPIA_START, SEQ, SPOT, healTicks,
 } from './data';
 import { createFight, type ScorpiaInstance } from './fight';
 import { scorpiaEncounter } from '.';
@@ -144,8 +144,7 @@ describe('Scorpia: melee (wiki Scorpia 15422273)', () => {
 
 describe('Scorpia: poison (wiki Scorpia infobox, Poison)', () => {
   it('poisons at 20 (severity 100): the first poison hit 30 ticks on, then every 30; the Antipoison option stops it', () => {
-    expect(poisonDamage(POISON.scorpia)).toBe(20);
-    expect(poisonDamage(POISON.offspring)).toBe(6);
+    expect([POISON.scorpia, POISON.offspring]).toEqual([20, 6]);
     const r = start({ ...NO_OFF, antipoison: false });
     r.ctx().placePlayer(BESIDE);
     const rs = runN(r, 200);

@@ -117,14 +117,16 @@ export function dockLayout(width: number, height: number, groups: readonly DockG
   return { ...d, view: cap, scroll: true };
 }
 
-/** Hero text column and the stage: below the top bar, right of the text, above the dock. */
+/**
+ * Hero text column and the stage: the stage spans the window below the top bar and above the dock, so the front
+ * boss stands on the window's centre line; the text lies over its top left corner.
+ */
 export function stageLayout(width: number, height: number, dockView: number): { text: Box; stage: Box } {
   const top = TOP_BAR_H + 12;
   const textW = Math.round(Math.min(HERO.maxW, Math.max(HERO.minW, width * HERO.frac)));
   const bottom = height - dockView - 8;
   const text: Box = { x: HERO.pad, y: top + 16, w: textW, h: Math.max(1, bottom - top - 16) };
-  const x = HERO.pad + textW;
-  return { text, stage: { x, y: top, w: Math.max(1, width - HERO.pad - x), h: Math.max(1, bottom - top) } };
+  return { text, stage: { x: HERO.pad, y: top, w: Math.max(1, width - 2 * HERO.pad), h: Math.max(1, bottom - top) } };
 }
 
 /** The previous / next buttons: their size and inset from the stage's sides (CSS px). */

@@ -85,7 +85,8 @@ describe('boss select dock', () => {
       expect(text.w).toBeGreaterThanOrEqual(HERO.minW);
       expect(text.y).toBeGreaterThan(TOP_BAR_H);
       expect(stage.y).toBeGreaterThan(TOP_BAR_H);
-      expect(stage.x).toBeGreaterThanOrEqual(text.x + text.w);
+      // Centred on the window, so the front boss stands in the middle of the screen.
+      expect(stage.x + stage.w / 2).toBe(w / 2);
       expect(stage.x + stage.w).toBeLessThanOrEqual(w);
       expect(stage.y + stage.h).toBeLessThanOrEqual(h - d.view);
       expect(stage.w).toBeGreaterThan(w * 0.5);

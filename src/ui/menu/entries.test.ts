@@ -198,18 +198,27 @@ describe('ground marker entries (RuneLite GroundMarkerPlugin)', () => {
   };
   const shifted = (c: MenuContext): MenuContext => ({ ...c, shift: true });
 
-  it('Shift on an unmarked tile: Mark Tile on top (Shift + left click marks)', () => {
+  it('Shift on an unmarked tile: Mark Tile under Walk here (Shift + left click walks, the menu marks)', () => {
     const { gm, calls } = markers(false);
     const m = buildWorldMenu(shifted(ctx(snap, [])), deps({ groundMarkers: gm }));
-    expect(m.map(entryText)).toEqual(['Mark Tile', 'Walk here', 'Cancel']);
-    m[0]!.select(1);
+    expect(m.map(entryText)).toEqual(['Walk here', 'Mark Tile', 'Cancel']);
+    m[1]!.select(1);
     expect(calls).toEqual(['toggle']);
+  });
+
+  it('Shift over an npc: Walk here on top, so Shift + left click walks instead of attacking', () => {
+    const s = { ...snap, actors: [snap.actors[0]!, npc(3, 'TzTok-Jad', 702)] };
+    const plain = buildWorldMenu(ctx(s, ['n3']), deps());
+    const held = buildWorldMenu(shifted(ctx(s, ['n3'])), deps());
+    expect(plain[0]!.option).toBe('Attack');
+    expect(held[0]!.option).toBe('Walk here');
+    expect(held.map((e) => e.option).sort()).toEqual(plain.map((e) => e.option).sort());
   });
 
   it('Shift on a marked tile: Unmark, Label, Color', () => {
     const { gm } = markers(true);
     const m = buildWorldMenu(shifted(ctx(snap, [])), deps({ groundMarkers: gm }));
-    expect(m.map(entryText)).toEqual(['Unmark Tile', 'Label Tile', 'Color Tile', 'Walk here', 'Cancel']);
+    expect(m.map(entryText)).toEqual(['Walk here', 'Unmark Tile', 'Label Tile', 'Color Tile', 'Cancel']);
   });
 
   it('nothing without Shift, with the plugin off or with no tile', () => {

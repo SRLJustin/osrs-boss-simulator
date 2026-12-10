@@ -53,9 +53,9 @@ export interface GroundMarkerMenu {
 export const MARKER_TARGET = 'Tile';
 
 /**
- * Shift held over a walkable tile: "Mark Tile" / "Unmark Tile" on top (so Shift + left click marks), then
- * "Label Tile" and "Color Tile" on a marked tile (createMenuEntry -1, -2, -3). RuneLite's Color submenu is one
- * entry here that opens a picker.
+ * Shift held over a walkable tile: "Mark Tile" / "Unmark Tile" right under "Walk here" (Shift + right click marks),
+ * then "Label Tile" and "Color Tile" on a marked tile (createMenuEntry -1, -2, -3). RuneLite's Color submenu is
+ * one entry here that opens a picker.
  */
 function markerEntries(ctx: MenuContext, deps: MenuDeps): MenuEntry[] {
   const gm = deps.groundMarkers;
@@ -150,7 +150,9 @@ export function buildWorldMenu(ctx: MenuContext, deps: MenuDeps, attackOption: A
       select: (t) => deps.input.push({ kind: 'walk', x: tile.x, y: tile.y, ctrl: deps.ctrl(), t, frameId: deps.frameId() }),
     });
   }
-  return [...markerEntries(ctx, deps), ...top, ...locs.ops, ...walk, ...low, ...examines, ...locs.examines, CANCEL];
+  // Shift held: "Walk here" on top, so Shift + left click walks to the tile under an npc or a loc.
+  if (ctx.shift) return [...walk, ...markerEntries(ctx, deps), ...top, ...locs.ops, ...low, ...examines, ...locs.examines, CANCEL];
+  return [...top, ...locs.ops, ...walk, ...low, ...examines, ...locs.examines, CANCEL];
 }
 
 /** An inventory item picked with Use, waiting for a target click (client state). */

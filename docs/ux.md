@@ -131,7 +131,8 @@ HUD (layout from the Interface settings, Resizable - Modern by default):
 - Chatbox bottom left: the filter stones (All, Game, Public, Private, Channel, Clan, Trade), a `Collapse` button,
   game messages and NPC speech. Transparent by default; clicks go through it by default.
 - Context menu in OSRS order; the top entry is the left-click action. NPC: Attack / Walk here / Examine / Cancel.
-  Inventory item: its ops, `Use`, `Examine`, `Cancel`. Shift held over a tile: `Mark` / `Unmark` on top, then
+  Inventory item: its ops, `Use`, `Examine`, `Cancel`. Shift held: `Walk here` on top, so Shift + left
+  click walks to the tile under an npc or a loc instead of attacking or using it; then `Mark` / `Unmark`, and
   `Label` and `Color` on a marked tile (Ground Markers plugin).
 - XP drops on the right: skill icons and the total, then the predicted hit in brackets.
 - Tile overlays (Tile Indicators plugin, on by default): true tile, hover tile (corners only) and destination

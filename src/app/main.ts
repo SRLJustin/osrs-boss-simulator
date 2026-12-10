@@ -93,7 +93,7 @@ async function boot(): Promise<void> {
   try {
     await assets.require(manifest, (p) => loading.progress('Loading game data', p));
     // Showcase bosses idle on their def's stand seq.
-    const idle = ENCOUNTERS.map((e) => assets.npc(e.info.lobbyNpcId)?.standSeq ?? -1).filter((s) => s >= 0);
+    const idle = ENCOUNTERS.map((e) => e.info.lobbyStand?.standSeq ?? assets.npc(e.info.lobbyNpcId)?.standSeq ?? -1).filter((s) => s >= 0);
     await assets.require({ seqs: idle });
   } catch (e) {
     loading.error(String(e instanceof Error ? e.message : e));
@@ -112,7 +112,7 @@ async function boot(): Promise<void> {
   // bounding cylinder (its stand seq, and the lobby loc drawn over it).
   const showcase = showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => assets.npc(id), (info, spawn) => {
     const loc = info.lobbyLocId === undefined ? undefined : assets.loc(info.lobbyLocId);
-    return standingExtent(assets, info.lobbyNpcId, info.lobbyLocId, loc && lobbyLocOffset(spawn, loc));
+    return standingExtent(assets, info.lobbyNpcId, info.lobbyLocId, loc && lobbyLocOffset(spawn, loc), [], info.lobbyStand?.standSeq);
   });
   const lobbyModels = showcase.models, ring = showcase.ring;
   const lobbyMap = createCollisionMap(LOBBY_BASE.x, LOBBY_BASE.y, LOBBY_SIZE, LOBBY_SIZE);
@@ -129,7 +129,7 @@ async function boot(): Promise<void> {
     p = (seqs.length ? assets.require({ seqs }) : Promise.resolve()).then(() => {
       for (const s of seqs) readySeqs.add(s);
       const loc = m.info.lobbyLocId === undefined ? undefined : assets.loc(m.info.lobbyLocId);
-      const e = standingExtent(assets, m.info.lobbyNpcId, m.info.lobbyLocId, loc && lobbyLocOffset(m.spawn, loc), seqs);
+      const e = standingExtent(assets, m.info.lobbyNpcId, m.info.lobbyLocId, loc && lobbyLocOffset(m.spawn, loc), seqs, m.info.lobbyStand?.standSeq);
       if (e) swingExtent.set(m.info.id, e);
       viewsKey = '';
     }, (e: unknown) => console.warn('[sim] showcase seqs', m.info.id, e));

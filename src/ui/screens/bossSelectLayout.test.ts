@@ -8,9 +8,10 @@ import {
 
 /** Today's dock: the LOBBY_GROUPS names and sizes (src/app/lobby.ts; lobby.test.ts checks they match). */
 const GROUPS = [
-  ['Chambers of Xeric', 9], ['Theatre of Blood', 6], ['Tombs of Amascut', 5], ['The Fractured Archive', 6], ['God Wars Dungeon', 5],
-  ['Desert Treasure II', 4], ['Inferno and Fight Caves', 2], ['Fortis Colosseum', 2], ['Slayer bosses', 5], ['Kourend and Kebos', 4],
-  ['Varlamore', 3], ['World bosses', 8], ['Quest bosses', 2], ['Minigames', 2], ['Free-to-play bosses', 4], ['Practice', 1],
+  ['Chambers of Xeric', 9], ['Theatre of Blood', 6], ['Tombs of Amascut', 5], ['The Fractured Archive', 8], ['God Wars Dungeon', 5],
+  ['Desert Treasure II', 4], ['Inferno and Fight Caves', 2], ['Fortis Colosseum', 2], ['Slayer bosses', 9], ['Kourend and Kebos', 5],
+  ['Varlamore', 5], ['World bosses', 10], ['Wilderness bosses', 9], ['Quest bosses', 5], ['Minigames', 5], ['Free-to-play bosses', 4],
+  ['Practice', 1],
 ] as const;
 const SPECS = GROUPS.map(([name, count]) => ({ count, label: estimateLabel(name) }));
 const SIZES = [[1000, 720], [1280, 720], [1600, 900], [1920, 1080]] as const;
@@ -55,7 +56,7 @@ describe('boss select dock', () => {
       const d = dockLayout(w, h, SPECS);
       checkDock(d, SPECS, `${w}x${h}`);
       expect(d.view).toBeLessThanOrEqual(Math.floor(h * DOCK.maxFrac));
-      // Today's 68 bosses cannot fit across: a scrolling strip, two card rows per group, the scrollbar under them.
+      // Today's 94 bosses cannot fit across: a scrolling strip, two card rows per group, the scrollbar under them.
       expect(d.scroll).toBe(true);
       expect(d.rows).toBe(2);
       expect(d.view).toBe(d.height + DOCK.bar);

@@ -1,5 +1,6 @@
 // Potions beyond facts.ts's POTIONS: the Chambers of Xeric potions (matched by item id, their names collide with
-// the Nightmare Zone overload), the forgotten brew, and the divine potions' hitpoint rule.
+// the Nightmare Zone overload), the forgotten brew, the divine potions' hitpoint rule, and the energy, surge and
+// antivenom potions (OTHER_POTIONS, by base name).
 
 import type { ConsumableDef, Skill } from '../../shared';
 import type { PotionFact } from './facts';
@@ -91,3 +92,20 @@ const RAID: readonly (readonly [readonly number[], PotionRow])[] = [
 ];
 
 export const RAID_POTION_BY_ID: ReadonlyMap<number, PotionRow> = new Map(RAID.flatMap(([ids, row]) => ids.map((id) => [id, row] as const)));
+
+/**
+ * By base name (dose suffix stripped). Stamina: 20% run energy and 70% less drain for 2 minutes [WIKI
+ * Stamina_potion 15397662]. Egniol: Prayer floor(level / 4) + 7, 40% run energy, and a stamina effect [WIKI
+ * Egniol_potion 15214950]. Surge: 25% special attack energy, one dose every 5 minutes [WIKI Surge_potion
+ * 15328559]; its refusal line is not printed. Extended anti-venom+ cures venom and poison [WIKI
+ * Extended_anti-venom+ 15379222]: the sim has no player poison or venom, so a dose only uses up.
+ */
+export const OTHER_POTIONS: { readonly [base: string]: PotionRow } = {
+  'Stamina potion': { restoreEnergy: 20, timed: { kind: 'stamina' }, label: '+20% run energy, 70% less drain for 2 min' },
+  'Egniol potion': {
+    restorePrayer: { flat: 7, percent: 25 }, restoreEnergy: 40, timed: { kind: 'stamina' },
+    label: 'Prayer 7+25%, +40% run energy, stamina',
+  },
+  'Surge potion': { restoreSpec: 25, timed: { kind: 'surge' }, refusedWhile: 'surge', label: '+25% special attack, once per 5 min' },
+  'Extended anti-venom+': { label: 'Cures venom and poison (none in the sim)' },
+};

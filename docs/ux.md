@@ -79,7 +79,7 @@ code).
   30% of the window high: groups side by side, each its label over its cards in one row, or two when one does not
   fit. When the strip is wider than the window it scrolls sideways: a slim scrollbar under the cards and an arrow
   button at each end (dimmed at its end, never hidden) show it, the wheel over the dock scrolls it, and a change of
-  front boss made off the dock scrolls its card into view. With today's 68 bosses it scrolls at every size, two card
+  front boss made off the dock scrolls its card into view. With today's 94 bosses it scrolls at every size, two card
   rows per group: 80 px cards at 1000x720 and 1280x720 (dock 214 px), 96 px at 1600x900 and 1920x1080 (246 px).
   The front boss's card is outlined; the dock and the ring stay in step both ways.
   Resting the pointer on a card for 100 ms turns the ring to that boss (sweeping across turns nothing on the

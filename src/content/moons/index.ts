@@ -20,6 +20,8 @@ export const moonsEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Moons_of_Peril',
     tags: ['Boss', 'Unfinished'],
     lobbyNpcId: NPC.bloodMoon,
+    // 13011's def has no stand seq and size 1: stand her as the fight does, on the wire id 13016's size and stand.
+    lobbyStand: { size: 5, standSeq: SEQ.blood.stand },
     // Blood Moon combo (standard attack), magic (jaguar drain), melee: skeleton 2244 like her stand seq 10999.
     showcase: { seqs: [SEQ.blood.combo, SEQ.blood.magic, SEQ.blood.melee] },
     options: [...SETUP_OPTIONS],

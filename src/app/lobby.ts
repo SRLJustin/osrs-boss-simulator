@@ -34,8 +34,8 @@ export interface LobbyGroup {
 /**
  * The groups, in order: the single source of grouping. An encounter in no group goes in MORE, last. A raid's
  * bosses are in the order its rooms come (Chambers of Xeric: the usual scouted order, the Olm last; the Fractured
- * Archive: guardian, then Bork or Ezekiel, Dreadnoth, Xarth, Ocellus, from the recordings); every other group runs
- * from the lowest combat level up.
+ * Archive: guardian, then Bork or Ezekiel, Dreadnoth or Moia, Xarth or the Dagon'hai, Ocellus, from the
+ * recordings); every other group runs from the lowest combat level (lobby npc def) up.
  */
 export const LOBBY_GROUPS: readonly LobbyGroup[] = [
   {
@@ -46,22 +46,41 @@ export const LOBBY_GROUPS: readonly LobbyGroup[] = [
   { name: 'Theatre of Blood', ids: ['maiden', 'bloat', 'nylocas', 'sotetseg', 'xarpus', 'verzik'], tint: [0.66, 0.24, 0.22] },
   { name: 'Tombs of Amascut', ids: ['akkha', 'baba', 'kephri', 'zebak', 'wardens'], tint: [0.72, 0.58, 0.32] },
   {
-    name: 'The Fractured Archive', ids: ['archive-guardian', 'bork', 'ezekiel', 'dreadnoth', 'xarth', 'ocellus'], tint: [0.42, 0.44, 0.72],
+    name: 'The Fractured Archive', ids: ['archive-guardian', 'bork', 'ezekiel', 'dreadnoth', 'moia', 'xarth', 'dagonhai', 'ocellus'],
+    tint: [0.42, 0.44, 0.72],
   },
   { name: 'God Wars Dungeon', ids: ['kree-arra', 'zilyana', 'graardor', 'kril', 'nex'], tint: [0.5, 0.52, 0.6] },
   { name: 'Desert Treasure II', ids: ['duke', 'vardorvis', 'whisperer', 'leviathan'], tint: [0.56, 0.36, 0.66] },
   { name: 'Inferno and Fight Caves', ids: ['jad', 'zuk'], tint: [0.8, 0.42, 0.2] },
   { name: 'Fortis Colosseum', ids: ['colosseum', 'sol'], tint: [0.74, 0.52, 0.3] },
-  { name: 'Slayer bosses', ids: ['shellbane-gryphon', 'demonic-gorillas', 'cerberus', 'hydra', 'araxxor'], tint: [0.3, 0.58, 0.56] },
-  { name: 'Kourend and Kebos', ids: ['hespori', 'sarachnis', 'skotizo', 'yama'], tint: [0.46, 0.5, 0.32] },
-  { name: 'Varlamore', ids: ['amoxliatl', 'doom', 'hueycoatl'], tint: [0.7, 0.46, 0.4] },
+  {
+    name: 'Slayer bosses',
+    ids: [
+      'shellbane-gryphon', 'grotesque-guardians', 'demonic-gorillas', 'kraken', 'smoke-devil', 'cerberus', 'abyssal-sire',
+      'tormented-demons', 'araxxor',
+    ],
+    tint: [0.3, 0.58, 0.56],
+  },
+  { name: 'Kourend and Kebos', ids: ['hespori', 'sarachnis', 'skotizo', 'hydra', 'yama'], tint: [0.46, 0.5, 0.32] },
+  { name: 'Varlamore', ids: ['gemstone-crab', 'amoxliatl', 'moons', 'doom', 'hueycoatl'], tint: [0.7, 0.46, 0.4] },
   {
     name: 'World bosses',
-    ids: ['giant-mole', 'deranged-archaeologist', 'kbd', 'dagannoth-kings', 'kalphite-queen', 'zulrah', 'maggot-king', 'phosani'],
+    ids: [
+      'giant-mole', 'deranged-archaeologist', 'dagannoth-kings', 'kalphite-queen', 'royal-titans', 'zulrah', 'maggot-king',
+      'corporeal-beast', 'nightmare', 'phosani',
+    ],
     tint: [0.6, 0.55, 0.46],
   },
-  { name: 'Quest bosses', ids: ['mad-angel', 'vorkath'], tint: [0.62, 0.48, 0.6] },
-  { name: 'Minigames', ids: ['barrows', 'hunllef'], tint: [0.36, 0.48, 0.62] },
+  {
+    name: 'Wilderness bosses',
+    ids: [
+      'chaos-fanatic', 'crazy-archaeologist', 'scorpia', 'kbd', 'chaos-elemental', 'revenant-maledictus', 'vetion', 'venenatis',
+      'callisto',
+    ],
+    tint: [0.58, 0.32, 0.3],
+  },
+  { name: 'Quest bosses', ids: ['mage-arena-ii', 'wyrd', 'mad-angel', 'vorkath', 'phantom-muspah'], tint: [0.62, 0.48, 0.6] },
+  { name: 'Minigames', ids: ['barrows', 'mimic', 'zalcano', 'crystalline-hunllef', 'hunllef'], tint: [0.36, 0.48, 0.62] },
   { name: 'Free-to-play bosses', ids: ['brutus', 'obor', 'bryophyta', 'scurrius'], tint: [0.5, 0.6, 0.4] },
   { name: 'Practice', ids: ['sandbox'], tint: [0.52, 0.5, 0.48] },
 ];
@@ -144,11 +163,11 @@ export function showcaseModels(
 ): Showcase {
   const base = selectGroups(infos).flatMap((g) => g.items.map((info) => {
     const def = npc(info.lobbyNpcId);
-    const size = Math.max(1, def?.size ?? 1);
+    const size = Math.max(1, info.lobbyStand?.size ?? def?.size ?? 1);
     const spawn: NpcSpawn = {
       npcId: info.lobbyNpcId, name: def?.name ?? info.name, combatLevel: def?.combatLevel ?? 0,
       tile: { x: RING_CENTRE.x, y: RING_CENTRE.y, plane: 0 }, size,
-      standSeq: def?.standSeq ?? -1, walkSeq: def?.walkSeq ?? -1, orientation: 0, combat: IDLE_COMBAT, boss: false,
+      standSeq: info.lobbyStand?.standSeq ?? def?.standSeq ?? -1, walkSeq: def?.walkSeq ?? -1, orientation: 0, combat: IDLE_COMBAT, boss: false,
     };
     const e = extent?.(info, spawn) ?? footprintExtent(size);
     return { info, group: g.name, tint: g.tint, spawn, extent: e };

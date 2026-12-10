@@ -42,18 +42,22 @@ marked Unfinished on that screen plays, but parts of it are still estimates; its
   Guardians, Great Olm
 - Theatre of Blood: The Maiden of Sugadinti, Pestilent Bloat, Nylocas Vasilias, Sotetseg, Xarpus, Verzik Vitur
 - Tombs of Amascut: Akkha, Ba-Ba, Kephri, Zebak, The Wardens
-- The Fractured Archive: Archive Guardian, Bork and the Smorks, Ezekiel, Dreadnoth the Jellied, Xarth, Ocellus
+- The Fractured Archive: Archive Guardian, Bork and the Smorks, Ezekiel, Dreadnoth the Jellied, Moia, Xarth,
+  The Dagon'hai, Ocellus
 - God Wars Dungeon: Kree'arra, Commander Zilyana, General Graardor, K'ril Tsutsaroth, Nex
 - Desert Treasure II: Duke Sucellus, Vardorvis, The Whisperer, The Leviathan
 - Inferno and Fight Caves: TzTok-Jad, TzKal-Zuk
 - Fortis Colosseum: the waves, Sol Heredit
-- Slayer bosses: Shellbane Gryphon, Demonic gorilla, Cerberus, Alchemical Hydra, Araxxor
-- Kourend and Kebos: Hespori, Sarachnis, Skotizo, Yama
-- Varlamore: Amoxliatl, Doom of Mokhaiotl, The Hueycoatl
-- World bosses: Giant Mole, Deranged archaeologist, King Black Dragon, Dagannoth Kings, Kalphite Queen, Zulrah,
-  Maggot King, Phosani's Nightmare
-- Quest bosses: Mad Angel, Vorkath
-- Minigames: Barrows Brothers, Corrupted Hunllef
+- Slayer bosses: Shellbane Gryphon, Grotesque Guardians, Demonic gorilla, Kraken, Thermonuclear smoke devil,
+  Cerberus, Abyssal Sire, Tormented Demon, Araxxor
+- Kourend and Kebos: Hespori, Sarachnis, Skotizo, Alchemical Hydra, Yama
+- Varlamore: Gemstone Crab, Amoxliatl, Moons of Peril, Doom of Mokhaiotl, The Hueycoatl
+- World bosses: Giant Mole, Deranged archaeologist, Dagannoth Kings, Kalphite Queen, Royal Titans, Zulrah,
+  Maggot King, Corporeal Beast, The Nightmare, Phosani's Nightmare
+- Wilderness bosses: Chaos Fanatic, Crazy archaeologist, Scorpia, King Black Dragon, Chaos Elemental, Revenant
+  maledictus, Vet'ion, Venenatis, Callisto
+- Quest bosses: Mage Arena II, Wyrd, Mad Angel, Vorkath, Phantom Muspah
+- Minigames: Barrows Brothers, The Mimic, Zalcano, Crystalline Hunllef, Corrupted Hunllef
 - Free-to-play bosses: Brutus, Obor, Bryophyta, Scurrius
 - Practice: Sandbox
 

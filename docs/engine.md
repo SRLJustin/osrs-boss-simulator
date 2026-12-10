@@ -310,6 +310,11 @@ shapes); .
   strength [WIKI Xeric's_aid 15385394], the (-) and (+) strengths on their wiki pages; REC replays/bosses/cox/OSRS-COX-Solo.bin: a (+)
   gave Hitpoints +19, Defence to 123, offence 120 to 104) and the revitalisation (+) (11 + 30%; Prayer 0 to 40 at
   99 in the same recording) are instant effects.
+- Stamina potion: +20% run energy and a 200-tick stamina effect (10.), a new dose starts it over [WIKI
+  Stamina_potion 15397662]; the Egniol potion also restores Prayer floor(level / 4) + 7 and 40% run energy with
+  the same effect [WIKI Egniol_potion 15214950]. Surge potion: +25% special attack energy, refused for 500 ticks
+  after a dose (the refusal line is not printed) and never pre-potted [WIKI Surge_potion 15328559]. Extended
+  anti-venom+ only uses a dose: the player is never poisoned or venomed in the sim.
 
 ## 10. Run energy [WIKI Run_energy 15359614]
 

@@ -23,19 +23,20 @@ describe('boss select groups', () => {
     }
     expect(LOBBY_GROUPS.map((g) => g.name)).toEqual([
       'Chambers of Xeric', 'Theatre of Blood', 'Tombs of Amascut', 'The Fractured Archive', 'God Wars Dungeon', 'Desert Treasure II',
-      'Inferno and Fight Caves', 'Fortis Colosseum', 'Slayer bosses', 'Kourend and Kebos', 'Varlamore', 'World bosses', 'Quest bosses',
-      'Minigames', 'Free-to-play bosses', 'Practice',
+      'Inferno and Fight Caves', 'Fortis Colosseum', 'Slayer bosses', 'Kourend and Kebos', 'Varlamore', 'World bosses',
+      'Wilderness bosses', 'Quest bosses', 'Minigames', 'Free-to-play bosses', 'Practice',
     ]);
     // Raids in room order; the sandbox alone and last.
     expect(LOBBY_GROUPS[0]!.ids.at(-1)).toBe('olm');
     expect(LOBBY_GROUPS[1]!.ids).toEqual(['maiden', 'bloat', 'nylocas', 'sotetseg', 'xarpus', 'verzik']);
     expect(LOBBY_GROUPS[2]!.ids).toEqual(['akkha', 'baba', 'kephri', 'zebak', 'wardens']);
-    expect(LOBBY_GROUPS[3]!.ids).toEqual(['archive-guardian', 'bork', 'ezekiel', 'dreadnoth', 'xarth', 'ocellus']);
+    expect(LOBBY_GROUPS[3]!.ids).toEqual(['archive-guardian', 'bork', 'ezekiel', 'dreadnoth', 'moia', 'xarth', 'dagonhai', 'ocellus']);
+    expect(LOBBY_GROUPS[4]!.ids).toEqual(['kree-arra', 'zilyana', 'graardor', 'kril', 'nex']);
     expect(LOBBY_GROUPS.at(-1)!.ids).toEqual(['sandbox']);
     // The dock test (bossSelectLayout.test.ts) lays out these sizes.
-    expect(LOBBY_GROUPS.map((g) => g.ids.length)).toEqual([9, 6, 5, 6, 5, 4, 2, 2, 5, 4, 3, 8, 2, 2, 4, 1]);
-    // Families stay small; only a raid may hold more than 8.
-    for (const g of LOBBY_GROUPS.slice(4)) expect(g.ids.length, g.name).toBeLessThanOrEqual(8);
+    expect(LOBBY_GROUPS.map((g) => g.ids.length)).toEqual([9, 6, 5, 8, 5, 4, 2, 2, 9, 5, 5, 10, 9, 5, 5, 4, 1]);
+    // Families stay small: only a raid may hold more than 10.
+    for (const g of LOBBY_GROUPS.slice(4)) expect(g.ids.length, g.name).toBeLessThanOrEqual(10);
     expect(new Set(LOBBY_ORDER).size).toBe(LOBBY_ORDER.length);
     // Every grouped id is a registered encounter: no stale ids.
     for (const id of LOBBY_ORDER) expect(ENCOUNTERS.some((e) => e.info.id === id), id).toBe(true);

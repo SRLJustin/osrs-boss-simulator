@@ -141,14 +141,16 @@ export function tierByName(family: AmmoFamily, name: string): number {
 /**
  * Heal per bite, single-bite foods only [WIKI Food 15373716; RL ItemStatChanges food(n)]. Karambwan is combo
  * food (attack delay 2, eaten in the same tick as other food) [WIKI Cooked_karambwan 15364632].
- * Anglerfish is formula food: see anglerfishHeal.
+ * Anglerfish is formula food: see anglerfishHeal. Gauntlet fish: paddlefish 20, crystal / corrupted paddlefish 16
+ * and combo food like karambwan [WIKI Paddlefish 15352020, Crystal_paddlefish 15190373, Corrupted_paddlefish 15190372].
  */
 export const FOOD_HEALS: { readonly [name: string]: number } = {
   Shrimps: 3, Anchovies: 1, Sardine: 4, Herring: 5, Mackerel: 6, Trout: 7, Cod: 7, Pike: 8, Salmon: 9, Tuna: 10,
   Lobster: 12, Bass: 13, Swordfish: 14, Monkfish: 16, Shark: 20, 'Sea turtle': 21, 'Manta ray': 22, 'Dark crab': 22,
   'Tuna potato': 22, 'Potato with cheese': 16, 'Potato with butter': 14, 'Cooked karambwan': 18,
+  Paddlefish: 20, 'Crystal paddlefish': 16, 'Corrupted paddlefish': 16,
 };
-export const COMBO_FOOD: ReadonlySet<string> = new Set(['Cooked karambwan']);
+export const COMBO_FOOD: ReadonlySet<string> = new Set(['Cooked karambwan', 'Crystal paddlefish', 'Corrupted paddlefish']);
 
 /**
  * Anglerfish heal at Hitpoints level x: floor(x/10) + 2 floor(x/25) + 5 floor(x/93) + 2; it may heal above the
@@ -165,6 +167,8 @@ export interface PotionFact {
   readonly boosts?: ConsumableDef['boosts'];
   readonly restorePrayer?: ConsumableDef['restorePrayer'];
   readonly restoreStats?: ConsumableDef['restoreStats'];
+  readonly restoreEnergy?: number;
+  readonly restoreSpec?: number;
   /** Divine: costs 10 hitpoints on drink, boost held for 500 ticks [WIKI Divine_potion 15203520]. */
   readonly divine?: boolean;
   /** Short ui description ("+5+15% Att/Str/Def"). */

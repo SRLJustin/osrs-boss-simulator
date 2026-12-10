@@ -1,7 +1,8 @@
 // Potions acting over time and the raid / forgotten brew / divine rules (docs/engine.md 9).
 import { describe, expect, it } from 'vitest';
 import type { ConsumableDef, Skill } from '../shared';
-import { consume, enhanceRhythm, prepot, tickTimed, type Consumer } from './consumables';
+import { consume, enhanceRhythm, prepot, STAMINA_DURATION, staminaActive, SURGE_COOLDOWN, tickTimed, type Consumer } from './consumables';
+import { staminaDrain } from './energy';
 import { createItemCatalogue, type CatalogueItem } from './items/catalogue';
 
 const item = (id: number, name: string): CatalogueItem => ({
@@ -22,6 +23,11 @@ const tables = createItemCatalogue({
     ...doses('Forgotten brew', [27629, 27632, 27635, 27638]),
     ...doses('Divine super combat potion', [23685, 23688, 23691, 23694]),
     ...doses('Super restore', [3024, 3026, 3028, 3030]),
+    ...doses('Stamina potion', [12625, 12627, 12629, 12631]),
+    ...doses('Surge potion', [30875, 30878, 30881, 30884]),
+    ...doses('Extended anti-venom+', [29824, 29827, 29830, 29833]),
+    // The cache writes this one with a space before the dose.
+    ...[23885, 23884, 23883, 23882].map((id, i) => item(id, `Egniol potion (${4 - i})`)),
   ],
 });
 const def = (id: number): ConsumableDef => tables.consumable(id)!;
@@ -31,6 +37,8 @@ const COMBAT: Skill[] = ['attack', 'strength', 'defence', 'ranged', 'magic'];
 const consumer = (): Consumer => ({
   skills: Object.fromEntries(['attack', 'strength', 'defence', 'ranged', 'magic', 'prayer', 'hitpoints', 'agility'].map((s) => [s, { base: 99, current: 99 }])) as Consumer['skills'],
   prayerPoints: 50,
+  runEnergy: 0,
+  specEnergy: 0,
   attackTimer: 0,
   foodTimer: 0,
   potionTimer: 0,
@@ -243,5 +251,50 @@ describe('divine potion', () => {
     c.skills.hitpoints.current = 11;
     expect(consume(c, def(23685), 1)).toBeNull();
     expect(c.skills.hitpoints.current).toBe(1);
+  });
+});
+
+describe('stamina, Egniol, surge and anti-venom potions', () => {
+  it('stamina: +20% run energy and a 200-tick stamina effect, started over by the next dose; drain 70% less', () => {
+    const c = consumer();
+    c.runEnergy = 1000;
+    expect(consume(c, def(12625), 1)).toBeNull();
+    expect(c.runEnergy).toBe(3000);
+    expect(def(12625).next).toBe(12627);
+    tickTimed(c, 1 + STAMINA_DURATION - 1);
+    expect(staminaActive(c)).toBe(true);
+    tickTimed(c, 1 + STAMINA_DURATION);
+    expect(staminaActive(c)).toBe(false);
+    expect(staminaDrain(67)).toBe(20);
+  });
+
+  it('Egniol: Prayer 7 + 25%, +40% run energy, a stamina effect; doses chain through the spaced names', () => {
+    const c = consumer();
+    c.runEnergy = 9000;
+    consume(c, def(23884), 1);
+    expect(c.prayerPoints).toBe(50 + 7 + 24);
+    expect(c.runEnergy).toBe(10000);
+    expect(staminaActive(c)).toBe(true);
+    expect([def(23885).next, def(23884).next, def(23882).next]).toEqual([23884, 23883, -1]);
+  });
+
+  it('surge: +25% special attack energy, refused for 500 ticks, never pre-potted', () => {
+    const c = consumer();
+    c.specEnergy = 900;
+    expect(consume(c, def(30875), 1)).toBeNull();
+    expect(c.specEnergy).toBe(1000);
+    c.potionTimer = 0;
+    expect(consume(c, def(30878), 2)).not.toBeNull();
+    tickTimed(c, 1 + SURGE_COOLDOWN);
+    expect(consume(c, def(30878), 1 + SURGE_COOLDOWN)).toBeNull();
+    const p = consumer();
+    prepot(p, [{ id: 30875 }, { id: 12625 }], def);
+    expect(p.timed).toEqual([]);
+  });
+
+  it('extended anti-venom+: drinkable, nothing else (the sim has no player venom)', () => {
+    const c = consumer();
+    expect(consume(c, def(29824), 1)).toBeNull();
+    expect(def(29824).next).toBe(29827);
   });
 });

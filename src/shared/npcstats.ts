@@ -219,6 +219,32 @@ export const NPC_STATS: { readonly [npcId: number]: NpcStatRow } = {
   15626: cacheRow('Brutus', [12, 10, 25, 58, 1, 8], WEAK('earth', 25, false)),
   15627: cacheRow('Brutus', [15, 10, 30, 60, 1, 1], WEAK('earth', 25, false)),
   ...cacheRows([963, 965], 'Kalphite Queen', [300, 300, 300, 255, 1, 150], WEAK('fire', 40, false)),
+  // Rows each boss doc asks for: Immunities from its own wiki read, weaknesses from Elemental_weakness 15424726
+  // (fetched 2026-12-11; percent and element per npc there).
+  2054: cacheRow('Chaos Elemental', [270, 270, 270, 250, 270, 270], WEAK('air', 50, false)),
+  499: cacheRow('Thermonuclear smoke devil', [230, 360, 220, 240, 310, 1], { ...IMM, ...WEAK('air', 20, true) }),
+  ...cacheRows([13599, 13600], 'Tormented Demon', [255, 150, 255, 600, 255, 255], WEAK('water', 30, false)),
+  319: cacheRow('Corporeal Beast', [320, 310, 320, 2000, 150, 350], { ...IMM, ...WEAK('earth', 10, true) }),
+  6609: cacheRow('Callisto', [350, 225, 300, 1000, 200, 140], { ...IMM, ...WEAK('fire', 30, true) }),
+  11992: cacheRow('Artio', [250, 150, 270, 450, 120, 90], IMM),
+  6610: cacheRow('Venenatis', [300, 321, 200, 850, 350, 300], { ...IMM, ...WEAK('fire', 40, true) }),
+  11998: cacheRow('Spindel', [200, 225, 130, 515, 286, 235], { ...IMM, ...WEAK('fire', 25, true) }),
+  6615: cacheRow('Scorpia', [250, 180, 150, 200, 1, 1], WEAK('fire', 35, false)),
+  6616: cacheRow("Scorpia's offspring", [1, 1, 1, 2, 30, 1], WEAK('fire', 35, false)),
+  6617: cacheRow("Scorpia's guardian", [1, 60, 1, 70, 30, 30], WEAK('fire', 35, false)),
+  11246: cacheRow('Revenant maledictus', [106, 90, 126, 1200, 130, 130], IMM),
+  7858: cacheRow('Justiciar Zachariah', [500, 100, 250, 320, 1, 180], IMM),
+  7859: cacheRow('Derwen', [250, 100, 150, 320, 1, 180], IMM),
+  7860: cacheRow('Porazdir', [250, 100, 150, 320, 1, 180], IMM),
+  16667: cacheRow('Moia', [1, 195, 1, 1900, 200, 350], WEAK('air', 80, false)),
+  16670: cacheRow('Undead binder', [1, 225, 170, 95, 1, 50], WEAK('fire', 80, false)),
+  ...cacheRows([16643, 16645, 16647], "Dagon'hai", [1, 100, 1, 640, 260, 290], IMM),
+  ...cacheRows([16644, 16646, 16648], "Dagon'hai (weakened)", [1, 100, 1, 7, 260, 290], IMM),
+  16650: cacheRow('Imp', [250, 50, 195, 44, 66, 125], WEAK('water', 50, false)),
+  ...cacheRows([9021, 9022, 9023], 'Crystalline Hunllef', [240, 240, 240, 600, 240, 240], IMM),
+  8633: cacheRow('The Mimic', [185, 120, 120, 230, 1, 60], IMM),
+  14779: cacheRow('Gemstone Crab', [1, 1, 1, 300, 1, 1], IMM),
+  16212: cacheRow('Wyrd', [250, 180, 250, 1100, 250, 250], IMM),
 };
 
 /** A row of cache levels, in the cache's order (attack, defence, strength, hitpoints, ranged, magic). */
@@ -273,6 +299,8 @@ const NPC_ATTRIBUTES: { readonly [npcId: number]: readonly NpcAttribute[] } = {
   3129: DEMON, 3130: DEMON, 3131: DEMON, 3132: DEMON, 11294: DEMON, 7286: DEMON, 7287: DEMON, 7144: DEMON, 7145: DEMON, 7146: DEMON,
   // Undead: Pestilent Bloat, the skeletal mystics, the dark ankou.
   8359: UNDEAD, 10813: UNDEAD, 7604: UNDEAD, 7605: UNDEAD, 7606: UNDEAD, 7296: UNDEAD,
+  // Tormented Demon 15387439 (demon), Revenant maledictus (undead; its spectral tag is not modelled).
+  13599: DEMON, 13600: DEMON, 11246: UNDEAD,
 };
 
 export const npcHasAttribute = (npcId: number, attribute: NpcAttribute): boolean => NPC_ATTRIBUTES[npcId]?.includes(attribute) === true;

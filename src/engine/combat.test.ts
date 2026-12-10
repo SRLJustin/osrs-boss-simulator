@@ -162,6 +162,8 @@ describe('consumables (engine.md 9)', () => {
   const consumer = (): Consumer => ({
     skills: Object.fromEntries(['attack', 'strength', 'defence', 'ranged', 'magic', 'prayer', 'hitpoints', 'agility'].map((s) => [s, { base: 99, current: 99 }])) as Consumer['skills'],
     prayerPoints: 50,
+    runEnergy: 0,
+    specEnergy: 0,
     attackTimer: 0,
     foodTimer: 0,
     potionTimer: 0,

@@ -133,6 +133,11 @@ export interface EncounterInfo {
    */
   readonly lobbyLocId?: number;
   /**
+   * Size and stand seq to stand the lobby npc on in place of its def's: for a drawn form whose def has neither (a
+   * multinpc target, Moons of Peril 13011), taken from its wire npc's def.
+   */
+  readonly lobbyStand?: { readonly size: number; readonly standSeq: number };
+  /**
    * Boss select ring (docs/ux.md 2): what it plays while it is the front boss - seqs of the lobby npc's own
    * skeleton (as its stand seq), or the lobby loc's when there is one - and an optional pitch. Absent = idles only.
    */

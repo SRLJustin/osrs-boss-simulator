@@ -117,6 +117,10 @@ export interface ConsumableDef {
   readonly restorePrayer?: { readonly flat: number; readonly percent: number; readonly over?: number };
   /** Drained stats back toward base by flat + percent of base (super restore). */
   readonly restoreStats?: { readonly flat: number; readonly percent: number };
+  /** Run energy back by this percent of a full bar (stamina potion 20, Egniol potion 40). */
+  readonly restoreEnergy?: number;
+  /** Special attack energy back by this percent (surge potion 25). */
+  readonly restoreSpec?: number;
   /** Refused at this many hitpoints or fewer; the message is the game line said then. */
   readonly refuseAtHp?: { readonly hp: number; readonly message: string };
   /** Hitpoints lost on drinking (a divine potion), never below 1. */
@@ -132,7 +136,11 @@ export type TimedPotion =
   /** Combat stats boosted by percent + flat now and every 25 ticks for 500, five hits of 10 early on, the boost removed and 50 healed at the end. */
   | { readonly kind: 'overload'; readonly percent: number; readonly flat: number }
   /** One Prayer point per interval: floor(prayer level / 2 + 31) points spread over 500 ticks. */
-  | { readonly kind: 'prayer_enhance' };
+  | { readonly kind: 'prayer_enhance' }
+  /** Run energy drained 70% less for 200 ticks (stamina potion, Egniol potion). */
+  | { readonly kind: 'stamina' }
+  /** The surge potion's cooldown: no other dose for 500 ticks. */
+  | { readonly kind: 'surge' };
 
 /** Player setup an encounter starts from (encounter modal). */
 export interface Loadout {

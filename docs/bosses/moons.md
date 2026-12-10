@@ -160,9 +160,8 @@ Full moon, Clones (X = S11021; B t25407-25461, A t963-1013):
 
 ## 8. Needs from the engine
 
-- Npc transforms (multinpc): the lobby npc 13011 has no stand seq in its def (the wire id 13016 holds 10999), so the boss
-  select ring shows her unposed and `showcase.net.test.ts` finds no stand skeleton for her; a lobby stand-seq override
-  or transform support would fix both.
+- Npc transforms (multinpc). The boss select ring stands the drawn form 13011 (def size 1, no stand seq) on the wire
+  id 13016's size 5 and stand 10999 through `info.lobbyStand`; no cache npc has a moon model and a stand seq of its own.
 - Taking away and returning the worn weapon (Weapon Freeze), and an unarmed punch.
 - A loc op packet (the braziers).
 - Forced walking for N ticks (a storm hit "forces you to walk for two ticks"); storms do nothing in the sim.

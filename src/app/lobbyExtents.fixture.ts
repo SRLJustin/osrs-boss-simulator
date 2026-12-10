@@ -11,12 +11,16 @@ export const SIZE: Readonly<Record<number, number>> = {
   7542: 4, 7566: 5, 7527: 3, 7563: 5, 7530: 5, 7604: 2, 7573: 3, 7569: 2, 8360: 6, 8359: 5, 8355: 4, 8388: 5, 11790: 3, 11778: 5,
   11719: 5, 11278: 3, 2205: 2, 3129: 5, 239: 5, 2267: 3, 5779: 3, 7286: 5, 7144: 2, 1673: 1, 7416: 2, 8195: 3, 8583: 3, 7806: 1,
   14860: 4, 15626: 3,
+  5890: 6, 319: 5, 7851: 4, 494: 4, 12077: 5, 12596: 3, 499: 4, 13599: 3, 6609: 5, 6610: 4, 6611: 3, 2054: 3, 6615: 5, 6619: 1,
+  6618: 1, 9049: 5, 9425: 5, 16667: 3, 16643: 2, 9022: 5, 8633: 5, 14779: 5, 11246: 5, 16212: 3, 7858: 3,
+  // Moons of Peril: 13011's def is size 1 with no stand seq; she stands on the wire id's 5 and 10999 (lobbyStand).
+  13011: 5,
 };
 
 /**
  * The same npcs posed (render standingExtent over cache 2746: up to 40 frames of the stand seq, drawn faces only,
  * at the def's widthScale / heightScale; the Olm with its head loc 29881 on its anim, half a tile north of the
- * npc's centre): bounding cylinder about the footprint centre, radius and top, units.
+ * npc's centre; Moons 13011 on stand 10999): bounding cylinder about the footprint centre, radius and top, units.
  */
 export const EXTENT: Readonly<Record<number, LobbyExtent>> = {
   8340: { radius: 332, top: 607 }, 8374: { radius: 459, top: 556 }, 7554: { radius: 604, top: 705 }, 11762: { radius: 237, top: 523 },
@@ -37,4 +41,11 @@ export const EXTENT: Readonly<Record<number, LobbyExtent>> = {
   5779: { radius: 216, top: 150 }, 7286: { radius: 389, top: 727 }, 7144: { radius: 156, top: 182 }, 1673: { radius: 62, top: 254 },
   7416: { radius: 158, top: 474 }, 8195: { radius: 235, top: 380 }, 8583: { radius: 197, top: 757 }, 7806: { radius: 59, top: 222 },
   14860: { radius: 228, top: 328 }, 15626: { radius: 220, top: 271 },
+  5890: { radius: 457, top: 538 }, 319: { radius: 364, top: 537 }, 7851: { radius: 296, top: 603 }, 494: { radius: 473, top: 488 },
+  12077: { radius: 339, top: 395 }, 12596: { radius: 223, top: 595 }, 499: { radius: 190, top: 423 }, 13599: { radius: 183, top: 641 },
+  6609: { radius: 342, top: 273 }, 6610: { radius: 307, top: 557 }, 6611: { radius: 204, top: 418 }, 2054: { radius: 235, top: 443 },
+  6615: { radius: 348, top: 341 }, 6619: { radius: 118, top: 217 }, 6618: { radius: 62, top: 222 }, 9049: { radius: 302, top: 683 },
+  9425: { radius: 333, top: 725 }, 16667: { radius: 96, top: 360 }, 16643: { radius: 69, top: 304 }, 9022: { radius: 441, top: 339 },
+  8633: { radius: 372, top: 526 }, 14779: { radius: 402, top: 546 }, 11246: { radius: 559, top: 519 }, 16212: { radius: 180, top: 294 },
+  7858: { radius: 241, top: 332 }, 13011: { radius: 225, top: 707 },
 };

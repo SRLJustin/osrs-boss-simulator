@@ -81,9 +81,9 @@ import {
   twistedBow,
   type Attacker,
 } from './combat';
-import { consume, prepot, tickTimed } from './consumables';
+import { consume, prepot, staminaActive, tickTimed } from './consumables';
 import { crystalFactors, obsidianBonus, rangedClassOf, rubyCanFire, SANG_PROC, SANGUINESTI_STAFF, spellStages, specBoltChance, staffBaseMax, targetStages, TUMEKENS_SHADOW, TWINFLAME_SPEED, twinflameSecond, TWISTED_BOW } from './gear';
-import { MAX_RUN_ENERGY, runDrain, runRegen } from './energy';
+import { MAX_RUN_ENERGY, runDrain, runRegen, staminaDrain } from './energy';
 import { HOME_TELE_SEQS, homeTeleStep } from './hometele';
 import { BULWARK_BLOCK_DAMAGE, bulwarkBlocks, pummelStrength } from './items/facts';
 import { ammoKind, ammoMismatch, attackSeqFor, blockSeqFor, boltEffect, FLIGHT, flightEnd, itemName, itemWeight, shotFor, ZORYA_FLOW, type Shot } from './items/table';
@@ -1788,7 +1788,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
     // Energy (engine.md 10): only 2-tile ticks drain, faster with carried weight.
     const agility = player.skills.agility.current;
     if (steps === 2) {
-      player.runEnergy = Math.max(0, player.runEnergy - runDrain(carriedWeight(), agility));
+      const drain = runDrain(carriedWeight(), agility);
+      player.runEnergy = Math.max(0, player.runEnergy - (staminaActive(player) ? staminaDrain(drain) : drain));
       if (player.runEnergy === 0) {
         player.running = false;
         player.routeRun = false;

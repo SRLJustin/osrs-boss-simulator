@@ -2,6 +2,8 @@
 
 import type { EncounterAchievements } from '../shared/achievements';
 import { araxxorAchievements } from './araxxor/achievements';
+import { chaosElementalAchievements } from './chaos-elemental/achievements';
+import { chaosFanaticAchievements } from './chaos-fanatic/achievements';
 import { colosseumAchievements } from './colosseum/achievements';
 import { doomAchievements } from './doom/achievements';
 import { dukeAchievements } from './duke/achievements';
@@ -12,6 +14,8 @@ import { jadAchievements } from './jad/achievements';
 import { leviathanAchievements } from './leviathan/achievements';
 import { madAngelAchievements } from './mad-angel/achievements';
 import { maggotKingAchievements } from './maggot-king/achievements';
+import { mimicAchievements } from './mimic/achievements';
+import { nightmareAchievements } from './nightmare/achievements';
 import { oborAchievements } from './obor/achievements';
 import { phosaniAchievements } from './phosani/achievements';
 import { scurriusAchievements } from './scurrius/achievements';
@@ -24,6 +28,8 @@ import { zukAchievements } from './zuk/achievements';
 
 export const ACHIEVEMENTS: Readonly<Record<string, EncounterAchievements>> = {
   araxxor: araxxorAchievements,
+  'chaos-elemental': chaosElementalAchievements,
+  'chaos-fanatic': chaosFanaticAchievements,
   colosseum: colosseumAchievements,
   doom: doomAchievements,
   duke: dukeAchievements,
@@ -34,6 +40,8 @@ export const ACHIEVEMENTS: Readonly<Record<string, EncounterAchievements>> = {
   leviathan: leviathanAchievements,
   'mad-angel': madAngelAchievements,
   'maggot-king': maggotKingAchievements,
+  mimic: mimicAchievements,
+  nightmare: nightmareAchievements,
   obor: oborAchievements,
   phosani: phosaniAchievements,
   scurrius: scurriusAchievements,

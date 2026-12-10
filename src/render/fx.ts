@@ -2,8 +2,10 @@
 // a slow large-scale fog gradient and a broad soft wash of light from above (drawn per pixel by the fx shader), a
 // dark glossy floor that shows a faint fading mirror image of each boss (the renderer draws the posed models a
 // second time mirrored about the ground, shaders/main.ts uReflect), and thin sheets of ground fog in the front
-// boss's group tint drifting over it, thicker with distance. Geometry is a few big quads built on the CPU in local
-// units (x east, y down, z north) as FX_FLOATS floats per vertex; the look is all in the shader.
+// boss's group tint drifting over it, thicker with distance. A soft spotlight from above singles out the front boss
+// (a shaft in the fog, a lit patch on the glass, the model lifted) with small glints twinkling in it. Geometry is a
+// few big quads built on the CPU in local units (x east, y down, z north) as FX_FLOATS floats per vertex, plus the
+// shaft and glint quads rebuilt each frame; the look is all in the shader.
 
 /** One boss on the stage (local units; tint rgb 0..1). */
 export interface LobbyStand {
@@ -110,3 +112,117 @@ export function stageFogColor(r: number, g: number, b: number, out: [number, num
  * (units) over which it falls to 1 / e, dimmed toward a cool tint. Own values: faint and short.
  */
 export const REFLECTION = { gain: 0.75, falloff: 170, tint: [0.82, 0.86, 0.95] } as const;
+
+/**
+ * The spotlight on the front boss (own values). `lift`: model brightness gain inside its cylinder (main shader
+ * uSpotA / uSpotB). Floor patch: `floorRadius` (times the stand radius, Gaussian 1 / e radius), `floorGain` (light
+ * added), `floorReflect` (share of the floor's cover taken off at its centre, so the mirror image shows stronger).
+ * Shaft (a soft vertical quad through the boss's axis, facing the eye): `shaft` brightness, `shaftWidth` (half
+ * width at the floor, times the radius), `shaftTop` (its width up top, share of that), `shaftHeight` (over the
+ * boss's top, times the top, plus `shaftExtra` units).
+ */
+export const SPOTLIGHT = {
+  lift: 0.2,
+  floorRadius: 1.5,
+  floorGain: 0.22,
+  floorReflect: 0.45,
+  shaft: 0.075,
+  shaftWidth: 1.25,
+  shaftTop: 0.45,
+  shaftHeight: 1.6,
+  shaftExtra: 500,
+} as const;
+
+/** The spotlight's colour for a group tint: warm white, a little of the tint. */
+export function spotColor(tint: readonly [number, number, number], out: [number, number, number]): void {
+  out[0] = 0.82 + tint[0] * 0.18;
+  out[1] = 0.78 + tint[1] * 0.18;
+  out[2] = 0.7 + tint[2] * 0.18;
+}
+
+/**
+ * Glints twinkling on and round the front boss (own values): `count` slots, each showing one glint for `life`
+ * seconds then dark for `rest` (so about two thirds are alive), at a new place in the cylinder each time (within
+ * `fill` of its radius), rising `drift` units a second; half size `size` CSS px; brightness 0 at birth and death
+ * with one brief `flare`; `strength` scales them all.
+ */
+export const SPARKLE = {
+  count: 40,
+  life: [0.7, 1.8],
+  rest: [0.2, 1.1],
+  fill: 0.92,
+  drift: 18,
+  size: [4, 10],
+  flare: 1.8,
+  strength: 0.85,
+} as const;
+
+/** Floats per glint in a sparkleField: dx, dz (from the axis, units), height over the floor, half size (px), brightness. */
+export const SPARKLE_FLOATS = 5;
+
+/** Deterministic hash of two integers to 0..1. */
+function hash01(a: number, b: number): number {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((b + 0x632be5ab) | 0, 0xc2b2ae35);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  h = Math.imul(h, 0x297a2d39);
+  h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+const lerp = (r: readonly [number, number], t: number): number => r[0] + (r[1] - r[0]) * t;
+
+/**
+ * The glints alive at `t` seconds in a cylinder (radius, top; units), written into `out` (SPARKLE_FLOATS each, at
+ * least SPARKLE.count * SPARKLE_FLOATS long); returns how many. A pure function of t: no state, no allocation.
+ */
+export function sparkleField(t: number, radius: number, top: number, out: Float32Array): number {
+  let n = 0;
+  for (let i = 0; i < SPARKLE.count; i++) {
+    const life = lerp(SPARKLE.life, hash01(i, -1)), period = life + lerp(SPARKLE.rest, hash01(i, -2));
+    const local = t + hash01(i, -3) * period, cycle = Math.floor(local / period), age = local - cycle * period;
+    if (age >= life) continue;
+    const s = age / life;
+    const ang = hash01(i, cycle * 4) * 2 * Math.PI + 0.12 * age;
+    const r = radius * SPARKLE.fill * Math.sqrt(hash01(i, cycle * 4 + 1));
+    const h0 = top * (0.06 + 0.84 * hash01(i, cycle * 4 + 2));
+    const peak = 0.3 + 0.4 * hash01(i, cycle * 4 + 3);
+    const env = Math.sin(Math.PI * s) ** 2;
+    const o = n * SPARKLE_FLOATS;
+    out[o] = Math.cos(ang) * r;
+    out[o + 1] = Math.sin(ang) * r;
+    out[o + 2] = Math.min(top, h0 + SPARKLE.drift * age);
+    out[o + 3] = lerp(SPARKLE.size, hash01(i, -4));
+    out[o + 4] = env * (0.35 + SPARKLE.flare * Math.exp(-(((s - peak) / 0.07) ** 2)));
+    n++;
+  }
+  return n;
+}
+
+const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]] as const;
+
+/**
+ * The spotlight's shaft over a stand: one rectangle through its axis facing the eye (`rx`, `rz`: the camera's
+ * right on the ground), from the floor to SPOTLIGHT's height. Normal = (across -1..1, up 0..1, 0); colour rgb and
+ * its brightness in alpha (the fx shader's mode 4 shapes it).
+ */
+export function emitShaft(w: FxWriter, s: LobbyStand, weight: number, rx: number, rz: number, rgb: readonly [number, number, number]): void {
+  const hw = s.radius * SPOTLIGHT.shaftWidth, h = s.top * SPOTLIGHT.shaftHeight + SPOTLIGHT.shaftExtra;
+  for (const [cx, cy] of CORNERS) {
+    const up = (cy + 1) / 2;
+    w.push(s.x + rx * hw * cx, -h * up, s.z + rz * hw * cx, cx, up, 0, rgb[0], rgb[1], rgb[2], weight * SPOTLIGHT.shaft);
+  }
+}
+
+/**
+ * `count` glints of a sparkleField over a stand as screen-facing quads (mode 5): position the glint, normal =
+ * (corner x, corner y, half size px), colour rgb and brightness times `weight` in alpha.
+ */
+export function emitSparkles(w: FxWriter, s: LobbyStand, field: Float32Array, count: number, weight: number, rgb: readonly [number, number, number]): void {
+  for (let i = 0; i < count; i++) {
+    const o = i * SPARKLE_FLOATS, b = field[o + 4]! * weight * SPARKLE.strength;
+    if (b <= 0.002) continue;
+    for (const [cx, cy] of CORNERS) w.push(s.x + field[o]!, -field[o + 2]!, s.z + field[o + 1]!, cx, cy, field[o + 3]!, rgb[0], rgb[1], rgb[2], b);
+  }
+}

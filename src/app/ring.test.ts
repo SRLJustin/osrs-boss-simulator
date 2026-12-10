@@ -7,7 +7,7 @@ import { LOBBY_BASE, LOBBY_ORDER, LOBBY_SIZE, RING_CENTRE, selectGroups, showcas
 import { EXTENT, SIZE } from './lobbyExtents.fixture';
 import {
   RING, RING_DISTANCE, RING_ENVELOPE_FILL, RING_FILL, RING_PITCH, ringEnvelope, SWING_MIN_SCALE, blendView, cameraYaw, createRingTurn, cylinderBox, fitDistance, groupStep,
-  RING_REACH, RING_ZOOM, drawnSlots, ringFocus, ringLayout, ringPitch, ringPoint, ringView, slotDistance, slotOf, slotOpacity, yawAt, type RingView,
+  RING_REACH, RING_ZOOM, drawnSlots, ringFocus, ringLayout, ringPitch, ringPoint, ringView, slotDistance, slotOf, slotOpacity, spotlights, yawAt, type RingView,
 } from './ring';
 
 const def = (size: number): NpcDef => ({ size, standSeq: 1, walkSeq: -1, name: 'n', combatLevel: 1 }) as unknown as NpcDef;
@@ -55,6 +55,13 @@ describe('ring layout', () => {
     expect(between.length).toBe(new Set(models.map((m) => m.group)).size);
     const mean = (a: number[]): number => a.reduce((x, y) => x + y, 0) / a.length;
     expect(mean(between) - mean(inside)).toBeGreaterThan(RING.groupGap * 0.7);
+    // Spread out: neighbours keep about 1.4x the old 180 units clear, groups proportionally more (old 180 + 260).
+    expect(RING.gap).toBeGreaterThanOrEqual(1.4 * 180 - 1);
+    expect((RING.gap + RING.groupGap) / RING.gap).toBeCloseTo((180 + 260) / 180, 1);
+    // Rounding each footprint to whole tiles moves a centre up to half a tile each way, so means, not minima.
+    expect(mean(inside)).toBeGreaterThan(RING.gap * 0.9);
+    expect(mean(between)).toBeGreaterThan((RING.gap + RING.groupGap) * 0.9);
+    expect(Math.min(...inside)).toBeGreaterThan(RING.gap - 128);
   });
 
   it('turns each boss to face straight out from the ring centre, the next one to its right as seen from outside', () => {
@@ -128,6 +135,46 @@ describe('ring layout', () => {
       }
       expect(drawnSlots(n, u).length).toBeLessThanOrEqual(2 * RING_REACH + 2);
     }
+  });
+
+  it('puts the spotlight on the front boss at rest and hands it to the next one as the ring turns', () => {
+    const n = ring.slots.length, out = new Float64Array(4);
+    const weightOf = (i: number): number => (out[0] === i ? out[1]! : 0) + (out[2] === i ? out[3]! : 0);
+    const r = createRingTurn(n, 4, 0);
+    spotlights(n, r.u, out);
+    expect(weightOf(4)).toBe(1);
+    expect(weightOf(5)).toBe(0);
+    // A step: the old front fades out and the new one in, summing to 1, monotonic, the new one full at rest.
+    r.step(1, 0);
+    let last = 1;
+    for (let t = 16; t < 3000 && !r.settled; t += 16) {
+      r.update(t);
+      spotlights(n, r.u, out);
+      expect(weightOf(4) + weightOf(5)).toBeCloseTo(1, 9);
+      expect(weightOf(4)).toBeLessThanOrEqual(last + 1e-9);
+      last = weightOf(4);
+      for (let i = 0; i < n; i++) if (i !== 4 && i !== 5) expect(weightOf(i)).toBe(0);
+    }
+    expect(r.settled).toBe(true);
+    spotlights(n, r.u, out);
+    expect(weightOf(5)).toBe(1);
+    expect(weightOf(4)).toBe(0);
+    // Halfway it is shared evenly; wraps round the ring end; nothing for an empty ring.
+    expect(spotlights(n, 7.5, out)[1]).toBeCloseTo(0.5, 9);
+    spotlights(n, -0.25, out);
+    expect([out[0], out[2]]).toEqual([n - 1, 0]);
+    expect(weightOf(0)).toBeGreaterThan(weightOf(n - 1));
+    expect(Array.from(spotlights(0, 3, out))).toEqual([-1, 0, -1, 0]);
+    // A far jump: after the cut the light is already on the target when the fade comes back in.
+    const j = createRingTurn(n, 0, 0);
+    j.jump(Math.floor(n / 2), 0);
+    let t = 0;
+    while (j.opacity > 0 || t === 0) j.update((t += 16));
+    spotlights(n, j.u, out);
+    expect(Math.max(weightOf(Math.floor(n / 2)), weightOf(Math.floor(n / 2) - 1), weightOf(Math.floor(n / 2) + 1))).toBeGreaterThan(0.2);
+    while (!j.settled) j.update((t += 16));
+    spotlights(n, j.u, out);
+    expect(weightOf(Math.floor(n / 2))).toBe(1);
   });
 
   it('never draws a boss from the far side of the ring, whatever lands in the view (smallest and largest boss, every size)', () => {

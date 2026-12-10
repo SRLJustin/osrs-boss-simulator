@@ -25,7 +25,7 @@ import {
   type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
 } from './lobby';
 import {
-  RING_ENVELOPE_FILL, RING_PITCH, RING_ZOOM, blendView, ringEnvelope, cameraYaw, createRingTurn, groupStep, drawnSlots, ringFocus, ringView, slotOf, type RingView,
+  RING_ENVELOPE_FILL, RING_PITCH, RING_ZOOM, blendView, ringEnvelope, cameraYaw, createRingTurn, groupStep, drawnSlots, ringFocus, ringView, slotOf, spotlights, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
 import { ORBIT_DISTANCE } from '../render/camera';
@@ -59,6 +59,8 @@ const PORTRAIT = 192;
 const PORTRAIT_FILL = 0.8;
 /** A boss drawn as a lobby loc keeps the cylinder fit (no hull to measure): this share of the card, by eye. */
 const PORTRAIT_LOC_FILL = 1.2;
+/** Spotlight weight on a portrait card's boss (the ring's front boss gets 1). Own value. */
+const PORTRAIT_SPOT = 0.5;
 
 function renderOptions(s: Settings): RenderOptions {
   const g = s.graphics;
@@ -440,6 +442,8 @@ async function boot(): Promise<void> {
     }
     renderer.stageFocus = front;
     renderer.stageFade = turn.opacity;
+    spotlights(n, turn.u, renderer.stageSpots);
+    renderer.stageSparkles = true;
     setDrawn(drawnSlots(n, turn.u, drawn));
     const dt = Math.max(0, now - lastFrame) / 1000;
     lastFrame = now;
@@ -473,6 +477,9 @@ async function boot(): Promise<void> {
       await new Promise((r) => setTimeout(r, 0));
       setDrawn([{ index: i, opacity: 1 }]);
       renderer.stageFocus = i;
+      // A faint still spotlight on the card's boss, no glints.
+      renderer.stageSpots.set([i, PORTRAIT_SPOT, -1, 0]);
+      renderer.stageSparkles = false;
       const v = ringView(m.extent, m.extent, m.pitch, box, PORTRAIT, PORTRAIT, m.info.lobbyLocId === undefined ? PORTRAIT_FILL : PORTRAIT_LOC_FILL, { min: 0, max: Infinity });
       c.distance = v.distance;
       c.zoomBy(RING_ZOOM - c.zoom);
@@ -934,7 +941,7 @@ async function boot(): Promise<void> {
       const c = renderer.camera, v = c.view(1, 1), m = lobbyModels[front]!;
       return {
         u: turn.u, front, id: m.info.id, target: turn.target, settled: turn.settled, speed: turn.speed,
-        opacity: turn.opacity, shown: [...shown], slots: ring.slots,
+        opacity: turn.opacity, shown: [...shown], slots: ring.slots, spots: [...renderer.stageSpots],
         camera: { yaw: c.yaw, pitch: c.pitch, distance: c.distance, zoom: c.zoom, shift: { x: v.cx - 0.5, y: v.cy - 0.5 } }, rect: stage,
         seq: { performer, playing: seqr.playing, next: seqr.next, dueAt: seqr.dueAt, engineMs: engine.world.tick * TICK_MS, loaded: swingExtent.has(m.info.id) },
       };

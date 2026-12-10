@@ -29,20 +29,32 @@ code).
   Xeric, Tombs of Amascut, The Fractured Archive, Desert Treasure II, Inferno and Fight Caves, Fortis Colosseum,
   Slayer bosses, Bosses; a boss in no group goes in a last "More bosses"), each at its def size and scale (the
   model is never scaled) and facing straight out from the ring's centre. Neighbours are spaced by their posed
-  bounding cylinders (radius to the farthest drawn vertex over the stand seq) plus a gap, wider between groups,
-  so no two overlap.
+  bounding cylinders (radius to the farthest drawn vertex over the stand seq) plus a gap (`RING.gap`, 252 units),
+  wider between groups (plus `RING.groupGap`, 364), so no two overlap.
 - The look, a boss standing on black glass in fog: a dark glossy floor shows a faint mirror image of each boss
   under it (the posed models drawn a second time mirrored about the ground, dimmed, slightly cool, fading out
   within about a tile below the floor); the floor's gloss brightens toward the horizon and in a long soft band of
   overhead light behind the front boss. Thin sheets of ground fog in the front boss's group tint (value noise,
   four sheets within the lowest tile) drift slowly sideways, thin round the front boss and thicker away from
   it, so far neighbours sink into it. The backdrop is near black with a very slow large-scale fog gradient and a
-  broad soft wash of light from above. Nothing circular, no glyphs, no particles. Everything past the front boss
+  broad soft wash of light from above. No rings, no glyphs, no rising particles. Everything past the front boss
   also fades into the dark with distance. Drawn by the renderer's fx stage (`src/render/fx.ts`, shader
   `src/render/shaders/fx.ts`, mirror pass `uReflect` in `src/render/shaders/main.ts`). Only the front boss and
   three neighbours each side are drawn (`drawnSlots` in `src/app/ring.ts`), faded by true transparency along the
   ring to nothing at the fourth; nothing farther round is drawn, mirror images included, so nothing shows as a
   dark shape.
+- The spotlight: a soft light from above singles out the front boss while its neighbours stay in the dimmer
+  ambient light - a faint shaft in the fog through its axis (soft across, narrowing upward, fading in off the
+  floor and out above the boss, broken by slow mist), a soft lit patch on the glass under it where the cover thins
+  so its mirror image shows stronger, and its model lifted a little in brightness (`SPOTLIGHT` in
+  `src/render/fx.ts`). No hard edges, no outline. It follows the ring (`spotlights` in `src/app/ring.ts`): at rest
+  it is all on the front boss; a step hands it from the old front boss to the new one as the ring turns; a far
+  jump moves it under the fade. Portrait cards get a faint still spotlight (weight 0.5), no glints.
+- Glints: small star-like points twinkle on and round the front boss inside its cylinder (`SPARKLE`,
+  `sparkleField` in `src/render/fx.ts`): each fades in, flares briefly and fades out at a scattered place, drifting
+  up slowly, then shows again somewhere else; about two thirds of the 40 slots are alive at once, varied in size
+  and timing, in a warm white tinted a little toward the group's colour, added on. A pure function of time (no
+  random numbers, no allocation per frame); they fade with the spotlight's weight.
 - The camera sits outside the ring looking in at the front boss, so every boss is seen from its front (never its
   back): the view stays within 35 degrees of the front boss's facing. The camera has one pitch and one
   distance for every boss, fitted once to the cylinder that holds all of them, so stepping between bosses never

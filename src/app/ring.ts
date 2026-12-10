@@ -10,9 +10,9 @@ import type { LobbyExtent, Rect } from './lobby';
 
 export const RING = {
   /** Clear space between two neighbours' cylinders, units (it also covers rounding each one to its tile grid). */
-  gap: 180,
+  gap: 252,
   /** Extra space between the last boss of a group and the first of the next, units. */
-  groupGap: 260,
+  groupGap: 364,
   /** Settle spring rate, 1/s (critically damped: no overshoot). */
   omega: 9,
   /** A jump of more than this many bosses fades the ring out, cuts most of the way and fades it back in. */
@@ -163,6 +163,24 @@ export function drawnSlots(n: number, u: number, out: { index: number; opacity: 
     if (o > 0) out.push({ index: i, opacity: o });
   }
   out.sort((a, b) => b.opacity - a.opacity);
+  return out;
+}
+
+/**
+ * The spotlight at u: the two slots either side of it and their weights (eased, summing to 1), written into `out`
+ * as [slot a, weight a, slot b, weight b]. At rest on a slot it is that slot at 1; a step hands the light from the
+ * old front boss to the new one as the ring turns (a far jump's cut moves it under the fade).
+ */
+export function spotlights(n: number, u: number, out: Float64Array): Float64Array {
+  if (n <= 0) {
+    out[0] = -1; out[1] = 0; out[2] = -1; out[3] = 0;
+    return out;
+  }
+  const k = Math.floor(u), w = ease(u - k);
+  out[0] = ((k % n) + n) % n;
+  out[1] = 1 - w;
+  out[2] = (((k + 1) % n) + n) % n;
+  out[3] = n > 1 ? w : 0;
   return out;
 }
 

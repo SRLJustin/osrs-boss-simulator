@@ -6,6 +6,12 @@
 // it shows faintly, fading out far away. uMode 3: a ground fog sheet, value noise drifting along x (vertex colour:
 // scale, seed, drift, peak alpha), thin round the front boss and thicker away from it (uFocus: its axis x / z and
 // radius), faded near the eye and far off. uTime in seconds, uEyePos the eye (local units).
+// Spotlight (fx.ts SPOTLIGHT): uSpotA / uSpotB = a lit stand's axis x / z, radius and weight; the floor gets a soft
+// lit patch under each, its cover thinned there (uSpotLook: gain, cover taken off, patch radius, the shaft's top
+// width share). uMode 4: the
+// shaft, a quad through the axis (normal: across -1..1, up 0..1) shaped soft and narrowing upward, added on.
+// uMode 5: a glint, a screen-facing quad (normal: corner, half size px; uPx = 2 / viewport) drawn as a small star,
+// added on. Both carry colour in rgb and brightness in alpha.
 
 export const FX_VERT = `#version 300 es
 precision highp float;
@@ -14,6 +20,7 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec4 aColor;
 uniform mat4 uViewProj;
 uniform int uMode;
+uniform vec2 uPx;
 out vec4 vColor;
 out vec2 vClip;
 out vec3 vWorld;
@@ -23,7 +30,13 @@ void main() {
   vWorld = aPos;
   if (uMode == 1) {
     gl_Position = vec4(aPos.xy, 0.0, 1.0);
+  } else if (uMode == 5) {
+    vClip = aNormal.xy;
+    vec4 p = uViewProj * vec4(aPos, 1.0);
+    p.xy += aNormal.xy * aNormal.z * uPx * p.w;
+    gl_Position = p;
   } else {
+    if (uMode == 4) vClip = aNormal.xy;
     gl_Position = uViewProj * vec4(aPos, 1.0);
   }
 }
@@ -39,6 +52,9 @@ uniform float uVeil;
 uniform float uTime;
 uniform vec3 uFocus;
 uniform vec3 uEyePos;
+uniform vec4 uSpotA;
+uniform vec4 uSpotB;
+uniform vec4 uSpotLook;
 in vec4 vColor;
 in vec2 vClip;
 in vec3 vWorld;
@@ -73,6 +89,12 @@ float farFade(float r) {
   return 1.0 - smoothstep(focus + r + 2600.0, focus + r + 7500.0, length(vWorld - uEyePos));
 }
 
+// A spotlight's patch on the floor: weight at its axis, soft Gaussian fall-off, no edge.
+float spotPatch(vec4 s) {
+  vec2 d = (vWorld.xz - s.xy) / (max(s.z, 60.0) * uSpotLook.z);
+  return s.w * exp(-dot(d, d));
+}
+
 void main() {
   vec3 base = uTint * 0.03 + vec3(0.01, 0.009, 0.012);
   vec3 fogTint = uTint * 0.3 + vec3(0.035, 0.035, 0.04);
@@ -100,8 +122,22 @@ void main() {
     // The overhead light seen in the gloss: a long soft band behind the boss, broken up by the glass.
     float sheen = exp(-side * side / (r * r * 30.0)) * smoothstep(-2.0 * r, 6.0 * r, along) * exp(-max(along, 0.0) / (r * 14.0));
     float grain = 0.7 + 0.6 * fbm(vWorld.xz / 1500.0);
-    vec3 c = base * 0.35 + light * (0.9 * fres + 0.18 * sheen) * grain;
-    outColor = vec4(c + dither, 0.5 * farFade(r));
+    float spot = min(1.0, spotPatch(uSpotA) + spotPatch(uSpotB));
+    vec3 c = base * 0.35 + light * (0.9 * fres + 0.18 * sheen) * grain + (light + vec3(0.25, 0.24, 0.22)) * uSpotLook.x * spot * grain;
+    outColor = vec4(c + dither, 0.5 * farFade(r) * (1.0 - uSpotLook.y * spot));
+  } else if (uMode == 4) {
+    // Soft across (Gaussian on the width at this height, narrowing upward), faded in off the floor and out up top,
+    // broken by slow drifting mist.
+    float x = vClip.x / mix(1.0, uSpotLook.w, vClip.y);
+    float a = exp(-x * x * 2.6) * smoothstep(0.0, 0.18, vClip.y) * (1.0 - smoothstep(0.35, 1.0, vClip.y));
+    float mist = 0.55 + 0.9 * fbm(vec2(vWorld.x + vWorld.z, vWorld.y) / 520.0 + vec2(0.0, uTime * 0.04));
+    outColor = vec4(vColor.rgb * (vColor.a * a * mist), 1.0);
+  } else if (uMode == 5) {
+    // A small star: a bright core and two thin crossed rays, nothing past the quad's inscribed circle.
+    float r2 = dot(vClip, vClip);
+    float rays = exp(-abs(vClip.x) * 20.0 - vClip.y * vClip.y * 3.0) + exp(-abs(vClip.y) * 20.0 - vClip.x * vClip.x * 3.0);
+    float g = (exp(-r2 * 20.0) * 1.4 + rays * 0.55) * (1.0 - smoothstep(0.55, 1.0, sqrt(r2)));
+    outColor = vec4(vColor.rgb * (vColor.a * g), 1.0);
   } else {
     float sc = vColor.r / 1000.0;
     vec2 drift = vec2(uTime * vColor.b, uTime * vColor.b * 0.23);

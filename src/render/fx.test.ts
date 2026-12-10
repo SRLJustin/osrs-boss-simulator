@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { FLOOR_REACH, FOG_SHEETS, FX_FLOATS, REFLECTION, STAGE_FOG, stageFogColor, type LobbyStage, type LobbyStand } from './fx';
+import {
+  FLOOR_REACH, FOG_SHEETS, FX_FLOATS, FxWriter, REFLECTION, SPARKLE, SPARKLE_FLOATS, SPOTLIGHT, STAGE_FOG, emitShaft, emitSparkles, sparkleField,
+  spotColor, stageFogColor, type LobbyStage, type LobbyStand,
+} from './fx';
 import { backdropTarget, buildLobbyFx, easeToward, lobbyScene } from './renderer';
 import { FX_FRAG } from './shaders/fx';
 import { FRAG, VERT } from './shaders/main';
@@ -52,10 +55,93 @@ describe('boss select stage fx', () => {
     }
   });
 
-  it('draws nothing circular, no glyphs and no particles: the old sigil, pool and motes are gone', () => {
+  it('draws no rings, no glyphs and no rising particles: the old sigil, pool and motes are gone', () => {
     const fx = import.meta.glob<string>('./fx.ts', { query: '?raw', import: 'default', eager: true })['./fx.ts']!;
     for (const gone of ['sigil', 'Sigil', 'emitPool', 'emitMotes', 'annulus', 'MOTE']) expect(fx).not.toContain(gone);
     expect(FX_FRAG).not.toContain('column');
+  });
+
+  it('twinkles a bounded, deterministic field of glints inside the front boss\'s cylinder', () => {
+    const a = new Float32Array(SPARKLE.count * SPARKLE_FLOATS), b = new Float32Array(a.length);
+    const alive: number[] = [];
+    for (let t = 0; t < 40; t += 0.137) {
+      const n = sparkleField(1000 + t, decor.radius, decor.top, a);
+      expect(n).toBeLessThanOrEqual(SPARKLE.count);
+      // A pure function of time.
+      expect(sparkleField(1000 + t, decor.radius, decor.top, b)).toBe(n);
+      expect(Array.from(b.subarray(0, n * SPARKLE_FLOATS))).toEqual(Array.from(a.subarray(0, n * SPARKLE_FLOATS)));
+      alive.push(n);
+      for (let i = 0; i < n; i++) {
+        const o = i * SPARKLE_FLOATS;
+        expect(Math.hypot(a[o]!, a[o + 1]!)).toBeLessThanOrEqual(decor.radius);
+        expect(a[o + 2]).toBeGreaterThanOrEqual(0);
+        expect(a[o + 2]).toBeLessThanOrEqual(decor.top);
+        expect(a[o + 3]).toBeGreaterThanOrEqual(SPARKLE.size[0]);
+        expect(a[o + 3]).toBeLessThanOrEqual(SPARKLE.size[1]);
+        expect(a[o + 4]).toBeGreaterThanOrEqual(0);
+        expect(a[o + 4]).toBeLessThan(0.35 + SPARKLE.flare + 1e-6);
+      }
+    }
+    // A few dozen alive at once on average, never all and never none.
+    const mean = alive.reduce((x, y) => x + y, 0) / alive.length;
+    expect(mean).toBeGreaterThan(SPARKLE.count * 0.45);
+    expect(mean).toBeLessThan(SPARKLE.count * 0.9);
+    expect(Math.min(...alive)).toBeGreaterThan(0);
+  });
+
+  it('fades each glint in from 0 at birth and out to 0 at death, flaring once in between', () => {
+    // Follow one glint slot (the first alive at t0) at a fine step: brightness starts and ends near 0.
+    const f = new Float32Array(SPARKLE.count * SPARKLE_FLOATS);
+    const fieldOf = (t: number): Map<number, number> => {
+      // Slot identity: the glint's size is fixed per slot.
+      const n = sparkleField(t, decor.radius, decor.top, f), m = new Map<number, number>();
+      for (let i = 0; i < n; i++) m.set(f[i * SPARKLE_FLOATS + 3]!, f[i * SPARKLE_FLOATS + 4]!);
+      return m;
+    };
+    const dt = 0.001;
+    let checked = 0;
+    for (const [size] of fieldOf(500)) {
+      // Walk back to its birth and forward to its death.
+      let t0 = 500, t1 = 500, peak = 0;
+      while (fieldOf(t0 - dt).has(size)) {
+        t0 -= dt;
+        peak = Math.max(peak, fieldOf(t0).get(size)!);
+      }
+      while (fieldOf(t1 + dt).has(size)) {
+        t1 += dt;
+        peak = Math.max(peak, fieldOf(t1).get(size)!);
+      }
+      expect(fieldOf(t0).get(size)!).toBeLessThan(0.01);
+      expect(fieldOf(t1).get(size)!).toBeLessThan(0.01);
+      expect(peak).toBeGreaterThan(1);
+      expect(t1 - t0).toBeGreaterThan(SPARKLE.life[0] - 0.01);
+      expect(t1 - t0).toBeLessThan(SPARKLE.life[1] + 0.01);
+      if (++checked >= 3) break;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it('builds the shaft and glint quads round the stand, scaled by the spot weight', () => {
+    const w = new FxWriter(8), field = new Float32Array(SPARKLE.count * SPARKLE_FLOATS), rgb: [number, number, number] = [0, 0, 0];
+    spotColor(decor.tint, rgb);
+    for (const c of rgb) expect(c).toBeGreaterThan(0.7);
+    expect(rgb[0]).toBeGreaterThan(rgb[2]);
+    emitShaft(w, decor, 0.5, 1, 0, rgb);
+    expect(w.count).toBe(6);
+    const d = w.floats();
+    for (let v = 0; v < 6; v++) {
+      // Through the axis, across the camera's right, from the floor up past the boss.
+      expect(Math.abs(at(d, v, 0) - decor.x)).toBeCloseTo(decor.radius * SPOTLIGHT.shaftWidth, 3);
+      expect(at(d, v, 2)).toBe(decor.z);
+      expect([0, -(decor.top * SPOTLIGHT.shaftHeight + SPOTLIGHT.shaftExtra)]).toContain(at(d, v, 1));
+      expect(at(d, v, 9)).toBeCloseTo(0.5 * SPOTLIGHT.shaft, 6);
+    }
+    const n = sparkleField(77, decor.radius, decor.top, field);
+    emitSparkles(w, decor, field, n, 0, rgb);
+    expect(w.count).toBe(6);
+    emitSparkles(w, decor, field, n, 1, rgb);
+    expect(w.count).toBeGreaterThan(6);
+    expect(w.count).toBeLessThanOrEqual(6 + 6 * n);
   });
 
   it('aims the backdrop at the boss axis in clip space and eases it frame-rate independently', () => {
@@ -102,5 +188,14 @@ describe('boss select stage fx', () => {
     expect(REFLECTION.gain).toBeLessThan(0.8);
     expect(REFLECTION.falloff).toBeLessThan(256);
     for (const t of REFLECTION.tint) expect(t).toBeLessThan(1);
+  });
+
+  it('lifts only the lit stands\' models in the vertex stage, off (gain 0) everywhere else', () => {
+    expect(VERT).toContain('vLit = 1.0 + spotLift(uSpotA, aPos.xz) + spotLift(uSpotB, aPos.xz);');
+    expect(FRAG).toContain('rgb *= vLit;');
+    expect(FRAG).not.toMatch(/uniform\s+\w+\s+uSpot/);
+    expect(SPOTLIGHT.lift).toBeLessThan(0.5);
+    // Floor patch thins the cover (stronger mirror image) but never removes it.
+    expect(SPOTLIGHT.floorReflect).toBeLessThan(1);
   });
 });

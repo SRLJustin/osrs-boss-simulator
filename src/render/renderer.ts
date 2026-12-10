@@ -11,7 +11,11 @@ import {
 import { NEAR, OrbitCamera, pixelRay, projectPoint, viewProjection, type ViewState } from './camera';
 import { DynamicEmitter, type Placement } from './dynamic';
 import { PickBuffer } from './pick';
-import { FX_FLOATS, FxWriter, REFLECTION, STAGE_FOG, emitBackdrop, emitFloor, emitFogSheets, stageFogColor, type LobbyStage } from './fx';
+import {
+  FX_FLOATS, FxWriter, REFLECTION, SPARKLE, SPARKLE_FLOATS, SPOTLIGHT, STAGE_FOG, emitBackdrop, emitFloor, emitFogSheets, emitShaft,
+  emitSparkles, sparkleField, spotColor, stageFogColor, type LobbyStage,
+} from './fx';
+import { cos14, sin14 } from './trig';
 import { ICON_BRIGHTNESS, ICON_H, ICON_W, iconRgba, rasterIcon, stackDef } from './icon';
 import type { LitModel } from './lighting';
 import { ModelStore } from './models';
@@ -83,6 +87,13 @@ export type SimRenderer = Renderer & {
    * everything past it fades into the dark (STAGE_FOG).
    */
   stageFocus: number;
+  /**
+   * Boss select spotlight: [stand a, weight a, stand b, weight b] (stand -1 = none; ring.ts spotlights). Each lit
+   * stand gets its shaft, floor patch and model lift times its weight (fx.ts SPOTLIGHT).
+   */
+  readonly stageSpots: Float64Array;
+  /** Boss select: glints on the lit stands (fx.ts SPARKLE), times their spot weight. */
+  stageSparkles: boolean;
 };
 
 /** Seconds the backdrop's haze and tint take to ease (1 / e) to a new boss's (own value). */
@@ -294,8 +305,19 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
   const fu = (n: string): WebGLUniformLocation | null => gl.getUniformLocation(fxProg, n);
   const fxViewProj = fu('uViewProj'), fxMode = fu('uMode'), fxTime = fu('uTime');
   const fxBack = fu('uBack'), fxTint = fu('uTint'), fxVeil = fu('uVeil'), fxFocus = fu('uFocus'), fxEyePos = fu('uEyePos');
+  const fxSpotA = fu('uSpotA'), fxSpotB = fu('uSpotB'), fxSpotLook = fu('uSpotLook'), fxPx = fu('uPx');
+  const uSpotA = u('uSpotA'), uSpotB = u('uSpotB');
   const fxStaticBuf = gl.createBuffer()!;
   const fxStaticVao = vaos.make(fxLayout(gl, fxStaticBuf));
+  // Spotlight shafts then glints, rebuilt each frame into one reused writer (no per-frame allocation once grown).
+  const fxDynBuf = gl.createBuffer()!;
+  const fxDynVao = vaos.make(fxLayout(gl, fxDynBuf));
+  const fxDyn = new FxWriter((SPARKLE.count + 1) * 2 * 6);
+  const glints = new Float32Array(SPARKLE.count * SPARKLE_FLOATS);
+  const spotRgb: [number, number, number] = [0, 0, 0];
+  /** The lit stands this frame: x, z, radius, weight each (uSpotA / uSpotB), and the dyn fx ranges. */
+  const spot = new Float32Array(8);
+  let shaftVerts = 0, glintVerts = 0;
   let lobby: { readonly stage: LobbyStage; readonly ranges: FxRanges } | null = null;
   /** Backdrop uniforms as drawn (eased toward `backWant`; backdropTarget layout) and the last frame's time. */
   const backNow = new Float32Array(7), backWant = new Float32Array(7);
@@ -474,6 +496,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     context: ctx.version,
     stageFade: 1,
     stageFocus: 0,
+    stageSpots: Float64Array.of(-1, 0, -1, 0),
+    stageSparkles: true,
 
     setOptions(o) {
       const rescale = o.renderScale !== opts.renderScale;
@@ -647,6 +671,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         fogZ = d.z;
         stageFogColor(backNow[4]!, backNow[5]!, backNow[6]!, fogColor);
       }
+      buildSpots();
       lastNow = frame.now;
       draw();
       frameId++;
@@ -723,6 +748,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       target.dispose();
       gl.deleteProgram(prog);
       gl.deleteBuffer(fxStaticBuf);
+      gl.deleteBuffer(fxDynBuf);
       fxStaticVao.dispose();
       gl.deleteProgram(fxProg);
     },
@@ -802,7 +828,11 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       gl.uniform1f(uFogStart, fogStart);
       gl.uniform1f(uFogDepth, STAGE_FOG.depth);
       gl.uniform3f(uFogColor, fogColor[0], fogColor[1], fogColor[2]);
+      gl.uniform4f(uSpotA, spot[0]!, spot[1]!, spot[2]!, spot[3]! * SPOTLIGHT.lift);
+      gl.uniform4f(uSpotB, spot[4]!, spot[5]!, spot[6]!, spot[7]! * SPOTLIGHT.lift);
     } else {
+      gl.uniform4f(uSpotA, 0, 0, 0, 0);
+      gl.uniform4f(uSpotB, 0, 0, 0, 0);
       gl.uniform3f(uEye, view.eyeX, view.eyeY, view.eyeZ);
       const fogDepth = opts.fogDepth * TILE_UNITS;
       const dd = (opts.drawDistance > 0 ? opts.drawDistance : 64) * TILE_UNITS;
@@ -869,11 +899,71 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       dynVao.bind();
       gl.drawArrays(gl.TRIANGLES, dynOpaque, alpha.count);
     }
+    // The spotlight's shaft and glints, under the fade's veil like the rest of the stage.
+    if (lobby) drawSpotFx(vp);
     const fade = Math.min(1, Math.max(0, renderer.stageFade));
     if (lobby && fade < 1) drawBackdrop(vp, 1 - fade);
     gl.depthMask(true);
     vaos.unbind();
     target.present(canvas.width, canvas.height);
+  }
+
+  /**
+   * The frame's spotlight from stageSpots: the lit stands' uniforms, then their shafts and (stageSparkles) glints
+   * into the dyn fx buffer. Nothing outside the boss select stage.
+   */
+  function buildSpots(): void {
+    spot.fill(0);
+    shaftVerts = glintVerts = 0;
+    if (!lobby) return;
+    const stands = lobby.stage.stands, sp = renderer.stageSpots;
+    fxDyn.reset();
+    // The camera's right on the ground: the shafts face the eye.
+    const rx = cos14(view.yaw), rz = sin14(view.yaw);
+    // Shafts first, then glints: two ranges, two modes.
+    for (let pass = 0; pass < 2; pass++) {
+      for (let k = 0; k < 2; k++) {
+        const s = stands[sp[k * 2]!], w = sp[k * 2 + 1]!;
+        if (!s || !(w > 0.001)) continue;
+        spotColor(s.tint, spotRgb);
+        if (pass === 0) {
+          const o = k * 4;
+          spot[o] = s.x;
+          spot[o + 1] = s.z;
+          spot[o + 2] = s.radius;
+          spot[o + 3] = w;
+          emitShaft(fxDyn, s, w, rx, rz, spotRgb);
+        } else if (renderer.stageSparkles) {
+          emitSparkles(fxDyn, s, glints, sparkleField(stageSeconds, s.radius, s.top, glints), w, spotRgb);
+        }
+      }
+      if (pass === 0) shaftVerts = fxDyn.count;
+    }
+    glintVerts = fxDyn.count - shaftVerts;
+    if (fxDyn.count > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, fxDynBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, fxDyn.floats(), gl.STREAM_DRAW);
+    }
+  }
+
+  /**
+   * The shafts (mode 4) and glints (mode 5) added onto the frame, depth tested (the boss hides what is behind it),
+   * no depth writes. Leaves blending off.
+   */
+  function drawSpotFx(vp: Float32Array): void {
+    if (shaftVerts + glintVerts === 0) return;
+    useFx(vp, 4);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+    fxDynVao.bind();
+    if (shaftVerts > 0) gl.drawArrays(gl.TRIANGLES, 0, shaftVerts);
+    if (glintVerts > 0) {
+      gl.uniform1i(fxMode, 5);
+      gl.uniform2f(fxPx, 2 / Math.max(1, view.width), 2 / Math.max(1, view.height));
+      gl.drawArrays(gl.TRIANGLES, shaftVerts, glintVerts);
+    }
+    gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
   }
 
   /** The fx program with the frame's matrix, time, eye and front stand; culling off, no depth writes. */
@@ -885,6 +975,9 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     gl.uniform3f(fxFocus, fogX, fogZ, fogStart);
     gl.uniform3f(fxEyePos, view.eyeX, view.eyeY, view.eyeZ);
     gl.uniform3f(fxTint, backNow[4]!, backNow[5]!, backNow[6]!);
+    gl.uniform4f(fxSpotA, spot[0]!, spot[1]!, spot[2]!, spot[3]!);
+    gl.uniform4f(fxSpotB, spot[4]!, spot[5]!, spot[6]!, spot[7]!);
+    gl.uniform4f(fxSpotLook, SPOTLIGHT.floorGain, SPOTLIGHT.floorReflect, SPOTLIGHT.floorRadius, SPOTLIGHT.shaftTop);
     gl.disable(gl.CULL_FACE);
     gl.depthMask(false);
   }

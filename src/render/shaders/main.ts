@@ -29,10 +29,14 @@ uniform float uFogDepth;
 // at the floor, falling to 1 / e over uReflectFalloff units below it.
 uniform vec4 uReflect;
 uniform float uReflectFalloff;
+// Boss select spotlight (fx.ts SPOTLIGHT): a lit stand's axis x / z, radius and brightness gain (0 = off).
+uniform vec4 uSpotA;
+uniform vec4 uSpotB;
 
 out vec4 vColor;
 out vec4 vReflect;
 out float vBelow;
+out float vLit;
 #ifdef GL1
 out float vHsl;
 out float vSmooth;
@@ -56,6 +60,12 @@ vec3 palette(int hsl) {
   return vec3(float((c >> 16) & 255u), float((c >> 8) & 255u), float(c & 255u)) / 255.0;
 }
 #endif
+
+// Full inside the stand's cylinder, gone a little past it.
+float spotLift(vec4 s, vec2 p) {
+  float r = max(s.z, 1.0);
+  return s.w * (1.0 - smoothstep(r * 0.9, r * 1.35, length(p - s.xy)));
+}
 
 void main() {
 #ifdef GL1
@@ -81,6 +91,7 @@ void main() {
   // aTex.x = texture array layer + 1 (0 = untextured); aTex.yz = uv * 256. Textured faces carry a light level.
   vTex = aTex.x;
   vUv = vec2(aTex.yz) / 256.0;
+  vLit = 1.0 + spotLift(uSpotA, aPos.xz) + spotLift(uSpotB, aPos.xz);
   float d = length(aPos.xz - uEye.xz);
   vFog = uFogDepth > 0.0 ? clamp((d - uFogStart) / uFogDepth, 0.0, 1.0) : 0.0;
 }
@@ -99,6 +110,7 @@ in vec4 vColor;
 // Mirror pass (from the vertex stage; uniforms there only, GL1 stages may differ in precision).
 in vec4 vReflect;
 in float vBelow;
+in float vLit;
 #ifdef GL1
 uniform sampler2D uPalette;
 uniform sampler2D uTextures;
@@ -151,6 +163,7 @@ void main() {
   float grey = dot(rgb, vec3(0.299, 0.587, 0.114));
   rgb = mix(vec3(grey), rgb, uSaturation);
   rgb = (rgb - 0.5) * uContrast + 0.5;
+  rgb *= vLit;
   if (vReflect.a > 0.0) rgb = mix(uFogColor, rgb * vReflect.rgb, vReflect.a * exp(-max(vBelow, 0.0)));
   rgb = mix(rgb, uFogColor, vFog);
   outColor = vec4(clamp(rgb, 0.0, 1.0), vColor.a);

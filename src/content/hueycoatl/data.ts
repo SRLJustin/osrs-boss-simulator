@@ -1,12 +1,13 @@
 // The Hueycoatl, the serpent coiled round the Darkfrost in Varlamore (docs/bosses/hueycoatl.md). Every id, tile, stat
 // and timing with its source: S = replays/bosses/OSRS-Huey-Solo.bin (one solo kill, fight ticks 15-1141),
 // G = replays/community/bosses/OSRS-Hueycoatl-837-rev234-GridMaster.bin, -3399-rev235-GridMaster.bin and
-// -3400-rev235-GridMaster.bin (solo kills), M =
-// replays/bosses/OSRS-Huey-Mass.bin, C = the cache (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim / loc defs, map
+// -3400-rev235-GridMaster.bin (8 solo kills), -3274-rev234-GridMaster.bin (a shared kill), L =
+// replays/community/bosses/OSRS-Hueycoatl-{1105,4052,4054}-rev237-LeaguesVI.bin, M =
+// replays/bosses/OSRS-Huey-Mass.bin (7 kills), C = the cache (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim / loc defs, map
 // square 23,51), W = the OSRS wiki ("The Hueycoatl" oldid 15383996, "The Hueycoatl/Strategies" oldid 15423972).
 // UNVERIFIED = no recording or wiki number.
 
-import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
+import type { NpcCombat, NpcSpawn, NpcTransform, Tile } from '../../shared';
 
 /** The Darkfrost, map square 23,51 (C): the whole arena, plane 0. */
 export const REGION = 5939;
@@ -92,6 +93,21 @@ export const IMPACT_OFFSET = 16;
 /** Server synths (S synth_sound): a segment dies (t62), the path opens (t250), shield up (t466), tail breaks (t917), shield down (t920). */
 export const SOUND = { bodyDeath: 9664, pathOpen: 9602, shieldUp: 9609, tailBreak: 9678, shieldDown: 9655 } as const;
 /**
+ * Rain fire synths (S, G, L, M): one on the launch tick per style (366 of 366 launches), and one on the landing
+ * tick when the hit does damage (136 of 140 landing ticks with a damage splat, the 4 others with a splat over 2,
+ * likely another attack's; never on a 0). The melee landing synth is the same id as the shield-down synth.
+ */
+export const RAIN_SOUND = {
+  launch: { melee: 9652, ranged: 9671, magic: 9607 },
+  land: { melee: 9655, ranged: 9608, magic: 9642 },
+} as const;
+/**
+ * Area sounds once per tick an npc takes hits, 0s included (S sound_area): the body and the tail 9594 range 8 at
+ * the npc's centre tile (45 of 45 body hit ticks, 68 of 68 tail), the head 9596 range 10 at (1512, 3293) (81 of 81).
+ */
+export const HURT_SOUND = { part: 9594, partRange: 8, head: 9596, headRange: 10 } as const;
+export const HEAD_CENTRE = t(1512, 3293);
+/**
  * Area sounds (S sound_area, range 31): the lightning cast as [id, delay] pairs at the cast and the strike on its
  * tick (t35, t39); the slam at the tail's tile and the wave's rumble at (1504, 3290), every 15 cycles from 45 to 255
  * (t469).
@@ -145,22 +161,26 @@ export const RAIN = {
   /** W: up to 14, or 0-2 with the matching protection prayer (S, G, M: prayed splats 0-2 on 289 of 290 hits). */
   maxHit: 14, prayed: { minHit: 0, maxHit: 2 },
   /**
-   * The feather's start tile beside the player (S 69 shots: (-1, +1) 33, (+1, -1) 20, (0, +1) 16). UNVERIFIED how
-   * the game picks it; the sim picks one of the three at random.
+   * The feather's start tile, as an offset from the tile the player ended the last tick on (every recording, 366
+   * shots): in the body phase always (-1, +1) (65 of 65); on the summit (0, +1) 128, (-1, +1) 122, (+1, -1) 49,
+   * (0, -1) 2 of 301. UNVERIFIED how the summit pick is made (it is not the tile alone); the sim draws 2:2:1.
    */
-  offsets: [[-1, 1], [1, -1], [0, 1]] as const,
+  bodyOffset: [-1, 1] as const,
+  summitOffsets: [[-1, 1], [-1, 1], [0, 1], [0, 1], [1, -1]] as const,
 } as const;
 
-/** Ticks between rain fire attacks per phase (S anim to anim). */
+/**
+ * Ticks between rain fire attacks (anim to anim, every recording). The body phase: 20 (S 10 of 10). The summit
+ * before the shield: 22 after the first, then 18, 18, 24 over and over (every gap of 19 kills, 26 in a row in
+ * L 4054). Shielded: 15 (S 29 of 29, every kill). Final: 11, until a rain would come 1 tick before a tail jump; it
+ * waits for the jump and is 12 from then on (S 18 of 18 gaps, 9 of 9 in the other short kills; the shared G 3274
+ * kill differs).
+ */
 export const RAIN_EVERY = {
-  /** S t36-236: 20 in 10 of 10. */
   body: 20,
-  /** S t274-452: 18 in 6 of 9 (22, 24, 24 the others; UNVERIFIED what lengthens those). */
-  summit: 18,
-  /** S t476-911: 15 in 29 of 29; G the same. */
+  summitFirst: 22, summitCycle: [18, 18, 24] as const,
   shielded: 15,
-  /** S t926-1139: 12 in 15 of 18 (the first three 11); G 11-12. */
-  final: 12,
+  final: 11, finalLocked: 12,
 } as const;
 
 /**
@@ -178,15 +198,15 @@ export const LIGHTNING = {
   minHit: 13, maxHit: 19,
 } as const;
 
-/** Ticks between symbol casts per phase (S). */
+/** Ticks between symbol casts per phase (S; every kill of G, L, M where the phase is long enough). */
 export const LIGHTNING_EVERY = {
   /** S t35-243: 26 in 8 of 8. */
   body: 26,
-  /** S t273-455: 26 in 7 of 7. */
+  /** S t273-455: 26 in 7 of 7; L 4054 20 of 20. */
   summit: 26,
   /** S t484-916: 36 in 12 of 12; G the same. */
   shielded: 36,
-  /** S t934-1126: 24 in 8 of 8. */
+  /** S t934-1126: 24 in 8 of 8; G 3274 11 of 11. */
   final: 24,
 } as const;
 
@@ -242,16 +262,22 @@ export const TAIL_SHIELDED = {
 } as const;
 
 /**
- * W: hits on the tail are capped at 4, or 9 when the player's crush attack bonus is their highest, and a miss
- * counts as 1. The sim cannot read the player's attack bonuses (docs/bosses/hueycoatl.md "Needs from the engine").
+ * W Strategies "Phase three": hits on the tail are capped at 4, or at 9 when the player's crush attack bonus is
+ * their highest, "in addition to having all missed hits rounded up to 1". The recordings bear that out for crush
+ * only: S (a slash weapon) splats 0-4 with 70 zeros of 204, G 3399 / 3400 (crush) 1-9 with no zero in 449 hits.
+ * So a 0 becomes 1 only with the crush cap.
  */
-export const TAIL_CAP = { normal: 4, crush: 9, miss: 1 } as const;
+export const TAIL_CAP = { normal: 4, crush: 9, crushMiss: 1 } as const;
 
-/** After the tail breaks (S t917-1141). */
+/**
+ * After the tail breaks (S t917-1141; G, L, M). It plays its disappear seq 4 ticks on (22 of 22 kills), then comes
+ * up 13 ticks after each symbol cast (the first jump 18-30 ticks after the break, always cast + 13 in 11 of 11
+ * kills, S t934 -> t947), slams 2 ticks after the jump and goes down 6 ticks after it (S t947 -> t953). It also
+ * goes down on the knockout tick (S t1141, G 3399 t812).
+ */
 export const TAIL_FINAL = {
-  /** Its disappear seq (S t921), the first jump back (S t947) and the cycle after: up 6 ticks, back every 24 (S t947-1139). */
-  disappearAfter: 4, firstJump: 30, up: 6, every: 24, slamAfterJump: 2,
-  /** The head screeches as it breaks and drops its shield 3 ticks on (S t917, t920). */
+  disappearAfter: 4, jumpAfterSymbols: 13, up: 6, slamAfterJump: 2,
+  /** The head screeches as it breaks and drops its shield 3 ticks on (S t917, t920; 22 of 22 kills). */
   shieldDown: 3,
 } as const;
 
@@ -264,40 +290,65 @@ export const FIRST_RAIN = 21;
 export const PATH_OPEN = { barrier: 9, lightning: 23, rain: 24 } as const;
 /** A segment's coil becomes the empty cave 3 ticks after its death (S t62 -> t65). */
 export const CAVE_AFTER = 3;
-/** The shield goes up: rain at +10, symbols at +18 (S t466 -> t476, t484; G +8..13 and +18). */
-export const SHIELD_UP = { rain: 10, lightning: 18 } as const;
-/** The tail breaks: rain at +9, symbols at +17 (S t917 -> t926, t934). UNVERIFIED: G +5..6 for both. */
-export const TAIL_BROKEN = { rain: 9, lightning: 17 } as const;
-/** The knockout seq to the fight's end (the seq is 90 cycles, C). */
+/**
+ * The shield goes up: symbols at +18 (19 of 19 kills). Rain at +8, or on the summit timer's own tick when that is
+ * 9-13 ticks away (15 of 19 kills: S t466 -> t476 = the summit timer's +10; three kills with the timer at +11 fired
+ * at +8 and the shared G 3274 kill at +14, UNVERIFIED why).
+ */
+export const SHIELD_UP = { lightning: 18, rain: 8, rainKeepUpTo: 13 } as const;
+/**
+ * The tail breaks: rain stays on its shielded 15-tick timer, at least 5 ticks on (16 of 18 kills; two at +6 where
+ * the rule says +5). Symbols: the shielded timer keeps beating every 18 ticks from the last cast (only every
+ * second beat casts while shielded); the next beat after the break casts, at least 5 ticks on (17 of 18 kills,
+ * S t916 -> t934, G 3399 t755 -> t796).
+ */
+export const TAIL_BROKEN = { atLeast: 5, symbolBeat: 18 } as const;
+/** The knockout seq to the fight's end (the seq is 90 cycles, C). The sim's choice: the game respawns her later. */
 export const KNOCKOUT_TICKS = 3;
 
 export type Side = 'west' | 'east';
 
-export function headSpawn(id: number = NPC.head, hp?: number): NpcSpawn {
+export function headSpawn(): NpcSpawn {
   return {
-    npcId: id, name: 'The Hueycoatl', combatLevel: 642, tile: HEAD_TILE, size: HEAD_SIZE,
-    standSeq: id === NPC.shielded ? SEQ.shieldIdle : SEQ.idle, walkSeq: -1, orientation: 0,
-    combat: combat(HEAD_HP, RAIN_EVERY.summit), boss: true, freezable: false, ...(hp !== undefined ? { hp } : {}),
+    npcId: NPC.head, name: 'The Hueycoatl', combatLevel: 642, tile: HEAD_TILE, size: HEAD_SIZE,
+    standSeq: SEQ.idle, walkSeq: -1, orientation: 0,
+    combat: combat(HEAD_HP, RAIN_EVERY.body), boss: true, freezable: false,
   };
 }
 
-export function bodySpawn(tile: Tile, broken = false): NpcSpawn {
+/**
+ * The head's forms (S transformations t466 / t920 / t1141, same npc index): shielded keeps its Attack op (an attack
+ * gets the immune message), the knocked-out one has none (ops 0 at t1141).
+ */
+export const HEAD_FORM: Record<'open' | 'shielded' | 'defeated', NpcTransform> = {
+  open: { npcId: NPC.head, standSeq: SEQ.idle },
+  shielded: { npcId: NPC.shielded, standSeq: SEQ.shieldIdle },
+  defeated: { npcId: NPC.defeated, standSeq: SEQ.defeatedIdle, attackable: false },
+};
+
+export function bodySpawn(tile: Tile): NpcSpawn {
   return {
-    npcId: broken ? NPC.rubble : NPC.body, name: broken ? 'Rubble' : 'Hueycoatl body', combatLevel: broken ? 0 : 642, tile, size: 1,
+    npcId: NPC.body, name: 'Hueycoatl body', combatLevel: 642, tile, size: 1,
     standSeq: -1, walkSeq: -1, orientation: 0, combat: combat(BODY_HP, RAIN_EVERY.body), freezable: false,
-    ...(broken ? { attackable: false, blocksNpcs: false } : {}),
   };
 }
+/** A dead segment becomes Rubble (S t62 transformation 14018, same npc index). */
+export const RUBBLE_FORM: NpcTransform = { npcId: NPC.rubble, name: 'Rubble', combatLevel: 0, attackable: false, blocksNpcs: false };
 
-export function tailSpawn(side: Side, broken = false): NpcSpawn {
+export function tailSpawn(side: Side): NpcSpawn {
   return {
-    npcId: broken ? NPC.tailBroken : NPC.tail, name: broken ? 'Hueycoatl tail (broken)' : 'Hueycoatl tail', combatLevel: broken ? 0 : 642,
+    npcId: NPC.tail, name: 'Hueycoatl tail', combatLevel: 642,
     tile: TAIL_TILE[side], size: TAIL_SIZE, standSeq: SEQ.tailIdle, walkSeq: -1,
     // S t466 add: spawnangle west on the east side.
     orientation: side === 'east' ? 512 : 1536,
-    combat: combat(TAIL_HP, RAIN_EVERY.shielded), freezable: false, ...(broken ? { attackable: false } : {}),
+    combat: combat(TAIL_HP, RAIN_EVERY.shielded), freezable: false,
   };
 }
+/**
+ * The broken tail (S t917 transformation 14015, same npc index). The game turns its Attack op back on at each jump
+ * (enabled_ops 0b00010, S t947); what an attack on it does is unrecorded, so the sim keeps it unattackable.
+ */
+export const BROKEN_TAIL_FORM: NpcTransform = { npcId: NPC.tailBroken, name: 'Hueycoatl tail (broken)', combatLevel: 0, attackable: false };
 
 export const manhattan = (a: Tile, b: Tile): number => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 export const sameTile = (a: Tile, b: Tile): boolean => a.x === b.x && a.y === b.y && a.plane === b.plane;

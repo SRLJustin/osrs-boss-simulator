@@ -1,0 +1,96 @@
+# Bryophyta
+
+The moss giantess, in her instanced lair under the Varrock Sewers (a giant boss, like Obor). Code:
+`src/content/bryophyta/` (`data.ts` numbers, `fight.ts`, `bryophyta.test.ts`). Sources:
+
+- [REC] `replays/bosses/OSRS-Bryophitabin` (rev 239): 8 kills by one player with a Scythe of Vitur, switching to a
+  2h axe for the growthlings. Ticks below are that transcript's tick headers. Kills start at t25, 83, 136, 182, 227,
+  258, 314, 348; growthlings appear in kills 2, 5 and 8.
+- [W] the OSRS wiki as fetched 2026-12-10: Bryophyta (oldid 15406491, infobox and Strategy), Growthling (oldid
+  15365125, incl. its Mod Ash quotes of 18 and 19 May 2023).
+- [CACHE] npc defs, seq lengths and the collision of region 12955 (scratch dumps).
+
+## 1. Lair
+
+- An instance of region 12955 (50 << 8 | 155), plane 0; the transcript's tiles are template tiles ([REC t25]
+  `build_area` copies (3200..3239, 9920..9951) at rotation 0).
+- Walkable floor x 3214..3228, y 9927..9941, ringed by cave wall (`LAIR_ROWS` in `data.ts`, the test's collision).
+  Locs [CACHE]: Rock Pile exit 32535 (2x2) at (3212, 9937), Logs 32536 ("Take-axe") at (3228, 9932), the chest 56378
+  at (3229, 9934), a Fire 26185 at (3223, 9936), Plants around the walls.
+- The player arrives on (3214, 9937) as she appears; her SW tile is (3220, 9933) in 6 of 8 kills ((3221, 9934) and
+  (3219, 9934) once each) [REC]. The sim always uses (3220, 9933).
+
+## 2. Npcs
+
+| Npc | id | size | level | hp | att / str / def / rng / mag | speed | max hit |
+|---|---|---|---|---|---|---|---|
+| Bryophyta | 8195 | 3 | 128 | 115 | 130 / 100 / 100 / 1 / 90 | 6 | 16 crush, 10 magic |
+| Growthling | 8194 | 1 | 37 | 10 | 40 / 38 / 40 / 1 / 1 | 4 | 5 slash |
+
+Bonuses [W]: Bryophyta +33 attack, +31 strength, everything else 0, a 50% magic weakness (fire); growthlings none, poison
+and venom immune. Seqs [CACHE def, REC]: Bryophyta stand 4656, walk 4654, magic 7173, melee 4658, defend 4657, death 4659;
+growthling stand 3259, walk 3261, attack 3262, block 3260, death 3263. All of her seqs are frame skeleton 1081, so 4658 and
+7173 are the boss select showcase. Lobby posed extent (stand 4656): radius 234.7, top 380.
+
+## 3. Her attacks
+
+- Every 6 ticks [W; REC every kill: t84, 90, 96, 102, 108, 114]. First cast the tick after she appears (8 of 8).
+- She never walks [W Strategy: "she won't move towards players and won't use melee attacks if they are out of her
+  reach"]. One step south in kill 5 (t287) is unexplained and not modelled. In melee reach she uses melee or magic:
+  13 melee, 15 magic over the 28 attacks after each kill's opening cast [REC]; the sim rolls 1/2 (UNVERIFIED).
+- Melee 4658: the hit lands on the attack tick [REC t38, t201, t240]; the prayer read is that tick's.
+- Magic 7173: earth blast projectile 139, launch cycle 51, end 46 + 10 per tile of edge distance (56 at 1, 96 at 5, 106
+  at 6, 116 at 7), heights 172 -> 124, angle 16, progress 64 [REC, 22 casts]. The hit lands floor(end / 30) ticks after
+  the cast [REC t26 -> 29, t32 -> 33, t183 -> 186, t259 -> 262]. Impact 140 (accurate) or splash 85 (miss) is sent on the
+  player at the cast, delay = end, height 124.
+- Prayer for magic is read before the landing tick: in kill 2 Protect from Magic went on at t87, the cast of t84 (impact
+  140) landed at t87 for 4 [REC]. The sim reads it at the cast tick (where the impact / splash is picked). With the prayer
+  blocked (no roll) the sim shows the impact 140; the recording shows both 140 and 85 under prayer (the game still rolls).
+- Protection prayers block fully [W]. Poison [W: 8, members]: not modelled (see 6).
+
+## 4. Growthlings
+
+- Rule [W Bryophyta Strategy, W Growthling]: after she has lost about 25% of her hp, a 1/5 chance to summon three; one
+  batch at a time; a lock of about 20 ticks after the last one dies (Mod Ash). She summons only while the player attacks
+  her. The wiki pages disagree on whether her own attacks roll ("upon attacking or being attacked" vs "each time she
+  attacks").
+- Recorded: the three batches appeared on player attack ticks, not on hers: t97 (her cast t96, hp 54), t272 (her melee
+  t271, hp 40), t358 (her melee t355, hp 70) [REC]. The sim rolls on each player attack on her when hp <= 75% (UNVERIFIED
+  line), none alive and the lock is over; the batch comes the same tick, so the whole spawning attack lands as 0 [REC t273,
+  t359: three 0 splats each].
+- She takes no damage while a growthling is up, its death anim included [REC t103, t278, t372: 0 splats; t372 had a
+  growthling on its death seq].
+- Spawn: three tiles, smoke puff 188 on each, area sound 1930 (range 5) at her tile once per growthling [REC]. Recorded
+  tiles were within -5..+3 x and -5..+5 y of her SW tile; the sim picks free tiles within 5 of it (UNVERIFIED spread).
+- They walk one tile a tick and swing the tick they reach the player, then every 4 ticks [REC t98..101 / t101, t276 /
+  t280, t359 / t363]; max 5 slash [W].
+- Killing them [W Growthling, 2 July 2025 update]: with an axe or magic secateurs worn, one hit kills (a miss too in the
+  sim); other damage leaves them on 1 hp. Recorded with the axe: the block 3260 on the player's attack tick, death 3263
+  the next tick, removed 2 ticks after the death [REC t107/108/110, t366/367/369]. The sim's cutters: the woodcutting and
+  felling axes and both magic secateurs (`CUTTERS`); the blessed axe and the zombie axe do not work [W].
+- Not modelled: using an axe or secateurs from the inventory on a growthling, and taking the bronze axe from the Logs
+  (see 6).
+
+## 5. Death and setups
+
+- Death seq 4659 on the killing hit; removed 6 ticks later in all 8 kills [REC t41 -> 47 ... t382 -> 388]; the run is
+  won then.
+- Her defend 4657 shows on each player attack tick unless she attacked that tick [REC].
+- Presets: F2P rune scimitar (rune full helm and kiteshield, green d'hide, amulet of power) and F2P Fire Blast with a staff
+  of fire, both with a rune axe [W Strategy]; Scythe of Vitur with a dragon axe [REC weapon; other gear UNVERIFIED].
+- Options: Growthlings (on). Practice: back to the start, Summon growthlings, Heal Bryophyta.
+- Combat achievements [W]: Quick Cutter (all three growthlings within 3 seconds of the first dying) and Protection from
+  Moss (kill with Protect from Magic on) fit the existing pattern; not added yet.
+
+## 6. UNVERIFIED and needs from the engine
+
+UNVERIFIED: the 1/2 melee / magic pick in reach, the 75% line, the magic reach (10 tiles; she cast from 7), the growthling
+spawn spread, the magic prayer-read tick (before landing; the cast is assumed), the impact shown when the prayer blocks,
+the cooldown counted from the last death.
+
+Needs from the engine:
+- Player poison (status, damage every 30 ticks, antipoison): she poisons for 8 on members worlds [W].
+- Item-on-npc (use an axe or secateurs from the inventory on a growthling) and loc ops (Take-axe on the Logs, the
+  Rock Pile quick exit).
+
+The encounter is tagged Unfinished until the list above is closed.

@@ -1,0 +1,331 @@
+// Bryophyta on the real engine over her lair's floor (docs/bosses/bryophyta.md): each number of data.ts pinned, the
+// growthlings, a kill with an axe swap and a death with Invincible off.
+
+import { describe, expect, it } from 'vitest';
+import type { CombatEvent, Encounter, EncounterContext, InputPacket, Loadout, NpcState, TickReport } from '../../shared';
+import { createEngine, createItemTables } from '../../engine';
+import { collisionFromMask } from '../../engine/collision';
+import { NO_ASSETS } from '../../engine/state';
+import { loadout } from '../../engine/enginetest';
+import { HAND_INDEX } from '../../engine/items/table';
+import type { CatalogueItem } from '../../engine/items/catalogue';
+import {
+  ATTACK_SPEED, BRYO_SEQ, BRYO_START, CUTTERS, DESPAWN, FIRST_ATTACK, GROWTHLINGS, GROWTHLING_SEQ, LAIR_BASE, LAIR_ROWS, MAX_HIT, NPC,
+  PLAYER_START, SPAWN_SOUND, SPOT, flightEnd, flightTicks,
+} from './data';
+import { createFight, type BryophytaInstance } from './fight';
+import { bryophytaEncounter } from '.';
+
+// Cache rows (item index dump) of the weapons the hand table lacks: [id, name, speed, category, bonuses].
+const ROWS: readonly (readonly [number, string, number, number, readonly number[]])[] = [
+  [6739, 'Dragon axe', 5, 35, [-2, 38, 32, 0, 0, 0, 1, 0, 0, 0, 42, 0, 0, 0]],
+  [1359, 'Rune axe', 5, 35, [-2, 26, 24, 0, 0, 0, 1, 0, 0, 0, 29, 0, 0, 0]],
+  [1333, 'Rune scimitar', 4, 21, [7, 45, -2, 0, 0, 0, 1, 0, 0, 0, 44, 0, 0, 0]],
+];
+const rows = (): CatalogueItem[] => ROWS.map(([id, name, speed, category, bonuses]) => ({
+  id, name, kind: 'equip', slot: 3, twoHanded: false, bonuses, speed, range: 1, category, specCost: 0, reqs: [], weight: 0, members: false,
+  stackable: false, tradeable: true, ammoFamily: 0, ammoTier: 0, potionFamily: 0, aliases: [],
+}));
+const items = () => createItemTables({ cacheId: 0, items: [...HAND_INDEX.items, ...rows()] });
+
+const SCYTHE = 22325, DRAGON_AXE = 6739;
+const PLAYER = { kind: 'player', pid: 0 } as const;
+
+function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loadout = loadout()) {
+  let inst!: BryophytaInstance;
+  let ctx!: EncounterContext;
+  const enc: Encounter = { ...bryophytaEncounter, create: (c) => ((ctx = c), (inst = createFight(c))) };
+  const engine = createEngine();
+  engine.start({
+    encounter: enc, options: { invincible: true, ...options }, loadout: lo, collision: collisionFromMask(LAIR_ROWS, LAIR_BASE.x, LAIR_BASE.y),
+    items: items(), assets: NO_ASSETS, seed,
+  });
+  const heal = () => ((engine.world.player.skills.hitpoints as { current: number }).current = 99);
+  return { engine, inst: () => inst, ctx: () => ctx, s: () => inst.state, heal };
+}
+type Run = ReturnType<typeof start>;
+
+function runN(r: Run, n: number, each?: () => InputPacket[], heal = true): TickReport[] {
+  const out: TickReport[] = [];
+  for (let i = 0; i < n; i++) {
+    if (heal) r.heal();
+    out.push(r.engine.runTick(each?.() ?? []));
+  }
+  return out;
+}
+const hitsBy = (rs: readonly TickReport[], label: string) =>
+  rs.flatMap((x) => x.events).filter((e): e is Extract<CombatEvent, { kind: 'hit' }> => e.kind === 'hit' && e.target.kind === 'player' && e.label === label);
+const hitsOnNpc = (rs: readonly TickReport[], index: number) =>
+  rs.flatMap((x) => x.events).filter((e): e is Extract<CombatEvent, { kind: 'hit' }> => e.kind === 'hit' && e.target.kind === 'npc' && e.target.index === index);
+
+let pt = 0;
+const attack = (index: number): InputPacket => ({ t: pt++, frameId: 0, kind: 'opnpc', index, op: 2 });
+const wield = (r: Run, id: number): InputPacket[] => {
+  const slot = r.engine.world.player.inventory.findIndex((s) => s?.id === id);
+  return slot < 0 ? [] : [{ t: pt++, frameId: 0, kind: 'inv', slot, obj: id, op: 1 }];
+};
+/** Fight script: attack her; while growthlings are up wield the axe and cut them, then the scythe again. */
+const fightScript = (r: Run, weapon: number, cutter: number) => (): InputPacket[] => {
+  const s = r.s();
+  const worn = r.engine.world.player.equipment.weapon?.id;
+  const live = s.growthlings.find((g) => !g.dead);
+  if (live) return worn === cutter ? [attack(live.index)] : wield(r, cutter);
+  if (worn !== weapon) return wield(r, weapon);
+  return s.boss && !s.boss.dead ? [attack(s.boss.index)] : [];
+};
+/** Attack her, putting her hp back to `to` whenever it drops under `below` (keeps her alive for roll counts). */
+function topUp(r: Run, boss: NpcState, below: number, to: number): InputPacket[] {
+  if (boss.dead) return [];
+  if (boss.hp < below) r.ctx().setNpcHp(boss, to);
+  return [attack(boss.index)];
+}
+const scytheLoadout = (extra: Partial<Loadout> = {}) => loadout({ equipment: { weapon: { id: SCYTHE, qty: 1 } }, ...extra }, [{ id: DRAGON_AXE, qty: 1 }]);
+
+describe('Bryophyta: spawn (data.ts)', () => {
+  it('the player on the Rock Pile tile, her 3x3 on (3220, 9933) with 115 hp, no growthlings', () => {
+    const r = start();
+    const boss = r.s().boss!;
+    expect(r.engine.world.player.tile).toEqual(PLAYER_START);
+    expect([boss.tile, boss.spawn.size, boss.maxHp, boss.spawn.npcId]).toEqual([BRYO_START, 3, 115, NPC.bryophyta]);
+    expect(r.engine.world.npcs.length).toBe(1);
+  });
+});
+
+describe('Bryophyta: attacks (REC replays/bosses/OSRS-Bryophitabin, W Bryophyta)', () => {
+  it('casts the tick after she appears, from range, and the earth blast lands floor((46 + 10 d) / 30) ticks later', () => {
+    const r = start();
+    const rs = runN(r, 6);
+    const a = r.s().attacks[0]!;
+    expect([a.tick, a.kind]).toEqual([FIRST_ATTACK, 'magic']);
+    // Start tiles are 6 apart edge to edge: end 106, lands 3 ticks after the cast (REC t26 -> t29).
+    expect([flightEnd(6), flightTicks(6), flightTicks(1), flightTicks(7)]).toEqual([106, 3, 1, 3]);
+    const landed = rs.findIndex((x) => hitsBy([x], 'Bryophyta magic').length > 0);
+    expect(rs[landed]!.tick).toBe(a.tick + 3);
+  });
+
+  it('attacks every 6 ticks; in reach about half melee (16 max) and half magic (10 max)', () => {
+    const r = start();
+    r.ctx().placePlayer({ x: 3219, y: 9935, plane: 0 });
+    const rs = runN(r, 600);
+    const atks = r.s().attacks;
+    for (let i = 1; i < atks.length; i++) expect(atks[i]!.tick - atks[i - 1]!.tick).toBe(ATTACK_SPEED.bryophyta);
+    const melee = atks.filter((a) => a.kind === 'melee').length / atks.length;
+    expect(melee).toBeGreaterThan(0.35);
+    expect(melee).toBeLessThan(0.65);
+    expect(Math.max(...hitsBy(rs, 'Bryophyta melee').map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT.melee);
+    expect(Math.max(...hitsBy(rs, 'Bryophyta magic').map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT.magic);
+    expect(Math.max(...hitsBy(rs, 'Bryophyta melee').map((h) => h.damage))).toBeGreaterThan(MAX_HIT.magic);
+  });
+
+  it('never walks and never meleees from range', () => {
+    const r = start();
+    runN(r, 120);
+    expect(r.s().boss!.tile).toEqual(BRYO_START);
+    expect(r.s().attacks.every((a) => a.kind === 'magic')).toBe(true);
+  });
+
+  it('protect from magic blocks the cast; turning it on after the cast is too late (REC t84 -> 87)', () => {
+    const prayed = start({ quickPrayersOn: true }, 3, loadout({ quickPrayers: ['protect_from_magic'] }));
+    expect(hitsBy(runN(prayed, 200), 'Bryophyta magic').every((h) => h.damage === 0)).toBe(true);
+    // Prayer read at the cast: switch it on the tick after each cast and hits still land.
+    // Prayer read at the cast: switched on the tick after each cast and off once it lands, hits still go through.
+    const late = start({ quickPrayersOn: false }, 3);
+    const toggle = (): InputPacket => ({ t: pt++, frameId: 0, kind: 'prayer', prayer: 'protect_from_magic' });
+    const rs: TickReport[] = [];
+    for (let i = 0; i < 300; i++) {
+      late.heal();
+      const w = late.engine.world;
+      const on = w.player.prayers.has('protect_from_magic');
+      const cast = late.s().attacks.at(-1)?.tick === w.tick;
+      const landed = rs.length > 0 && hitsBy([rs.at(-1)!], 'Bryophyta magic').length > 0;
+      rs.push(late.engine.runTick((cast && !on) || (landed && on) ? [toggle()] : []));
+    }
+    expect(hitsBy(rs, 'Bryophyta magic').some((h) => h.damage > 0)).toBe(true);
+  });
+
+  it('impact 140 on an accurate cast, splash 85 on a miss, both on the player', () => {
+    const r = start();
+    const spots = new Set<number>();
+    for (let i = 0; i < 200; i++) {
+      r.heal();
+      r.engine.runTick([]);
+      const me = r.engine.snapshot().actors.find((a) => a.kind === 'player');
+      for (const s of me?.spotAnims ?? []) spots.add(s.spotAnimId);
+    }
+    expect(spots.has(SPOT.impact) && spots.has(SPOT.splash)).toBe(true);
+  });
+});
+
+describe('Bryophyta: growthlings (W Bryophyta Strategy, W Growthling)', () => {
+  it('none while she is above 75% hp, nor with the option off', () => {
+    const r = start({}, 2, scytheLoadout());
+    const boss = r.s().boss!;
+    // Topped up to 87 (above 75% of 115) before every tick.
+    runN(r, 200, () => {
+      r.ctx().setNpcHp(boss, 87);
+      return [attack(boss.index)];
+    });
+    expect(r.s().spawns).toEqual([]);
+    const off = start({ growthlings: false }, 2, scytheLoadout());
+    const b = off.s().boss!;
+    off.ctx().setNpcHp(b, 60);
+    runN(off, 200, () => topUp(off, b, 30, 60));
+    expect(off.s().spawns).toEqual([]);
+  });
+
+  it('a batch of three on a player attack tick once she is down 25%; her damage is nullified while they are up', () => {
+    const r = start({}, 4, scytheLoadout());
+    const boss = r.s().boss!;
+    r.ctx().setNpcHp(boss, 80);
+    const rs = runN(r, 300, () => (r.s().spawns.length ? [] : topUp(r, boss, 30, 80)));
+    const at = r.s().spawns[0]!;
+    expect(at).toBeDefined();
+    expect(r.s().growthlings.length).toBe(GROWTHLINGS.count);
+    expect(r.s().growthlings.map((g) => g.spawn.npcId)).toEqual([NPC.growthling, NPC.growthling, NPC.growthling]);
+    expect(r.s().growthlings.map((g) => g.maxHp)).toEqual([10, 10, 10]);
+    // The spawning attack and every later one land as 0 while they live.
+    const after = rs.filter((x) => x.tick > at);
+    expect(hitsOnNpc(after, boss.index).every((h) => h.damage === 0)).toBe(true);
+    expect(r.inst().shielded).toBe(true);
+  });
+
+  it('a growthling walks in and slashes every 4 ticks for up to 5', () => {
+    const r = start({ quickPrayersOn: true }, 1, loadout({ quickPrayers: ['protect_from_magic'] }));
+    r.ctx().setNpcHp(r.s().boss!, 50);
+    r.inst().practice!('growthlings', r.ctx());
+    const rs = runN(r, 120);
+    const g = r.s().attacks.filter((a) => a.who === 'growthling');
+    expect(g.length).toBeGreaterThan(10);
+    const hits = hitsBy(rs, 'Growthling');
+    expect(Math.max(...hits.map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT.growthling);
+    expect(hits.some((h) => h.damage > 0)).toBe(true);
+    const first = r.s().growthlings[0]!;
+    expect(ATTACK_SPEED.growthling).toBe(4);
+    expect(first.dead).toBe(false);
+  });
+
+  it('only a worn axe or magic secateurs kills one; other hits leave it on 1 hp', () => {
+    expect(CUTTERS.has(DRAGON_AXE) && CUTTERS.has(7409) && CUTTERS.has(1351)).toBe(true);
+    expect(CUTTERS.has(10491) || CUTTERS.has(28810)).toBe(false);
+    const r = start({}, 1, scytheLoadout());
+    r.ctx().setNpcHp(r.s().boss!, 50);
+    r.inst().practice!('growthlings', r.ctx());
+    const g = r.s().growthlings[0]!;
+    runN(r, 40, () => (g.dead ? [] : [attack(g.index)]));
+    expect([g.dead, g.hp]).toEqual([false, 1]);
+    const a = start({}, 1, scytheLoadout());
+    a.ctx().setNpcHp(a.s().boss!, 50);
+    a.inst().practice!('growthlings', a.ctx());
+    const g2 = a.s().growthlings[0]!;
+    runN(a, 1, () => wield(a, DRAGON_AXE));
+    const rs = runN(a, 30, () => (g2.dead ? [] : [attack(g2.index)]));
+    expect(g2.dead).toBe(true);
+    const died = a.s().deaths.get(g2.index)!;
+    const hits = hitsOnNpc(rs, g2.index);
+    expect(hits.length).toBe(1);
+    expect(hits[0]!.damage).toBe(10);
+    expect(rs.some((x) => x.tick === died + DESPAWN.growthling && !a.engine.world.npcs.includes(g2))).toBe(true);
+    expect(GROWTHLING_SEQ.death).toBe(3263);
+  });
+
+  it('no new batch for 20 ticks after the last one dies', () => {
+    const r = start({}, 4, scytheLoadout());
+    const boss = r.s().boss!;
+    r.ctx().setNpcHp(boss, 80);
+    r.inst().practice!('growthlings', r.ctx());
+    for (const g of r.s().growthlings) r.ctx().damageNpc(g, 99, PLAYER);
+    const died = r.engine.world.tick;
+    expect(r.s().cooldownUntil).toBe(died + GROWTHLINGS.cooldown);
+    runN(r, 200, () => topUp(r, boss, 30, 80));
+    expect(r.s().spawns.length).toBeGreaterThan(1);
+    expect(r.s().spawns[1]!).toBeGreaterThanOrEqual(died + GROWTHLINGS.cooldown);
+  });
+});
+
+describe('Bryophyta: death', () => {
+  it('plays 4659 and is removed 6 ticks later; the run is won', () => {
+    const r = start();
+    const boss = r.s().boss!;
+    runN(r, 2);
+    r.ctx().damageNpc(boss, 999, PLAYER);
+    const died = r.s().deaths.get(boss.index)!;
+    const rs = runN(r, DESPAWN.bryophyta + 1);
+    expect(BRYO_SEQ.death).toBe(4659);
+    expect(rs.find((x) => x.tick === died + DESPAWN.bryophyta - 1)!.status).toBe('running');
+    expect(rs.find((x) => x.tick === died + DESPAWN.bryophyta)!.status).toBe('won');
+  });
+});
+
+describe('Bryophyta: full fights', () => {
+  it('scythe with a dragon axe swap for the growthlings: she dies and the run is won', () => {
+    let batches = 0;
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const r = start({}, seed, scytheLoadout({ quickPrayers: ['protect_from_magic'] }));
+      const rs = runN(r, 800, fightScript(r, SCYTHE, DRAGON_AXE));
+      expect(rs.at(-1)!.status, `seed ${seed}`).toBe('won');
+      batches += r.s().spawns.length;
+      expect(r.s().growthlings.every((g) => g.dead)).toBe(true);
+    }
+    // Some seeds summon (1 in 5 per attack below 75%); each batch was cut down with the axe.
+    expect(batches).toBeGreaterThan(0);
+  });
+
+  it('F2P rune scimitar with a rune axe: won', () => {
+    const lo = loadout({ equipment: { weapon: { id: 1333, qty: 1 } }, quickPrayers: ['protect_from_magic'] }, [{ id: 1359, qty: 1 }]);
+    const r = start({}, 9, lo);
+    const rs = runN(r, 1500, fightScript(r, 1333, 1359));
+    expect(rs.at(-1)!.status).toBe('won');
+  });
+
+  it('Invincible off, no prayer, no gear: the player dies and the run is lost', () => {
+    const lo = loadout({ stats: { attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1, prayer: 1, hitpoints: 10, agility: 1 } });
+    const r = start({ invincible: false, quickPrayersOn: false }, 1, lo);
+    const rs = runN(r, 400, () => [attack(r.s().boss!.index)], false);
+    expect(rs.at(-1)!.status).toBe('lost');
+  });
+
+  it('every preset has 28 slots and a weapon', () => {
+    for (const p of bryophytaEncounter.info.presets) {
+      expect(p.inventory.length).toBe(28);
+      expect(p.equipment.weapon).toBeDefined();
+    }
+  });
+});
+
+describe('Bryophyta: asset manifest', () => {
+  it('holds every npc, seq, spotanim and sound the fight emits', () => {
+    const m = bryophytaEncounter.assets({});
+    const seqs = new Set<number>(), spots = new Set<number>(), sounds = new Set<number>(), npcs = new Set<number>();
+    const r = start({}, 4, scytheLoadout());
+    const script = fightScript(r, SCYTHE, DRAGON_AXE);
+    r.inst().practice!('growthlings', r.ctx());
+    for (let i = 0; i < 800 && r.engine.world.npcs.length > 0; i++) {
+      r.heal();
+      r.engine.runTick(script());
+      const snap = r.engine.snapshot();
+      for (const a of snap.actors) {
+        if (a.kind === 'npc') {
+          if (a.actionSeq) seqs.add(a.actionSeq.seqId);
+          for (const s of a.spotAnims) spots.add(s.spotAnimId);
+        } else for (const s of a.spotAnims) spots.add(s.spotAnimId);
+      }
+      for (const p of snap.projectiles) if (p.source !== snap.localPlayer) spots.add(p.spotAnimId);
+      for (const a of snap.mapAnims) spots.add(a.spotAnimId);
+      for (const s of snap.sounds) if (s.tile && s.tile.x === BRYO_START.x && s.tile.y === BRYO_START.y) sounds.add(s.soundId);
+      for (const n of r.engine.world.npcs) {
+        npcs.add(n.spawn.npcId);
+        seqs.add(n.spawn.standSeq);
+        seqs.add(n.spawn.walkSeq);
+      }
+    }
+    expect(seqs.has(BRYO_SEQ.death) && seqs.has(GROWTHLING_SEQ.attack) && spots.has(SPOT.smoke)).toBe(true);
+    expect(sounds.has(SPAWN_SOUND.id)).toBe(true);
+    for (const id of npcs) expect(m.npcs, `npc ${id}`).toContain(id);
+    for (const id of seqs) expect(m.seqs, `seq ${id}`).toContain(id);
+    for (const id of spots) expect(m.spotAnims, `spot ${id}`).toContain(id);
+    for (const id of sounds) expect(m.sounds, `sound ${id}`).toContain(id);
+    expect(m.npcs).toContain(bryophytaEncounter.info.lobbyNpcId);
+    expect(m.regions).toEqual(bryophytaEncounter.regions({}));
+    for (const id of bryophytaEncounter.info.showcase!.seqs) expect(Object.values(BRYO_SEQ)).toContain(id);
+  });
+});

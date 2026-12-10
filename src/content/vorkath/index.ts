@@ -1,6 +1,6 @@
 // Vorkath, the post-quest dragon on Ungael (docs/bosses/vorkath.md). The content module's export: vorkathEncounter.
 
-import { ATTACK_TILES_OPTION, INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { ACID_LOC, ANTIFIRE_CHOICES, ANTIFIRE_OPTION, AREA_SOUND, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
@@ -68,8 +68,6 @@ export const vorkathEncounter: Encounter = {
         kind: 'choice', id: ANTIFIRE_OPTION, section: 'preparation', label: 'Antifire', choices: ANTIFIRE_CHOICES, default: 'Super antifire',
         help: 'Dragonfire potion running: super takes 20 off each breath, plain 10 (the sim has no antifire potions to drink).',
       },
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'Each breath and shot until it lands.', default: true },
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under her to attack her.', default: true },
     ],
     presets: PRESETS,
     practice: [

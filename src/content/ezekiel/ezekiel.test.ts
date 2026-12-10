@@ -3,7 +3,7 @@
 // transcript), and a full kill with each preset.
 
 import { describe, expect, it } from 'vitest';
-import type { CombatEvent, Encounter, EncounterContext, InputPacket, Loadout, OverlayItem, TickReport } from '../../shared';
+import type { CombatEvent, Encounter, EncounterContext, InputPacket, Loadout, TickReport } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
@@ -428,9 +428,7 @@ describe('Ezekiel: the last phase (R t505 enrage; F: 13 kills)', () => {
     const { r, l } = last();
     runTo(r, l + 12);
     const b = r.s().burst!;
-    const items = r.inst().overlay!(r.engine.world);
-    const slot0 = items.find((o) => o.kind === 'tiles' && o.id === 'ezk-bolt-0') as Extract<OverlayItem, { kind: 'tiles' }>;
-    const hit = new Set(slot0.tiles.map((t) => `${t.x},${t.y}`));
+    const hit = new Set(r.inst().struckTiles(b.spared[0]!).map((e) => { const t = at(e.tile[0], e.tile[1]); return `${t.x},${t.y}`; }));
     let safe: [number, number] | null = null;
     for (let x = 30; x <= 32; x++) for (let y = 30; y <= 32; y++) if (!hit.has(`${at(x, y).x},${at(x, y).y}`)) safe = [x, y];
     expect(safe).not.toBeNull();
@@ -502,29 +500,3 @@ describe('Ezekiel: a full kill with each preset', () => {
     });
   }
 });
-
-describe('Ezekiel: hazard overlay', () => {
-  it('counts each lane to its flight, the star to its next hit and never shows a 0', () => {
-    const r = start();
-    r.ctx().placePlayer(at(33, 31));
-    const seen = new Set<number>();
-    for (let i = 0; i < 80; i++) {
-      tick(r);
-      for (const it of r.inst().overlay!(r.engine.world)) {
-        if (it.kind !== 'tiles') continue;
-        expect(it.count).toBeGreaterThanOrEqual(1);
-        seen.add(it.count!);
-      }
-    }
-    expect(seen.has(1)).toBe(true);
-    expect(seen.has(SWORD_FLIGHT - 1)).toBe(true);
-    expect(seen.has(0)).toBe(false);
-  });
-
-  it('draws nothing with the option off', () => {
-    const r = start({ ovHazards: false });
-    runN(r, 30);
-    expect(r.inst().overlay!(r.engine.world)).toEqual([]);
-  });
-});
-

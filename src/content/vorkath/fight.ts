@@ -2,7 +2,7 @@
 // dragonfires, a bomb, melee beside her) and after six of them uses a special, the two in turn: the acid pools with
 // rapid fire, or the icy breath that freezes the player and throws a zombified spawn.
 
-import { Collision, PRAYER_HELPER_OPTION } from '../../shared';
+import { Collision } from '../../shared';
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
   ACID_FIRST_SHOT, ACID_GRID, ACID_LOC, ACID_NEXT_ATTACK, ACID_POOLS_LAND, ACID_SHAPE, ACID_SHOTS, AFTER_UNFREEZE, ANTIFIRE_CHOICES, ANTIFIRE_CUT,
@@ -23,12 +23,11 @@ export type Special = 'acid' | 'spawn';
 
 export interface VorkathOptions {
   readonly antifire: string;
-  readonly prayerHelper: boolean;
 }
 
 export function readOptions(o: EncounterOptions): VorkathOptions {
   const a = o[ANTIFIRE_OPTION];
-  return { antifire: typeof a === 'string' && (ANTIFIRE_CHOICES as readonly string[]).includes(a) ? a : 'None', prayerHelper: o[PRAYER_HELPER_OPTION] !== false };
+  return { antifire: typeof a === 'string' && (ANTIFIRE_CHOICES as readonly string[]).includes(a) ? a : 'None' };
 }
 
 /** Everything the tests read. */

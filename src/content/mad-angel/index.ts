@@ -1,6 +1,6 @@
 // The Mad Angel, post-quest boss of Ardeaglais (docs/bosses/mad-angel.md). The content module's export: madAngelEncounter.
 
-import { INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
 import { NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { SPECIAL_OPTION, createFight } from './fight';
 
@@ -46,7 +46,6 @@ export const madAngelEncounter: Encounter = {
       toggle(SPECIAL_OPTION.blast, 'Blast', 'The ball of light: stand on its shadow to bounce it back to her.'),
       toggle(SPECIAL_OPTION.sweep, 'Sweep', "Her sword's cleaves: step to the side opposite the sword, or behind her."),
       toggle(SPECIAL_OPTION.smite, 'Smite', 'Her lightning: Protect from Magic on the tick it strikes.'),
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'Protect from Melee for her swings; the explosion and the smite counted to their tick.', default: true },
     ],
     presets: PRESETS,
     practice: [

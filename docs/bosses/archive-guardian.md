@@ -65,7 +65,7 @@ Armadyl crossbow and the Abyssal bludgeon [W Strategies]. The test fight clicks 
   special's drain immunity; the 80% fire weakness; the Inert Guardian's flat armour is applied by the module (+4 on
   a melee or ranged hit), not by the engine's damage formula.
 - Touching the sleeping boss, other team sizes (solo 550 / 1,100 only), the wiki's small rocks "from behind",
-  assist overlays beyond the engine's prayer helper and attack tiles, Vengeance.
+  Vengeance.
 
 ## 6. UNVERIFIED list
 

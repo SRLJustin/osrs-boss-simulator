@@ -1,7 +1,7 @@
 // Ezekiel's fight (docs/bosses/ezekiel.md): two cleaves, then the Star Explosion with three or four Animated Swords
 // to line up on him and dodge, and at 35% the last phase: the middle 3x3 and three bolts of lightning every 11 ticks.
 
-import type { ActorRef, EncounterContext, EncounterInstance, InputPacket, NpcController, NpcState, OverlayItem, Tile, World } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, InputPacket, NpcController, NpcState, Tile } from '../../shared';
 import {
   AFTER_SPECIAL, AFTER_STUN, ATTACK_SPEED, BASE_LEVELS, BLEED_DAMAGE, BLEED_MAYBE, BLEED_TICKS, BLOCK_AT, BOLTS, BOLT_CYCLES, BURST_EVERY, BURST_ORDERS,
   CHARGED_SWORD_DAMAGE, CLEAVES_BEFORE_SPECIAL, CLEAVE_CYCLES, CLEAVE_MAX, CLEAVE_PRAYED_MAX, DEATH_TICKS, DODGE_REACH, DODGE_SEQ, ENRAGE_AT, FALLEN_AT,
@@ -12,7 +12,6 @@ import {
   type Side, type VeePart,
 } from './data';
 
-export const HAZARDS_OPTION = 'ovHazards';
 /** Mechanics option: begin at his last phase (practice). */
 export const LAST_PHASE_OPTION = 'startLastPhase';
 
@@ -84,6 +83,8 @@ export interface EzekielState {
 
 export interface EzekielInstance extends EncounterInstance {
   readonly state: EzekielState;
+  /** The middle's tiles (room coordinates) a bolt strikes, by the sword it spares, with their depth from him. */
+  struckTiles(spared: VeePart): { depth: number; tile: readonly [number, number] }[];
 }
 
 interface Task {
@@ -575,6 +576,7 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
 
   return {
     state: s,
+    struckTiles,
     controller(n) {
       if (n.index === boss.index) return bossController;
       if (n.spawn.npcId === NPC.sword) return swordController;
@@ -613,38 +615,5 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
         }
       }
     },
-    overlay: (w) => hazardOverlay(s, w, ctx.options[HAZARDS_OPTION] !== false, struckTiles),
   };
-}
-
-const LANE_COLOR = 'rgba(255, 40, 40, 0.25)';
-const STAR_COLOR = 'rgba(255, 190, 40, 0.25)';
-const BOLT_COLOR = 'rgba(80, 160, 255, 0.3)';
-
-/**
- * The tile counts: each sword's lane to its flight, the star to its next hit, each bolt's tiles to its strike. A count
- * reads 1 in the snapshot of the tick before the one that decides it (the tick a click dodges on), gone from it on.
- */
-export function hazardOverlay(s: EzekielState, w: World, on: boolean, struck: (spared: VeePart) => { depth: number; tile: XY }[]): OverlayItem[] {
-  if (!on || w.player.dead || s.phase === 'dead') return [];
-  const out: OverlayItem[] = [];
-  const tile = (t: XY): Tile => room(t[0], t[1]);
-  s.swords.forEach((sw, i) => {
-    const left = sw.fliesAt - w.tick;
-    if (left < 1) return;
-    const tiles: Tile[] = [];
-    for (let a = PLATFORM.low; a <= PLATFORM.high; a++) for (let b = sw.lane.low; b <= sw.lane.high; b++) tiles.push(tile(sw.lane.axis === 1 ? [a, b] : [b, a]));
-    out.push({ kind: 'tiles', tiles, color: LANE_COLOR, id: `ezk-lane-${sw.npc.index}-${i}`, count: left });
-  });
-  if (s.star) {
-    const next = s.star.hits.find((h) => h > w.tick);
-    if (next !== undefined) out.push({ kind: 'tiles', tiles: s.star.tiles.map(tile), color: STAR_COLOR, id: 'ezk-star', count: next - w.tick });
-  }
-  if (s.burst && s.phase === 'last') {
-    s.burst.spared.forEach((sp, slot) => {
-      const left = s.burst!.at + STRIKE_AT + slot - w.tick;
-      if (left >= 1) out.push({ kind: 'tiles', tiles: struck(sp).map((e) => tile(e.tile)), color: BOLT_COLOR, id: `ezk-bolt-${slot}`, count: left });
-    });
-  }
-  return out;
 }

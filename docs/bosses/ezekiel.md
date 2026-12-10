@@ -74,7 +74,7 @@ cache has 80), Defence 115, Magic 90, +100 on every defence, wiki ranged defence
   tile; the V of three lightning swords rises at 8 (tip toward the players, the others at his sides); first burst at 12, then
   every 11 ticks.
 - A burst is the three patterns once each, the tip's never last (wiki). The sword each bolt spares is the one not lit; the
-  bolt strikes the middle tiles shown by the hazard overlay: the tip spared = the two rows nearest him, a side spared = all but that
+  bolt strikes these middle tiles: the tip spared = the two rows nearest him, a side spared = all but that
   side's two far tiles (F 96 bolts). Bolts land 4, 5 and 6 ticks after the burst.
 - Bolt damage by bolt, unprayed and through Protect from Magic (F 125 bolts): 16-23 / 9-14, 10-23 / 6-14, 5-19 / 2-12.
 - A bolt reads the player's tile at the start of the tick; F shows the game reads where he ends it (7 of 7 who walked onto a

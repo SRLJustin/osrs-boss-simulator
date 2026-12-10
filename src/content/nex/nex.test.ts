@@ -10,7 +10,7 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, CENTRE_SW, CONTAIN, DARKNESS, DASH_ENDS, IMMUNE_MARGIN, INTRO, INTRO_IMMUNE, LOC, MAGE_TILES, MAGES, MSG, NEX_HP, NPC,
+  ATTACK_SPEED, CENTRE_SW, CHOKE, CONTAIN, DARKNESS, DRAG, FLY, MELEE_RUN, POISON, TURMOIL, DASH_ENDS, IMMUNE_MARGIN, INTRO, INTRO_IMMUNE, LOC, MAGE_TILES, MAGES, MSG, NEX_HP, NPC,
   PHASE_FIRST, PLANE, PLAYER_START, PRISON, SACRIFICE, SAY, SEQ, SIPHON, SOUND, SPECIAL_RECOVER, SPOT, THRESHOLD, WRATH, WRATH_BOLTS,
   ZAROS_HEAL, failSay, hitTicks, mageFlightEnd, nexFlightEnd,
 } from './data';
@@ -109,6 +109,7 @@ function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loa
         onPlayerAttack: (n, x, sp) => inst.onPlayerAttack?.(n, spy.wrap(x), sp),
         status: (x) => inst.status(x),
         practice: (id, x) => inst.practice?.(id, spy.wrap(x)),
+        onPacket: (p, x) => inst.onPacket?.(p, spy.wrap(x)) ?? false,
       };
       return wrapped;
     },
@@ -118,6 +119,8 @@ function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loa
   const heal = () => {
     (engine.world.player.skills.hitpoints as { current: number }).current = 99;
     (engine.world.player as { prayerPoints: number }).prayerPoints = 99;
+    // A stand-in for restores: the virus and the turmoil leech lower stats.
+    for (const k of ['attack', 'strength', 'defence', 'ranged', 'magic'] as const) (engine.world.player.skills[k] as { current: number }).current = 99;
   };
   return { engine, s: () => inst.state, heal, emitted, ctx: () => ctx, wrapped: () => spy.wrap(ctx), inst: () => inst, ctrl: (n: Parameters<NexInstance['controller']>[0]) => inst.controller(n)! };
 }
@@ -387,6 +390,110 @@ describe('Nex: specials (R6-R8)', () => {
   it('wrath: bolts SW first 4 cycles apart, the hit reaches 3 tiles from her centre', () => {
     expect(WRATH_BOLTS.map((b) => b[2])).toEqual([4, 8, 12, 16, 20, 24, 28, 32]);
     expect(WRATH.reach).toBe(3);
+  });
+});
+
+describe('Nex: drains, poison, drag, fly and melee runs (R6-R8, W)', () => {
+  it('Choke: each cough says *Cough* and takes 4 Prayer and 4 Ranged', () => {
+    const r = start({ intro: false });
+    // Ranged after each tick, keyed by tick.
+    const ranged = new Map<number, number>();
+    for (let i = 0; i < 20; i++) {
+      runN(r, 1, undefined, false);
+      ranged.set(r.engine.world.tick, r.engine.world.player.skills.ranged.current);
+    }
+    const choke = r.s().actions.find((a) => a.kind === 'choke')!.tick;
+    const drops = [...ranged].filter(([t, v]) => ranged.has(t - 1) && v < ranged.get(t - 1)!).map(([t, v]) => [t - choke, ranged.get(t - 1)! - v]);
+    expect(drops).toEqual([[2, CHOKE.drain], [5, CHOKE.drain], [8, CHOKE.drain]]);
+    expect(SAY.cough).toBe('*Cough*');
+  });
+
+  it('her landed smoke magic poisons for 8, Fumus for 4', () => {
+    const r = start({ intro: false });
+    let poisoned = -1;
+    runN(r, 200, () => {
+      if (poisoned < 0 && r.engine.world.player.effects?.poison) poisoned = r.engine.world.tick;
+      return [];
+    });
+    expect(poisoned).toBeGreaterThan(0);
+    expect([POISON.nex, POISON.fumus]).toEqual([8, 4]);
+  });
+
+  it('Zaros turmoil leech: 2 off five stats the tick after a landed melee, about 1 in 4', () => {
+    const r = start({ startPhase: 'Zaros', quickPrayersOn: false });
+    const drops: number[] = [];
+    let prev = 99;
+    runN(r, 400, () => {
+      r.ctx().placePlayer(NEXT_TO);
+      const p = r.engine.world.player.skills;
+      if (p.attack.current < prev) {
+        drops.push(prev - p.attack.current);
+        expect([p.strength.current, p.defence.current, p.ranged.current, p.magic.current]).toEqual([p.attack.current, p.attack.current, p.attack.current, p.attack.current]);
+      }
+      prev = p.attack.current;
+      return [];
+    }, false);
+    expect(drops.length).toBeGreaterThan(0);
+    expect(drops.every((d) => d === TURMOIL.drain)).toBe(true);
+    expect(r.emitted.spots.has(SPOT.leech)).toBe(true);
+  });
+
+  it('drag: pulled 2 tiles out from her centre toward the player, hit, protection prayers off at +1', () => {
+    const r = start({ intro: false });
+    runN(r, 2, stand(r, WEST));
+    const t0 = r.engine.world.tick + 1;
+    r.inst().practice!('drag', r.wrapped());
+    runN(r, 1);
+    expect(r.engine.world.player.tile).toEqual({ x: CENTRE_SW.x + 1 - DRAG.pull, y: CENTRE_SW.y + 1, plane: PLANE });
+    expect(ticksOf(r, MSG.drag).length).toBe(1);
+    runN(r, 1);
+    expect(r.engine.world.player.prayers.has('protect_from_magic')).toBe(false);
+    expect(ticksOf(r, MSG.noProtect)).toContain(t0);
+    // Rolled once in the smoke phase, DRAG.after ticks after Fumus is called.
+    expect([DRAG.after, DRAG.range, DRAG.chance, DRAG.chancePrayed]).toEqual([8, 6, 4, 8]);
+  });
+
+  it('fly: 9 idle ticks with the player under her, she flies to a bridge from the centre and back to the centre', () => {
+    const r = start({ startPhase: 'Shadow' });
+    const under = () => (r.ctx().placePlayer({ x: r.s().nex.tile.x + 1, y: r.s().nex.tile.y + 1, plane: PLANE }), []);
+    runN(r, 40, under);
+    const f = r.s().flies;
+    expect(f.length).toBeGreaterThanOrEqual(2);
+    const ends = Object.values(DASH_ENDS).map((e) => `${e.x},${e.y}`);
+    expect(f[1]! - f[0]!).toBeGreaterThanOrEqual(FLY.idle);
+    expect(r.s().actions.filter((a) => a.tick < f[0]!).at(-1)!.tick).toBeLessThanOrEqual(f[0]! - FLY.idle);
+    const r2 = start({ startPhase: 'Shadow' });
+    const tiles: string[] = [];
+    runN(r2, 40, () => (tiles.push(`${r2.s().nex.tile.x},${r2.s().nex.tile.y}`), r2.ctx().placePlayer({ x: r2.s().nex.tile.x + 1, y: r2.s().nex.tile.y + 1, plane: PLANE }), []));
+    const t0 = r2.engine.world.tick - 40;
+    const f2 = r2.s().flies;
+    expect(ends).toContain(tiles[f2[0]! - t0]);
+    expect(tiles[f2[1]! - t0]).toBe(`${CENTRE_SW.x},${CENTRE_SW.y}`);
+  });
+
+  it('melee range: at most three swings in a row, then a cast', () => {
+    const r = start({ startPhase: 'Ice' });
+    runN(r, 300, stand(r, NEXT_TO));
+    const kinds = r.s().actions.map((a) => (a.kind === 'melee' ? 'M' : a.kind === 'magic' ? 'C' : 'S')).join('');
+    expect(kinds).toContain('MMMC');
+    expect(kinds).not.toContain('MMMM');
+    expect(MELEE_RUN).toEqual({ max: 3, stall: 6 });
+  });
+
+  it('Ice Prison: the trapped player clicking a stalagmite is told they cannot free themselves', () => {
+    const r = start({ startPhase: 'Ice' });
+    let clicked = false;
+    runN(r, 120, () => {
+      r.ctx().placePlayer(WEST);
+      const t = r.s().prison[0];
+      if (!t || clicked) return [];
+      clicked = true;
+      return [{ t: pt++, frameId: 0, kind: 'oploc', id: LOC.prison, x: t.x, y: t.y, op: 1 } as InputPacket];
+    });
+    expect(clicked).toBe(true);
+    expect(ticksOf(r, MSG.frozenStuck).length).toBe(1);
+    // Nothing breaks: the prison still shatters.
+    expect(ticksOf(r, MSG.shatter).length).toBeGreaterThan(0);
   });
 });
 

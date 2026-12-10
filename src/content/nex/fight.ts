@@ -7,7 +7,8 @@ import {
 } from '../../shared';
 import {
   ATTACK_SPEED, ATTACKS_PER_SPECIAL, CENTRE_SW, CHOKE, CONSUME, CONTAIN, CURSE_ATTACKS, CURSE_ORDER, DARKNESS, DASH, DASH_ENDS,
-  DASH_FACE, DEFLECT_BACK, FREEZE, IMMUNE_MARGIN, INTRO, INTRO_FACE, INTRO_IMMUNE, LEECH, LOC, LOC_SHAPE, MAGE_DESPAWN, MAGE_FIRST,
+  DASH_FACE, DEFLECT_BACK, DRAG, FLY, FREEZE, MELEE_RUN, IMMUNE_MARGIN, POISON, TURMOIL, TURMOIL_SKILLS, INTRO, INTRO_FACE,
+  INTRO_IMMUNE, LEECH, LOC, LOC_SHAPE, MAGE_DESPAWN, MAGE_FIRST,
   MAGE_NO_PROJ_TICKS, MAGES, MAX_HIT, MSG, NEX_FLIGHT, NEX_HEIGHTS, NEXT_PHASE_DELAY, NPC, PHASE_FIRST, PHASE_SPECIALS, PHASES,
   PLAYER_START, PRAYED_KEEP, PRISON, REAVER_DESPAWN, REAVER_FIRST, REAVER_FLIGHT, REAVER_REACH, SACRIFICE, SAY, SEQ, SIPHON, SMASH,
   SOUL_SPLIT_DELAY, SOUND, SOUND_DELAY, SPECIAL_RECOVER, SPOT, THRESHOLD, WRATH, WRATH_BOLTS, WRATH_CLOUDS, WRATH_SLOPE,
@@ -65,6 +66,8 @@ export interface NexState {
   chokeUntil: number;
   curse: Curse;
   zarosAttacks: number;
+  /** Melee swings in a row (the next attack is a cast after MELEE_RUN.max). */
+  meleeRun: number;
   /** Tick she said "Taste my wrath!", and the tick the fight ended. */
   wrathTick: number | null;
   wonTick: number | null;
@@ -72,6 +75,15 @@ export interface NexState {
   phaseStarts: { phase: Phase; tick: number }[];
   /** Practice: the next action is the phase's next special. */
   forceSpecial: boolean;
+  /** Her last attack, special, phase say or fly (the fly comes FLY.idle ticks after it). */
+  lastAction: number;
+  /** Ticks she flew on, and the drags. */
+  flies: number[];
+  drags: number[];
+  /** The smoke phase's drag roll is due on this tick (-1 = none). */
+  dragAt: number;
+  /** The live Ice Prison's stalagmites (clickable). */
+  prison: Tile[];
 }
 
 export interface NexInstance extends EncounterInstance { readonly state: NexState }
@@ -95,6 +107,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
     nex, mages: new Map(), reavers: [], phase: 'intro', vulnerable: null, nextAction: Infinity, sinceSpecial: 0, specialIndex: 0,
     siphonFrom: -1, siphonUntil: -1, immuneUntil: -1, immuneHits: 0, darkUntil: -1, darkCharge: 0, engulfed: false, chokeUntil: -1,
     curse: 'none', zarosAttacks: 0, wrathTick: null, wonTick: null, actions: [], phaseStarts: [], forceSpecial: false,
+    meleeRun: 0, lastAction: ctx.now, flies: [], drags: [], dragAt: -1, prison: [],
   };
   /** The intro's last immune tick (attacks made through it do no damage). */
   let introImmuneUntil = -1;
@@ -141,6 +154,14 @@ export function createFight(ctx: EncounterContext): NexInstance {
       startHeight: LEECH.startHeight, endHeight: LEECH.endHeight, slope: LEECH.slope, progress: 0,
     });
     c.soundAt(m.tile, SOUND.leech[0], SOUND.leech[1], SOUND_DELAY.leech);
+  }
+
+  /** A freeze through `until`, unless one is running or ended under FREEZE.immune ticks ago. */
+  let frozenUntil = -Infinity;
+  function freeze(c: EncounterContext, until: number) {
+    if (c.now <= frozenUntil + FREEZE.immune) return;
+    frozenUntil = until;
+    c.holdPlayer(until, false);
   }
 
   /** Every Nex heal splat comes with sound 5281 on her centre (R). */
@@ -191,6 +212,8 @@ export function createFight(ctx: EncounterContext): NexInstance {
     s.specialIndex = p === 'smoke' ? 0 : c.world.rng.int(1);
     endDarkness(c);
     s.nextAction = c.now + PHASE_FIRST;
+    s.lastAction = c.now;
+    s.dragAt = -1;
     s.phaseStarts.push({ phase: p, tick: c.now });
     c.say(nex, SAY.fill[p]);
     killReavers(c, false);
@@ -211,6 +234,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
   function makeVulnerable(c: EncounterContext, m: MageId) {
     s.vulnerable = m;
     c.say(nex, failSay(m));
+    if (m === 'fumus') s.dragAt = c.now + DRAG.after;
     const n = s.mages.get(m);
     if (n) {
       mageNext.set(n.index, c.now + MAGE_FIRST);
@@ -245,10 +269,11 @@ export function createFight(ctx: EncounterContext): NexInstance {
       prayerTick: land, applyTick: land, accuracy: 'roll', blockedByPrayer: true, capped: true, label: `Nex ${p}`,
       onRoll: (roll) => {
         if (roll.damage <= 0) return;
+        if (p === 'smoke') c.poisonPlayer(POISON.nex);
         if (p === 'blood') healNex(c, Math.floor(roll.damage * SIPHON.barrageHeal));
         if (p === 'ice') {
           c.drainPrayer(Math.floor(roll.damage / 2));
-          if (roll.prayed !== 'protect_from_magic') c.holdPlayer(land + FREEZE.nex, false);
+          if (roll.prayed !== 'protect_from_magic') freeze(c, land + FREEZE.nex);
         }
         if (p === 'zaros') c.drainPrayer(5);
       },
@@ -263,8 +288,91 @@ export function createFight(ctx: EncounterContext): NexInstance {
       source: refOf(nex), target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: MAX_HIT.melee,
       prayed: { minHit: 0, maxHit: Math.floor(MAX_HIT.melee * keep) },
       prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Nex melee',
+      onRoll: (roll) => {
+        if (p === 'zaros' && roll.damage > 0 && c.world.rng.int(TURMOIL.chance - 1) === 0) turmoilLeech(c);
+      },
     });
     s.actions.push({ tick: c.now, phase: p, kind: 'melee', land: c.now });
+  }
+
+  /** The Zaros turmoil leech: her projectile 2010 to the player, five stats 2 lower the tick after. */
+  function turmoilLeech(c: EncounterContext) {
+    c.projectile({
+      spotAnimId: SPOT.leech, source: refOf(nex), sourceTile: nex.tile, target: PLAYER, startCycle: TURMOIL.start, endCycle: TURMOIL.end,
+      startHeight: TURMOIL.startHeight, endHeight: TURMOIL.endHeight, slope: TURMOIL.slope, progress: 0,
+    });
+    at(c, c.now + TURMOIL.delay, (x) => {
+      if (x.world.player.dead) return;
+      for (const k of TURMOIL_SKILLS) x.setPlayerSkill(k, x.world.player.skills[k].current - TURMOIL.drain);
+    });
+  }
+
+  /** The drag: pulled 2 tiles out from her centre toward where the player stood, a hit, protection prayers off at +1. */
+  function drag(c: EncounterContext) {
+    const ctr = centreOf(nex);
+    const pt = c.world.player.tile;
+    const dx = pt.x - ctr.x, dy = pt.y - ctr.y;
+    const d = Math.max(Math.abs(dx), Math.abs(dy), 1);
+    const dest = { x: ctr.x + Math.round((dx * DRAG.pull) / d), y: ctr.y + Math.round((dy * DRAG.pull) / d), plane: pt.plane };
+    if (!walkable(c.world, dest.x, dest.y, dest.plane)) return;
+    const t0 = c.now;
+    s.drags.push(t0);
+    c.message(MSG.drag);
+    c.forceMovePlayer(dest, 0, DRAG.slide, { seq: SEQ.dragged, lockUntil: t0 + DRAG.lock });
+    c.sound(SOUND.drag[0]);
+    c.queueHit({
+      source: refOf(nex), target: PLAYER, style: 'typeless', maxHit: DRAG.maxHit, prayerTick: t0, applyTick: t0,
+      accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Nex drag',
+    });
+    at(c, t0 + 1, (x) => {
+      if (x.world.player.dead) return;
+      for (const pr of PROTECT) x.disablePrayer(pr, t0 + DRAG.prayerOff, MSG.noProtect);
+      x.message(MSG.noProtect);
+    });
+  }
+
+  /** The smoke phase's one drag roll: within 6 tiles of her centre, 1 in 4 (1 in 8 with Protect from Magic) (W). */
+  function rollDrag(c: EncounterContext) {
+    s.dragAt = -1;
+    const p = c.world.player;
+    if (p.dead || cheb(centreOf(nex), p.tile) > DRAG.range) return;
+    const odds = p.prayers.has('protect_from_magic') ? DRAG.chancePrayed : DRAG.chance;
+    if (c.world.rng.int(odds - 1) === 0) drag(c);
+  }
+
+  /** A free 3x3 SW tile whose footprint is FLY.near..FLY.far tiles from the player (random pick, UNVERIFIED). */
+  function flyTile(c: EncounterContext): Tile | null {
+    const pt = c.world.player.tile;
+    const spots: Tile[] = [];
+    for (let x = pt.x - FLY.far - 2; x <= pt.x + FLY.far; x++) {
+      for (let y = pt.y - FLY.far - 2; y <= pt.y + FLY.far; y++) {
+        const t = { x, y, plane: pt.plane };
+        const gap = c.world.distance({ ...t, size: 3 }, playerArea(c.world));
+        if (gap < FLY.near || gap > FLY.far) continue;
+        let free = true;
+        for (let i = 0; i < 3 && free; i++) for (let j = 0; j < 3 && free; j++) free = walkable(c.world, x + i, y + j, pt.plane);
+        if (free) spots.push(t);
+      }
+    }
+    return spots.length ? spots[c.world.rng.int(spots.length - 1)]! : null;
+  }
+
+  /** The fly: an exact move over 30 cycles with seq 9187, to the player, or off them to the centre / a bridge. */
+  function fly(c: EncounterContext, under: boolean) {
+    const atCentre = nex.tile.x === CENTRE_SW.x && nex.tile.y === CENTRE_SW.y;
+    const dest = !under ? flyTile(c)
+      : !atCentre ? CENTRE_SW
+        : Object.values(DASH_ENDS)[c.world.rng.int(3)]!;
+    s.lastAction = c.now;
+    if (!dest) return;
+    s.flies.push(c.now);
+    c.forceMoveNpc(nex, dest, 0, FLY.slide);
+    c.playSeq(refOf(nex), SEQ.spin);
+    c.face(nex, PLAYER);
+    // W: the player's attack stops and must be clicked again; hits in flight do nothing.
+    c.setNpcAttackable(nex, false);
+    c.setNpcAttackable(nex, true);
+    s.immuneUntil = Math.max(s.immuneUntil, c.now);
   }
 
   function setCurse(c: EncounterContext, curse: Curse) {
@@ -291,11 +399,13 @@ export function createFight(ctx: EncounterContext): NexInstance {
           x.message(MSG.smokeOn);
           s.chokeUntil = t0 + CHOKE.on + CHOKE.ticks;
         });
-        // A cough every 3 ticks while the smoke lasts. UNVERIFIED in the sim: the 4 Ranged each cough (no stat drain API).
+        // A cough every 3 ticks while the smoke lasts: 4 Prayer and 4 Ranged off.
         for (let k = CHOKE.on + 1; k < CHOKE.on + CHOKE.ticks; k += CHOKE.coughEvery) {
           at(c, t0 + k, (x) => {
             if (x.world.player.dead) return;
             x.drainPrayer(CHOKE.drain);
+            x.setPlayerSkill('ranged', x.world.player.skills.ranged.current - CHOKE.drain);
+            x.sayPlayer(SAY.cough);
             x.spotAnim(PLAYER, SPOT.cough, 160);
             x.sound(SOUND.cough[0]);
           });
@@ -453,10 +563,14 @@ export function createFight(ctx: EncounterContext): NexInstance {
               if (dx === 0 && dy === 0) continue;
               const tile = { x: pt.x + dx, y: pt.y + dy, plane: pt.plane };
               if (!walkable(x.world, tile.x, tile.y, tile.plane)) continue;
-              x.addLoc({ id: LOC.prison, tile, shape: LOC_SHAPE, rotation: x.world.rng.int(3) });
+              const rotation = x.world.rng.int(3);
+              x.addLoc({ id: LOC.prison, tile, shape: LOC_SHAPE, rotation });
+              // Clickable, but the one trapped cannot break their own prison (R6-R8 12 of 12 clicks, see onPacket).
+              x.setLocClickable({ id: LOC.prison, tile, rotation }, true);
               placed.push(tile);
             }
           }
+          s.prison = placed;
           x.soundAt(pt, SOUND.icicles[0], 8);
           x.message(MSG.prison);
           x.message(MSG.noProtect);
@@ -464,7 +578,11 @@ export function createFight(ctx: EncounterContext): NexInstance {
           // UNVERIFIED: protection prayers stay off 5 ticks, so Protect from Missiles can be back on for the shatter (W).
           for (const pr of PROTECT) x.disablePrayer(pr, x.now + 4, MSG.noProtect);
           at(x, trap + PRISON.shatter, (y) => {
-            placed.forEach((tile) => y.removeLoc(tile, LOC_SHAPE));
+            placed.forEach((tile) => {
+              y.setLocClickable({ id: LOC.prison, tile }, false);
+              y.removeLoc(tile, LOC_SHAPE);
+            });
+            if (s.prison === placed) s.prison = [];
             y.message(MSG.shatter);
           });
           const land = trap + PRISON.hit;
@@ -477,6 +595,8 @@ export function createFight(ctx: EncounterContext): NexInstance {
       }
     }
     s.actions.push({ tick: t0, phase: p, kind, land: t0 });
+    s.lastAction = t0;
+    s.meleeRun = 0;
     return SPECIAL_RECOVER[kind];
   }
 
@@ -551,8 +671,13 @@ export function createFight(ctx: EncounterContext): NexInstance {
           }
         }
       }
+      if (phase === 'smoke' && s.dragAt === c.now) rollDrag(c);
       const edge = c.world.distance(footprint(n), playerArea(c.world));
       const inRange = edge >= 1 && edge <= 10 && c.world.collision.hasLineOfSight(footprint(n), playerArea(c.world));
+      if (!inRange && c.now - s.lastAction >= FLY.idle && c.now > s.immuneUntil && c.now > s.siphonUntil) {
+        fly(c, edge === 0);
+        return;
+      }
       if (c.now < s.nextAction) {
         if (!inRange && c.now > s.immuneUntil && c.now > s.siphonUntil) chase(c);
         return;
@@ -573,8 +698,16 @@ export function createFight(ctx: EncounterContext): NexInstance {
         setCurse(c, CURSE_ORDER[Math.floor(s.zarosAttacks / CURSE_ATTACKS) % CURSE_ORDER.length]!);
         s.zarosAttacks++;
       }
-      if (c.world.inMeleeRange(footprint(n), playerArea(c.world))) nexMelee(c, phase);
-      else nexMagic(c, phase);
+      // Three melees in a row, then a cast; a stall of MELEE_RUN.stall ticks after the last one resets the count.
+      if (c.now - s.lastAction >= MELEE_RUN.stall) s.meleeRun = 0;
+      if (c.world.inMeleeRange(footprint(n), playerArea(c.world)) && s.meleeRun < MELEE_RUN.max) {
+        nexMelee(c, phase);
+        s.meleeRun++;
+      } else {
+        nexMagic(c, phase);
+        s.meleeRun = 0;
+      }
+      s.lastAction = c.now;
       s.sinceSpecial++;
       s.nextAction = c.now + ATTACK_SPEED;
     },
@@ -648,7 +781,8 @@ export function createFight(ctx: EncounterContext): NexInstance {
           source: refOf(n), target: PLAYER, style: 'magic', maxHit: MAX_HIT.mage, prayerTick: land, applyTick: land, accuracy: 'roll',
           blockedByPrayer: true, capped: true, label: `${n.spawn.name} barrage`,
           onRoll: (roll) => {
-            if (m === 'glacies' && roll.accuracy !== 'miss') c.holdPlayer(land + FREEZE.glacies, false);
+            if (m === 'glacies' && roll.accuracy !== 'miss') freeze(c, land + FREEZE.glacies);
+            if (m === 'fumus' && roll.damage > 0) c.poisonPlayer(POISON.fumus);
           },
         });
       },
@@ -710,6 +844,11 @@ export function createFight(ctx: EncounterContext): NexInstance {
 
   function jumpTo(c: EncounterContext, p: Phase) {
     queue = [];
+    for (const tile of s.prison) {
+      c.setLocClickable({ id: LOC.prison, tile }, false);
+      c.removeLoc(tile, LOC_SHAPE);
+    }
+    s.prison = [];
     killReavers(c, false);
     s.wrathTick = null;
     const i = phaseIndex(p);
@@ -783,6 +922,12 @@ export function createFight(ctx: EncounterContext): NexInstance {
         c.message(MSG.nexImmune);
       }
     },
+    onPacket(packet, c) {
+      // The trapped player clicking their own prison: refused, nothing breaks (solo, every click is the victim's).
+      if (packet.kind !== 'oploc' || packet.id !== LOC.prison) return false;
+      if (s.prison.some((t) => t.x === packet.x && t.y === packet.y)) c.message(MSG.frozenStuck);
+      return true;
+    },
     status(c) {
       if (c.world.player.dead) return 'lost';
       return s.wonTick !== null && c.now >= s.wonTick ? 'won' : 'running';
@@ -790,6 +935,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
     practice(id, c) {
       if (id === 'special') s.forceSpecial = true;
       else if (id === 'heal' && !nex.dead) c.setNpcHp(nex, nex.maxHp);
+      else if (id === 'drag' && !nex.dead && s.phase !== 'intro' && s.wrathTick === null) drag(c);
       else if ((PHASES as readonly string[]).includes(id)) {
         c.placePlayer(PLAYER_START);
         jumpTo(c, id as Phase);

@@ -63,6 +63,7 @@ export const nexEncounter: Encounter = {
       { id: 'ice', label: 'Ice phase', kind: 'phase' },
       { id: 'zaros', label: 'Zaros phase', kind: 'phase' },
       { id: 'special', label: 'Special attack next', kind: 'action' },
+      { id: 'drag', label: 'Drag now', kind: 'action' },
       { id: 'heal', label: 'Heal Nex', kind: 'action' },
     ],
   },

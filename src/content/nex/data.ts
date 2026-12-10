@@ -31,6 +31,8 @@ export const SEQ = {
   mageCast: 1979, mageDeath: 836, mageStand: 808, mageWalk: 819,
   /** Blood reaver (C stand 9195 / walk 9193; R attack 9194, death 9192). */
   reaverStand: 9195, reaverWalk: 9193, reaverAttack: 9194, reaverDeath: 9192,
+  /** The player's levitate while dragged (R7 t5640). */
+  dragged: 7208,
 } as const;
 
 export const SPOT = {
@@ -59,6 +61,8 @@ export const SOUND = {
   reaverDeath: [5206, 10], consume: [5237, 8], heal: [5281, 9], curse: [5214, 15],
   /** The player's own sound with each cough (R synth 5213); range 0 = played to the player only. */
   cough: [5213, 0],
+  /** The player's own sound when dragged (R7 t5640 synth 3537). */
+  drag: [3537, 0],
 } as const;
 /** Delays in cycles of the sounds sent with one (R): the leech 30, the wrath's two 60 and 90, the consume 30. */
 export const SOUND_DELAY = { leech: 30, wrath1: 60, wrath2: 90, consume: 30 } as const;
@@ -132,6 +136,8 @@ export const SAY = {
   choke: 'Let the virus flow through you!', dash: 'There is...', dash2: 'NO ESCAPE!', smash: 'Fear the shadow!', darkness: 'Embrace darkness!',
   sacrifice: 'I demand a blood sacrifice!', siphon: 'A siphon will solve this!', contain: 'Contain this!', prison: 'Die now, in a prison of ice!',
   wrath: 'Taste my wrath!',
+  /** The infected player's forced chat with each cough (R7 t5579, t5582, t5585). */
+  cough: '*Cough*',
 } as const;
 export const failSay = (m: MageId): string => `${MAGE_NAMES[m]}, don't fail me!`;
 
@@ -143,6 +149,7 @@ export const MSG = {
   escaped: "<col=229628>You managed to escape from Nex's blood sacrifice.</col>", failed: "<col=ff3045>You failed to escape from Nex's blood sacrifice!</col>",
   prison: "<col=ff289d>You've been trapped in an ice prison!</col>", noProtect: "You've been injured and can't use protection prayers!",
   shatter: '<col=ff289d>The ice prison shatters and pierces your flesh!</col>', spiked: "<col=a53fff>Nex's icicles spike you to the spot!</col>",
+  frozenStuck: "<col=ff289d>You're frozen and unable to free yourself!</col>", drag: '<col=ff3045>Nex draws you in...</col>',
   nexImmune: 'Nex is immune to your attacks!', mageImmune: (m: MageId) => `${MAGE_NAMES[m]} is currently immune to your attacks.`,
 } as const;
 
@@ -165,6 +172,13 @@ export const SPAWN_FACE = 512;
 
 /** One action every 4 ticks (W; R6 gaps 4 between casts and melee swings). */
 export const ATTACK_SPEED = 4;
+/**
+ * In melee range she swings at most three times in a row, then casts (R6-R8 melee runs between other actions: 87 of 1,
+ * 60 of 2, 76 of 3, 2 longer; after a run of 3 a cast 55 times, a special 21). W: a stall of 6 ticks or more after the
+ * third swing skips the cast ("mage skip"). UNVERIFIED against the older solo Leagues kills (R9, see the doc), where
+ * runs of 4..12 swings 4 ticks apart occur.
+ */
+export const MELEE_RUN = { max: 3, stall: 6 } as const;
 /** A special is every sixth action: special, five attacks, special (R6 every phase of 12 kills, e.g. 25 CHOKE, 29..45, 49 DASH). */
 export const ATTACKS_PER_SPECIAL = 5;
 /** First action of each phase after its say: +4 (R6-R8: 4 in 113 of 148 phase starts, 5-10 in most of the rest). */
@@ -214,10 +228,44 @@ export const LEECH = { start: 30, end: 120, startHeight: 140, endHeight: 190, sl
 
 /**
  * Choke: 10 ticks of smoke (R6 +1 "surrounded" .. +11 "dissipate"), a cough every 3 ticks (R6 *Cough* +2, +5, +8), each
- * with spotanim 1103 and sound 5213 on the player and 4 Prayer and 4 Ranged off (R7 t123, t525, t901, t1260: prayer and
- * ranged levels drop 4 on every cough).
+ * with "*Cough*" over the player, spotanim 1103 and sound 5213 on the player and 4 Prayer and 4 Ranged off (R7 t123,
+ * t525, t901, t1260: prayer and ranged levels drop 4 on every cough).
  */
 export const CHOKE = { on: 1, ticks: 10, coughEvery: 3, drain: 4 } as const;
+
+/**
+ * Poison: her smoke magic poisons for 8 (W infobox "Poisonous Yes (8)"; R7 t144, t3897 "You have been poisoned!" with
+ * the poison varp 0 -> 40 = severity 5 x 8 on a landed smoke hit), Fumus' smoke barrage for 4 (W Fumus infobox).
+ */
+export const POISON = { nex: 8, fumus: 4 } as const;
+
+/**
+ * Zaros turmoil leech: on a landed Zaros melee hit, 1 in 4 (R6-R8: 22 of 92 landed Zaros melees, none of her magic or
+ * blocked melee), projectile 2010 from her to the player (cycles 0 -> 30, heights 190 -> 120, slope 3) and the tick
+ * after Attack, Strength, Defence, Ranged and Magic each 2 lower (R7 t3769, t4195, t4199, t5939, t7267, R8 t3704).
+ */
+export const TURMOIL = { chance: 4, drain: 2, delay: 1, start: 0, end: 30, startHeight: 190, endHeight: 120, slope: 3 } as const;
+export const TURMOIL_SKILLS = ['attack', 'strength', 'defence', 'ranged', 'magic'] as const;
+
+/**
+ * The drag (R7 t5640, the one recorded case, 8 ticks after "Fumus, don't fail me!" with the player 6 tiles from her
+ * centre): "Nex draws you in...", the player moved to the tile 2 out from her centre on the line to them (2915,5211 ->
+ * 2914,5207 with her centre at 2914,5205) by an exact move over 30 cycles with seq 7208 and their sound 3537, a hit (11
+ * through Protect from Magic); +1 protection prayers off ("You've been injured and can't use protection prayers!"); a
+ * walk click on +2 was refused, the player's attacks went on from +3; Protect from Magic worked again when clicked on
+ * +6. W: within 6 tiles, 1 in 4 without Protect from Magic, 1 in 8 with it. UNVERIFIED: when it is rolled (here once
+ * per smoke phase, 8 ticks after the call), the 15 max hit and the prayer lock through +5.
+ */
+export const DRAG = { after: 8, range: 6, chance: 4, chancePrayed: 8, pull: 2, slide: 30, lock: 2, maxHit: 15, prayerOff: 5 } as const;
+
+/**
+ * The fly (R6-R8 42 cases, R9 16 more): when she has not acted (attack, special, phase say) for 9 ticks or more (9..20,
+ * never fewer in 58; W "not in combat for at least 8 ticks"), she teleports with an exact move over 30 cycles and seq 9187 next to
+ * her target (0..4 tiles from the recorder after it). With the player under her she flies to the centre (R6 t2828,
+ * 8 ticks under her from the edge; W) and, already on the centre, to a bridge (W). UNVERIFIED: the landing tile (here a
+ * random free spot 1..3 tiles from the player) and the hits she ignores during it (W "immune to any hits in process").
+ */
+export const FLY = { idle: 9, slide: 30, near: 1, far: 3 } as const;
 
 /**
  * Smoke Dash (R6-R8 37 dashes): say +0 with seq 9178 (delay 80), +2 she faces the bridge, +5 "NO ESCAPE!" and she
@@ -295,8 +343,11 @@ export const CONTAIN = { form: 5, hit: 6, clear: 15 } as const;
  */
 export const PRISON = { shatter: 8, hit: 9 } as const;
 
-/** Freezes (W): Nex's ice barrage 15 ticks without Protect from Magic, Glacies 6 ticks even through it. */
-export const FREEZE = { nex: 15, glacies: 6 } as const;
+/**
+ * Freezes (W): Nex's ice barrage 15 ticks without Protect from Magic, Glacies 6 ticks even through it; no new freeze
+ * while frozen or for 5 ticks after one ends (W Freeze "Immunity": 5 ticks for every freeze but Grasp spells).
+ */
+export const FREEZE = { nex: 15, glacies: 6, immune: 5 } as const;
 
 /**
  * Zaros phase (R6-R8 37): turmoil seq 9179 and spotanim 2016 with the say; soul split (form 11280) from her first attack

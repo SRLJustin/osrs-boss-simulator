@@ -1,7 +1,7 @@
 // Every extra option is on by default and Invincible is on.
 
 import { describe, expect, it } from 'vitest';
-import { PRAYER_HELPER_OPTION, SETUP_OPTION } from '../shared';
+import { SETUP_OPTION } from '../shared';
 import { ocellusEncounter } from './ocellus';
 import { solEncounter } from './sol';
 import { zukEncounter } from './zuk';
@@ -11,10 +11,5 @@ describe('encounter defaults', () => {
     const opts = enc.info.options;
     for (const o of opts.filter((x) => x.section === 'extra')) expect(o.kind === 'toggle' ? o.default : o.default !== 'Off').toBe(true);
     expect(opts.find((o) => o.id === SETUP_OPTION.invincible)?.default).toBe(true);
-  });
-
-  // Ocellus's toggle gates the engine's helper.
-  it.each([ocellusEncounter])('$info.id lists the prayer helper, on', (enc) => {
-    expect(enc.info.options.find((o) => o.id === PRAYER_HELPER_OPTION)?.default).toBe(true);
   });
 });

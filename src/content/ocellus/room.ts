@@ -2,8 +2,13 @@
 // recording at its "End..." on top of the map of region 16472, split into what P3 always leaves, what each destroyed
 // quadrant leaves and what the last quadrant has. Generated from the replay index (loc rows, 19 P4 starts).
 
-import type { DynamicLoc } from '../../shared';
+import { Collision, type DynamicLoc, type Tile, type World } from '../../shared';
 import { t, type Quadrant } from './data';
+
+/** Whether a tile can be stood on. */
+export function walkable(world: World, tile: Tile): boolean {
+  return (world.collision.flags(tile.x, tile.y, tile.plane) & Collision.BlockMovementFull) === 0;
+}
 
 /** [x, y, shape, loc id, rotation]. */
 type Placed = readonly [number, number, number, number, number];

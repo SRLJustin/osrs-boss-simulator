@@ -12,16 +12,16 @@ import {
 import { PLAYER, prayable, typeless } from './hits';
 import type { OcellusOptions } from './options';
 import { Schedule } from './schedule';
-import { walkable } from './overlay';
+import { walkable } from './room';
 
 export type Style = 'magic' | 'ranged';
 
-/** What the overlays read (ocellus overlay.ts). */
+/** The phase's state as tests and add-ons read it. */
 export interface P1View {
   readonly boss: NpcState;
   /** Crack lines of the current set, kept to their hit tick (decide + 1): the player's tile at the end of `decide` blocks the line. */
   readonly cracks: readonly { readonly decide: number; readonly tiles: readonly Tile[] }[];
-  /** Every crack tile of the current set (the helper rule). */
+  /** Every crack tile of the current set. */
   readonly crackFloor: readonly Tile[];
   /** Tick of the current or last explosion (his tile reach on its tick decides), -1 = none yet. */
   readonly explosionAt: number;
@@ -200,7 +200,7 @@ export function createPhase1(ctx: EncounterContext, opts: OcellusOptions): Phase
       if (!p.dead && line.tiles.some((tile) => sameTile(tile, p.tile))) c.queueHit(typeless(ref, DAMAGE.crack, c.now, 'Ocellus crack'));
       else setMeter(Math.min(METER.max, meter + meterGain));
     });
-    // The overlay keeps it through its hit tick (the stop reads 1 then).
+    // Kept in the view through its hit tick.
     sched.at(decide + 2, () => {
       const i = cracks.indexOf(entry);
       if (i >= 0) cracks.splice(i, 1);

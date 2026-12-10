@@ -1,6 +1,6 @@
 // Setup options of the Ocellus encounter (ids used by index.ts and read by the fights).
 
-import { ATTACK_TILES_OPTION, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type EncounterContext, type EncounterOptionDef } from '../../shared';
+import { SETUP_OPTIONS, type EncounterContext, type EncounterOptionDef } from '../../shared';
 import { QUADRANTS, type Quadrant } from './data';
 
 export const PHASES = ['Phase 1', 'Phase 4'] as const;
@@ -23,25 +23,14 @@ export const OPTION_DEFS: readonly EncounterOptionDef[] = [
   { kind: 'toggle', id: 'p4Rifts', section: 'mechanics', label: 'P4 Void Rifts', help: 'Detonate on you 30 ticks after they spawn unless killed.', default: true },
   { kind: 'toggle', id: 'p4Void', section: 'mechanics', label: 'P4 void floor damage', help: 'The void floor hurts each tick you stand on it (amount is our guess).', default: true },
   { kind: 'toggle', id: 'p4Deflect', section: 'mechanics', label: 'P4 deflects', help: 'Melee deflected while he floats, ranged and magic while the void is around him.', default: true },
-  { kind: 'toggle', id: 'ovCracks', section: 'extra', label: 'Charge cracks', help: 'The crack tile beside him to stand on, then the tile out of his explosion; each counts to the tick to step off it, from 5 ticks before.', default: true },
-  { kind: 'toggle', id: 'ovP4Explosions', section: 'extra', label: 'P4 explosion tiles', help: 'A yellow count to the first explosion, then a red 1 on the tile the next one takes.', default: true },
-  { kind: 'toggle', id: 'ovP4Void', section: 'extra', label: 'P4 void coming', help: 'The void floor counted to when it comes.', default: true },
-  { kind: 'toggle', id: 'ovP4Orb', section: 'extra', label: 'P4 soul fragment', help: 'Your soul fragment counted to the last tick to pick it up.', default: true },
-  { kind: 'toggle', id: 'ovTimer', section: 'extra', label: 'Attack timer', help: 'The ticks to his next attack on him, white, red on 1; in P4 each explosion on your tile.', default: true },
-  { kind: 'toggle', id: 'ovSpecial', section: 'extra', label: 'Special counter', help: 'Under his timer, an icon of his next special and the ticks to it: a lunge for a charge set, a blast for the expend, a portal for the P4 quadrant attack.', default: true },
-  { kind: 'toggle', id: 'ovBossMarker', section: 'extra', label: 'Boss marker', help: 'His tiles, in the colour of his last attack: red melee, green ranged, cyan magic.', default: true },
-  { kind: 'toggle', id: 'ovRifts', section: 'extra', label: 'Void Rifts', help: 'Each P4 Void Rift\'s clickbox, filling up to when it detonates.', default: true },
-  { kind: 'toggle', id: 'ovHintArrow', section: 'extra', label: 'Hint arrow', help: 'The game hint arrow over your P4 soul fragment while it can be picked up.', default: true },
-  { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under Ocellus to attack him, instead of his clickbox.', default: true },
-  { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The protection prayer for his next volley or quadrant attack and the ticks left to switch; 1 is the last tick.', default: true },
 ];
 
 /** Option id the phase chooser sets (info.variants); not a setup option. */
 export const PHASE_OPTION = 'phase';
 
 /** Options of the other phase, left out of the setup once a phase is chosen. */
-export const P1_ONLY: readonly string[] = ['p1Volleys', 'p1Style', 'p1Charges', 'p1Middle', 'ovCracks'];
-export const P4_ONLY: readonly string[] = ['quadrant', 'p4Wind', 'p4Attack', 'p4Style', 'p4Rifts', 'p4Void', 'p4Deflect', 'ovP4Explosions', 'ovP4Void', 'ovP4Orb', 'ovRifts', 'ovHintArrow'];
+export const P1_ONLY: readonly string[] = ['p1Volleys', 'p1Style', 'p1Charges', 'p1Middle'];
+export const P4_ONLY: readonly string[] = ['quadrant', 'p4Wind', 'p4Attack', 'p4Style', 'p4Rifts', 'p4Void', 'p4Deflect'];
 
 export interface OcellusOptions {
   readonly teamDrain: boolean;
@@ -57,15 +46,6 @@ export interface OcellusOptions {
   readonly p4Rifts: boolean;
   readonly p4Void: boolean;
   readonly p4Deflect: boolean;
-  readonly ovCracks: boolean;
-  readonly ovP4Explosions: boolean;
-  readonly ovP4Void: boolean;
-  readonly ovP4Orb: boolean;
-  readonly ovTimer: boolean;
-  readonly ovSpecial: boolean;
-  readonly ovHintArrow: boolean;
-  readonly ovBossMarker: boolean;
-  readonly ovRifts: boolean;
 }
 
 export function readOptions(o: EncounterContext['options']): OcellusOptions {
@@ -85,14 +65,5 @@ export function readOptions(o: EncounterContext['options']): OcellusOptions {
     p4Rifts: on('p4Rifts'),
     p4Void: on('p4Void'),
     p4Deflect: on('p4Deflect'),
-    ovCracks: on('ovCracks'),
-    ovP4Explosions: on('ovP4Explosions'),
-    ovP4Void: on('ovP4Void'),
-    ovP4Orb: on('ovP4Orb'),
-    ovTimer: on('ovTimer'),
-    ovSpecial: on('ovSpecial'),
-    ovHintArrow: on('ovHintArrow'),
-    ovBossMarker: on('ovBossMarker'),
-    ovRifts: on('ovRifts'),
   };
 }

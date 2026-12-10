@@ -2,7 +2,7 @@
 // two winds (half your hp, a soul fragment, six explosions on your tile), two quadrant attacks and Void Rifts.
 
 import type { ActorKey, ActorRef, CombatStyle, EncounterContext, HitSpec, NpcController, NpcState, Tile } from '../../shared';
-import { walkable } from './overlay';
+import { walkable } from './room';
 import {
   ARENA_SPOT, CORNER, CROSS_CENTRE, DAMAGE, MESSAGE, NPC, P4, P4_COMBAT, P4_START_FRACTION, QUADRANTS, ROOM, SEQ, SHOUT, SOUND, SPOT, VOID_DAMAGE,
   chebyshev, fromFootprint, inQuadrant, p4PlayerStart, p4Spawn, ringTiles, riftSpawn, sameTile, t, withTeamDrain, type Quadrant,
@@ -36,7 +36,7 @@ export interface Orb {
   amount: number;
 }
 
-/** What the overlays read. */
+/** The phase's state as tests and add-ons read it. */
 export interface P4View {
   readonly boss: NpcState;
   readonly quadrant: Quadrant;

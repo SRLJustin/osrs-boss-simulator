@@ -183,7 +183,7 @@ export const MIDDLE_TOWARD_PLAYER = 34 / 46;
 export const P1_PLAYER_START = t(4127, 5663);
 /** Centre of the P3 stepping-stone cross; arms are x 4126-4128 and y 5672-5674 (ocellus.md 6). */
 export const CROSS_CENTRE = t(4127, 5673);
-/** A quadrant's floor is 2+ tiles off both arms (helper rule). */
+/** A quadrant's floor is 2+ tiles off both arms. */
 export const QUADRANT_GAP = 2;
 /** Room bounding box (ocellus.md 6 mask). */
 export const ROOM = { x0: 4115, x1: 4139, y0: 5660, y1: 5685 } as const;

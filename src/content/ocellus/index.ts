@@ -1,12 +1,11 @@
 // Ocellus, The Fractured Archive's final boss: Phase 1 and Phase 4 practice (docs/bosses/ocellus.md).
 // The content module's export: ocellusEncounter.
 
-import { HINT_ARROW_SPRITE, INVENTORY_SIZE, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 import { OPTION_DEFS, P1_ONLY, P4_ONLY, PHASE_OPTION } from './options';
 import { p4RoomLocIds } from './room';
-import { SPECIAL_ICON } from './overlay';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const ammo = (id: number): ItemStack => ({ id, qty: 500 });
@@ -102,8 +101,6 @@ export const ocellusEncounter: Encounter = {
     regions: [REGION],
     // The P4 room's collapsed cross, destroyed quadrants and barriers (room.ts).
     locs: p4RoomLocIds(),
-    // The special counter icons and the hint arrow (overlay.ts).
-    sprites: [...Object.values(SPECIAL_ICON), HINT_ARROW_SPRITE],
   }),
   create: (ctx) => createFight(ctx),
 };

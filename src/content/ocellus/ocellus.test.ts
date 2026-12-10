@@ -1,16 +1,15 @@
 // The Ocellus encounter's timings (docs/bosses/ocellus.md), run on the real engine over the room mask.
 
 import { describe, expect, it } from 'vitest';
-import { Collision, INVENTORY_SIZE, RUNE_POUCH_IDS, type InputPacket, type NpcState, type OverlayItem, type TickReport, type Tile } from '../../shared';
+import { Collision, INVENTORY_SIZE, RUNE_POUCH_IDS, type InputPacket, type NpcState, type TickReport, type Tile } from '../../shared';
 import {
   ARENA_SPOT, CORNER, DAMAGE, MIDDLE, NPC, P1, P1_PLAYER_START, P1_SPAWN, P4_COMBAT, SEQ, SPOT, chebyshev, cornerLine, crackIds, expendHits,
   expendDelays, expendShout, fromFootprint, inQuadrant, middleLines, p4PlayerStart, riftSpawn, ringTiles, t, volleyHitDelay,
 } from './data';
-import { COLOUR, ROUTE_LEAD, SPECIAL_ICON, TTA_COLOUR, TTA_IMMINENT, walkable } from './overlay';
 import { loadout } from '../../engine/enginetest';
 import { createCollisionMap, createItemTables } from '../../engine';
 import { explosionTicks, voidKind } from './phase4';
-import { p4RoomLocs } from './room';
+import { p4RoomLocs, walkable } from './room';
 import { findPath } from '../../engine/pathfind';
 import { PLAYER, hits, pray, room, start, walk } from './testutil';
 import { ocellusEncounter } from '.';
@@ -33,8 +32,6 @@ function run(s: S, to: number, opts: { each?: (next: number) => void; packets?: 
   return { seqs, reports };
 }
 
-/** Route stops drawn at most (now, next, after). */
-const ROUTE_MAX = 3;
 const ticksOf =(seqs: { tick: number; seq: number }[], ...ids: number[]) => seqs.filter((x) => ids.includes(x.seq)).map((x) => x.tick);
 const setHp = (n: NpcState, hp: number) => ((n as { hp: number }).hp = hp);
 
@@ -654,201 +651,6 @@ describe('Phase 4 cycle (ocellus.md 4.1, 4.2)', () => {
     expect(s.bossView().actionSeq).toMatchObject({ seqId: SEQ.death, startCycle: 4 * 30 });
     expect(s.bossView().spotAnims.map((x) => x.spotAnimId)).toEqual(expect.arrayContaining([SPOT.death, SPOT.deathSkirt, SPOT.deathCrack]));
     expect(s.inst().status(s.ctx())).toBe('won');
-  });
-});
-
-describe('helper overlays', () => {
-  it('P1 route (Ocellus.markRoute): the line tile beside him, reading 1 on its hit tick (decide + 1), the tick to step off', () => {
-    const s = start({ p1Middle: false, p1Volleys: false });
-    // Charge 15 decides 19: reads 1 on 20 (a count reads 1 on the tick after it decides), so it reads 6 on 15 and is not drawn.
-    run(s, 15);
-    expect(s.inst().markers(s.engine.world)).toEqual([]);
-    run(s, 16);
-    const m = s.inst().markers(s.engine.world);
-    const stand = m.find((x) => x.color === COLOUR.stand)!;
-    expect(stand.count).toBe(20 - 16 + 1);
-    const line = s.engine.snapshot().mapAnims.filter((x) => x.spotAnimId >= 4236 && x.spotAnimId <= 4259).map((x) => x.tile);
-    expect(line).toContainEqual(stand.tile);
-    expect(fromFootprint(s.boss().tile, stand.tile)).toBe(1);
-    // The step out of his explosion (reads 1 the tick before it, 33 - 1) is 17 ahead: not drawn.
-    expect(m.map((x) => x.count)).toEqual([20 - 16 + 1]);
-    run(s, 17);
-    expect(s.inst().markers(s.engine.world).map((x) => x.count)).toEqual([20 - 17 + 1]);
-    run(s, 18);
-    expect(s.inst().markers(s.engine.world).map((x) => x.count)).toEqual([20 - 18 + 1, 22 - 18 + 1]);
-    // Still drawn on 20 reading 1, gone on 21.
-    run(s, 20);
-    expect(s.inst().markers(s.engine.world).find((x) => x.color === COLOUR.stand)!.count).toBe(1);
-    run(s, 21);
-    expect(s.inst().markers(s.engine.world).find((x) => x.color === COLOUR.stand)!.count).toBe(22 - 21 + 1);
-  });
-
-  it('P1 route: a player clicking only the green stop ends every corner set off his explosion', () => {
-    const s = start({ p1Middle: false, p1Volleys: false });
-    let followed = 0;
-    let explosions = 0;
-    while (s.engine.world.tick < 120) {
-      s.heal();
-      const me = s.engine.world.player.tile;
-      const green = s.inst().markers(s.engine.world).find((x) => x.size === 1 && x.color === COLOUR.stand);
-      const click = green && (green.tile.x !== me.x || green.tile.y !== me.y) ? [walk(green.tile.x, green.tile.y)] : [];
-      followed += click.length;
-      s.engine.runTick(click);
-      const a = s.bossView().actionSeq;
-      if (a && a.seqId === SEQ.explode && a.startCycle === s.engine.world.tick * 30) explosions++;
-    }
-    expect(followed).toBeGreaterThan(10);
-    expect(explosions).toBeGreaterThanOrEqual(2);
-    expect(s.queued.filter((q) => q.hit.label === 'Ocellus explosion').map((q) => q.tick)).toEqual([]);
-  });
-
-  it('P1 route: on the tick before the explosion the step out is the one green stop, reading 1', () => {
-    const s = start({ p1Middle: false, p1Volleys: false });
-    run(s, 32);
-    const route = s.inst().markers(s.engine.world).filter((x) => x.size === 1 && x.color !== COLOUR.danger);
-    const green = route.filter((x) => x.color === COLOUR.stand);
-    expect(green).toHaveLength(1);
-    expect(green[0]!.count).toBe(1);
-    expect(fromFootprint(s.boss().tile, green[0]!.tile)).toBeGreaterThan(P1.explosionReach);
-  });
-
-  it('P1 shows only the route stops (cracks, then the step out last), each from 5 ticks before its click', () => {
-    // Every assist on, middle sets too; standing in his explosion's reach (the ring would show there).
-    const s = start({});
-    let shown = 0;
-    let stepOuts = 0;
-    while (s.engine.world.tick < 400 && s.inst().phase1) {
-      const next = s.engine.world.tick + 1;
-      s.heal();
-      if (next % 3 === 0) s.ctx().placePlayer(t(s.boss().tile.x + 3, s.boss().tile.y));
-      s.engine.runTick([]);
-      const m = s.inst().markers(s.engine.world);
-      expect(m.length).toBeLessThanOrEqual(ROUTE_MAX);
-      for (const x of m) {
-        expect(x.size).toBe(1);
-        expect([COLOUR.stand, COLOUR.warn, COLOUR.after]).toContain(x.color);
-        expect(x.count).toBeGreaterThanOrEqual(1);
-        expect(x.count).toBeLessThanOrEqual(ROUTE_LEAD);
-      }
-      // In order: now, next, after, counts never falling.
-      const counts = m.map((x) => x.count ?? 0);
-      expect(counts).toEqual([...counts].sort((a, b) => a - b));
-      // The step out (off his reach) is the last stop.
-      const out = m.findIndex((x) => fromFootprint(s.boss().tile, x.tile) > P1.explosionReach);
-      if (out >= 0) {
-        expect(out).toBe(m.length - 1);
-        stepOuts++;
-      }
-      shown += m.length;
-    }
-    expect(shown).toBeGreaterThan(20);
-    expect(stepOuts).toBeGreaterThan(0);
-  });
-
-  it('P4: yellow windup count, then a red 1 on the tile the next explosion takes', () => {
-    const s = start({ phase: 'Phase 4', quadrant: 'SW', p4Void: false, p4Attack: false, p4Rifts: false });
-    run(s, 8);
-    const w = s.inst().markers(s.engine.world).find((x) => x.color === COLOUR.warn)!;
-    expect(w.tile).toEqual(s.engine.world.player.tile);
-    expect(w.count).toBe(12 - 8);
-    run(s, 11);
-    const red = s.inst().markers(s.engine.world).find((x) => x.color === COLOUR.danger)!;
-    expect(red.count).toBe(1);
-    expect(red.tile).toEqual(s.engine.world.player.tile);
-    expect(s.inst().markers(s.engine.world).some((x) => x.color === COLOUR.warn)).toBe(false);
-    // The red 1 lasts its one tick: nothing on the explosion tick itself, the next 1 the tick after.
-    run(s, 12);
-    expect(s.inst().markers(s.engine.world).filter((x) => x.color === COLOUR.danger)).toEqual([]);
-    run(s, 13);
-    expect(s.inst().markers(s.engine.world).filter((x) => x.color === COLOUR.danger).map((x) => x.count)).toEqual([1]);
-  });
-
-  it('P4: void under him counted to the deflect, soul fragment counted to its last pickup', () => {
-    const s = start({ phase: 'Phase 4', quadrant: 'SW', p4Void: false, p4Attack: false, p4Rifts: false });
-    run(s, 1);
-    const v = s.inst().markers(s.engine.world).filter((x) => x.color === COLOUR.danger);
-    expect(v.length).toBeGreaterThan(0);
-    expect(v[0]!.count).toBe(3 - 1);
-    run(s, 8);
-    const orb = s.inst().phase4!.view().orb!;
-    expect(s.inst().markers(s.engine.world).find((x) => x.color === COLOUR.stand)).toMatchObject({ tile: orb.tile, count: orb.until - 8 });
-  });
-
-  const timerOf = (s: S) => s.inst().overlay!(s.engine.world).find((o) => o.kind === 'actorTimer');
-
-  it('P1 attack timer to his next volley, white then red on 1, the charge set lunge counted under it', () => {
-    const s = start({ p1Middle: false });
-    run(s, 1);
-    expect(timerOf(s)).toEqual({ kind: 'actorTimer', actor: s.boss().key, ticks: 3, color: TTA_COLOUR, icons: [SPECIAL_ICON.charge], rowText: '14', rowColor: TTA_COLOUR });
-    run(s, 3);
-    expect(timerOf(s)).toMatchObject({ ticks: 1, color: TTA_IMMINENT, rowText: '12' });
-  });
-
-  it('P4 timer: his quadrant attack, then each explosion on our tile (1 with its 1), the portal counted under it', () => {
-    const s = start({ phase: 'Phase 4', quadrant: 'SW', p4Void: false, p4Attack: false, p4Rifts: false });
-    run(s, 8);
-    expect(timerOf(s)).toMatchObject({ ticks: 27 - 8, icons: [SPECIAL_ICON.quadrant], rowText: String(27 - 8) });
-    run(s, 10);
-    expect(timerOf(s)).toMatchObject({ ticks: 2, color: TTA_COLOUR });
-    run(s, 11);
-    expect(timerOf(s)).toMatchObject({ ticks: 1, color: TTA_IMMINENT });
-    run(s, 12);
-    expect(timerOf(s)).toMatchObject({ ticks: 2 });
-  });
-
-  it('P4 hint arrow on the soul fragment while it can be picked up', () => {
-    const s = start({ phase: 'Phase 4', quadrant: 'SW', p4Void: false, p4Attack: false, p4Rifts: false });
-    const arrow = () => s.inst().overlay!(s.engine.world).filter((o) => o.kind === 'hintArrow');
-    run(s, 8);
-    expect(arrow()).toEqual([]);
-    const orb = s.inst().phase4!.view().orb!;
-    run(s, orb.idleFrom - 1);
-    expect(arrow()).toEqual([{ kind: 'hintArrow', tile: orb.tile }]);
-    const off = start({ phase: 'Phase 4', quadrant: 'SW', p4Void: false, p4Attack: false, p4Rifts: false, ovHintArrow: false, ovTimer: false });
-    run(off, orb.idleFrom - 1);
-    expect(off.inst().overlay!(off.engine.world).filter((o) => o.kind === 'hintArrow' || o.kind === 'actorTimer')).toEqual([]);
-  });
-
-  const of = <K extends OverlayItem['kind']>(s: S, kind: K) => s.inst().overlay!(s.engine.world).filter((o): o is Extract<OverlayItem, { kind: K }> => o.kind === kind);
-
-  it('boss marker: his 3x3 filled at the fill cap with a 1 px border, in his last style (cyan before P1\'s first volley, red before P4\'s first attack)', () => {
-    const s = start({ p1Middle: false, p1Style: 'Ranged' });
-    run(s, 1);
-    expect(of(s, 'footprint')).toEqual([{ kind: 'footprint', tile: s.boss().tile, size: 3, fill: 'rgba(0,255,255,0.176)', border: 'rgba(0,255,255,1)' }]);
-    run(s, 4);
-    expect(of(s, 'footprint')[0]).toMatchObject({ tile: s.boss().tile, border: 'rgba(0,255,0,1)' });
-    const p4 = start({ phase: 'Phase 4', quadrant: 'SW', p4Wind: false, p4Rifts: false, p4Style: 'Magic' });
-    run(p4, 26);
-    expect(of(p4, 'footprint')[0]).toMatchObject({ border: 'rgba(255,0,0,1)', fill: 'rgba(255,0,0,0.176)' });
-    run(p4, 27);
-    expect(of(p4, 'footprint')[0]).toMatchObject({ border: 'rgba(0,255,255,1)' });
-    const off = start({ ovBossMarker: false });
-    run(off, 1);
-    expect(of(off, 'footprint')).toEqual([]);
-  });
-
-  it('Void Rifts: each clickbox, its pie filling over the 30 ticks to its detonation, gone once killed', () => {
-    const s = start({ phase: 'Phase 4', quadrant: 'SW', p4Wind: false, p4Attack: false, p4Rifts: false });
-    run(s, 4);
-    s.inst().practice!('spawnRift', s.ctx());
-    const rift = s.engine.world.npcs.find((n) => n.spawn.npcId === NPC.rift)!;
-    expect(of(s, 'actorClickbox')).toEqual([{
-      kind: 'actorClickbox', actor: rift.key, border: 'rgba(255,140,0,1)', fill: 'rgba(255,140,0,0.176)', pie: 'rgba(255,140,0,0.176)', progress: 1 / 30,
-    }]);
-    run(s, 14);
-    expect(of(s, 'actorClickbox')[0]!.progress).toBeCloseTo(11 / 30);
-    s.inst().controller(rift)!.onDeath!(rift, s.ctx());
-    expect(of(s, 'actorClickbox')).toEqual([]);
-    const off = start({ phase: 'Phase 4', quadrant: 'SW', p4Wind: false, p4Attack: false, p4Rifts: false, ovRifts: false });
-    run(off, 4);
-    off.inst().practice!('spawnRift', off.ctx());
-    expect(of(off, 'actorClickbox')).toEqual([]);
-  });
-
-  it('overlay toggles turn the markers off', () => {
-    const s = start({ p1Middle: false, ovCracks: false });
-    run(s, 15);
-    expect(s.inst().markers(s.engine.world)).toEqual([]);
   });
 });
 

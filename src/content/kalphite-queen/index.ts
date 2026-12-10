@@ -55,7 +55,7 @@ export const kalphiteQueenEncounter: Encounter = {
     name: 'Kalphite Queen',
     subtitle: 'Kalphite Lair',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Kalphite_Queen',
-    tags: ['Boss', 'Available'],
+    tags: ['Boss', 'Unfinished'],
     lobbyNpcId: NPC.crawling,
     showcase: { seqs: [CRAWL_SEQ.melee, CRAWL_SEQ.ranged, CRAWL_SEQ.magic] },
     options: OPTIONS,

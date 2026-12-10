@@ -50,7 +50,7 @@ export const sarachnisEncounter: Encounter = {
     name: 'Sarachnis',
     subtitle: 'Forthos Dungeon',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Sarachnis',
-    tags: ['Boss', 'Slayer', 'Available'],
+    tags: ['Boss', 'Slayer', 'Unfinished'],
     lobbyNpcId: NPC.sarachnis,
     showcase: { seqs: [SEQ.melee, SEQ.ranged] },
     options: OPTIONS,

@@ -44,7 +44,7 @@ export const xarthEncounter: Encounter = {
     name: 'Xarth',
     subtitle: 'The Fractured Archive',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Xarth',
-    tags: ['Boss', 'Raid'],
+    tags: ['Boss', 'Raid', 'Unfinished'],
     lobbyNpcId: NPC.boss,
     showcase: { seqs: [SEQ.magic, SEQ.ranged, SEQ.bind, SEQ.blast] },
     options: [

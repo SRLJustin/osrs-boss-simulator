@@ -303,11 +303,12 @@ async function boot(): Promise<void> {
 
   // ---- boss select ----
   const detailOf = (m: ShowcaseModel): string =>
-    [m.info.subtitle, m.spawn.combatLevel > 0 ? `Combat level ${m.spawn.combatLevel}` : ''].filter(Boolean).join(' - ');
+    [m.info.subtitle, m.spawn.combatLevel > 0 ? `Combat level ${m.spawn.combatLevel}` : '', m.info.tags.includes('Unfinished') ? 'Unfinished' : '']
+      .filter(Boolean).join(' - ');
   // The models come in ring order, group by group.
   const selectGroups: { name: string; entries: SelectEntry[] }[] = [];
   for (const m of lobbyModels) {
-    const entry: SelectEntry = { id: m.info.id, name: m.info.name, detail: detailOf(m) };
+    const entry: SelectEntry = { id: m.info.id, name: m.info.name, detail: detailOf(m), unfinished: m.info.tags.includes('Unfinished') };
     const last = selectGroups.at(-1);
     if (last?.name === m.group) last.entries.push(entry);
     else selectGroups.push({ name: m.group, entries: [entry] });

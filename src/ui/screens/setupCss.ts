@@ -35,6 +35,7 @@ export const SETUP_CSS = `
 .rl-setup > header .sub { font-size: 12px; color: var(--m-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rl-setup .chip-tag { font-size: 10px; letter-spacing: .08em; border: 1px solid var(--m-bad); color: var(--m-bad); padding: 1px 8px; border-radius: 14px; white-space: nowrap; }
 .rl-setup .chip-tag.ok { border-color: var(--m-ok); color: var(--m-ok); }
+.rl-setup .chip-tag.warn { border-color: var(--m-warn); color: var(--m-warn); }
 .rl-setup > header .wiki { height: 24px; font-size: 12px; text-decoration: none; color: var(--m-gold-hi); }
 .rl-setup > header .grow { flex: 1; }
 .rl-setup > header .close { width: 32px; height: 32px; font-size: 16px; }

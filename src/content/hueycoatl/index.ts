@@ -47,7 +47,7 @@ export const hueycoatlEncounter: Encounter = {
     name: 'The Hueycoatl',
     subtitle: 'The Darkfrost - Varlamore',
     wikiUrl: 'https://oldschool.runescape.wiki/w/The_Hueycoatl',
-    tags: ['Boss', 'Varlamore'],
+    tags: ['Boss', 'Varlamore', 'Unfinished'],
     lobbyNpcId: NPC.head,
     showcase: { seqs: [SEQ.attackRanged, SEQ.attackMagic, SEQ.attackMelee, SEQ.screech] },
     options: [...SETUP_OPTIONS],

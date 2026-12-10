@@ -17,6 +17,8 @@ export interface SelectEntry {
   readonly name: string;
   /** Muted line under the name (subtitle, combat level). */
   readonly detail: string;
+  /** An encounter tagged Unfinished: its card says so. */
+  readonly unfinished?: boolean;
 }
 
 export interface SelectGroupView {
@@ -84,7 +86,8 @@ export function createBossSelect(groups: readonly SelectGroupView[], handlers: B
   const labels = groups.map((g) => h('div', { class: 'rl-sel-group', text: g.name }));
   const cards = entries.map((e) =>
     h('button', {
-      class: 'rl-sel-card', title: e.name, 'aria-label': `${e.name}: set up fight`,
+      class: e.unfinished ? 'rl-sel-card unfinished' : 'rl-sel-card', title: e.unfinished ? `${e.name} (unfinished)` : e.name,
+      'aria-label': `${e.name}: set up fight`,
       onpointerenter: () => intent.enter(e.id, current),
       onpointerleave: () => intent.leave(e.id),
       onclick: () => {

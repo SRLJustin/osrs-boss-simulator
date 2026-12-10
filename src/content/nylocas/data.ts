@@ -54,16 +54,17 @@ export const SPOT = {
   death: { melee: 1562, ranged: 1563, magic: 1564 },
   detonate: { melee: 1565, ranged: 1566, magic: 1567 },
   shielded: 1558,
-  /** Aggressive nylo ranged by size, the boss's ranged (size2). */
+  /** Aggressive nylo ranged: small 1559 (size1), big 1560 (sizemid) [REC 35 / 27 shots]; the boss's 1561 (size2). */
   rangedSmall: 1559,
-  rangedBig: 1561,
+  rangedBig: 1560,
+  bossRanged: 1561,
   magicSmall: 1381,
   magicBig: 1609,
   bossMagic: 1610,
 } as const;
 export const ALL_SPOTS: readonly number[] = [
-  ...Object.values(SPOT.death), ...Object.values(SPOT.detonate), SPOT.shielded, SPOT.rangedSmall, SPOT.rangedBig, SPOT.magicSmall,
-  SPOT.magicBig, SPOT.bossMagic,
+  ...Object.values(SPOT.death), ...Object.values(SPOT.detonate), SPOT.shielded, SPOT.rangedSmall, SPOT.rangedBig, SPOT.bossRanged,
+  SPOT.magicSmall, SPOT.magicBig, SPOT.bossMagic,
 ];
 /** Death sound at the dead nylo's tile, range 5 [REC 1,141 sound_area]. */
 export const SOUND = { death: 3980 } as const;
@@ -181,6 +182,11 @@ export const NYLO_RANGE = 3;
 export const NYLO_MAGIC_FLIGHT = { start: 25, perTile: 10, startHeight: 50, endHeight: 64, slope: 24, progress: 24 } as const;
 export const NYLO_RANGED_FLIGHT = { start: 39, perTile: 10, startHeight: 32, endHeight: 64, slope: 16, progress: 48 } as const;
 export const NYLO_HIT_DELAY = 1;
+/**
+ * Protect from Magic does not block an aggressive nylo's magic [REC: on the recorder, 24 of 73 prayed hits did damage,
+ * max 8, vs 8 of 27 unprayed, max 7]. Ranged is never recorded prayed: it keeps the prayer block (UNVERIFIED).
+ */
+export const NYLO_BLOCKED_BY_PRAYER: Readonly<Record<Style, boolean>> = { melee: true, ranged: true, magic: false };
 
 /** Wiki stats [W, CACHE]: small 200 / 1 / 160 / 200 / 1, big 250 / 20 / 230 / 250 / 20; no defence bonuses [W]. */
 export function nyloCombat(big: boolean, hp: number): NpcCombat {
@@ -223,16 +229,24 @@ export const BOSS_SIZE = 4;
 export const BOSS_FIRST_ATTACK = 1;
 export const FORM_EVERY = 10;
 export const FIRST_FORM_CHANGE = 9;
-/** After a change the first attack is 2 ticks later [REC 42/61], else 3 [19/61]; then every 4. */
-export const AFTER_CHANGE = 2;
-export const AFTER_CHANGE_LATE_CHANCE = 19 / 61;
+/**
+ * After a change the first attack is 3 ticks later, or 2 when a hit lands on the boss on the change tick [REC 13 kills:
+ * a hit that tick 76 of 86 at +2, none 42 of 47 at +3]; then every 4.
+ */
+export const AFTER_CHANGE = 3;
+export const AFTER_CHANGE_HIT = 2;
 export const BOSS_ATTACK_SPEED = 4;
 /** Max 70 off prayer [W]; through the right prayer melee 0, ranged / magic up to 17 [W; REC 14 / 11 seen]. */
 export const BOSS_MAX = 70;
 export const BOSS_PRAYED_MAX = 17;
-/** Projectiles from the boss's centre tile: magic 1610 start 25, ranged 1561 start 39, end + 10 a tile; hit at +1 [REC]. */
+/**
+ * Projectiles from the boss's centre tile (south-west + 2): magic 1610 start 25, ranged 1561 start 39, end + 10 a tile
+ * counted from that tile [REC 36 shots at the recorder]. The hit lands floor(end / 30) ticks after the cast, at least 1
+ * [REC: end 45-59 at +1 in 35 of 35, end 69 at +2 1 of 1].
+ */
 export const BOSS_MAGIC_FLIGHT = { start: 25, perTile: 10, startHeight: 50, endHeight: 64, slope: 24, progress: 24 } as const;
 export const BOSS_RANGED_FLIGHT = { start: 39, perTile: 10, startHeight: 32, endHeight: 64, slope: 16, progress: 48 } as const;
+export const bossHitDelay = (endCycle: number): number => Math.max(1, Math.floor(endCycle / 30));
 /** Death: death seq on the killing tick, removed 5 ticks later [REC]. */
 export const BOSS_DESPAWN = 5;
 

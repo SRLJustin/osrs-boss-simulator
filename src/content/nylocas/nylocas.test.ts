@@ -7,7 +7,7 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  AFTER_CHANGE, ATTACK_SEQ, BIG_HP, BOSS, BOSS_AFTER_LAST, BOSS_DESPAWN, BOSS_HP, BOSS_MAX, BOSS_PRAYED_MAX, BOSS_TILE, FIRST_FORM_CHANGE,
+  AFTER_CHANGE, AFTER_CHANGE_HIT, ATTACK_SEQ, BIG_HP, BOSS, BOSS_AFTER_LAST, NYLO_BLOCKED_BY_PRAYER, bossHitDelay, BOSS_DESPAWN, BOSS_HP, BOSS_MAX, BOSS_PRAYED_MAX, BOSS_TILE, FIRST_FORM_CHANGE,
   FIRST_WAVE, FORM_EVERY, LANE_TILE, LIFETIME, NYLO, NYLO_ATTACK_SPEED, PILLARS, PILLAR_ATTACK_SEQ, PILLAR_HP, PILLAR_NPC, PLANE,
   PLAYER_START, SMALL_DESPAWN, SMALL_HP, SPAWN_SEQ, SPLIT_DELAY, SPOT, WAVES, WAVE_GAP, capFor,
 } from './data';
@@ -190,6 +190,27 @@ describe('Nylocas waves (nylocas.md 2)', () => {
     expect(melee!.npc.spawn.npcId).toBe(NYLO.incoming.small.melee);
   });
 
+  it('aggressive nylos: big ranged shoots 1560, magic hits through Protect from Magic', () => {
+    expect(SPOT.rangedBig).toBe(1560);
+    expect(NYLO_BLOCKED_BY_PRAYER).toEqual({ melee: true, ranged: true, magic: false });
+    const r = start({ party: 'Solo', invincible: true }, 2);
+    const bigRanged: number[] = [];
+    for (let i = 0; i < 400; i++) {
+      const before = of(r, 'projectile').length;
+      run(r, 1);
+      for (const c of of(r, 'projectile').slice(before)) {
+        const p = c.args[0] as { spotAnimId: number; source: ActorRef };
+        const ny = r.s().nylos.find((n) => n.ended < 0 && n.npc.index === (p.source as { index: number }).index);
+        if (ny?.big && ny.style === 'ranged') bigRanged.push(p.spotAnimId);
+      }
+    }
+    expect(bigRanged.length).toBeGreaterThan(0);
+    for (const id of bigRanged) expect(id).toBe(SPOT.rangedBig);
+    const hits = of(r, 'queueHit').map((c) => c.args[0] as HitSpec).filter((h) => h.label.startsWith('Nylocas') && !h.label.startsWith('Nylocas explosion'));
+    expect(hits.some((h) => h.style === 'magic')).toBe(true);
+    for (const h of hits) expect(h.blockedByPrayer).toBe(NYLO_BLOCKED_BY_PRAYER[h.style as 'melee' | 'ranged' | 'magic']);
+  });
+
   it('wave 16 flashers change style at +5 and +7', () => {
     const r = start();
     run(r, 2);
@@ -284,21 +305,68 @@ describe('Nylocas Vasilias (nylocas.md 5)', () => {
     expect(r.s().log.find((l) => l.what === 'boss-spawn')!.tick - r.s().lastGone).toBe(BOSS_AFTER_LAST);
   });
 
-  it('changes to another form every 10 ticks from +9; attacks 2-3 ticks after a change, then every 4', () => {
+  it('changes to another form every 10 ticks from +9; attacks 3 ticks after a change, then every 4', () => {
     const r = start({ party: '5-man' });
-    r.engine.world.player.tile; // stays at the start tile: in reach of nothing, the melee form skips
     const t0 = toBoss(r);
     run(r, 75);
     const forms = r.s().log.filter((l) => l.what === 'form' && l.tick > t0);
     forms.forEach((f, i) => expect(f.tick - t0).toBe(FIRST_FORM_CHANGE + FORM_EVERY * i));
     for (let i = 1; i < forms.length; i++) expect(forms[i]!.style).not.toBe(forms[i - 1]!.style);
     const attacks = r.s().log.filter((l) => l.what === 'boss-attack');
+    let seen = 0;
     for (const f of forms) {
       const after = attacks.filter((a) => a.tick > f.tick && a.tick < f.tick + FORM_EVERY).map((a) => a.tick - f.tick);
       if (!after.length) continue;
-      expect([AFTER_CHANGE, AFTER_CHANGE + 1]).toContain(after[0]);
+      seen++;
+      expect(after[0]).toBe(AFTER_CHANGE);
       if (after[1] !== undefined) expect(after[1] - after[0]!).toBe(4);
     }
+    expect(seen).toBeGreaterThan(3);
+  });
+
+  it('attacks 2 ticks after a change when a hit lands on it that tick', () => {
+    const r = start({ party: '5-man' });
+    const t0 = toBoss(r);
+    const boss = r.s().boss!;
+    const change = t0 + FIRST_FORM_CHANGE;
+    run(r, change - r.engine.world.tick);
+    // A hit landing on the change tick (the player phase, after the change).
+    r.inst().controller(boss)!.modifyIncoming!(boss, { source: ME, style: r.s().bossForm as 'melee', damage: 5 }, r.ctx());
+    run(r, FORM_EVERY);
+    const first = r.s().log.find((l) => l.what === 'boss-attack' && l.tick > change)!;
+    expect(first.tick - change).toBe(AFTER_CHANGE_HIT);
+  });
+
+  it('shoots from its centre tile and the hit lands floor(end / 30) ticks later', () => {
+    expect([45, 55, 59].map(bossHitDelay)).toEqual([1, 1, 1]);
+    expect([65, 69, 89].map(bossHitDelay)).toEqual([2, 2, 2]);
+    const r = start({ party: 'Solo' });
+    toBoss(r);
+    r.ctx().placePlayer(T(3296, 4253)); // 4 tiles north of the centre tile (3296, 4249)
+    // Hold the magic form so the melee form never walks the boss off its tile.
+    r.s().bossForm = 'magic';
+    r.s().nextForm = Number.MAX_SAFE_INTEGER;
+    run(r, 30);
+    const shots = of(r, 'projectile').map((c) => [c.tick, c.args[0] as { spotAnimId: number; sourceTile: Tile; startCycle: number; endCycle: number }] as const)
+      .filter(([, p]) => p.spotAnimId === SPOT.bossMagic || p.spotAnimId === SPOT.bossRanged);
+    expect(shots.length).toBeGreaterThan(4);
+    const hits = of(r, 'queueHit').map((c) => [c.tick, c.args[0] as HitSpec] as const).filter(([, h]) => h.label.startsWith('Nylocas Vasilias') && h.style !== 'melee');
+    for (const [t, p] of shots) {
+      expect(p.sourceTile).toEqual(T(BOSS_TILE.x + 2, BOSS_TILE.y + 2));
+      expect([p.startCycle, p.endCycle]).toEqual([25, 65]);
+      expect(hits.find(([ht]) => ht === t)![1].applyTick).toBe(t + 2);
+    }
+  });
+
+  it('the melee form walks to you when it picks you and you are not beside it', () => {
+    const r = start({ party: 'Solo' });
+    toBoss(r);
+    r.ctx().placePlayer(T(3301, 4252));
+    run(r, 6);
+    const boss = r.s().boss!;
+    expect(boss.tile).not.toEqual(BOSS_TILE);
+    const melee = r.s().log.filter((l) => l.what === 'boss-attack' && l.style === 'melee');
+    expect(melee.length).toBeGreaterThan(0);
   });
 
   it('melee is blocked by its prayer; ranged and magic land a tick later, 17 max through prayer, 70 off it', () => {

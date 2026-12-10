@@ -5,10 +5,10 @@
 
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type HitSpec, type IncomingHit, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  AFTER_CHANGE, AFTER_CHANGE_LATE_CHANCE, ATTACK_SEQ, BIG_HP, BOSS_AFTER_LAST, BOSS_ATTACK_SPEED, BOSS_DESPAWN, BOSS_DROP,
-  BOSS_FIRST_ATTACK, BOSS_HP, BOSS_MAGIC_FLIGHT, BOSS_MAX, BOSS_PRAYED_MAX, BOSS_RANGED_FLIGHT, BOSS_SIZE, BOSS_TILE, COLLAPSE_MAX,
+  AFTER_CHANGE, AFTER_CHANGE_HIT, ATTACK_SEQ, BIG_HP, BOSS_AFTER_LAST, BOSS_ATTACK_SPEED, BOSS_DESPAWN, BOSS_DROP,
+  BOSS_FIRST_ATTACK, BOSS_HP, BOSS_MAGIC_FLIGHT, BOSS_MAX, BOSS_PRAYED_MAX, BOSS_RANGED_FLIGHT, BOSS_SIZE, BOSS_TILE, COLLAPSE_MAX, bossHitDelay,
   DEATH_SEQ, DEATH_SOUND_RANGE, DETONATE_MAX, DETONATE_RANGE, FIRST_FORM_CHANGE, FIRST_WAVE, FLASH_AT, FORM_EVERY, LANE_STEP,
-  LANE_STEPS, LANE_TILE, LIFETIME, NYLO_ATTACK_SPEED, NYLO_HIT_DELAY, NYLO_MAGIC_FLIGHT, NYLO_MAX, NYLO_RANGE, NYLO_RANGED_FLIGHT,
+  LANE_STEPS, LANE_TILE, LIFETIME, NYLO_ATTACK_SPEED, NYLO_BLOCKED_BY_PRAYER, NYLO_HIT_DELAY, NYLO_MAGIC_FLIGHT, NYLO_MAX, NYLO_RANGE, NYLO_RANGED_FLIGHT,
   PARTY_LABELS, PILLARS, PILLAR_ATTACK_SEQ, PILLAR_HP, PILLAR_IDS, PILLAR_NPC, PILLAR_SIZE, PLAYER_START, PLANE, ROLE_LABELS, SHORT,
   SMALL_DESPAWN, SMALL_HP, SOUND, SPAWN_SEQ, SPLIT_DELAY, SPOT, STALL_RECHECK, STYLES, TEAM_HIT, WAVES, WAVE_GAP, bossForm, capFor,
   cheb, inRoom, laneTiles, nyloForm, type Lane, type PillarId, type Style,
@@ -95,6 +95,11 @@ export interface NylocasState {
   lastGone: number;
   nextForm: number;
   nextAttack: number;
+  /** Tick of the last form change and of the last hit on the boss (the attack after a change, nylocas.md 5). */
+  changeTick: number;
+  bossHitTick: number;
+  /** The party member the melee form walks to (0 = you, -1 = none). */
+  meleeTarget: number;
   deathTick: number;
   mates: Tile[];
   roles: Style[][];
@@ -111,7 +116,7 @@ export function createFight(ctx: EncounterContext): NylocasInstance {
   const pi = opts.party - 1;
   const s: NylocasState = {
     phase: 'waves', wave: 0, nextDue: ctx.now + FIRST_WAVE, waveTicks: [], nylos: [], pillars: [], collapsed: 0, boss: null,
-    bossForm: null, bossAt: -1, lastGone: -1, nextForm: -1, nextAttack: -1, deathTick: -1, mates: MATE_TILES.slice(0, pi), roles: teamRoles(opts.party, opts.role), log: [],
+    bossForm: null, bossAt: -1, lastGone: -1, nextForm: -1, nextAttack: -1, changeTick: -1, bossHitTick: -1, meleeTarget: -1, deathTick: -1, mates: MATE_TILES.slice(0, pi), roles: teamRoles(opts.party, opts.role), log: [],
   };
   const schedule: { tick: number; run: (c: EncounterContext) => void }[] = [];
   const at = (tick: number, run: (c: EncounterContext) => void): void => void schedule.push({ tick, run });
@@ -205,7 +210,7 @@ export function createFight(ctx: EncounterContext): NylocasInstance {
       const f = ny.style === 'magic' ? NYLO_MAGIC_FLIGHT : NYLO_RANGED_FLIGHT;
       const spot = ny.style === 'magic' ? (ny.big ? SPOT.magicBig : SPOT.magicSmall) : ny.big ? SPOT.rangedBig : SPOT.rangedSmall;
       c.projectile({ spotAnimId: spot, source: refOf(n), sourceTile: n.tile, target: PLAYER, startCycle: f.start, endCycle: f.start + f.perTile * d, startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: f.progress });
-      c.queueHit({ source: refOf(n), target: PLAYER, style: ny.style, maxHit: max, prayerTick: c.now + NYLO_HIT_DELAY, applyTick: c.now + NYLO_HIT_DELAY, accuracy: 'roll', blockedByPrayer: true, capped: true, label });
+      c.queueHit({ source: refOf(n), target: PLAYER, style: ny.style, maxHit: max, prayerTick: c.now + NYLO_HIT_DELAY, applyTick: c.now + NYLO_HIT_DELAY, accuracy: 'roll', blockedByPrayer: NYLO_BLOCKED_BY_PRAYER[ny.style], capped: true, label });
     }
   };
 
@@ -334,30 +339,34 @@ export function createFight(ctx: EncounterContext): NylocasInstance {
 
   // ---- boss (nylocas.md 5) ----
 
-  const bossAttack = (c: EncounterContext, boss: NpcState, form: Style): void => {
-    // Target: a random party member (0 = you); the melee form only reaches the ones beside it.
-    const me = area(boss.tile, BOSS_SIZE);
+  /** A random party member (0 = you, the target choice is UNVERIFIED); -1 when you are dead and alone. */
+  const pickTarget = (c: EncounterContext): number => {
+    const party = Array.from({ length: opts.party }, (_, i) => i).filter((i) => i !== 0 || !c.world.player.dead);
+    return party.length ? party[c.world.rng.int(party.length - 1)]! : -1;
+  };
+  const besideBoss = (c: EncounterContext, boss: NpcState): boolean =>
+    !c.world.player.dead && c.world.inMeleeRange(area(boss.tile, BOSS_SIZE), area(c.world.player.tile, 1));
+
+  const bossAttack = (c: EncounterContext, boss: NpcState, form: Style, who: number): void => {
     const p = c.world.player;
-    const party = Array.from({ length: opts.party }, (_, i) => i);
-    const reach = (i: number): boolean => (i === 0 ? !p.dead && c.world.inMeleeRange(me, area(p.tile, 1)) : true);
-    const choices = form === 'melee' ? party.filter(reach) : party.filter((i) => i !== 0 || !p.dead);
-    if (!choices.length) return;
-    const who = choices[c.world.rng.int(choices.length - 1)]!;
     const tile = who === 0 ? p.tile : s.mates[who - 1]!;
+    const centre = T(boss.tile.x + 2, boss.tile.y + 2);
     c.faceTile(boss, tile);
     c.playSeq(refOf(boss), ATTACK_SEQ[form]);
     s.log.push({ tick: c.now, what: 'boss-attack', style: form, target: who });
     const label = `Nylocas Vasilias ${form}`;
+    let delay = 0;
     if (form !== 'melee') {
       const f = form === 'magic' ? BOSS_MAGIC_FLIGHT : BOSS_RANGED_FLIGHT;
-      const spot = form === 'magic' ? SPOT.bossMagic : SPOT.rangedBig;
-      const d = Math.max(1, c.world.distance(me, area(tile, 1)));
-      const flight = { spotAnimId: spot, source: refOf(boss), sourceTile: T(boss.tile.x + 2, boss.tile.y + 2), startCycle: f.start, endCycle: f.start + f.perTile * d, startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: f.progress };
+      const spot = form === 'magic' ? SPOT.bossMagic : SPOT.bossRanged;
+      // Flight length counts from the centre tile, not the footprint (nylocas.md 5).
+      const endCycle = f.start + f.perTile * Math.max(1, cheb(centre, tile));
+      delay = bossHitDelay(endCycle);
+      const flight = { spotAnimId: spot, source: refOf(boss), sourceTile: centre, startCycle: f.start, endCycle, startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: f.progress };
       if (who === 0) c.projectile({ ...flight, target: PLAYER });
       else c.projectileToTile({ ...flight, targetTile: tile });
     }
     if (who !== 0) return;
-    const delay = form === 'melee' ? 0 : 1;
     const hit: HitSpec = {
       source: refOf(boss), target: PLAYER, style: form, meleeType: 'stab', maxHit: BOSS_MAX, prayerTick: c.now + delay, applyTick: c.now + delay,
       accuracy: 'roll', blockedByPrayer: true, capped: true, label, ...(form === 'melee' ? {} : { prayed: { minHit: 0, maxHit: BOSS_PRAYED_MAX } }),
@@ -376,15 +385,35 @@ export function createFight(ctx: EncounterContext): NylocasInstance {
         c.transformNpc(n, { npcId: f.npcId, standSeq: f.standSeq, walkSeq: f.walkSeq });
         s.log.push({ tick: c.now, what: 'form', style: next });
         s.nextForm = c.now + FORM_EVERY;
-        s.nextAttack = c.now + AFTER_CHANGE + (c.world.rng.next() < AFTER_CHANGE_LATE_CHANCE ? 1 : 0);
+        // A hit on the boss this tick (a teammate's, before the npcs act, or yours in modifyIncoming) brings it to +2.
+        s.changeTick = c.now;
+        s.meleeTarget = -1;
+        s.nextAttack = c.now + (s.bossHitTick === c.now ? AFTER_CHANGE_HIT : AFTER_CHANGE);
         return;
       }
+      const form = s.bossForm;
+      if (form === 'melee') {
+        // The melee form walks to its target until it stands beside it (nylocas.md 5); teammates are always in reach.
+        if (s.meleeTarget < 0 && c.now >= s.nextAttack) s.meleeTarget = pickTarget(c);
+        if (s.meleeTarget === 0 && c.world.player.dead) s.meleeTarget = -1;
+        if (s.meleeTarget === 0 && !besideBoss(c, n)) {
+          c.stepToward(n, c.world.player.tile);
+          return;
+        }
+      }
       if (c.now >= s.nextAttack) {
-        bossAttack(c, n, s.bossForm);
+        const who = form === 'melee' ? s.meleeTarget : pickTarget(c);
+        s.meleeTarget = -1;
+        if (who < 0) return;
+        bossAttack(c, n, form, who);
         s.nextAttack = c.now + BOSS_ATTACK_SPEED;
       }
     },
     modifyIncoming(n, hit: IncomingHit, c) {
+      if (hit.source.kind === 'player') {
+        s.bossHitTick = c.now;
+        if (c.now === s.changeTick) s.nextAttack = Math.min(s.nextAttack, c.now + AFTER_CHANGE_HIT);
+      }
       if (hit.source.kind !== 'player' || !s.bossForm || s.bossForm === 'spawning' || hit.style === s.bossForm) return hit.damage;
       // Wrong style: the damage comes back on the attacker and heals the boss [W].
       if (hit.damage > 0) {
@@ -433,6 +462,7 @@ export function createFight(ctx: EncounterContext): NylocasInstance {
         pool.sort((a, b) => cheb(mate, a.npc.tile) - cheb(mate, b.npc.tile) || a.npc.index - b.npc.index);
         c.damageNpc(pool[0]!.npc, c.world.rng.int(TEAM_HIT.nyloMax), TEAMMATE);
       } else if (s.phase === 'boss' && c.now % TEAM_HIT.bossEvery === 0 && s.boss && !s.boss.dead && s.bossForm && s.bossForm !== 'spawning') {
+        s.bossHitTick = c.now;
         c.damageNpc(s.boss, c.world.rng.int(TEAM_HIT.bossMax), TEAMMATE);
       }
     });

@@ -22,7 +22,7 @@ Code: `src/content/nylocas/` (`data.ts` holds every number below).
 | seq | pillar swings 8004 / 8001 / 7990 (melee / ranged / magic); attacks at players 8004 / 7999 / 7989 | |
 | seq | deaths 8005 / 7998 / 7991, detonation 8006 / 8000 / 7992, drop-in 8075 | |
 | spot | death 1562 / 1563 / 1564, detonation 1565 / 1566 / 1567, shielded 1558 | |
-| spot | small magic 1381, big magic 1609, boss magic 1610; small ranged 1559, sizemid 1560, big and boss ranged 1561 | |
+| spot | small magic 1381, big magic 1609, boss magic 1610; small ranged 1559, big ranged 1560 (sizemid), boss ranged 1561 (size2) [REC 35 / 27 / 36 shots] | |
 | sound | 3980 death, at the tile, range 5 | |
 Hard mode: nylos 10791-10802, boss 10807-10810, pillar 10811 (cache hp 150), Nylocas Prinkipas 10803-10806.
 Entry mode: boss 10786-10789, pillar 10790.
@@ -78,9 +78,13 @@ to the side of its pillar (the sim: the nearest open tile touching it, `stepTowa
 ### 3.3 Pillar swings and aggression
 - Beside its pillar it swings every 3 ticks with its style's pillar seq; each swing takes 1 pillar hitpoint (4.).
 - Aggressive ones attack the players [REC projectiles]: magic small 1381 / big 1609 start 25, end 25 + 10 x tiles,
-  heights 50 -> 64, angle 24, progress 24; ranged small 1559 / big 1561 start 39, end 39 + 10 x tiles, heights 32 ->
-  64, angle 16, progress 48; melee 8004 hits the same tick. Ranged and magic land 1 tick after the cast [REC: every
-  matched hit on the recorder, over 100]. Recorded from 1 to 3 tiles away; the sim attacks from up to 3.
+  heights 50 -> 64, angle 24, progress 24; ranged small 1559 / big 1560 start 39, end 39 + 10 x tiles, heights 32 ->
+  64, angle 16, progress 48; melee 8004 hits the same tick. Tiles count from the nylo's footprint (a big one's shots
+  fit the footprint distance, not its south-west tile, in every matched shot). Ranged and magic land 1 tick after the
+  cast [REC: every matched hit on the recorder, 142]. Recorded from 1 to 3 tiles away; the sim attacks from up to 3.
+- Protect from Magic does not stop their magic [REC: on the recorder 24 of 73 prayed magic hits did damage, max 8;
+  unprayed 8 of 27, max 7]. No prayed ranged hit is recorded: the sim keeps Protect from Missiles blocking it
+  (UNVERIFIED).
 - Recorded hits on the recorder (prayer mostly on): small magic 0-5, big magic 0-14, small ranged 0-14.
 
 ### 3.4 Death, split, self-destruct
@@ -107,11 +111,17 @@ to the side of its pillar (the sim: the nearest open tile touching it, `stepTowa
 - Form change every 10 ticks from the melee form + 9, always to one of the other two [REC 111 changes in 11 kills],
   random between them (UNVERIFIED: no pattern seen). Only its style hurts it [W]; any other style's damage heals it
   and hits the attacker for the same [W]. Recorded heals: hitsplat type 6 on the boss.
-- Attacks every 4 ticks in its form's style at a random party member [REC: facing changes every tick]: first 1 tick
-  after the melee form appears (4/7; 2 in 2/7), after a form change 2 ticks later (42/61) or 3 (19/61), then 4 later;
-  2 attacks per form. The melee form reaches only players beside it.
-- Magic: projectile 1610 from the boss's centre tile, start 25, end 25 + 10 a tile, heights 50 -> 64; ranged: 1561,
-  start 39, end + 10 a tile; both land 1 tick after the seq [REC 13 of 14 hits on the recorder; one at 2]. Melee lands the same tick.
+- Attacks every 4 ticks in its form's style at a party member [REC: facing changes every tick; the choice is
+  UNVERIFIED, the sim picks at random each attack]: first 1 tick after the melee form appears (10/13), after a form
+  change 3 ticks later, or 2 when a hit lands on the boss on the change tick [REC 13 kills: a hit that tick 76 of 86 at
+  +2, none 42 of 47 at +3], then 4 later; 2 attacks per form.
+- The melee form walks to its target until it stands beside it [REC: steps in 4 of 7 recordings, e.g.
+  replays/bosses/tob/OSRS-TOB-HM.bin t1235 / t1237, and on its first tick in 5 duo rooms of OSRS-ToB-3299]; the
+  ranged and magic forms shoot from where they stand (one step in 13 kills, off a player under it).
+- Magic: projectile 1610 from the boss's centre tile (south-west + 2), start 25, end 25 + 10 a tile counted from that
+  tile, heights 50 -> 64; ranged: 1561, start 39, end + 10 a tile [REC: 123 of 125 ranged shots, 2 are 20 longer; e.g. OSRS-TOB-1 t1239
+  (3296,4249) -> (3296,4251) end 45]. The hit lands floor(end / 30) ticks after the seq, at least 1 [REC: end 45-59 at
+  +1 in 35 of 35, end 69 at +2 in 1 of 1]: 3+ tiles out for ranged, 4+ for magic it is +2. Melee lands the same tick.
 - Max 70 off prayer [W]. Protect from Melee blocks melee [REC 6/6 zero, hard mode]; through the right prayer ranged and magic
   still hit up to 17 [W] (recorded 0-14 magic, 0-11 ranged).
 - Death: its form's death seq on the killing tick (8005 recorded), removed 5 ticks later [REC].
@@ -134,7 +144,8 @@ ticks in (recorded rooms: 330-370).
 - The +26 style of flashers never seen alive at +26; three inferred pillar targets (2.2).
 - Path in the room (naive steps to the nearest tile beside the pillar); the split smalls' pillar.
 - Self-destruct reach (1 tile) and roll (0 to the wiki max); pillar collapse roll (0-50).
-- The wrong-style shield map anim on nylos; the boss's choice between the two other forms; its target choice.
+- The wrong-style shield map anim on nylos; the boss's choice between the two other forms; its target choice (random
+  per attack); Protect from Missiles against nylo ranged.
 - Aggressive nylo attack range (3); the virtual team (7.).
 
 ## 9. Needs from the engine
@@ -146,5 +157,7 @@ sim sets their hp with `setNpcHp`).
 lanes; the 31 natural gaps; stalls in 4-tick steps; the lane walk and the + 10 aggression (OSRS-TOB-1 t892); wave 16
 flashes at + 5 / + 7; pillar swings every 3 at 1 hp; the self-destruct at + 52; the small's removal at + 2 and the
 big's split at + 5; the wrong-style lockout; the boss drop-in, the + 17 after the last nylo, form changes every 10 and
-the attack offsets, prayer rules, the reflect and heal, the death; a 5-man room to the kill; a death with Invincible
+the attack offsets (+3, +2 with a hit on the change tick), the centre-tile flights and floor(end / 30) hit delay, the
+melee form's walk, prayer rules, the reflect and heal, the death; the aggressive nylos' big ranged 1560 and magic
+through prayer; a 5-man room to the kill; a death with Invincible
 off; the asset manifest holding every emitted id.

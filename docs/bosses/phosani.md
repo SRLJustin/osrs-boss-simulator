@@ -99,8 +99,7 @@ form then every 8, walking from tick 7; each taken in hits for 15, 4 ticks later
 
 ## 7. Setup
 Presets: Inquisitor's set with the mace or the Scythe of Vitur, Tumeken's shadow for the totems, Voidwaker for the
-last stand, Sanfew serums for the parasite [W Strategies, Equipment]. Options: wake-up countdown; helpers for the claw
-portals, spores, safe flowers and her attack ticks, plus the prayer helper (which shows the shuffled prayer while cursed).
+last stand, Sanfew serums for the parasite [W Strategies, Equipment]. Options: wake-up countdown.
 Practice: Phase 1, 2, 3 and Desperation jumps.
 
 ## 8. Not modelled

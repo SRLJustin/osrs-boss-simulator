@@ -62,7 +62,6 @@ function start(options: Record<string, boolean | string> = {}, seed = 1, inv: nu
         status: (cc) => inst.status(cc),
         practice: (id, cc) => inst.practice!(id, recording(cc, calls)),
         onPacket: (p, cc) => inst.onPacket!(p, recording(cc, calls)),
-        overlay: (w) => inst.overlay!(w),
       };
     },
   };

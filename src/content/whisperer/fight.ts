@@ -3,7 +3,7 @@
 // The Shadow Realm is the copy of the arena 256 tiles west (region 9571): the blackstone fragment moves you and
 // her there and back; the specials' adds and locs exist in both copies.
 
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, NpcController, NpcState, OverlayItem, Tile, World } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, NpcController, NpcState, Tile } from '../../shared';
 import { Collision } from '../../shared';
 import {
   AFTER, AFTER_CHASE, AFTER_MELEE, ALL_DIRS, BIND_FLIGHT, BIND_LAND, BOSS_TILE, CHASE, COLUMN_HIT, COLUMN_HP, COLUMN_TILES, DEATH_DESPAWN,
@@ -14,7 +14,6 @@ import {
   columnSpawn, isShadow, seedLayout, soulSpawn, tentacleSpawn, toReal, toShadow, volleyGap, volleyPattern,
   type Mode, type Phrase, type Special, type Style,
 } from './data';
-import { whispererOverlay } from './overlay';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const NO_ACTOR: ActorRef = { kind: 'npc', index: -1 };
@@ -23,28 +22,12 @@ const key = (p: Tile): string => `${p.x},${p.y}`;
 const same = (a: Tile, b: Tile): boolean => a.x === b.x && a.y === b.y;
 const MELEE_LABEL = 'The Whisperer melee';
 
-/** Assist option ids (Whisperer helper options); absent = off so tests start plain. */
-export const OV = {
-  marker: 'ovWhMarker',
-  ticks: 'ovWhTicks',
-  tentacles: 'ovWhTentacles',
-  seeds: 'ovWhSeeds',
-  columns: 'ovWhColumns',
-  run: 'ovWhRun',
-  freeze: 'ovWhFreeze',
-  prayer: 'ovPrayer',
-} as const;
-
 export interface WhispererOptions {
   readonly mode: Mode;
-  readonly ov: { readonly [K in keyof typeof OV]: boolean };
 }
 
 export function readOptions(o: EncounterOptions): WhispererOptions {
-  return {
-    mode: MODES.find((m) => m === o[MODE_OPTION]) ?? 'Normal',
-    ov: Object.fromEntries(Object.entries(OV).map(([k, id]) => [k, o[id] === true])) as unknown as WhispererOptions['ov'],
-  };
+  return { mode: MODES.find((m) => m === o[MODE_OPTION]) ?? 'Normal' };
 }
 
 export type Phase = 'fight' | 'special' | 'bind' | 'enrage' | 'dying' | 'won';
@@ -55,7 +38,7 @@ export interface Column { readonly tile: Tile; hp: number; readonly max: number;
 export interface Soul { readonly tile: Tile; readonly phrase: Phrase; real: NpcState | null; shadow: NpcState | null; killed: boolean }
 export interface Seeds { readonly weak: Tile[]; readonly danger: Tile[]; readonly spawn: number; readonly end: number; readonly squashed: Set<string>; perfect: boolean; over: boolean }
 
-/** Everything the tests and the overlay read. */
+/** Her state, for the tests and an add-on to read. */
 export interface WhispererState {
   phase: Phase;
   boss: NpcState;
@@ -767,7 +750,6 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
       return undefined;
     },
     status: (c) => (s.phase === 'won' ? 'won' : c.world.player.dead ? 'lost' : 'running'),
-    overlay: (w: World): readonly OverlayItem[] => whispererOverlay(s, w, opts),
     practice(id, c) {
       if (id === 'enrage') s.force = 'enrage';
       else if (id === 'seeds' || id === 'screech' || id === 'souls') {

@@ -3,11 +3,11 @@
 // replays/community/vard/OSRS-Yama-3285-rev234-GridMaster.bin (awakened, "A t<tick>").
 
 import { describe, expect, it } from 'vitest';
-import type { CombatEvent, Encounter, EncounterContext, EncounterOptions, InputPacket, OverlayItem, TickReport, Tile } from '../../shared';
+import type { CombatEvent, Encounter, EncounterContext, EncounterOptions, InputPacket, TickReport, Tile } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
-import { AXE_PATH, BOSS_TILE, MESSAGES, NPC, REGION, SPOT, STATS, TENDRILS, awakenedSafe, axeCount, dashCount, meleeMax, ringLocs } from './data';
+import { AXE_PATH, BOSS_TILE, MESSAGES, NPC, REGION, SPOT, STATS, TENDRILS, axeCount, dashCount, meleeMax, ringLocs } from './data';
 import { axeTile, type VardorvisInstance } from './fight';
 import { vardorvisEncounter } from '.';
 
@@ -380,45 +380,7 @@ describe('Vardorvis', () => {
     expect(r.engine.world.collision.flags(ring.x, ring.y, 0)).toBe(0);
   });
 
-  it('the awakened bounds leave the middle 5x5 and the pillar cross safe', () => {
-    expect(awakenedSafe(T(1129, 3418))).toBe(true);
-    expect(awakenedSafe(T(1124, 3420))).toBe(true);
-    expect(awakenedSafe(T(1131, 3413))).toBe(true);
-    expect(awakenedSafe(T(1124, 3413))).toBe(false);
-    expect(awakenedSafe(T(1126, 3422))).toBe(false);
+  it('has eight tendril lanes', () => {
     expect(TENDRILS).toHaveLength(8);
-  });
-
-  it('no counted marker outlives its 1, no 0, timers never 0, both modes with every assist on', () => {
-    for (const mode of ['Awakened', 'Normal'] as const) {
-      for (const seed of [1, 2, 3]) {
-        const r = start({ ...defaults(), mode }, seed);
-        engage(r);
-        let rnd = seed * 9301 + 49297;
-        const next = (n: number): number => ((rnd = (rnd * 9301 + 49297) % 233280), Math.floor((rnd / 233280) * n));
-        let ones = new Set<string>();
-        const problems: string[] = [];
-        for (let t = 0; t < 300; t++) {
-          const p = r.engine.world.player.tile;
-          const packets: InputPacket[] = t % 2 === 0 ? [pk.walk(p.x + next(5) - 2, p.y + next(5) - 2)] : [pk.attack(r.boss.index)];
-          if (t === 100) r.ctx().setNpcHp(r.engine.world.npc(r.boss.index)!, Math.floor(STATS[mode].hp * 0.45));
-          if (t === 200) r.ctx().setNpcHp(r.engine.world.npc(r.boss.index)!, Math.floor(STATS[mode].hp * 0.2));
-          tick(r, packets);
-          const items: readonly OverlayItem[] = r.engine.snapshot().overlay ?? [];
-          const now = new Set<string>();
-          for (const o of items) {
-            if (o.kind === 'marker') {
-              const key = `${o.tile.x},${o.tile.y},${o.size},${o.color}`;
-              if (o.count !== null && o.count < 1) problems.push(`${r.engine.world.tick} ${key} reads ${o.count}`);
-              if (ones.has(key) && !(typeof o.count === 'number' && o.count >= 1)) problems.push(`${r.engine.world.tick} ${key} after its 1`);
-              if (o.count === 1) now.add(key);
-            } else if (o.kind === 'actorText' && /^-?\d+$/.test(o.text) && Number(o.text) < 1) problems.push(`text ${o.text}`);
-          }
-          ones = now;
-          if (r.s().phase !== 'fight') break;
-        }
-        expect(problems).toEqual([]);
-      }
-    }
   });
 });

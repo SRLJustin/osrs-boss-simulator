@@ -2,7 +2,7 @@
 // shadow-spell stun and the weak spot, the lightning and smoke specials, the enrage with the abyssal pathfinder,
 // and (awakened) the tornado.
 
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, OverlayItem, Tile, World } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
   AURA, BEAM_BEHIND, BEAM_DIRS, BEAM_HIT, BITE_DELAY, BITE_GAP, BREAK_ROCKS, CENTRE, DESPAWN_AFTER_DEATH, ENRAGE_FALL, ENRAGE_FIRST_ORB,
   ENRAGE_MSG, ENRAGE_ROCK_LAND, ENRAGE_SHARE, ENRAGE_VOLLEY, FIRST_ORB, FIRST_STAYS, FIRST_VOLLEY, LIGHTNING, MAX_HIT, MESSAGES, MODES,
@@ -11,7 +11,6 @@ import {
   STUN_DELAY, STUN_TICKS, THROWN, TORNADO, TORNADO_HIT, VOLLEYS, beamTiles, bossSpawn, cheb, dirOf, floorTiles, hpOf,
   inBiteReach, lineTiles, onFloor, orbDelay, pathfinderSpawn, roarAfter, smokeHit, tornadoSpawn, type Mode, type Style, type Volley,
 } from './data';
-import { leviathanOverlay } from './overlay';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
@@ -19,29 +18,16 @@ const key = (p: Tile): string => `${p.x},${p.y}`;
 const same = (a: Tile, b: Tile): boolean => a.x === b.x && a.y === b.y;
 const tile = (x: number, y: number): Tile => ({ x, y, plane: 0 });
 
-/** Assist option ids (Leviathan helper options); absent = off so tests start plain. */
-export const OV = {
-  hitSquares: 'ovLevHitSquares',
-  pathfinder: 'ovLevPathfinder',
-  barrage: 'ovLevBarrage',
-  timers: 'ovLevTimers',
-  fallen: 'ovLevFallenRocks',
-  falling: 'ovLevFallingRocks',
-  sparks: 'ovLevSparks',
-} as const;
-
 export interface LeviathanOptions {
   readonly mode: Mode;
   /** Awakened tornado at 50% (absent = on). */
   readonly tornado: boolean;
-  readonly ov: { readonly [K in keyof typeof OV]: boolean };
 }
 
 export function readOptions(o: EncounterOptions): LeviathanOptions {
   return {
     mode: MODES.find((m) => m === o[MODE_OPTION]) ?? 'Normal',
     tornado: o.tornado !== false,
-    ov: Object.fromEntries(Object.entries(OV).map(([k, id]) => [k, o[id] === true])) as unknown as LeviathanOptions['ov'],
   };
 }
 
@@ -51,7 +37,7 @@ export type Special = 'lightning' | 'smoke';
 export interface Fall { readonly tiles: readonly Tile[]; readonly stays: readonly Tile[]; readonly land: number }
 export interface Shot { readonly tile: Tile; readonly land: number }
 
-/** Everything the tests and the overlay read. */
+/** Its state, for the tests and an add-on to read. */
 export interface LeviathanState {
   phase: Phase;
   boss: NpcState | null;
@@ -551,7 +537,6 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
       return s.boss && npc.index === s.boss.index ? bossController : undefined;
     },
     status: () => (s.phase === 'gone' ? 'won' : 'running'),
-    overlay: (w: World): readonly OverlayItem[] => leviathanOverlay(s, w, opts),
     practice(id, c) {
       if (!alive()) return;
       if (id === 'stun') {

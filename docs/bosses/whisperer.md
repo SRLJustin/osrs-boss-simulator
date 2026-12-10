@@ -110,8 +110,3 @@ its message [REC]. Rotations seeds -> screech -> souls or screech -> souls -> se
 Normal [CACHE + W]: 900 hp, attack 280, strength 280, defence 250, ranged 180, magic 180; awakened [W]: 2700,
 378, 378, 300, 243, 225. Defence +180 stab / +300 slash / +220 crush / +10 magic / +300 ranged. Attack bonuses
 melee +140, ranged +160, magic +190 (infobox order, UNVERIFIED mapping).
-
-## 9. Helper overlays
-Her tiles (red alpha 50), the prayer per wisp counted to its hit and Protect from Melee beside her, the tentacle lines counted 3-2-1 to the hit, the weak seeds in green in both worlds, the column order
-(1 green, 2 yellow, 3 orange, 4 red, 5 blue) with the hint arrow on the next column, "Run" while the bind flies
-and "Freeze" once it lands (red / white each tick). The attack timer at her feet is the sim's.

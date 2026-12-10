@@ -1,9 +1,9 @@
 // The Whisperer, Desert Treasure II (docs/bosses/whisperer.md). The content module's export: whispererEncounter.
 // Awakened is the default variant, Normal (post-quest) the other.
 
-import { ATTACK_TILES_OPTION, INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { FRAGMENT, LOC, MODE_OPTION, NPC, REGION, SEQ, SHADOW_REGION, SOUND, SPOT } from './data';
-import { createFight, OV } from './fight';
+import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, prayer: 99, hitpoints: 99, agility: 99 };
@@ -29,8 +29,6 @@ const PRESETS: readonly Loadout[] = [
   }, 12926, ['augury']),
 ];
 
-const ov = (id: string, label: string, help: string) => ({ kind: 'toggle', id, section: 'extra', label, help, default: true }) as const;
-
 export const whispererEncounter: Encounter = {
   info: {
     id: 'whisperer',
@@ -41,15 +39,6 @@ export const whispererEncounter: Encounter = {
     lobbyNpcId: NPC.boss,
     options: [
       ...SETUP_OPTIONS,
-      { kind: 'toggle', id: PRAYER_HELPER_OPTION, section: 'extra', label: 'Prayer helper', help: 'The prayer for each wisp, counted to its hit; Protect from Melee beside her.', default: true },
-      ov(OV.marker, 'Hit squares', 'Her tiles.'),
-      ov(OV.ticks, 'Attack ticks', 'Ticks to her next attack, at her feet.'),
-      ov(OV.tentacles, 'Tentacle path', 'The tiles the tentacles are about to sweep, counted to the hit.'),
-      ov(OV.seeds, 'Green orbs', 'The seeds to step on, shown in both worlds.'),
-      ov(OV.columns, 'Column order', 'The order to hide behind the floating columns, and a hint arrow on the next.'),
-      ov(OV.run, 'Run reminder', '"Run" over her while her bind flies.'),
-      ov(OV.freeze, 'Freeze reminder', '"Freeze" over her once it binds you.'),
-      { kind: 'toggle', id: ATTACK_TILES_OPTION, section: 'extra', label: 'Attack tiles', help: 'Left-click a tile under her to attack her.', default: true },
     ],
     presets: PRESETS,
     practice: [

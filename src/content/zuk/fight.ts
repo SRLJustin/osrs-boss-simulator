@@ -1,7 +1,7 @@
 // The running Zuk wave (docs/bosses/zuk.md 12): glyph, Zuk, the set timer, JalTok-Jad and its healers, the
-// Jal-MejJaks and the Jal-Xil / Jal-Zek set, plus the helper overlay (overlay.ts).
+// Jal-MejJaks and the Jal-Xil / Jal-Zek set.
 
-import type { ActorRef, Area, EncounterContext, EncounterInstance, NpcController, NpcState, OverlayItem, Tile, World } from '../../shared';
+import type { ActorRef, Area, EncounterContext, EncounterInstance, NpcController, NpcState, Tile, World } from '../../shared';
 import {
   ADD_DESPAWN_AFTER_ZUK_DEATH, DESPAWN_AFTER_DEATH, ENRAGED_SPEED, HEAL_SPOT_HEIGHT, FIRST_ATTACK, HP_ENRAGE, HP_JAD, HP_SET_PAUSE, HURKOT, HURKOT_SEQ, HURKOT_THIRD, HURKOT_TILES, JAD, JAD_MAGIC,
   JAD_PROJ, JAD_SEQ, LOC_ADD, LOC_ANIMS, LOC_DEL, MEJJAK, MEJJAK_DESPAWN_AFTER_SEQ, MEJJAK_SEQ, MEJJAK_TILES, MSG, PLAYER_START,
@@ -9,8 +9,7 @@ import {
   ZUK_MAX_HIT, ZUK_PROJ, glyphSpawn, hurkotSpawn, jadMagicDelay, jadSpawn, mejjakSpawn, setHitDelay, xilSpawn, zekSpawn,
   zukHitDelay, zukSpawn,
 } from './data';
-import { covered, glyphTileAt, ShieldTracker, type Dir } from './glyph';
-import { buildOverlay, readOverlayOptions } from './overlay';
+import { covered, glyphTileAt, type Dir } from './glyph';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
@@ -44,7 +43,7 @@ export function readOptions(o: EncounterContext['options']): ZukFightOptions {
 /** Kinds of npc the instance runs. */
 export type Role = 'zuk' | 'glyph' | 'jad' | 'hurkot' | 'mejjak' | 'xil' | 'zek';
 
-/** Read-only view of the fight state for the overlay and tests. */
+/** Read-only view of the fight state, for the tests and an add-on to read. */
 export interface ZukView {
   readonly start: number;
   readonly dir: Dir;
@@ -57,7 +56,6 @@ export interface ZukView {
   readonly setTicks: number | null;
   readonly setPaused: boolean;
   readonly deathTick: number;
-  readonly tracker: ShieldTracker;
   role(index: number): Role | undefined;
   /** Jad: tick of the pending magic/ranged read and its style. */
   readonly jadPending: { readonly tick: number; readonly style: 'magic' | 'ranged' } | null;
@@ -66,7 +64,7 @@ export interface ZukView {
   add(index: number): { readonly nextAttack: number; readonly onPlayer: boolean; readonly healing: boolean } | undefined;
 }
 
-export type ZukInstance = EncounterInstance & { overlay(world: World): readonly OverlayItem[]; readonly view: ZukView };
+export type ZukInstance = EncounterInstance & { readonly view: ZukView };
 
 interface AddState {
   role: Role;
@@ -91,7 +89,6 @@ export function createFight(ctx: EncounterContext): ZukInstance {
   const opts = readOptions(ctx.options);
   const S = ctx.now;
   const dir: Dir = opts.glyphStart === 'East' ? 1 : opts.glyphStart === 'West' ? -1 : ctx.world.rng.int(1) === 0 ? 1 : -1;
-  const overlayOpts = readOverlayOptions(ctx.options);
 
   ctx.placePlayer(PLAYER_START);
   if (opts.cutscene) {
@@ -107,7 +104,6 @@ export function createFight(ctx: EncounterContext): ZukInstance {
   ctx.setTarget(zuk, PLAYER);
   if (opts.cutscene) ctx.message(MSG.keh, 'npc', 'TzHaar-Ket-Keh');
 
-  const tracker = new ShieldTracker();
   const z = {
     nextAttack: S + FIRST_ATTACK,
     lastAttack: -1,
@@ -233,7 +229,6 @@ export function createFight(ctx: EncounterContext): ZukInstance {
       if (n.dead || z.deathTick >= 0) return;
       const to = glyphTileAt(c.now - S, dir);
       if (to.x !== n.tile.x || to.y !== n.tile.y) c.moveNpc(n, to, 'walk');
-      tracker.update(to.x);
     },
     onDeath(n, c) {
       c.despawnNpc(n);
@@ -589,7 +584,6 @@ export function createFight(ctx: EncounterContext): ZukInstance {
     get setTicks() { return timer.ticks >= 0 ? timer.ticks : null; },
     get setPaused() { return timer.paused; },
     get deathTick() { return z.deathTick; },
-    tracker,
     role(index) {
       if (index === zuk.index) return 'zuk';
       if (glyph && index === glyph.index) return 'glyph';
@@ -645,9 +639,6 @@ export function createFight(ctx: EncounterContext): ZukInstance {
       }
       if (id === 'enrage' && !z.enraged) enrage(c);
       if (id === 'spawnSet') spawnSet(c);
-    },
-    overlay(w: World): readonly OverlayItem[] {
-      return buildOverlay(w, view, overlayOpts);
     },
   };
 }

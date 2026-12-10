@@ -11,9 +11,8 @@ import {
   FLOOR, GLYPH_EAST, GLYPH_ID, GLYPH_WEST, HURKOT_COMBAT, HURKOT_ID, JAD_ID, JAD_SEQ, JAD_TILE, MEJJAK_ID, MEJJAK_SEQ, MEJJAK_TILES, MSG, PLAYER_START,
   SEQ, SET_EVERY, SET_FIRST, SET_PAUSE_BONUS, SPOT, XIL_ID, ZEK_ID, ZUK_CENTRE, ZUK_ID, ZUK_TILE, zukHitDelay,
 } from './data';
-import { covered, glyphTileAt, ShieldTracker } from './glyph';
+import { covered, glyphTileAt } from './glyph';
 import type { ZukInstance } from './fight';
-import type { OverlayItem } from '../../shared';
 import { zukEncounter } from '.';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -477,91 +476,6 @@ describe('Jad and its healers in wave 69 (jad.md 3, 6)', () => {
     expect(h.target).toEqual(PLAYER);
     s.run(t1 + 5, {}, s.heal);
     expect(h.target).toBeNull();
-  });
-});
-
-describe('inferno helper overlay', () => {
-  const items = (s: S) => s.inst().overlay(s.engine.world);
-  const tilesOf = (o: readonly OverlayItem[], id: string) => o.find((i): i is Extract<OverlayItem, { kind: 'tiles' }> => i.kind === 'tiles' && i.id === id);
-
-  it('predicts the glyph box at Zuk\'s next decision once both corners are learned', () => {
-    const s = start({ ovShieldBefore: 'Live and Predict' });
-    let checked = 0;
-    s.run(200, {}, (r) => {
-      s.heal();
-      const o = items(s);
-      const live = tilesOf(o, 'shieldLive')!;
-      expect(live.tiles[0]!.x).toBe(s.glyph()!.tile.x - 1);
-      const pred = tilesOf(o, 'shieldPredicted');
-      if (r.tick < 52) expect(pred).toBeUndefined();
-      if (!pred) return;
-      const next = s.inst().view.nextAttack;
-      expect(pred.tiles[0]!.x + 1).toBe(glyphTileAt(next - s.inst().view.start, 1).x);
-      checked++;
-    });
-    expect(checked).toBeGreaterThan(100);
-  });
-
-  it('ShieldTracker reflects at a corner minus the stand ticks left', () => {
-    const t = new ShieldTracker();
-    for (let k = 9; k <= 60; k++) t.update(glyphTileAt(k, 1).x);
-    expect([t.posX, t.negX]).toEqual([GLYPH_EAST, GLYPH_WEST]);
-    // k = 60: moving east from the west corner; 23 ticks on = 2283 corner then 2 ticks of stand left.
-    expect(t.predict(glyphTileAt(60, 1).x, 23)).toBe(glyphTileAt(83, 1).x);
-    expect(t.predict(glyphTileAt(60, 1).x, 30)).toBe(glyphTileAt(90, 1).x);
-  });
-
-  it('ticks on Zuk count down to its attack; healing MejJaks are outlined; shield modes switch after the enrage', () => {
-    const s = start({ jad: false });
-    s.run(15);
-    const zt = items(s).find((i) => i.kind === 'actorText' && i.actor === s.zuk().key);
-    // At his feet, clear of his hitsplats.
-    expect(zt).toMatchObject({ text: '6', dy: 0 });
-    hitUntil(s, s.zuk(), 240);
-    const o = items(s);
-    expect(o.filter((i) => i.kind === 'actorOutline')).toHaveLength(4);
-    expect(tilesOf(o, 'shieldLive')).toBeDefined();
-    expect(tilesOf(o, 'shieldPredicted')).toBeUndefined();
-  });
-
-  it('draws the tile safespot areas round the player once Jad is up, and outlines the Jad healers still healing', () => {
-    const s = start({ zukAttacks: false });
-    s.run(1);
-    expect(items(s).some((i) => i.kind === 'safeArea')).toBe(false);
-    s.inst().practice!('spawnJad', s.ctx());
-    const jad = s.byId(JAD_ID)[0]!;
-    s.run(2, {}, s.heal);
-    const areas = items(s).filter((i): i is Extract<OverlayItem, { kind: 'safeArea' }> => i.kind === 'safeArea');
-    expect(areas.length).toBeGreaterThan(0);
-    expect(areas.reduce((n, a) => n + a.tiles.length, 0)).toBeLessThanOrEqual(49);
-    hitUntil(s, jad, 175);
-    const hurkots = s.byId(HURKOT_ID).map((n) => n.key);
-    expect(hurkots).toHaveLength(3);
-    const outlined = items(s).filter((i) => i.kind === 'actorOutline').map((i) => i.kind === 'actorOutline' && i.actor);
-    expect(outlined).toEqual(expect.arrayContaining(hurkots));
-    const off = start({ zukAttacks: false, ovSafespotsJad: false, ovSafespotsRanger: false, ovSafespotsMager: false, ovSafespotsHealers: false });
-    off.run(1);
-    off.inst().practice!('spawnJad', off.ctx());
-    off.run(2, {}, off.heal);
-    expect(off.inst().overlay(off.engine.world).some((i) => i.kind === 'safeArea')).toBe(false);
-  });
-
-  it('prayer helper names Jad\'s style until the T+3 read', () => {
-    for (let seed = 1; seed <= 10; seed++) {
-      const s = start({ zukAttacks: false, ovShieldBefore: 'Off' }, seed);
-      s.run(1);
-      s.inst().practice!('spawnJad', s.ctx());
-      const jad = s.byId(JAD_ID)[0]!;
-      s.ctx().placePlayer({ x: 2271, y: 5340, plane: 0 });
-      s.ctx().queueHit({ source: PLAYER, target: { kind: 'npc', index: jad.index }, style: 'ranged', maxHit: 0, prayerTick: 1, applyTick: 2, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'test' });
-      s.run(7, {}, s.heal);
-      const seq = s.view(jad.key)!.actionSeq!.seqId;
-      const want = seq === JAD_SEQ.magic ? 'protect_from_magic' : 'protect_from_missiles';
-      expect(items(s).find((i) => i.kind === 'prayer')).toMatchObject({ prayer: want, ticks: 3 });
-      s.run(9, {}, s.heal);
-      expect(items(s).find((i) => i.kind === 'prayer')).toMatchObject({ prayer: want, ticks: 1 });
-      return;
-    }
   });
 });
 

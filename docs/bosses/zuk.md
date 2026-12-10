@@ -5,7 +5,7 @@ sets, the wave-69 JalTok-Jad, the Jal-MejJak healers) so that it times, looks an
 Notation: `S` = the tick Zuk is added (`npc_add 7706`), `T` = the tick of Zuk's attack seq 7566, `+n` = n ticks
 later. Distances in tiles (Chebyshev unless said); projectile/spot times in client cycles (30 per tick).
 Tags: [REC] measured from the replay index and the two local raw transcripts,
-[WIKI page oldid], [CACHE] decoded from OpenRS2 cache 2746 (rev 241), [HELPER] the helper overlays' own rule,
+[WIKI page oldid], [CACHE] decoded from OpenRS2 cache 2746 (rev 241), [P] a client plugin's own rule,
 UNVERIFIED = not measured. Jad itself is in `jad.md` (7704 rows).
 
 ## 0. Evidence base and its limits
@@ -21,7 +21,7 @@ UNVERIFIED = not measured. Jad itself is in `jad.md` (7704 rows).
   4 event-world"). Event worlds keep boss timing but boost the player: every tick, id and
   rule below is good; damage taken / dealt and the fight's pace are not (3299 killed Zuk in 83 ticks).
 - **No Jal-Xil / Jal-Zek set (7702 / 7703) spawns in any recording** (the kills were too fast); everything on the
-  set timer is [WIKI] + [HELPER], with one constraint from the data (section 7.2).
+  set timer is [WIKI] + [P], with one constraint from the data (section 7.2).
 - Movement steps are not in the index; glyph motion and the player's per-tick tile come from the two raw
   transcripts (130, 65). 1986's glyph is reconstructed from Zuk's projectile targets.
 - Healers were never tagged in 65 or 1986; 130 tags all four (t18206..18268), so the tagged-healer rules rest on
@@ -116,17 +116,15 @@ Sol 10874 decodes as skeletal (op 13 present) with the same reader.
 - **10 ticks** before the enrage (5 + 2 + 8 gaps in 130 / 65 / 1986, all 10), **7 ticks** after it (46 + 5 + 7
   gaps, all 7) [WIKI 10 / 7].
 - First attack: **S + 21** after a fresh wave start (130: 17962 -> 17983; 65: 13646 -> 13667). It is the tick the
-  glyph first reaches a corner (section 4.1), so it is 12 ticks after the glyph's first sideways step at S+9.
-  [HELPER] The overlays count 12 from the first x change, with the note "could be 10 or 11":
-  **12 is right** (2/2).
+  glyph first reaches a corner (section 4.1), so it is 12 ticks after the glyph's first sideways step at S+9
+  (2/2).
 - After a relog (1986: logged in, `Wave: 69` at t14, glyph already on (2270,5360)) the first attack came 13
   ticks after the npcs appeared, one tick **before** the glyph reached the corner, and the whole fight kept that
   phase (targets 2282, 2278, 2268, 2258, 2262, 2272 instead of 2283, 2277, 2267, 2257, 2263, 2273). Matches the
   wiki warning that resetting "causes Zuk to attack at different times". The relog rule itself is UNVERIFIED.
 - Enrage: **the next attack is the last attack + 7** (3/3: 65 last 13687, enrage 13693, next 13694; 130 last
   18033, enrage 18036, next 18040; 1986 attack on 107 = the enrage tick, next 114). The attack timer simply
-  switches length; nothing is reset. [HELPER] The overlays re-arm 7 on the first attack seen more
-  than 3 ticks after the healers spawn - it misses the 18040-style attack 4 ticks later only by luck of the 3.
+  switches length; nothing is reset.
   UNVERIFIED: what happens when the enrage lands 8 or 9 ticks after the last attack (last + 7 already past).
 
 ### 3.2 Hit tick and the deciding tick [REC]
@@ -158,9 +156,6 @@ Sol 10874 decodes as skeletal (op 13 present) with the same reader.
   happens on (2270,5360) before the first move. [WIKI Strategies: "pausing for approximately 5 ticks"]
 - First direction: east in 130, west in 65 - so it is chosen per run (UNVERIFIED odds; wiki: since 15 March 2018
   it "remembers which way it will begin travelling" across a relog). The first corner is 13 steps away either way.
-- [HELPER] The overlays track the corners from where the glyph stops and use
-  4 stand ticks on leaving a corner - consistent with 4 stand ticks after arrival. Its
-  prediction `x +- ticksTilZukAttack`, reflected at the corner minus the stand ticks, is right for this motion.
 - Phase: because 10 divides 30, pre-enrage attacks see the glyph at the same six SW x values every cycle: the
   corner (arrival tick), corner -+ 6, then 2267 / 2273 after 10 more steps. From the east-first start:
   2283, 2277, 2267, 2257, 2263, 2273, repeat (130, 6/6); west-first: 2257, 2263, 2273, 2283, 2277, 2267 (65).
@@ -171,14 +166,13 @@ Sol 10874 decodes as skeletal (op 13 present) with the same reader.
   the glyph's SW x after its step on T. Covered -> projectile to the glyph, no damage; else -> projectile to the
   player. **59 of 60** attacks in 130 + 65 fit (covered at offset -1: 7, 0: 11, 1: 13, 2: 9, 3: 12; hit at offset
   -2: 3, 4: 1, 5: 1, 7, 14, 19); the 1986 attacks with a known player tile (t37, 114, 128..156) fit too.
-  [WIKI Ancestral Glyph: "a 5x3 area ... extends 3 to the first 3 rows along the northern wall"]
-  [HELPER: x-1..x+3, y-4..y-2 of the glyph SW - the same box].
+  [WIKI Ancestral Glyph: "a 5x3 area ... extends 3 to the first 3 rows along the northern wall"].
 - The one exception: 130 t18292 - glyph moving west to 2278, player at 2282 (offset 4) at the start of T, glyph
   targeted (not hit); 130 t18061 is the same geometry (moving west, offset 4, player running west 2 tiles) and the
   player was targeted. Nothing in the packets separates them; treat offset 4 as uncovered (the majority and the
   wiki) and note it UNVERIFIED.
 - Y extent: only rows 5356 and 5358 were tested (every player tile in wave 69 is y 5356..5358, x 2258..2283);
-  5357 and the "3 rows" bound are [WIKI] + [HELPER].
+  5357 and the "3 rows" bound are [WIKI].
 - Using the post-move glyph and the pre-move player is what the data needs: 130 t18040 (glyph 2279 -> 2280,
   player 2278 -> 2280) was a hit, which "pre-move glyph" or "post-move player" would call covered.
 
@@ -192,10 +186,6 @@ Sol 10874 decodes as skeletal (op 13 present) with the same reader.
   projectile-blocking locs should reproduce these six tiles; diff it against this list (not measured here).
 - Weapon ranges: the corner safespots need 8 tiles to reach Zuk [WIKI].
 - After the enrage (7-tick attacks) the fixed spots stop working; follow the glyph.
-- Tile safespot areas (sim overlay, `src/content/zuk/safespots.ts`): [HELPER] the
-  7x7 round the player minus every npc tile, marked per npc that can attack the tile now or after one predicted
-  step (line of sight): Jal-Xil green, Jal-Zek blue, JalTok-Jad red only in melee distance, the Yt-HurKot (range 0)
-  never. The helper overlays run this only before wave 69; the sim draws it in wave 69 too.
 
 ## 5. Phases and their triggers [REC 3/3 each]
 
@@ -254,11 +244,11 @@ HP walked from 1200 by the hit splats (exact while no heal; checked against the 
 
 ## 7. The set timer
 
-### 7.1 Rules [WIKI Inferno 15382210 + Strategies 15380843, HELPER]
+### 7.1 Rules [WIKI Inferno 15382210 + Strategies 15380843, P]
 - First set: "after the shield has done a complete rotation (e.g. left -> right -> left)" [WIKI Strategies].
 - Then every **3:30 (350 ticks)** after the previous set. At **600 HP** the timer pauses and **1:45 (175
   ticks)** is added once; it resumes when Jad spawns (below 480).
-- [HELPER] The spawn timer: 210 s, +105 s on pause, pause while 480 <= hp < 600, resume below 480;
+- [P] The spawn timer: 210 s, +105 s on pause, pause while 480 <= hp < 600, resume below 480;
   it only (re)starts on a mager spawn, so it does not time the first set at all, and if no set has spawned when
   Zuk crosses 600 it never adds the 105 s and starts a fresh 210 s at the Jad spawn. Wall-clock seconds, not
   ticks.
@@ -325,9 +315,6 @@ HP walked from 1200 by the hit splats (exact while no heal; checked against the 
    drawn position.
 7. Not measured: set spawn tiles and timing, glyph destruction (600 HP), MejJak re-attack cooldown, the relog
    phase rule, Zuk's accuracy and damage on official worlds, the no-LoS tiles from cache.
-8. Approximations in the helper overlays: the healer type also covers 10624 (the TzHaar-Ket-Rak
-   Yt-HurKot), which would flag "final phase" if one spawns in region 9043; the enrage re-arm (3.1) and the
-   first-set timer (7.1) are approximations.
 
 ## 12. State machine for an implementer
 

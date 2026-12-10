@@ -3,7 +3,7 @@
 // npc controllers only answer hits. Her forms are separate npcs, so a form change despawns and respawns her with
 // her hitpoints.
 
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, InputPacket, NpcController, NpcState, OverlayItem, Prayer, Tile, World } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, InputPacket, NpcController, NpcState, Prayer, Tile } from '../../shared';
 import { protectionFor } from '../../shared';
 import {
   ATTACK_GAP, BLAST, BLAST_SHARE, BLAST_TOTEM_FLIGHT, BOSS_SIZE, BOSS_START, CLAW_DAMAGE, CLAW_HIT_TICKS, CLAW_NEAR, CLAW_SHARE, CROSS, CURSE,
@@ -28,19 +28,13 @@ export function gapTo(p: { x: number; y: number }, o: { x: number; y: number }, 
 }
 const STYLES: readonly Style[] = ['magic', 'ranged', 'melee'];
 
-/** Assist option ids; absent = off so tests start plain. */
-export const OV = { claws: 'ovPhClaws', spores: 'ovPhSpores', flowers: 'ovPhFlowers', ticks: 'ovPhTicks' } as const;
 export const WAKE_OPTION = 'wakeCountdown';
 
 export interface PhosaniOptions {
   readonly wake: boolean;
-  readonly ov: { readonly [K in keyof typeof OV]: boolean };
 }
 export function readOptions(o: EncounterOptions): PhosaniOptions {
-  return {
-    wake: o[WAKE_OPTION] !== false,
-    ov: Object.fromEntries(Object.entries(OV).map(([k, id]) => [k, o[id] === true])) as unknown as PhosaniOptions['ov'],
-  };
+  return { wake: o[WAKE_OPTION] !== false };
 }
 
 export type Stage = 'asleep' | 'shield' | 'totems' | 'blast' | 'desperate' | 'dead';
@@ -54,7 +48,7 @@ interface Parasite { readonly index: number; readonly weak: boolean; next: numbe
 interface Walker { readonly index: number; walkAt: number; absorbed: boolean; readonly desperate: boolean }
 interface WalkSet { spawned: number; absorbed: number; risen: boolean; readyAt: number; blasted: boolean; done: (c: EncounterContext) => void }
 
-/** Everything the tests and the overlay read. */
+/** Her state, for the tests and an add-on to read. */
 export interface PhosaniState {
   now: number;
   stage: Stage;
@@ -1157,26 +1151,6 @@ export function createFight(ctx: EncounterContext): PhosaniInstance {
         s.nextAttack = s.now + 1;
         c.placePlayer(PLAYER_START);
       }
-    },
-    overlay(world: World): readonly OverlayItem[] {
-      const out: OverlayItem[] = [];
-      if (opts.ov.claws) {
-        for (const set of s.clawSets) {
-          const left = set.at - s.now;
-          if (left < 1) continue;
-          out.push({ kind: 'tiles', tiles: [...set.tiles].map((k) => { const [x, y] = k.split(',').map(Number); return t(x!, y!); }), color: left === 1 ? '#ff2020' : '#ff9a20', id: `claws-${set.at}`, count: left });
-        }
-      }
-      if (opts.ov.spores && s.spores) out.push({ kind: 'tiles', tiles: s.spores.tiles.flatMap((q) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => t(q.x + dx, q.y + dy)))), color: s.spores.armed ? '#ff4090' : '#a0a0a0', id: 'spores' });
-      if (opts.ov.flowers && s.flowers && s.flowers.tiles.length > 0) {
-        out.push({ kind: 'tiles', tiles: s.flowers.tiles.filter((f) => f.arm === null || s.flowers!.safeArms.has(f.arm)).map((f) => f.tile), color: '#ffffff', id: 'flowers-safe' });
-      }
-      if (opts.ov.ticks && s.stage !== 'asleep' && s.stage !== 'dead' && !s.away) {
-        const left = s.nextAttack - s.now;
-        const b = world.npc(s.bossIndex);
-        if (b && left >= 1) out.push({ kind: 'actorText', actor: b.key, text: String(left), color: left === 1 ? '#ff4040' : '#ffffff', dy: 0 });
-      }
-      return out;
     },
   };
 }

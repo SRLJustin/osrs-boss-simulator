@@ -13,6 +13,7 @@ Sources:
 - [W] wiki The Leviathan oldid 15385989 (infobox switch: post-quest / awakened / quest) and
   The Leviathan/Strategies oldid 15384268.
 - [C] cache 2746 (npc, seq, spotanim, loc defs; region 8291 collision).
+- [P] a client plugin's timing.
 Queried through the recording index; npc tiles from the `.txt`
 transcripts' `[walk]` / `[teleport]` lines. UNVERIFIED marks a value with no source.
 
@@ -66,7 +67,7 @@ x 2072-2090, y 6364-6381. The player stood on (2072,6366) when it spawned.
 ### 2.3 Roar and debris [N, A, P]
 - Each roar: seq 10282, sound 7031, a chip of 1-7 on the next tick (every roar in N), debris.
 - Debris: one staying rock on your tile (awakened: a + of five [W, A t17963]), 11-30 breaking rocks on random
-  floor tiles; they land 7 ticks after the roar [HELPER] (6 in the enrage). The staying rocks become rubble.
+  floor tiles; they land 7 ticks after the roar [P] (6 in the enrage). The staying rocks become rubble.
 - The first roar of a kill adds two staying rocks east and west (lightning first) or north and south (smoke
   first) [W; N 7/7 kills].
 - A rock landing on you: up to 25 [W]; its low end (5) UNVERIFIED.
@@ -114,10 +115,3 @@ Death seq 10293; the kill count 6 ticks later [N]; rubble cleared [W].
 | Ranged / Magic | 160 / 160 | 280 / 280 |
 Aggressive: melee +200, ranged +300, magic +160. Defence: stab 260, slash 190, crush 230, magic 280, ranged
 50 / 50 / 25 (light / standard / heavy).
-
-## 4. Helper overlays
-Hit squares (its tiles + 1), the pathfinder's aura with a hint arrow (the overlay draws radius 1; the sim draws
-the mode's aura), the "Shadow Barrage" reminder while an orb lands within 2 ticks, stun (S) / lightning (L)
-timers on it and the debris count (R / E) on you, rubble outlines, falling / thrown rock and spark tiles counted
-to their landing, and the engine's prayer helper per orb. Not drawn: the overlay's projectile labels and
-one-click spell.

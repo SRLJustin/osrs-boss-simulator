@@ -2,7 +2,7 @@
 // the tendrils, darting spikes, head gazes (ranged; awakened also magic and pairs), the strangle, enrage, death.
 // He is not aggressive: the fight starts on the player's first attack, when the tendril ring rises.
 
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, OverlayItem, Tile, World } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
   AFTER_STRANGLE, AREA_SOUND, ATTACK_SPEED, AXE_EVERY, AXE_FIRST_HIT_STEP, AXE_LAUNCH, AXE_PATH, AWAKENED_FIRST_DASH, BAS, BLEED, BOSS_TILE, DASH_CHANCE, DASH_GAP, STRANGLE_MIN_SETS,
   DEATH_TICKS, ENRAGE_SHARE, ESCAPE_AFTER, FIRST_ATTACK_DELAY, HEAD_CHANCE, HEAD_DISABLE_TICKS, HEAD_DRAIN, HEAD_LAND, HEAD_LIFE,
@@ -10,36 +10,22 @@ import {
   SPIKE_ERUPT, SPIKES, SPOT, STATS, STRANGLE_CHANCE, STRANGLE_NEXT_SET, SPORES_OPEN, TENDRILS, THIRD_DART_DELAYS, axeCount,
   bossSpawn, dashCount, inRoom, meleeMax, modeOf, prayedMelee, propSpawn, ringLocs, type Mode,
 } from './data';
-import { vardorvisOverlay } from './overlay';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 const T = (x: number, y: number): Tile => ({ x, y, plane: BOSS_TILE.plane });
 const inBox = (p: Tile, sw: Tile, size: number): boolean => p.x >= sw.x && p.x < sw.x + size && p.y >= sw.y && p.y < sw.y + size;
 
-/** Assist option ids (Vardorvis helper options); absent = off so tests start plain. */
-export const OV = {
-  marker: 'ovVardMarker',
-  ticks: 'ovVardTicks',
-  spikes: 'ovVardSpikes',
-  axes: 'ovVardAxes',
-  bounds: 'ovVardBounds',
-} as const;
 /** Blood captcha: the spores are destroyed for you (absent = off: the tendrils tighten). */
 export const CAPTCHA_OPTION = 'vardCaptcha';
 
 export interface VardorvisOptions {
   readonly mode: Mode;
   readonly captcha: boolean;
-  readonly prayerHelper: boolean;
-  readonly ov: { readonly [K in keyof typeof OV]: boolean };
 }
 
 export function readOptions(o: EncounterOptions): VardorvisOptions {
-  return {
-    mode: modeOf(o), captcha: o[CAPTCHA_OPTION] === true, prayerHelper: o.ovPrayer !== false,
-    ov: Object.fromEntries(Object.entries(OV).map(([k, id]) => [k, o[id] === true])) as unknown as VardorvisOptions['ov'],
-  };
+  return { mode: modeOf(o), captcha: o[CAPTCHA_OPTION] === true };
 }
 
 export type Phase = 'idle' | 'fight' | 'dying' | 'dead';
@@ -50,7 +36,7 @@ export interface Head { readonly npc: NpcState; readonly style: 'ranged' | 'magi
 export interface Spike { readonly tile: Tile; readonly warn: number; readonly erupt: number; readonly delay: number }
 export interface Strangle { readonly start: number; readonly open: number; readonly end: number; readonly escaped: boolean }
 
-/** Everything the tests and the overlay read. */
+/** His state, for the tests and an add-on to read. */
 export interface VardorvisState {
   phase: Phase;
   boss: NpcState | null;
@@ -465,7 +451,6 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
       return s.boss && npc.index === s.boss.index ? bossController : undefined;
     },
     status: () => (s.phase === 'dead' ? 'won' : 'running'),
-    overlay: (w: World): readonly OverlayItem[] => vardorvisOverlay(s, w, opts),
     practice(id, c) {
       if (id === 'start' && s.phase === 'idle') begin(c);
       if (id === 'specials') setHp(c, SPECIAL_SHARE - 0.02);

@@ -1,9 +1,9 @@
 // The Leviathan, Desert Treasure II: the awakened fight and the post-quest one (docs/bosses/leviathan.md).
 // The content module's export: leviathanEncounter.
 
-import { HINT_ARROW_SPRITE, INVENTORY_SIZE, PRAYER_HELPER_OPTION, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
+import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import { MODE_OPTION, NPC, ORB, REGION, RUBBLE, SEQ, SOUND, SPOT } from './data';
-import { createFight, OV } from './fight';
+import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
 const ALL_99 = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, prayer: 99, hitpoints: 99, agility: 99 };
@@ -36,19 +36,11 @@ const PRESETS: readonly Loadout[] = [
   }, [], ['eagle_eye']),
 ];
 
-const toggle = (id: string, section: 'mechanics' | 'extra', label: string, help: string): EncounterOptionDef => ({ kind: 'toggle', id, section, label, help, default: true });
+const toggle = (id: string, section: 'mechanics', label: string, help: string): EncounterOptionDef => ({ kind: 'toggle', id, section, label, help, default: true });
 
 const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
   toggle('tornado', 'mechanics', 'Tornado', 'Awakened: at 50% a tornado follows you and hits when it reaches you.'),
-  toggle(OV.hitSquares, 'extra', 'Hit squares', 'Its tiles and its bite reach.'),
-  toggle(OV.pathfinder, 'extra', 'Pathfinder', 'The abyssal pathfinder\'s aura and a hint arrow to it.'),
-  toggle(OV.barrage, 'extra', 'Shadow spell reminder', '"Shadow Barrage" on it while the orbs are at their fastest.'),
-  toggle(OV.timers, 'extra', 'Timers', 'Stun (S) and lightning (L) ticks on it, debris (R / E) on you.'),
-  toggle(OV.fallen, 'extra', 'Fallen rocks', 'The rubble left on the floor.'),
-  toggle(OV.falling, 'extra', 'Falling rocks', 'Each falling or thrown rock tile, counted to the last tick to step off.'),
-  toggle(OV.sparks, 'extra', 'Lightning sparks', 'Each spark tile, counted to its landing.'),
-  toggle(PRAYER_HELPER_OPTION, 'extra', 'Prayer helper', 'The protection prayer for each orb, on the tick it hits.'),
 ];
 
 export const leviathanEncounter: Encounter = {
@@ -87,7 +79,6 @@ export const leviathanEncounter: Encounter = {
     sounds: Object.values(SOUND),
     regions: [REGION],
     locs: [RUBBLE.id],
-    sprites: [HINT_ARROW_SPRITE],
   }),
   create: (ctx) => createFight(ctx),
 };

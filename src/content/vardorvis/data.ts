@@ -2,7 +2,7 @@
 // stat and timing with its source: R = recordings (replays/bosses/dt2/OSRS-Vardovis-normal.bin, seven normal kills;
 // replays/community/vard/OSRS-Yama-3285-rev234-GridMaster.bin t18741-19022, two awakened fights), C = the cache
 // (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim defs, region 4405 collision), W = the OSRS wiki ("Vardorvis",
-// "Vardorvis/Strategies"; awakened values labelled W-awakened), P = the helper overlays. UNVERIFIED = no recording or wiki number.
+// "Vardorvis/Strategies"; awakened values labelled W-awakened). UNVERIFIED = no recording or wiki number.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 
@@ -257,18 +257,6 @@ export const AFTER_STRANGLE = { quick: 5, slow: 10, awakened: 3 } as const;
 
 /** Death anim 120 cycles (C); the kill message and drop 4-5 ticks later (R). */
 export const DEATH_TICKS = 4;
-
-/** P VardorvisOverlay safeInAwakenedCuboid + safeTileList: the middle 5x5 and the cross through the pillars. */
-export function awakenedSafe(p: Tile): boolean {
-  if (p.x >= 1127 && p.x <= 1131 && p.y >= 3416 && p.y <= 3420) return true;
-  return ((p.y === 3416 || p.y === 3420) && inRoom(p)) || ((p.x === 1127 || p.x === 1131) && inRoom(p));
-}
-
-export const roomTiles = (): Tile[] => {
-  const out: Tile[] = [];
-  for (let y = ROOM.y0; y <= ROOM.y1; y++) for (let x = ROOM.x0; x <= ROOM.x1; x++) out.push(t(x, y));
-  return out;
-};
 
 /** The 48 ring tiles in order round each side, with their loc id. */
 export function ringLocs(): { tile: Tile; id: number }[] {

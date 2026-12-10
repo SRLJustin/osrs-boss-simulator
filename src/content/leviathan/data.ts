@@ -1,6 +1,6 @@
 // The Leviathan (Desert Treasure II) numbers. Every value cites docs/bosses/leviathan.md by section; [REC] values
 // come from the recordings listed there, [CACHE] from the npc / seq / loc defs, [W] from the wiki (The Leviathan
-// oldid 15385989, The Leviathan/Strategies oldid 15384268), [P] from the helper overlays, UNVERIFIED = no recording or wiki source.
+// oldid 15385989, The Leviathan/Strategies oldid 15384268), [P] from plugin timings, UNVERIFIED = no recording or wiki source.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 

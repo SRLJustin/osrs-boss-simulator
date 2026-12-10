@@ -3,14 +3,13 @@
 // (4551), A = rsprox-3285-rev234 t17905-18009 (rq 80, an awakened kill), A2 = rsprox-100-rev227 t8212-8340 (rq 103).
 
 import { describe, expect, it } from 'vitest';
-import { INVENTORY_SIZE, type CombatEvent, type Encounter, type EncounterContext, type EncounterOptions, type InputPacket, type OverlayItem, type TickReport } from '../../shared';
+import { INVENTORY_SIZE, type CombatEvent, type Encounter, type EncounterContext, type EncounterOptions, type InputPacket, type TickReport } from '../../shared';
 import { createEngine, createItemTables } from '../../engine';
 import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import { BEAM_DIRS, CENTRE, NPC, PATHFINDER_CORNERS, RUBBLE, VOLLEYS, beamAngle, beamTiles, dirOf, inBiteReach, inPool, lineTiles, orbDelay } from './data';
 import type { LeviathanInstance, LeviathanState } from './fight';
-import { OV } from './fight';
 import { leviathanEncounter } from '.';
 
 /** Region 8291 walk mask, cache 2746 (a SIM_NET dump of buildCollision), y 6386 down to 6358, x from 2064. */
@@ -331,45 +330,7 @@ describe('Leviathan tornado (A t17963-18003)', () => {
   });
 });
 
-describe('Leviathan assists (a counted marker is last drawn on its 1)', () => {
-  const ALL_ON = Object.fromEntries([...Object.values(OV), 'ovPrayer'].map((id) => [id, true]));
-  for (const mode of ['Normal', 'Awakened'] as const) {
-    it(mode, () => {
-      for (const seed of [1, 2]) {
-        const { engine, inst, ctx, s } = start({ mode, invincible: true, ...ALL_ON }, seed);
-        s().nextSpecial = seed === 1 ? 'lightning' : 'smoke';
-        const problems: string[] = [];
-        let ones = new Set<string>();
-        let rnd = seed * 9301 + 49297;
-        const next = (n: number): number => ((rnd = (rnd * 9301 + 49297) % 233280), Math.floor((rnd / 233280) * n));
-        for (let t = 1; t <= 260; t++) {
-          const p = engine.world.player.tile;
-          const packets: InputPacket[] = t % 2 === 0 ? [{ t, frameId: 0, kind: 'walk', x: p.x + next(5) - 2, y: p.y + next(5) - 2, ctrl: false }] : [];
-          if (t === 30) inst().onPlayerAttack!(engine.world.npcs[0]!, ctx(), 4648);
-          if (t === 33) {
-            ctx().placePlayer({ x: 2081, y: 6380, plane: 0 });
-            ctx().damageNpc(engine.world.npcs[0]!, 10, { kind: 'player', pid: 0 });
-          }
-          if (t === 200) inst().practice!('enrage', ctx());
-          engine.runTick(packets);
-          const items: readonly OverlayItem[] = engine.snapshot().overlay ?? [];
-          const now = new Set<string>();
-          for (const o of items) {
-            if (o.kind === 'marker') {
-              const k = `${o.tile.x},${o.tile.y},${o.color}`;
-              if (o.count !== null && o.count < 1) problems.push(`${t} ${k} reads ${o.count}`);
-              if (ones.has(k) && !(typeof o.count === 'number' && o.count >= 1)) problems.push(`${t} ${k} after its 1`);
-              if (o.count === 1) now.add(k);
-            } else if (o.kind === 'actorText' && /\d$/.test(o.text) && Number(o.text.split(':').pop()) < 1) problems.push(`${t} text ${o.text}`);
-          }
-          ones = now;
-        }
-        expect(problems).toEqual([]);
-        expect(s().special).not.toBe(undefined);
-      }
-    });
-  }
-
+describe('Leviathan rubble', () => {
   it('rubble is a solid shape-10 loc', () => {
     expect(RUBBLE).toEqual({ id: 47590, shape: 10 });
   });

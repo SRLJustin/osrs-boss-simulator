@@ -109,7 +109,7 @@ Bonuses: melee attack +190, defence stab 215 / slash 65 / crush 85 / magic 580 /
   (R set 104 -> E 120; 141 -> 157), and the next set is 8 ticks after it (R 120 -> 128, 157 -> 165, 9/9).
 - The spore overlay (interface 833) opens 2 ticks after his anim with "Vardorvis entangles you in some tendrils!";
   the player is held until escape (R 10166 each tick). Escape on the tick the last spore is clicked (R 2 or 3
-  ticks after it opens with a one-click helper).
+  ticks after it opens).
 - His next attack: E+5 if the player escaped by E+4, else E+10 (R 9/9 normal); awakened E+3 (A 2/2).
 - The sim has no spore screen: the Blood captcha option (on by default) escapes 2-3 ticks after it
   opens; off, the tendrils tighten after 5 (awakened 3) ticks (W) for 20-30 / 32-45 typeless (W "~25" / "~40",
@@ -121,14 +121,5 @@ Bonuses: melee attack +190, defence stab 215 / slash 65 / crush 85 / magic 580 /
 - Death anim 10346 (120 cycles, C); the fight is won 4 ticks later and the ring goes (R kill message 4-5 ticks
   after the last hit). Axes, heads and tendrils go with him (UNVERIFIED).
 
-## 9. Assists (default colours)
-| option | draws |
-|---|---|
-| Boss marker | his 2x2 (red) |
-| Attack tiles | Attack on top over his tiles |
-| Attack ticks | ticks to his next attack at his feet (the sim's own) |
-| Spikes | each crack (ground marker, 3 ticks), counted to the last tick to step off it, (0,255,157,50) |
-| Axe path | each tendril's 3x3 counted to its axe (ground marker, 4 ticks, (255,0,0,75)), its lane (path highlight, (255,115,0,50)), each axe's tile (red) and its footprints ahead counted to the tick that decides them (path markers) |
-| Awakened bounds | the floor outside the middle 5x5 and the pillar cross ((0,255,234,20)); awakened only |
-| Prayer helper | Protect from Melee held once the fight started; each head projectile counted to its landing |
-| Blood captcha | the strangle spores destroyed for you (automatic) |
+## 9. Options
+- Blood captcha: the strangle spores are destroyed for you (automatic).

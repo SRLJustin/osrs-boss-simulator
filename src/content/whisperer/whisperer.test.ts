@@ -3,7 +3,7 @@
 // 53-421) and the awakened kills in rsprox-3299 / rsprox-3285 (docs/bosses/whisperer.md).
 
 import { describe, expect, it } from 'vitest';
-import { Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type OverlayItem, type Tile, type TickReport } from '../../shared';
+import { Collision, type CombatEvent, type Encounter, type EncounterContext, type InputPacket, type Tile, type TickReport } from '../../shared';
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
@@ -11,7 +11,7 @@ import {
   BIND_LAND, BOSS_TILE, COLUMN_TILES, ENRAGE, FRAGMENT, NPC, PLAYER_START, SEED_LAYOUTS, SEQ, SHADOW_DX, SOUL_CHANT, SPEC,
   THRESHOLDS, columnShadow, seedLayout, toShadow, volleyGap, volleyPattern,
 } from './data';
-import { createFight, OV, type WhispererInstance } from './fight';
+import { createFight, type WhispererInstance } from './fight';
 import { whispererEncounter } from '.';
 
 const T = (x: number, y: number): Tile => ({ x, y, plane: 0 });
@@ -84,7 +84,6 @@ function start(options: Record<string, boolean | string> = {}, seed = 1) {
         practice: (id, cc) => inst.practice!(id, recording(cc, calls)),
         onPacket: (p, cc) => inst.onPacket!(p, recording(cc, calls)),
         onPlayerHit: (d, l, cc) => inst.onPlayerHit!(d, l, recording(cc, calls)),
-        overlay: (w) => inst.overlay!(w),
       };
     },
   };
@@ -359,40 +358,5 @@ describe('Whisperer: a whole kill', () => {
         expect(r.s().sanity).toBe(100);
       }
     }
-  });
-});
-
-describe('Whisperer: assists', () => {
-  it('every counted marker is last drawn on its 1, with every assist on', () => {
-    const all = Object.fromEntries(Object.values(OV).map((id) => [id, true]));
-    for (const mode of ['Normal', 'Awakened'] as const) {
-      const r = start({ ...all, mode });
-      let ones = new Set<string>();
-      const bad: string[] = [];
-      for (let t = 1; t <= 300; t++) {
-        if (t === 40) r.inst().practice!('screech', r.ctx());
-        if (t === 120) r.inst().practice!('enrage', r.ctx());
-        const p = r.engine.world.player.tile;
-        runN(r, 1, () => (t % 3 === 0 ? [walk(T(p.x + ((t >> 1) % 3) - 1, p.y + ((t >> 2) % 3) - 1))] : []));
-        const items: readonly OverlayItem[] = r.engine.snapshot().overlay ?? [];
-        const now = new Set<string>();
-        for (const o of items) {
-          if (o.kind !== 'marker') continue;
-          const k = `${o.tile.x},${o.tile.y},${o.color}`;
-          if (o.count !== null && o.count < 1) bad.push(`${t} ${k} ${o.count}`);
-          if (ones.has(k) && o.count === null) bad.push(`${t} ${k} after 1`);
-          if (o.count === 1) now.add(k);
-        }
-        ones = now;
-      }
-      expect(bad).toEqual([]);
-    }
-  });
-
-  it('draws the prayer for each wisp counted to its hit', () => {
-    const r = start({ [OV.prayer]: true });
-    runN(r, 2);
-    const items = (r.engine.snapshot().overlay ?? []).filter((o) => o.kind === 'prayer');
-    expect(items.map((o) => (o.kind === 'prayer' ? o.ticks : 0))).toEqual([2, 3]);
   });
 });

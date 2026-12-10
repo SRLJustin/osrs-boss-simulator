@@ -111,8 +111,6 @@ export const COVER_Y1 = 5358;
  */
 export const ZEK_TILE = t(2257, 5349);
 export const XIL_TILE = t(2282, 5351);
-/** Pre-enrage green safespots (zuk.md 4.3). */
-export const SAFESPOTS: readonly Tile[] = [t(2260, 5358), t(2266, 5358), t(2276, 5358), t(2282, 5358)];
 
 /** Locs that change on S (zuk.md 9): the dormant glyph removed, prison walls added. */
 export const LOC_DEL = { id: 30338, tile: GLYPH_SPAWN, shape: 10, rot: 3 } as const;

@@ -1,10 +1,11 @@
 // K'ril Tsutsaroth and his three bodyguards in Zamorak's Fortress (docs/bosses/kril.md).
 
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcCombat, NpcController, NpcState, Tile, World } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitRoll, NpcCombat, NpcController, NpcState, Tile, World } from '../../shared';
 import {
-  ATTACK_SPEED, BALFRUG_COMBAT, CAST_HEIGHT, COMBAT_TICKS, FLIGHT, GUARD_DESPAWN, GUARD_RANGE, GUARD_SEQ, HEIGHTS, IMPACT_HEIGHT, KRIL_DESPAWN,
-  KRIL_SEQ, MAGIC_ONE_IN, MAX_HIT, MIN_HIT, NPC, SIZE, SMASH_DRAIN, SMASH_ONE_IN, SMASH_YELL, SPAWN, SPECTRAL, SPOT, STARTS, TSTANON_COMBAT,
-  ZAKLN_COMBAT, flightEnd, flightTicks, guardSpawn, krilSpawn, retaliationDelay, type StartMode,
+  ATTACK_SPEED, BALFRUG_COMBAT, CAST_HEIGHT, CAST_SOUND_DELAY, COMBAT_TICKS, FLIGHT, GUARD_DESPAWN, GUARD_RANGE, GUARD_SEQ, GUARD_SPAWN_DELAY,
+  KRIL_DESPAWN, KRIL_SEQ, MAGIC_ONE_IN, MAX_HIT, MIN_HIT, NPC, SIZE, SMASH_DRAIN, SMASH_ONE_IN, SMASH_YELL, SOUND, SOUND_RANGE, SPAWN,
+  SPECTRAL, SPLASH_HEIGHT, SPOT, STARTS, TSTANON_COMBAT, ZAKLN_COMBAT, flightEnd, guardSpawn, krilSpawn, landTicks, retaliationDelay,
+  type StartMode,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -64,45 +65,48 @@ export function createFight(ctx: EncounterContext): KrilInstance {
   const o = readOptions(ctx.options);
   const startTile = STARTS[o.start];
   ctx.placePlayer(startTile);
-  const s: KrilState = { boss: null, minions: [], deaths: new Map(), attacks: [], drains: [], nextAttack: ctx.now, combatUntil: -1, forceSmash: false };
+  const t0 = ctx.now;
+  const s: KrilState = { boss: null, minions: [], deaths: new Map(), attacks: [], drains: [], nextAttack: t0, combatUntil: -1, forceSmash: false };
 
   const boss = ctx.spawnNpc(krilSpawn());
   s.boss = boss;
   ctx.setTarget(boss, PLAYER);
-  const guards: [number, string, number, Tile, number, NpcCombat][] = [
-    [NPC.tstanon, 'Tstanon Karlak', 145, SPAWN.tstanon, SIZE.tstanon, TSTANON_COMBAT],
-    [NPC.zakln, "Zakl'n Gritch", 142, SPAWN.zakln, SIZE.zakln, ZAKLN_COMBAT],
-    [NPC.balfrug, 'Balfrug Kreeyath', 151, SPAWN.balfrug, SIZE.balfrug, BALFRUG_COMBAT],
-  ];
-  if (o.bodyguards) {
-    for (const [id, name, level, tile, size, combat] of guards) {
-      const m = ctx.spawnNpc(guardSpawn(id, name, level, tile, size, combat));
-      ctx.setTarget(m, PLAYER);
-      s.minions.push(m);
-    }
+  const nextGuard = new Map<number, number>();
+  const actFrom = new Map<number, number>();
+  const controllers = new Map<number, NpcController>();
+
+  /** The splash on a prayed or missed cast: 85 on the player and 227 at the aimed tile when the flight ends [REC]. */
+  function splashOn(c: EncounterContext, aimed: Tile, end: number) {
+    return (r: HitRoll) => {
+      if (!r.prayed && r.accuracy === 'hit') return;
+      c.spotAnim(PLAYER, SPOT.splash, SPLASH_HEIGHT, end);
+      c.soundAt(aimed, SOUND.splash, SOUND_RANGE, end);
+    };
   }
-  const nextGuard = new Map<number, number>(s.minions.map((m) => [m.index, ctx.now]));
 
   function magic(n: NpcState, c: EncounterContext) {
-    const d = c.world.distance(footprint(n), playerArea(c.world));
-    const end = flightEnd(d);
-    const at = c.now + flightTicks(d);
+    const f = FLIGHT.kril;
+    const end = flightEnd(f, c.world.distance(footprint(n), playerArea(c.world)));
+    const at = c.now + landTicks(end);
     c.playSeq(refOf(n), KRIL_SEQ.magic);
-    c.spotAnim(refOf(n), SPOT.slam, CAST_HEIGHT);
+    c.spotAnim(refOf(n), SPOT.magicCast, CAST_HEIGHT.kril);
+    c.soundAt(n.tile, SOUND.cast, SOUND_RANGE, CAST_SOUND_DELAY);
     c.projectile({
-      spotAnimId: SPOT.magicProj, source: refOf(n), sourceTile: n.tile, target: PLAYER, startCycle: FLIGHT.start, endCycle: end,
-      startHeight: HEIGHTS.kril[0], endHeight: HEIGHTS.kril[1], slope: FLIGHT.slope, progress: FLIGHT.progress,
+      spotAnimId: SPOT.magicProj, source: refOf(n), sourceTile: n.tile, target: PLAYER, startCycle: f.start, endCycle: end,
+      startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: f.progress,
     });
-    c.spotAnim(PLAYER, SPOT.magicImpact, IMPACT_HEIGHT, end);
+    // The splash gfx is sent on the cast tick [REC 20 of 20 prayed], so the prayer is read then.
     c.queueHit({
       source: refOf(n), target: PLAYER, style: 'magic', minHit: MIN_HIT.magic, maxHit: MAX_HIT.magic,
-      prayerTick: at, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: "K'ril magic",
+      prayerTick: c.now, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: "K'ril magic",
+      onRoll: splashOn(c, c.world.player.tile, end),
     });
     s.attacks.push({ tick: c.now, land: at, who: 'kril', kind: 'magic' });
   }
 
   function smash(n: NpcState, c: EncounterContext) {
     c.playSeq(refOf(n), KRIL_SEQ.attack);
+    c.sound(SOUND.krilMelee);
     c.say(n, SMASH_YELL);
     // Through prayer, always 35..49; the drain reads the points left after this tick's clicks.
     c.queueHit({
@@ -125,9 +129,11 @@ export function createFight(ctx: EncounterContext): KrilInstance {
       }
       const p = c.world.player;
       if (p.dead || under(n, p.tile)) return;
-      // Melee and magic alike only from melee range [W Strategies].
+      // Melee and magic alike only from melee range [W Strategies; REC]. Walking at the player he is in combat: his
+      // first attack is the tick after he arrives, also when the player hit him on arrival [REC 61 of 64].
       if (!c.world.inMeleeRange(footprint(n), playerArea(c.world))) {
         c.stepToward(n, p.tile);
+        s.combatUntil = Math.max(s.combatUntil, c.now + COMBAT_TICKS);
         return;
       }
       if (c.now < s.nextAttack) return;
@@ -145,6 +151,7 @@ export function createFight(ctx: EncounterContext): KrilInstance {
         return;
       }
       c.playSeq(refOf(n), KRIL_SEQ.attack);
+      c.sound(SOUND.krilMelee);
       c.queueHit({
         source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'slash', maxHit: MAX_HIT.melee,
         prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: "K'ril melee",
@@ -157,13 +164,16 @@ export function createFight(ctx: EncounterContext): KrilInstance {
         s.nextAttack = Math.max(s.nextAttack, c.now + retaliationDelay(ATTACK_SPEED.kril));
         s.combatUntil = s.nextAttack + COMBAT_TICKS;
       }
+      if (n.hp > 0) c.sound(SOUND.krilHurt);
       if (n.hp > 0 && s.attacks.at(-1)?.tick !== c.now) c.playSeq(refOf(n), KRIL_SEQ.defend);
     },
     onDeath(n, c) {
       s.deaths.set(n.index, c.now);
       c.playSeq(refOf(n), KRIL_SEQ.death);
+      c.sound(SOUND.krilDeath);
     },
   };
+  controllers.set(boss.index, bossController);
 
   function guardController(who: 'tstanon' | 'zakln' | 'balfrug'): NpcController {
     const melee = who === 'tstanon';
@@ -174,20 +184,21 @@ export function createFight(ctx: EncounterContext): KrilInstance {
           return;
         }
         const p = c.world.player;
-        if (p.dead) return;
-        const me = footprint(n);
-        const d = c.world.distance(me, playerArea(c.world));
-        const inRange = melee
-          ? c.world.inMeleeRange(me, playerArea(c.world))
-          : d <= GUARD_RANGE && c.world.collision.hasLineOfSight(me, playerArea(c.world));
-        if (!inRange) {
+        // Nothing on the tick it appears: Tstanon's first step and the others' first attack are the next tick [REC].
+        if (p.dead || c.now < (actFrom.get(n.index) ?? 0)) return;
+        const inRange = () => melee
+          ? c.world.inMeleeRange(footprint(n), playerArea(c.world))
+          : c.world.distance(footprint(n), playerArea(c.world)) <= GUARD_RANGE && c.world.collision.hasLineOfSight(footprint(n), playerArea(c.world));
+        // A step that brings him in range attacks on the same tick [REC Tstanon 63 of 64].
+        if (!inRange()) {
           if (!under(n, p.tile)) c.stepToward(n, p.tile);
-          return;
+          if (!inRange()) return;
         }
         if (c.now < (nextGuard.get(n.index) ?? 0)) return;
         nextGuard.set(n.index, c.now + ATTACK_SPEED.guard);
         c.playSeq(refOf(n), GUARD_SEQ[who]);
         if (melee) {
+          c.sound(SOUND.tstanon);
           c.queueHit({
             source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: MAX_HIT.tstanon,
             prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Tstanon melee',
@@ -196,17 +207,21 @@ export function createFight(ctx: EncounterContext): KrilInstance {
           return;
         }
         const fire = who === 'balfrug';
-        c.spotAnim(refOf(n), fire ? SPOT.balfrugCast : SPOT.zaklnCast, CAST_HEIGHT);
-        const h = HEIGHTS[who];
+        const f = FLIGHT[who];
+        const end = flightEnd(f, c.world.distance(footprint(n), playerArea(c.world)));
+        c.spotAnim(refOf(n), fire ? SPOT.balfrugCast : SPOT.zaklnCast, CAST_HEIGHT[who]);
+        if (fire) c.soundAt(n.tile, SOUND.cast, SOUND_RANGE, CAST_SOUND_DELAY);
         c.projectile({
           spotAnimId: fire ? SPOT.balfrugProj : SPOT.zaklnProj, source: refOf(n), sourceTile: n.tile, target: PLAYER,
-          startCycle: FLIGHT.start, endCycle: flightEnd(d), startHeight: h[0], endHeight: h[1], slope: FLIGHT.slope, progress: FLIGHT.progress,
+          startCycle: f.start, endCycle: end, startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: f.progress,
         });
-        // Balfrug's damage lands on the attack tick, before his fireball arrives [W Balfrug_Kreeyath].
-        const at = fire ? c.now : c.now + flightTicks(d);
+        // Balfrug's damage lands on the attack tick, before his fireball arrives [W Balfrug_Kreeyath]; his splash gfx
+        // waits for the flight [REC].
+        const at = fire ? c.now : c.now + landTicks(end);
         c.queueHit({
           source: refOf(n), target: PLAYER, style: fire ? 'magic' : 'ranged', maxHit: fire ? MAX_HIT.balfrug : MAX_HIT.zakln,
           prayerTick: at, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: fire ? 'Balfrug magic' : "Zakl'n ranged",
+          ...(fire ? { onRoll: splashOn(c, p.tile, end) } : {}),
         });
         s.attacks.push({ tick: c.now, land: at, who, kind: fire ? 'magic' : 'ranged' });
       },
@@ -215,19 +230,34 @@ export function createFight(ctx: EncounterContext): KrilInstance {
       },
       onDeath(n, c) {
         s.deaths.set(n.index, c.now);
-        c.playSeq(refOf(n), GUARD_SEQ.death);
+        c.playSeq(refOf(n), melee ? GUARD_SEQ.tstanonDeath : GUARD_SEQ.death);
       },
     };
   }
-  const controllers = new Map<number, NpcController>([[boss.index, bossController]]);
-  for (const m of s.minions) {
-    const who = m.spawn.npcId === NPC.tstanon ? 'tstanon' : m.spawn.npcId === NPC.zakln ? 'zakln' : 'balfrug';
-    controllers.set(m.index, guardController(who));
+
+  const guards: [number, string, number, Tile, number, NpcCombat, 'tstanon' | 'zakln' | 'balfrug'][] = [
+    [NPC.tstanon, 'Tstanon Karlak', 145, SPAWN.tstanon, SIZE.tstanon, TSTANON_COMBAT, 'tstanon'],
+    [NPC.zakln, "Zakl'n Gritch", 142, SPAWN.zakln, SIZE.zakln, ZAKLN_COMBAT, 'zakln'],
+    [NPC.balfrug, 'Balfrug Kreeyath', 151, SPAWN.balfrug, SIZE.balfrug, BALFRUG_COMBAT, 'balfrug'],
+  ];
+  /** The bodyguards appear 5 ticks after K'ril and act from their first tick [REC 64 of 64]. */
+  function spawnGuards(c: EncounterContext) {
+    for (const [id, name, level, tile, size, combat, who] of guards) {
+      const m = c.spawnNpc(guardSpawn(id, name, level, tile, size, combat));
+      c.setTarget(m, PLAYER);
+      s.minions.push(m);
+      nextGuard.set(m.index, c.now + 1);
+      actFrom.set(m.index, c.now + 1);
+      controllers.set(m.index, guardController(who));
+    }
   }
 
   return {
     state: s,
     controller: (n) => controllers.get(n.index),
+    onTickStart(c) {
+      if (o.bodyguards && s.minions.length === 0 && c.now >= t0 + GUARD_SPAWN_DELAY && !s.deaths.has(boss.index)) spawnGuards(c);
+    },
     status(c) {
       if (c.world.player.dead) return 'lost';
       const d = s.deaths.get(boss.index);

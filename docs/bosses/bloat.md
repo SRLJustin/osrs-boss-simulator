@@ -53,14 +53,20 @@ Hard Mode) at the end.
   that began above 60% (60.6..73.0%) walked, every one that began at 40-60% (49.0..58.2%) ran; GridMaster 3299 room 5 switched to running the tick after the HUD fell to
   593 (t8459). Exception: OSRS-ToB-1163 fell below 60% at t491 mid-walk and kept walking to the shut down.
 - Turns (he reverses on the loop) [W]: eligible 32 ticks (hard 16) after the entry or the last turn. Recorded:
-  the first turn came 33..39 ticks after the entry in normal, 18..24 in hard; hard turns 16..30 apart. The chance
-  per eligible tick is fitted, UNVERIFIED (normal 1/15, hard 1/9).
+  the first turn came 33..39 ticks after the entry in normal, 18..24 in hard; hard turns 16..30 apart; normal turns
+  come as soon as 7 ticks after a wake (OSRS-TOB-1 wake t684, turn t691), so a shut down does not restart the
+  count. The chance per eligible walking tick is fitted, UNVERIFIED: normal 10 turns in 329 eligible ticks (1/33),
+  hard 19 in 194 (1/10).
 - After a turn while running he walks 3 ticks, then runs (10 of 12 turns; 4 ticks in 2).
 ### 2.3 Stomp
 - Sound 3752 at down + 30 (13/13); the hit lands on down + 31 (5/5).
 - Hit: a recorder within 3 tiles (Chebyshev) of his 5x5 at the end of the stomp tick: 5 hits at 1..3 tiles
-  (OSRS-TOB-1 t682, GridMaster 3299 t769 / t2754 / t8493, GridMaster 845 t303), 10 misses at 4..8. Damage 40-80 [W],
-  recorded 35..66; it can be tick-eaten [W] (the sim caps it at your hp on the stomp + 1 tick).
+  (OSRS-TOB-1 t682, GridMaster 3299 t769 / t2754 / t8493, GridMaster 845 t303), misses at 4..8. Every miss inside
+  the room had the tank between the recorder and him, so "everyone in his line of sight" fits the recordings as
+  well as the 3-tile radius (UNVERIFIED which). Damage 40-80 [W], recorded 35..66; it can be tick-eaten [W] (the
+  sim caps it at your hp on the stomp + 1 tick).
+- Camera: on down + 30 every player gets three camera shakes, axis 0, 1 and 2, each with a random amount of 5..8
+  and amplitude and rate 0 (14/14 stomps), and a camera reset on down + 32 (14/14). The sim has no camera shake.
 - A drained Defence is back to full at the stomp [W].
 
 ## 3. Flies
@@ -70,8 +76,10 @@ Hard Mode) at the end.
   tile on his side nearest you with a clear line (the sim checks the side or, past a corner, both sides).
 - Damage 10-20 [W: "rapid hits of 10-20 every tick"]; Protect from Missiles takes 25% off [W] (sim 7-15).
   Recorded 6..19 on league worlds.
-- 1569 carries the flies on from the hit player to teammates near him (OSRS-TOB-1 t687: three from the recorder's
-  tile); the sim has no real teammates and does not emit it.
+- 1569 carries the flies on from the hit player to teammates (OSRS-TOB-1 t687: three from the recorder's tile):
+  50 recorded, same flight as 1568 (start 0, end 30, progress 12, heights 0), one fly sound on the target tile,
+  1..9 tiles long (39 of 50 leave a tile a 1568 reached that tick or the one before). Who it picks is not known;
+  the sim has no real teammates and does not emit it.
 
 ## 4. Falling flesh
 ### 4.1 When
@@ -82,9 +90,14 @@ Hard Mode) at the end.
 - Interval 6 ticks, 4 once hp is below 40% (every room; hard switches mid shut down, e.g. OSRS-TOB-HM 382 permille
   at t744, next gap 4).
 ### 4.2 Tiles
-- 16 tiles a volley (171 of 247; 15 in 70, 14 in 6): the sim picks 16 with replacement and merges duplicates.
-- Any floor tile off the tank, under him included (3,889 tiles over the 220 floor tiles, none on the tank); no
-  spacing rule found (two tiles side by side in 221 of 247 volleys). Each tile shows one of 1570-1573 at random.
+- 16 tiles a volley (187 of 247; 15 in 57, 14 in 3 - mostly hard mode; what drops them is not known), never one of
+  the previous volley's tiles: 0 shared in 232 of 235 volleys (hard 153 of 153 through every shut down); the 3
+  that shared 1..3 tiles were the first normal volleys after a shut down (OSRS-TOB-1 t758, GridMaster 3299 t771 /
+  t4660). Two volleys back the overlap is random. The sim picks 16 different tiles off the previous volley's and
+  forgets it at a normal shut down.
+- Any floor tile off the tank, under him included (every one of the 220 floor tiles was hit, none on the tank or
+  outside the 16x16 floor); no spacing rule found (two tiles side by side in 221 of 247 volleys). Each tile shows
+  one of 1570-1573 at random.
 - Splat 1576 and sound 3308 on each tile 3 ticks later (247/247).
 ### 4.3 Hit
 - A player whose tile at the start of the splat tick is a splat tile is hit and stunned (7/7); a step onto it
@@ -107,7 +120,9 @@ One player; the party option sets his hp. "Teammates attack": each virtual teamm
 he is down (OSRS-TOB-1's 4-man took 590 and 730 hp in its two shut downs). They take no flies, flesh or stomp.
 
 ## 8. UNVERIFIED
-- Turn chance per eligible tick (1/15 normal, 1/9 hard).
+- Turn chance per eligible tick (1/33 normal, 1/10 hard).
+- Stomp: a 3-tile radius or everyone in his line of sight (2.3).
+- Why some volleys have 15 or 14 tiles (4.2).
 - Solo and duo hp (75%); entry mode is not built.
 - Flies, flesh and stomp damage ranges are the wiki's; the recordings are league worlds.
 - The stun length (3 ticks) beyond the 3 recorded quick steps.
@@ -116,7 +131,8 @@ he is down (OSRS-TOB-1's 4-man took 590 and 730 hp in its two shut downs). They 
 - Teammate damage (7).
 
 ## 9. Needs from the engine
-None for the fight as built. Flies spreading to teammates (1569) and teammates taking hits need real teammates.
+None for the fight as built. Flies spreading to teammates (1569) and teammates taking hits need real teammates;
+the stomp's camera shake (2.3) needs a camera shake call.
 
 ## 10. Tests
 `src/content/bloat/bloat.test.ts` pins: the loop and the room; the spawn walk before the entry; hp by party; the
@@ -124,6 +140,6 @@ first shut down window and the turn lock; the 33-tick down, stomp sound at +30 a
 the stomp hit at 1 and 3 tiles but not 4; Defence back at the stomp; walk above 60%, run with the corner step,
 the swap below 40%; the turn eligibility and the 3 walking ticks; flies on a moving tick in sight, their range
 with and without prayer, none behind the tank or while down; flesh none at full hp, every 6 below 90%, every 4
-below 40%, splat at +3, none while down in normal, all fight in hard; the flesh hit, stun gfx and 3 held ticks;
+below 40%, 16 different tiles and none from the previous volley, splat at +3, none while down in normal, all fight in hard; the flesh hit, stun gfx and 3 held ticks;
 the safe step on the landing tick; half damage while moving; a scythe kill with the death seq and removal; a death
 with Invincible off; teammates hitting only while down; the manifest.

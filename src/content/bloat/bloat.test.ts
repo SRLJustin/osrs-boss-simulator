@@ -335,8 +335,14 @@ describe('Bloat: falling flesh (bloat.md 4)', () => {
     expect(v.length).toBe(3);
     expect(v[1]! - v[0]!).toBe(FLESH_EVERY);
     const fall = of(r, 'mapAnim').filter((c) => c.tick === v[0] && (SPOT.flesh as readonly number[]).includes(c.args[1] as number));
-    expect(fall.length).toBeGreaterThanOrEqual(13);
-    expect(fall.length).toBeLessThanOrEqual(16);
+    // 16 different tiles, none shared with the next volley (bloat.md 4.2).
+    const tilesAt = (tick: number) => of(r, 'mapAnim').filter((c) => c.tick === tick && (SPOT.flesh as readonly number[]).includes(c.args[1] as number))
+      .map((c) => { const p = c.args[0] as Tile; return `${p.x},${p.y}`; });
+    expect(new Set(tilesAt(v[0]!)).size).toBe(16);
+    for (let i = 1; i < v.length; i++) {
+      const prev = new Set(tilesAt(v[i - 1]!));
+      expect(tilesAt(v[i]!).filter((k) => prev.has(k))).toEqual([]);
+    }
     const splat = of(r, 'mapAnim').filter((c) => c.tick === v[0]! + 3 && c.args[1] === SPOT.splat);
     expect(splat.map((c) => c.args[0])).toEqual(fall.map((c) => c.args[0]));
     expect(of(r, 'soundAt').filter((c) => c.tick === v[0]! + 3 && c.args[1] === SOUND.splat)).toHaveLength(splat.length);

@@ -136,13 +136,19 @@ export const SLEEP_TICKS = 33;
 /** The stomp: 30 ticks into the shut down [REC 13/13 sound 3752], damage on the next tick [REC 5/5]. */
 export const STOMP_AT = 30;
 export const STOMP_HIT_DELAY = 1;
-/** Players within 3 tiles of his 5x5 on the stomp tick are hit [REC 5 hits at 1..3, 10 misses at 4..8]. */
+/**
+ * Players within 3 tiles of his 5x5 on the stomp tick are hit [REC 5 hits at 1..3, misses at 4..8]. Every recorded
+ * miss inside the room was also behind the tank, so a line-of-sight rule fits as well (UNVERIFIED).
+ */
 export const STOMP_RADIUS = 3;
 
 /** Turns: eligible this many ticks after the entry or the last turn [W: 32 normal, 16 hard; REC min 16 in hard]. */
 export const TURN_ELIGIBLE: Readonly<Record<Mode, number>> = { Normal: 32, Hard: 16 };
-/** Chance per eligible walking tick that he turns round (UNVERIFIED: fitted to the recorded waits). */
-export const TURN_CHANCE: Readonly<Record<Mode, number>> = { Normal: 1 / 15, Hard: 1 / 9 };
+/**
+ * Chance per eligible walking tick that he turns round, fitted (UNVERIFIED): normal 10 turns in 329 eligible
+ * walking ticks, hard 19 in 194 [REC].
+ */
+export const TURN_CHANCE: Readonly<Record<Mode, number>> = { Normal: 1 / 33, Hard: 1 / 10 };
 /** After a turn he walks this many ticks before running again [REC 10 of 12 turns; 4 in 2]. */
 export const WALK_AFTER_TURN = 3;
 /** Speed by hp permille [W]: above 600 walk, 400..600 run, below 400 each attack on him swaps walk / run. */
@@ -159,7 +165,11 @@ export const FLIES_PRAYED = [7, 15] as const;
 
 // ---- falling flesh (bloat.md 4) ----
 
-/** Tiles per volley: 16 picks, duplicates merge [REC 247 volleys: 16 in 171, 15 in 70, 14 in 6]. */
+/**
+ * Tiles per volley: 16 different tiles, none from the previous volley [REC 0 shared in 232 of 235 volleys; 16 tiles
+ * in 187 of 247, 15 in 57, 14 in 3, the short ones unexplained]. Normal mode forgets the last volley over a shut
+ * down (the 3 that shared tiles came after one).
+ */
 export const FLESH_COUNT = 16;
 /** Splat (and the hit) 3 ticks after the fall starts [REC 247/247]. */
 export const FLESH_FALL = 3;

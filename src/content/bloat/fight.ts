@@ -58,6 +58,8 @@ export interface BloatState {
   nextFlesh: number;
   /** Flesh in the air: the splat tick and its tiles. */
   falling: { tick: number; tiles: Tile[] }[];
+  /** The last volley's tiles: the next one avoids them. */
+  lastVolley: Tile[];
   stompTick: number;
   /** Tick he is removed after dying. */
   goneAt: number;
@@ -77,7 +79,7 @@ export function createFight(ctx: EncounterContext): BloatInstance {
   const s: BloatState = {
     phase: 'waiting', boss: null, entryTick: -1, loop: loopIndex(SPAWN_TILE), dir: ctx.world.rng.int(1) === 0 ? 1 : -1,
     downAt: -1, downTick: -1, lastTurn: -99, turnFrom: -1, walkUntil: -1, swapRun: true, moved: 0, nextFlesh: -1, falling: [],
-    stompTick: -1, goneAt: -1, log: [],
+    lastVolley: [], stompTick: -1, goneAt: -1, log: [],
   };
   s.boss = ctx.spawnNpc(bloatSpawn(mode, hp, SPAWN_TILE));
 
@@ -104,7 +106,7 @@ export function createFight(ctx: EncounterContext): BloatInstance {
     s.phase = 'down';
     s.downTick = c.now;
     s.stompTick = c.now + STOMP_AT;
-    if (mode === 'Normal') s.nextFlesh = -1;
+    if (mode === 'Normal') { s.nextFlesh = -1; s.lastVolley = []; }
     c.playSeq(refOf(npc), SEQ.sleep);
     s.log.push({ tick: c.now, what: 'down', tile: npc.tile });
   };
@@ -138,12 +140,12 @@ export function createFight(ctx: EncounterContext): BloatInstance {
 
   const ring = ringTiles();
   const volley = (c: EncounterContext): void => {
-    const picked = new Map<string, Tile>();
-    for (let i = 0; i < FLESH_COUNT; i++) {
-      const p = ring[c.world.rng.int(ring.length - 1)]!;
-      picked.set(key(p), p);
-    }
-    const tiles = [...picked.values()];
+    // 16 different tiles, none from the previous volley (bloat.md 4.2).
+    const last = new Set(s.lastVolley.map(key));
+    const free = ring.filter((p) => !last.has(key(p)));
+    const tiles: Tile[] = [];
+    while (tiles.length < FLESH_COUNT) tiles.push(free.splice(c.world.rng.int(free.length - 1), 1)[0]!);
+    s.lastVolley = tiles;
     for (const p of tiles) c.mapAnim(p, SPOT.flesh[c.world.rng.int(SPOT.flesh.length - 1)]!, 0);
     s.falling.push({ tick: c.now + FLESH_FALL, tiles });
     s.nextFlesh = c.now + (permille() < FLESH_LOW_BELOW ? FLESH_EVERY_LOW : FLESH_EVERY);

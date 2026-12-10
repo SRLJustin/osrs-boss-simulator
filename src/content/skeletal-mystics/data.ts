@@ -1,6 +1,8 @@
 // Skeletal Mystics (Chambers of Xeric): every id, tile and timing the room uses, with its source
 // (docs/bosses/skeletal-mystics.md). Recordings: replays/bosses/cox/OSRS-COX-CM.bin, OSRS-COX-CM2.bin and
-// OSRS-COX-CM3.bin (official, trio Challenge Mode); the solo and community raids have no Mystics room.
+// OSRS-COX-CM3.bin (official, trio Challenge Mode) and three solo normal-mode rooms in Grid Master sessions
+// (replays/community/bosses/OSRS-Yama-3285-rev234-GridMaster, OSRS-Yama-3389-rev235-GridMaster,
+// OSRS-Hespori-3282-rev234-GridMaster; GM = those, their damage is boosted).
 // "n/N" = held on n of N recorded cases. Wiki: Skeletal_Mystic oldid 15315352, Chambers_of_Xeric/Strategies.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
@@ -12,28 +14,27 @@ const t = (x: number, y: number): Tile => ({ x, y, plane: PLANE });
 
 /** Template square of the room (all of it inside region 13138). */
 export const ROOM = { minX: 3264, maxX: 3295, minY: 5248, maxY: 5279 } as const;
-/** Player start: the first room tiles of the recorded entrant were (3280, 5248) then (3280, 5250) (CM t3644-3645). */
-export const PLAYER_START = t(3280, 5250);
+/** Player start: the first room tile of the solo entrant, (3280, 5249) (GM 3285 t15475 at rotation 0, 3389 t4652). */
+export const PLAYER_START = t(3280, 5249);
 
 /** Npc ids: three ids of one def (size 2, model 21196, scale 232, stand 5483, walk 5479; cache). */
 export const NPC = { a: 7604, b: 7605, c: 7606 } as const;
 export const SIZE = 2;
 
 /**
- * Solo spawn tiles (south-west tiles): where each id was first seen in CM (t3642 7604 at (3276, 5259), t3644 7605 at
- * (3273, 5264), t3687 7606 at (3284, 5270)). The room's chunks are rotated 180 degrees in the instance, so a 2x2
- * npc's recorded tile is the north-east tile of its footprint (the flight fit below holds 70/70 only that way).
- * All were created with the room (same creationcycle); their true spawn tiles before first sight are UNVERIFIED.
+ * Solo spawn tiles (south-west tiles): the add tiles of the solo normal-mode room in GM 3285 (t15476-15479, chunks
+ * at rotation 0, so a recorded tile is the south-west tile). The game places them differently each raid (GM 3389,
+ * CM and CM2 rooms all differ) and they roam before they are attacked; the sim uses this one recorded set.
  */
 export const SPAWNS: readonly { readonly id: number; readonly tile: Tile }[] = [
-  { id: NPC.a, tile: t(3275, 5258) },
-  { id: NPC.b, tile: t(3272, 5263) },
-  { id: NPC.c, tile: t(3283, 5269) },
+  { id: NPC.a, tile: t(3280, 5265) },
+  { id: NPC.b, tile: t(3278, 5272) },
+  { id: NPC.c, tile: t(3285, 5271) },
 ];
 /** Mystics per raid scale (wiki Strategies table): 3 at scale 1-2. The trio CM rooms held 4 (2/2: a, b, b, c), as the table gives for 3-5. */
 export const SOLO_COUNT = 3;
 
-/** Seqs (cache defs; names from the recordings). */
+/** Seqs (cache defs; names from the recordings). Recorded mystics also roam a tile or two before they engage (GM 3389); not modelled. */
 export const SEQ = { stand: 5483, walk: 5479, melee: 5487, cast: 5528, block: 5489, death: 5491 } as const;
 
 /**
@@ -64,20 +65,27 @@ export const SOUND = { fireCast: 155, fireHit: 156, curseCast: 127, curseHit: 30
 
 /** Ticks between attacks (wiki infobox 4; 44 of 49 cast-to-cast gaps of one mystic in CM + CM2, the rest longer). */
 export const ATTACK_SPEED = 4;
-/** First attack after a mystic engages. UNVERIFIED. */
-export const FIRST_ATTACK = 2;
+/**
+ * Not aggressive (wiki infobox): in the solo rooms no mystic cast before the player attacked it (6/6, GM 3285 and
+ * 3389), though several stood within 10 tiles in sight. First cast after the player's first shot on it: 5, 6, 3
+ * ticks (GM 3285 t15479 -> 15484, t15491 -> 15497, t15507 -> 15510); the sim uses 5.
+ */
+export const FIRST_ATTACK = 5;
 /** Attack range (wiki: "an attack range of 10"). */
 export const ATTACK_RANGE = 10;
 /** Share of magic attacks that are Vulnerability: 30 of 93 recorded casts (23 of 70 projectiles in CM + CM2, 7 of 23 cast sounds in CM3). */
 export const CURSE_CHANCE = 1 / 3;
 /** Death seq to despawn (7/7 in CM + CM2). */
 export const DESPAWN_AFTER_DEATH = 5;
-/** Portals after the last mystic: CM despawn t3890 -> t3891, CM2 t3642 -> t3645. The engine uses the first. */
+/** Portals after the last despawn: 0, 0, 1, 1, 3 ticks (GM 3285, 3282, 3389, CM, CM2); the sim uses 1. */
 export const PORTAL_DELAY = 1;
 
-/** Room locs: the sigil on the exit (2x2, added on entry 2/2) and the three portals that replace it (2/2). */
+/**
+ * Room locs: the sigil on the exit (2x2, added on entry, 5/5) and the three 1x1 portals that replace it (5/5). The
+ * sigil's south-west tile is (3270, 5264) at rotation 0 (GM 3285 t15473); the rotation-2 rooms show (3271, 5265).
+ */
 export const LOC = {
-  symbol: { id: 29741, tile: t(3271, 5265) },
+  symbol: { id: 29741, tile: t(3270, 5264) },
   portals: [
     { id: 49996, tile: t(3278, 5250) },
     { id: 49997, tile: t(3284, 5266) },
@@ -86,16 +94,24 @@ export const LOC = {
 } as const;
 
 /**
- * Max hits. Recorded: 10 CM magic hits on a player praying Protect from Magic, 3..18 (CM3). The wiki says the
- * prayer cuts accuracy and damage by about half, so CM unprayed is taken as 36 and normal as 36 * 140 / 210 = 24
- * (the magic level ratio). Melee has no recorded hit. All UNVERIFIED.
+ * Max hits. Recorded: 9 CM Fire Blast hits on a player praying Protect from Magic, 3..18 (CM3); with the wiki's
+ * halved damage under the prayer, CM unprayed is 36 and normal 36 * 140 / 210 = 24 (the magic level ratio). No
+ * recording holds an unprayed magic hit or any melee hit; melee takes the magic max. UNVERIFIED.
  */
 export const MAX_HIT = {
   normal: { magic: 24, melee: 24 },
   cm: { magic: 36, melee: 36 },
 } as const;
-/** Protect from Magic: damage cut to half of the max (wiki Strategies "roughly 50%"). UNVERIFIED. */
+/** Protect from Magic: damage and accuracy cut to half (wiki Strategies "reduces the mystics' accuracy and damage by roughly 50%"). */
 export const PRAYED_FACTOR = 0.5;
+export const PRAYED_ACCURACY = 0.5;
+/**
+ * Vulnerability on a hit (impact 110, synth 3012). Challenge Mode: no hitsplat, the player's Defence drops by 7 on
+ * the cast tick (CM3 t2500 123 -> 116, t7157 122 -> 115; base 99; 2/2). Normal mode: a damaging hit with no drain
+ * (GM 3285 t15492 -> 8 on t15495, t15514 -> 7 on t15517, Defence unchanged; 2/2; the wiki's "damaging form of
+ * Vulnerability"). Whether the drain is a flat 7 or a share of the level is UNVERIFIED (both drains at 122-123).
+ */
+export const CURSE_DRAIN = 7;
 
 const BONUS = {
   // Wiki infobox: melee +85 att / +50 str, magic +40 att / +38 dmg, ranged 0.

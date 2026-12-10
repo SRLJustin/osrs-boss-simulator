@@ -1,10 +1,10 @@
-// The Skeletal Mystics room, solo: three mystics that cast Fire Blast or Vulnerability from up to 10 tiles and walk in
-// to punch a player praying Protect from Magic (docs/bosses/skeletal-mystics.md).
+// The Skeletal Mystics room, solo: three mystics that, once attacked, cast Fire Blast or Vulnerability from up to 10
+// tiles and walk in to punch a player praying Protect from Magic (docs/bosses/skeletal-mystics.md).
 
 import type { ActorRef, Area, EncounterContext, EncounterInstance, NpcController, NpcState } from '../../shared';
 import {
-  ATTACK_RANGE, ATTACK_SPEED, CAST_HEIGHT, CURSE_CHANCE, DESPAWN_AFTER_DEATH, FIRST_ATTACK, FLIGHT, IMPACT_HEIGHT, LOC, MAX_HIT,
-  PLANE, PLAYER_START, PORTAL_DELAY, PRAYED_FACTOR, SEQ, SIZE, SOLO_COUNT, SOUND, SPAWNS, SPOT, flightEnd, landTicks, mysticSpawn,
+  ATTACK_RANGE, ATTACK_SPEED, CAST_HEIGHT, CURSE_CHANCE, CURSE_DRAIN, DESPAWN_AFTER_DEATH, FIRST_ATTACK, FLIGHT, IMPACT_HEIGHT, LOC, MAX_HIT,
+  PLANE, PLAYER_START, PORTAL_DELAY, PRAYED_ACCURACY, PRAYED_FACTOR, SEQ, SIZE, SOLO_COUNT, SOUND, SPAWNS, SPOT, flightEnd, landTicks, mysticSpawn,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -32,11 +32,15 @@ export interface MysticsState {
   forceCurse: boolean;
   /** Every attack: tick, mystic, kind, and for casts the flight's end cycle and the hitsplat tick. */
   readonly attacks: { readonly tick: number; readonly npc: number; readonly kind: 'fire' | 'curse' | 'melee'; readonly end: number; readonly land: number }[];
+  /** Ticks a Challenge Mode Vulnerability drained the player's Defence. */
+  readonly drains: number[];
 }
 
 export type MysticsInstance = EncounterInstance & { readonly state: MysticsState };
 
 const areaOf = (n: NpcState): Area => ({ ...n.tile, size: SIZE });
+/** applyTick of a hit that must never land (it is only rolled). */
+const NEVER = 2 ** 30;
 
 export function createFight(ctx: EncounterContext): MysticsInstance {
   const o = ctx.options;
@@ -52,7 +56,7 @@ export function createFight(ctx: EncounterContext): MysticsInstance {
   const mystics: Mystic[] = SPAWNS.slice(0, count).map((s) => ({
     npc: ctx.spawnNpc(mysticSpawn(s.id, s.tile, cm)), engaged: false, nextAttack: 0, deathTick: -1, gone: false,
   }));
-  const state: MysticsState = { mystics, portalTick: -1, forceCurse: false, attacks: [] };
+  const state: MysticsState = { mystics, portalTick: -1, forceCurse: false, attacks: [], drains: [] };
   const byIndex = new Map(mystics.map((m) => [m.npc.index, m]));
 
   const engage = (m: Mystic, c: EncounterContext): void => {
@@ -77,15 +81,24 @@ export function createFight(ctx: EncounterContext): MysticsInstance {
       endCycle: end, startHeight: FLIGHT.startHeight, endHeight: FLIGHT.endHeight, slope: FLIGHT.slope, progress: FLIGHT.progress,
     });
     state.attacks.push({ tick: c.now, npc: n.index, kind: curse ? 'curse' : 'fire', end, land: c.now + landTicks(end) });
+    // Challenge Mode Vulnerability deals nothing and shows no hitsplat: its hit is rolled at the cast and never lands.
+    const drainOnly = curse && cm;
+    const magicMax = drainOnly ? 0 : max.magic;
     c.queueHit({
-      source: ref, target: PLAYER, style: 'magic', maxHit: max.magic, prayed: { minHit: 0, maxHit: Math.floor(max.magic * PRAYED_FACTOR) },
-      prayerTick: c.now, applyTick: c.now + landTicks(end), accuracy: 'roll', blockedByPrayer: true, capped: true,
+      source: ref, target: PLAYER, style: 'magic', maxHit: magicMax, prayed: { minHit: 0, maxHit: Math.floor(magicMax * PRAYED_FACTOR) },
+      prayedAccuracy: PRAYED_ACCURACY, hideMiss: true,
+      prayerTick: c.now, applyTick: drainOnly ? NEVER : c.now + landTicks(end), accuracy: 'roll', blockedByPrayer: true, capped: true,
       label: curse ? 'Skeletal Mystic Vulnerability' : 'Skeletal Mystic Fire Blast',
       // The impact or the splash and its sound go out at the cast, delayed to the flight's end.
       onRoll: (roll) => {
         const hit = roll.accuracy === 'hit';
         c.spotAnim(PLAYER, hit ? (curse ? SPOT.curseImpact : SPOT.fireImpact) : SPOT.splash, IMPACT_HEIGHT, end);
         c.sound(hit ? (curse ? SOUND.curseHit : SOUND.fireHit) : SOUND.splash, end);
+        if (hit && drainOnly) {
+          const d = c.world.player.skills.defence;
+          c.setPlayerSkill('defence', d.current - CURSE_DRAIN);
+          state.drains.push(c.now);
+        }
       },
     });
   };
@@ -116,11 +129,9 @@ export function createFight(ctx: EncounterContext): MysticsInstance {
       const me = areaOf(n);
       const you: Area = { ...p.tile, size: 1 };
       const dist = c.world.distance(me, you);
+      // Not aggressive: a mystic waits until the player attacks or hits it (engage).
+      if (!m.engaged) return;
       const los = c.world.collision.hasLineOfSight(me, you);
-      if (!m.engaged) {
-        if (dist <= ATTACK_RANGE && los) engage(m, c);
-        else return;
-      }
       const inMelee = c.world.inMeleeRange(me, you);
       // Protect from Magic makes a mystic that can reach you walk in and punch; one that cannot keeps casting.
       const wantMelee = meleeSwitch && p.prayers.has('protect_from_magic');
@@ -173,6 +184,7 @@ export function createFight(ctx: EncounterContext): MysticsInstance {
         const alive = mystics.filter((m) => !m.npc.dead);
         for (const m of alive.slice(1)) c.damageNpc(m.npc, m.npc.hp, PLAYER);
       }
+      if (id === 'wakeAll') for (const m of mystics) engage(m, c);
     },
     cameraTarget: () => {
       const n = mystics.find((m) => !m.npc.dead)?.npc;

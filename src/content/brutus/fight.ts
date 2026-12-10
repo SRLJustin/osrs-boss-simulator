@@ -4,9 +4,10 @@
 
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type Tile, type World } from '../../shared';
 import {
-  AFTER_SPECIAL, ATTACK_SPEED, BOSS_START, CHARGE_MAX, CHARGE_MIN, CHARGE_MIN_STEPS, CHARGE_PAST, CHARGE_SLIDE_CYCLES, DESPAWN_AFTER_DEATH,
-  FIRST_ATTACK, FIRST_SPECIAL_AFTER, MELEE_MAX, NPC, PLAYER_START, ROUTEFIND_TICKS, SAFESPOT, SAY, SEQ, SIZE, SOUND, SPECIAL_AFTER, SPOT,
-  STOMPS, STOMP_GAP, STOMP_GIVE_UP, STOMP_REACH, STUCK_TICKS, WINDUP, brutusSpawn, specialHit,
+  AFTER_SPECIAL, ANTI_SAFESPOT, ANTI_STOMP_DISTANCE, ATTACK_SPEED, BOSS_START, CHARGE_MAX, CHARGE_MIN, CHARGE_MIN_STEPS, CHARGE_PAST,
+  CHARGE_SEQ_DELAY, CHARGE_SLIDE_CYCLES, DESPAWN_AFTER_DEATH, FIRST_ATTACK, FIRST_SPECIAL_AFTER, MELEE_MAX, MOO_AT, NPC, PLAYER_START,
+  ROUTEFIND_TICKS, SAFESPOT, SAY, SEQ, SIZE, SOUND, SPECIAL_AFTER, SPOT, STOMPS, STOMP_GAP, STOMP_REACH, STOMP_SEQ_DELAY, WINDUP, brutusSpawn,
+  specialHit,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -32,23 +33,24 @@ export interface PendingSpecial {
 
 export interface BrutusState {
   readonly boss: NpcState;
-  phase: 'fight' | 'stomps' | 'route' | 'dead';
+  phase: 'fight' | 'route' | 'dead';
+  spawnTick: number;
+  /** Next attack slot: a basic, a special or the next stomp of a set. */
   nextAttack: number;
   /** Basics still to come before the next special. */
   basicsLeft: number;
   next: Special;
   pending: PendingSpecial | null;
-  /** Stomp set: stomps done and the tick the next may start. */
+  /** Stomps done in the current set; 1..STOMPS-1 = the set is still open. */
   stompsDone: number;
-  stompNextAt: number;
   /** Side of the stomp winding up. */
   stompDir: { dx: number; dy: number };
   /** Charge destination (south-west tile) while one winds up. */
   chargeTo: Tile | null;
-  /** Last tick he moved or attacked (the safespot timer). */
-  lastActive: number;
-  /** What the next safespot answer is: *huff* + routefind, or a charge through obstacles. */
-  antiNext: 'huff' | 'rush';
+  /** Last tick he attacked or answered a safespot, or his spawn (the safespot clock). */
+  lastAttack: number;
+  /** No step or attack through this tick (the tick after a special lands). */
+  holdUntil: number;
   routeUntil: number;
   deathTick: number;
   log: BrutusLog[];
@@ -66,6 +68,7 @@ export function readFirstSpecial(o: EncounterOptions): (typeof FIRST_SPECIALS)[n
 }
 
 const T = (x: number, y: number, plane: number): Tile => ({ x, y, plane });
+const STRAIGHT: readonly (readonly [number, number])[] = [[0, 1], [0, -1], [1, 0], [-1, 0]];
 const sgn = (v: number): number => (v > 0 ? 1 : v < 0 ? -1 : 0);
 const area = (n: NpcState) => ({ ...n.tile, size: n.spawn.size });
 const playerArea = (w: World) => ({ ...w.player.tile, size: 1 });
@@ -96,17 +99,18 @@ export function stompTiles(sw: Tile, dir: { dx: number; dy: number }): Tile[] {
 }
 
 /**
- * A player under him is hit unless on his tail end, the far row / column from the stomped side (W: "Both slam
- * attacks also deal damage on adjacent tiles beneath Brutus"; "walk forward into Brutus to his tail end"; R t231 a
- * player on his middle row was hit). Which rows count: UNVERIFIED.
+ * A player under him is hit on the two rows (and, round a corner, also the two columns) nearest the stomped side, not
+ * on his tail end (W: "Both slam attacks also deal damage on adjacent tiles beneath Brutus"; "walk forward into Brutus
+ * to his tail end"). R: hit t231 (north stomp, middle row), t367 (north-west, near column and middle row); not hit t359
+ * (south-west, near column but the far row). Three samples: the tile set is UNVERIFIED beyond them.
  */
 export function stompHitsUnder(sw: Tile, dir: { dx: number; dy: number }, p: Tile): boolean {
   if (!under(sw, p)) return false;
   const ox = p.x - sw.x;
   const oy = p.y - sw.y;
-  const hx = dir.dx > 0 ? ox >= 1 : dir.dx < 0 ? ox <= 1 : false;
-  const hy = dir.dy > 0 ? oy >= 1 : dir.dy < 0 ? oy <= 1 : false;
-  return hx || hy;
+  const hx = dir.dx > 0 ? ox >= 1 : dir.dx < 0 ? ox <= 1 : true;
+  const hy = dir.dy > 0 ? oy >= 1 : dir.dy < 0 ? oy <= 1 : true;
+  return hx && hy;
 }
 
 /** Charge line: the axis of the larger offset from his centre (R / RS 7 of 7 charges; a tie goes north / south, UNVERIFIED). */
@@ -135,17 +139,36 @@ function wallFreeStep(w: World, sw: Tile, dx: number, dy: number): boolean {
   return true;
 }
 
-/** Free steps along a charge line, up to `max`: a special charge stops at anything, a safespot one at walls only. */
-export function chargeSteps(w: World, sw: Tile, dx: number, dy: number, max: number, throughObjects: boolean): number {
+/** Wall-free steps along a charge line, up to `max` (scenery is run through). */
+export function wallFreeSteps(w: World, sw: Tile, dx: number, dy: number, max: number): number {
   let at = sw;
   let n = 0;
-  while (n < max) {
-    const ok = throughObjects ? wallFreeStep(w, at, dx, dy) : w.collision.canStep({ ...at, size: SIZE }, dx, dy);
-    if (!ok) break;
+  while (n < max && wallFreeStep(w, at, dx, dy)) {
     at = T(at.x + dx, at.y + dy, at.plane);
     n++;
   }
   return n;
+}
+
+function footprintBlocked(w: World, sw: Tile): boolean {
+  for (let x = sw.x; x < sw.x + SIZE; x++) {
+    for (let y = sw.y; y < sw.y + SIZE; y++) if (w.collision.flags(x, y, sw.plane) & Collision.BlockMovementFull) return true;
+  }
+  return false;
+}
+
+/** Steps a charge takes: up to `max` through scenery, stopped by walls, backed off a blocked end (RS t245). */
+export function chargeSteps(w: World, sw: Tile, dx: number, dy: number, max: number): number {
+  let n = wallFreeSteps(w, sw, dx, dy, max);
+  while (n > 0 && footprintBlocked(w, T(sw.x + dx * n, sw.y + dy * n, sw.plane))) n--;
+  return n;
+}
+
+/** The player is ahead of him inside the strip his footprint sweeps along the line. */
+export function inLane(sw: Tile, d: { dx: number; dy: number }, p: Tile): boolean {
+  return d.dx !== 0
+    ? p.y >= sw.y && p.y < sw.y + SIZE && (p.x - sw.x) * d.dx >= 0
+    : p.x >= sw.x && p.x < sw.x + SIZE && (p.y - sw.y) * d.dy >= 0;
 }
 
 /** Charge length before walls: the centre ends CHARGE_PAST past the player, CHARGE_MIN..CHARGE_MAX. */
@@ -187,10 +210,10 @@ export function createFight(ctx: EncounterContext): BrutusInstance {
   ctx.face(boss, PLAYER);
 
   const s: BrutusState = {
-    boss, phase: 'fight', nextAttack: ctx.now + FIRST_ATTACK, basicsLeft: FIRST_SPECIAL_AFTER,
+    boss, phase: 'fight', spawnTick: ctx.now, nextAttack: ctx.now + FIRST_ATTACK, basicsLeft: FIRST_SPECIAL_AFTER,
     // W: the first special is random, then they alternate.
     next: first === 'Charge' ? 'charge' : first === 'Stomp' ? 'stomp' : ctx.world.rng.int(1) === 0 ? 'charge' : 'stomp',
-    pending: null, stompsDone: 0, stompNextAt: -1, stompDir: { dx: 0, dy: -1 }, chargeTo: null, lastActive: ctx.now, antiNext: 'huff', routeUntil: -1,
+    pending: null, stompsDone: 0, stompDir: { dx: 0, dy: -1 }, chargeTo: null, lastAttack: ctx.now, holdUntil: -1, routeUntil: -1,
     deathTick: -1, log: [],
   };
 
@@ -208,17 +231,22 @@ export function createFight(ctx: EncounterContext): BrutusInstance {
     const dir = stompDir(n.tile, c.world.player.tile);
     // Tiles a loc blocks are not stomped (RS t330: the trough's two tiles left out of the L).
     const tiles = stompTiles(n.tile, dir).filter((q) => (c.world.collision.flags(q.x, q.y, q.plane) & Collision.BlockMovementFull) === 0);
-    c.playSeq(ref, SEQ.stomp);
+    c.playSeq(ref, SEQ.stomp, STOMP_SEQ_DELAY);
     c.say(n, SAY.stomp);
     c.faceTile(n, T(n.tile.x + 1 + 5 * dir.dx, n.tile.y + 1 + 5 * dir.dy, n.tile.plane));
     c.sound(SOUND.stomp);
     s.pending = { kind: 'stomp', startTick: c.now, landTick: c.now + WINDUP, tiles };
     s.stompDir = dir;
     s.stompsDone++;
-    s.stompNextAt = c.now + STOMP_GAP;
-    s.phase = 'stomps';
-    s.lastActive = c.now;
+    s.nextAttack = c.now + STOMP_GAP;
+    s.lastAttack = c.now;
     s.log.push({ tick: c.now, kind: 'stomp' });
+  }
+
+  /** A new set of STOMPS stomps. */
+  function startStompSet(n: NpcState, c: EncounterContext): void {
+    s.stompsDone = 0;
+    startStomp(n, c);
   }
 
   function landStomp(n: NpcState, c: EncounterContext, pend: PendingSpecial): void {
@@ -227,28 +255,30 @@ export function createFight(ctx: EncounterContext): BrutusInstance {
     for (const q of pend.tiles) c.mapAnim(q, SPOT.stompTile, 0);
     const p = c.world.player.tile;
     if (pend.tiles.some((q) => same(q, p)) || stompHitsUnder(n.tile, dir, p)) specialDamage(c, LABEL.stomp);
+    s.holdUntil = c.now + 1;
     c.face(n, PLAYER);
   }
 
-  /** A charge along the player's line; false when the line has too few free steps. */
-  function startCharge(n: NpcState, c: EncounterContext, throughObjects: boolean): boolean {
+  /** A charge along the player's line; false when the line has too few steps. */
+  function startCharge(n: NpcState, c: EncounterContext, kind: 'charge' | 'rush'): boolean {
     const d = chargeDir(n.tile, c.world.player.tile);
     if (d.dist > CHARGE_MAX) return false;
-    const steps = chargeSteps(c.world, n.tile, d.dx, d.dy, chargeLength(d.dist), throughObjects);
-    if (steps < CHARGE_MIN_STEPS) return false;
+    const steps = chargeSteps(c.world, n.tile, d.dx, d.dy, chargeLength(d.dist));
+    if (steps < (kind === 'charge' ? CHARGE_MIN_STEPS : 1)) return false;
     const to = T(n.tile.x + d.dx * steps, n.tile.y + d.dy * steps, n.tile.plane);
     const tiles: Tile[] = [];
     const x0 = Math.min(n.tile.x, to.x), x1 = Math.max(n.tile.x, to.x) + SIZE - 1;
     const y0 = Math.min(n.tile.y, to.y), y1 = Math.max(n.tile.y, to.y) + SIZE - 1;
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) tiles.push(T(x, y, n.tile.plane));
-    c.playSeq(ref, SEQ.charge);
+    c.playSeq(ref, SEQ.charge, CHARGE_SEQ_DELAY);
     c.say(n, SAY.charge);
     c.faceTile(n, T(n.tile.x + 1 + 5 * d.dx, n.tile.y + 1 + 5 * d.dy, n.tile.plane));
     c.sound(SOUND.charge);
     s.chargeTo = to;
     s.pending = { kind: 'charge', startTick: c.now, landTick: c.now + WINDUP, tiles };
-    s.lastActive = c.now;
-    s.log.push({ tick: c.now, kind: throughObjects ? 'rush' : 'charge' });
+    s.nextAttack = c.now + AFTER_SPECIAL;
+    s.lastAttack = c.now;
+    s.log.push({ tick: c.now, kind });
     return true;
   }
 
@@ -257,27 +287,17 @@ export function createFight(ctx: EncounterContext): BrutusInstance {
     if (pend.tiles.some((q) => same(q, c.world.player.tile))) specialDamage(c, LABEL.charge);
     if (s.chargeTo) c.forceMoveNpc(n, s.chargeTo, 0, CHARGE_SLIDE_CYCLES);
     s.chargeTo = null;
-    s.lastActive = c.now;
+    s.holdUntil = c.now + 1;
     c.face(n, PLAYER);
   }
 
-  /** The due special, the other if that cannot go; false = neither (he waits). */
-  function trySpecial(n: NpcState, c: EncounterContext): boolean {
-    const dist = c.world.distance(area(n), playerArea(c.world));
-    const go = (k: Special): boolean => {
-      if (k === 'charge') return startCharge(n, c, false);
-      if (dist > STOMP_REACH) return false;
-      s.stompsDone = 0;
-      startStomp(n, c);
-      return true;
-    };
-    const other: Special = s.next === 'charge' ? 'stomp' : 'charge';
-    const used = go(s.next) ? s.next : go(other) ? other : null;
-    if (!used) return false;
+  /** The due special in melee reach, the other if that cannot go (a stomp always can). */
+  function special(n: NpcState, c: EncounterContext): void {
+    const used: Special = s.next === 'charge' && startCharge(n, c, 'charge') ? 'charge' : 'stomp';
+    if (used === 'stomp') startStompSet(n, c);
+    // W: they alternate; a charge that could not go is tried again next time.
     s.next = used === 'charge' ? 'stomp' : 'charge';
     s.basicsLeft = SPECIAL_AFTER[0] + c.world.rng.int(SPECIAL_AFTER[1] - SPECIAL_AFTER[0]);
-    s.nextAttack = c.now + (used === 'charge' ? AFTER_SPECIAL : STOMP_GAP);
-    return true;
   }
 
   function basic(n: NpcState, c: EncounterContext): void {
@@ -288,24 +308,29 @@ export function createFight(ctx: EncounterContext): BrutusInstance {
     });
     s.basicsLeft--;
     s.nextAttack = c.now + ATTACK_SPEED;
-    s.lastActive = c.now;
+    s.lastAttack = c.now;
     s.log.push({ tick: c.now, kind: 'melee' });
   }
 
-  /** Safespotted: *huff* and walk a real path, or (every other time) charge through scenery (RS t274 huff, t303 charge, t386 huff). */
+  /**
+   * Safespotted (ANTI_SAFESPOT): a stomp set on a corner, a charge through scenery when the whole charge is wall-free
+   * and the player is in its lane, else *huff* and a real path (RS t274 / 386 / 562 huff, t303 / 504 / 533 / 644 charge).
+   */
   function antiSafespot(n: NpcState, c: EncounterContext): void {
-    if (s.antiNext === 'rush' && startCharge(n, c, true)) {
-      s.antiNext = 'huff';
-      s.nextAttack = c.now + AFTER_SPECIAL;
+    s.lastAttack = c.now;
+    const p = c.world.player.tile;
+    if (c.world.distance(area(n), playerArea(c.world)) === ANTI_STOMP_DISTANCE) {
+      startStompSet(n, c);
       return;
     }
-    s.antiNext = 'rush';
+    const d = chargeDir(n.tile, p);
+    const len = chargeLength(d.dist);
+    if (d.dist <= CHARGE_MAX && inLane(n.tile, d, p) && wallFreeSteps(c.world, n.tile, d.dx, d.dy, len) >= len && startCharge(n, c, 'rush')) return;
     c.transformNpc(n, { npcId: NPC.routefind });
     c.playSeq(ref, SEQ.huff);
     c.say(n, SAY.huff);
     s.phase = 'route';
     s.routeUntil = c.now + ROUTEFIND_TICKS;
-    s.lastActive = c.now;
     s.log.push({ tick: c.now, kind: 'huff' });
     routeStep(n, c);
   }
@@ -313,9 +338,13 @@ export function createFight(ctx: EncounterContext): BrutusInstance {
   /** One step of the routefind form's path (RS t274 -> 277: a step every tick, the huff tick included). */
   function routeStep(n: NpcState, c: EncounterContext): void {
     const path = routeTo(c.world, n.tile);
-    if (!path.length) return;
-    c.moveNpc(n, path[0]!, 'walk');
-    s.lastActive = c.now;
+    if (path.length) c.moveNpc(n, path[0]!, 'walk');
+  }
+
+  /** The player under him: one step in a random straight direction (R t361, t369). */
+  function stepOut(n: NpcState, c: EncounterContext): void {
+    const [dx, dy] = STRAIGHT[c.world.rng.int(STRAIGHT.length - 1)]!;
+    c.stepToward(n, T(n.tile.x + 1 + dx * SIZE * 2, n.tile.y + 1 + dy * SIZE * 2, n.tile.plane));
   }
 
   const controller: NpcController = {
@@ -336,6 +365,9 @@ export function createFight(ctx: EncounterContext): BrutusInstance {
       }
       if (s.pending) return;
 
+      // He stands still from a special's cast to the tick after it lands (R t432 -> 438, t283 -> 289; RS t346 -> 352, t472 -> 478, t303 -> 309).
+      if (c.now <= s.holdUntil) return;
+
       if (s.phase === 'route') {
         if (!c.world.inMeleeRange(area(n), playerArea(c.world))) routeStep(n, c);
         if (c.now < s.routeUntil) return;
@@ -343,33 +375,32 @@ export function createFight(ctx: EncounterContext): BrutusInstance {
         s.phase = 'fight';
       }
 
+      if (c.now === s.spawnTick + MOO_AT) c.say(n, SAY.moo);
+      if (c.now < s.spawnTick + FIRST_ATTACK) return;
+
       const reach = (): boolean => c.world.inMeleeRange(area(n), playerArea(c.world)) && !under(n.tile, p.tile);
-      const chase = (): void => {
-        if (!reach() && !under(n.tile, p.tile) && c.stepToward(n, p.tile)) s.lastActive = c.now;
-      };
+      const dist = (): number => c.world.distance(area(n), playerArea(c.world));
+      const setOpen = s.stompsDone > 0 && s.stompsDone < STOMPS;
+      const strike = (): boolean => (setOpen ? dist() <= STOMP_REACH : reach());
 
-      if (s.phase === 'stomps') {
-        if (s.stompsDone >= STOMPS || c.now > s.stompNextAt + STOMP_GIVE_UP) {
-          s.phase = 'fight';
-          s.nextAttack = Math.max(c.now, s.stompNextAt);
-        } else {
-          if (c.now >= s.stompNextAt && c.world.distance(area(n), playerArea(c.world)) <= STOMP_REACH) {
-            startStomp(n, c);
-            return;
-          }
-          chase();
-          return;
-        }
-      }
-
-      chase();
-      if (!reach() && !under(n.tile, p.tile) && c.now - s.lastActive >= STUCK_TICKS) {
-        antiSafespot(n, c);
+      // An open set's next stomp starts before any step (RS t357: in reach after the t356 step, cast a tick later).
+      if (setOpen && strike() && c.now >= s.nextAttack) {
+        startStomp(n, c);
         return;
       }
+      if (!reach()) {
+        if (!strike() && c.now - s.lastAttack >= ANTI_SAFESPOT) {
+          antiSafespot(n, c);
+          return;
+        }
+        if (under(n.tile, p.tile)) stepOut(n, c);
+        else if (!strike()) c.stepToward(n, p.tile);
+        if (setOpen || !reach()) return;
+      }
       if (c.now < s.nextAttack) return;
-      if (s.basicsLeft <= 0 && trySpecial(n, c)) return;
-      if (reach()) basic(n, c);
+      if (setOpen) return;
+      if (s.basicsLeft <= 0) special(n, c);
+      else basic(n, c);
     },
     onDeath(n, c) {
       s.phase = 'dead';

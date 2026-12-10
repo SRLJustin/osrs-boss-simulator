@@ -151,12 +151,43 @@ describe('Deranged archaeologist: attacks (R)', () => {
     expect(hits.every((h) => h.damage === 0)).toBe(true);
   });
 
-  it('next to him (diagonals too) he also punches: crush up to 25 on the attack tick', () => {
+  it('Protect from Missiles counts at the throw: raised while the book flies, it still hits (R t296, L89 t25)', () => {
+    let inFlight = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = start({ learnToRead: false }, seed);
+      runN(r, 1); // the throw on tick 1, landing on tick 1 + bookTicks(4) = 3
+      (r.engine.world.player.prayers as Set<string>).add('protect_from_missiles');
+      const rs = runN(r, 5);
+      const hits = hitsBy(rs, LABEL.ranged);
+      inFlight = Math.max(inFlight, hits.find((h) => h.at === 1 + bookTicks(4))?.damage ?? 0);
+      // The next throw (tick 4) is prayed at the throw: a 0.
+      expect(hits.find((h) => h.at === 4 + bookTicks(4))?.damage).toBe(0);
+    }
+    expect(inFlight).toBeGreaterThan(0);
+  });
+
+  it('only a hit roll sends the impact spot and sound; a prayed throw still sends it', () => {
+    for (const lo of [loadout(), PRAY_MISSILES]) {
+      const r = start({ learnToRead: false, quickPrayersOn: true }, 11, lo);
+      let impacts = 0;
+      const c = r.ctx();
+      const orig = c.spotAnim.bind(c);
+      (c as { spotAnim: typeof c.spotAnim }).spotAnim = (...a) => ((a[1] === SPOT.bookImpact && impacts++), orig(...a));
+      runN(r, 300);
+      const throws = r.s().log.filter(([, k]) => k === 'ranged').length;
+      expect(impacts).toBeGreaterThan(0);
+      expect(impacts).toBeLessThan(throws);
+    }
+  });
+
+  it('next to him (diagonals too) every attack is melee: crush up to 25 on the attack tick (L 5 of 5)', () => {
     const r = start({ learnToRead: false });
     r.ctx().placePlayer(T(BOSS_START.x + 1, BOSS_START.y + 1));
     const rs = runN(r, 120);
     const melee = r.s().log.filter(([, k]) => k === 'melee').map(([t]) => t);
     expect(melee.length).toBeGreaterThan(5);
+    expect(r.s().log.every(([, k]) => k === 'melee')).toBe(true);
+    expect(r.e.seqs.has(423)).toBe(true);
     const hits = hitsBy(rs, LABEL.melee);
     expect(hits.map((h) => h.at)).toEqual(melee);
     expect(Math.max(...hits.map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT.melee);
@@ -189,6 +220,30 @@ describe('Deranged archaeologist: Learn to Read! (R, 11 casts)', () => {
     expect(r.inst().pendingBooks.length).toBe(0);
   });
 
+  it('the other books land up to 4 tiles off the centre, mostly within 2 (L 474 books: 143 / 232 / 69 / 30)', () => {
+    const rings = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (let seed = 1; seed <= 30; seed++) {
+      const r = start({}, seed);
+      const c = r.ctx();
+      const orig = c.projectileToTile.bind(c);
+      let centre: Tile | null = null;
+      (c as { projectileToTile: typeof c.projectileToTile }).projectileToTile = (p) => {
+        if (p.startCycle === SPECIAL.first[0].start) centre = p.targetTile;
+        else if (centre) rings[Math.max(Math.abs(p.targetTile.x - centre.x), Math.abs(p.targetTile.y - centre.y))]!++;
+        return orig(p);
+      };
+      runN(r, 600);
+    }
+    const n = rings.reduce((a, b) => a + b, 0);
+    expect(n).toBeGreaterThan(400);
+    expect(rings[0]).toBe(0);
+    expect(rings.slice(5).every((x) => x === 0)).toBe(true);
+    expect(rings[4]!).toBeGreaterThan(0);
+    // Most within 2 tiles (L 375 of 474).
+    expect((rings[1]! + rings[2]!) / n).toBeGreaterThan(0.65);
+    expect(rings[3]! / n).toBeGreaterThan(0.05);
+  });
+
   it('standing on the centre takes up to 56 through Protect from Missiles; running 9 tiles off takes nothing', () => {
     let worst = 0;
     for (const seed of [1, 2, 3, 4, 5]) {
@@ -211,15 +266,17 @@ describe('Deranged archaeologist: Learn to Read! (R, 11 casts)', () => {
     expect(hitsBy(rs, LABEL.book)).toEqual([]);
   });
 
-  it('never again within 25 ticks; his first attack may be it', () => {
+  it('never again within 25 ticks, then 1 in 3 per attack; his first attack may be it (L 68 of 184)', () => {
     const r = start({}, 4);
-    runN(r, 400);
+    runN(r, 3000);
     const specials = r.s().log.filter(([, k]) => k === 'special').map(([t]) => t);
-    expect(specials.length).toBeGreaterThan(5);
+    expect(specials.length).toBeGreaterThan(50);
     for (let i = 1; i < specials.length; i++) expect(specials[i]! - specials[i - 1]!).toBeGreaterThanOrEqual(SPECIAL_COOLDOWN);
-    // R: 27 ticks apart (the first throw past the cooldown) in 4 of 5.
+    // L: 9 attacks (27 ticks) apart in 28 of 68 gaps.
     const gaps = specials.slice(1).map((t, i) => t - specials[i]!);
-    expect(gaps.filter((g) => g === 27).length / gaps.length).toBeGreaterThan(0.5);
+    const share = gaps.filter((g) => g === 27).length / gaps.length;
+    expect(share).toBeGreaterThan(0.2);
+    expect(share).toBeLessThan(0.5);
     const firsts = [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => { const q = start({}, seed); runN(q, 1); return q.s().log[0]![1]; });
     expect(firsts).toContain('special');
     expect(firsts).toContain('ranged');

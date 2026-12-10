@@ -66,11 +66,18 @@ export function createFight(ctx: EncounterContext): ArchaeologistInstance {
   const later = (c: EncounterContext, ticks: number, fn: (cc: EncounterContext) => void): void => void s.tasks.push({ tick: c.now + ticks, fn });
   const floor = (c: EncounterContext, q: Tile): boolean => inRoom(q) && (c.world.collision.flags(q.x, q.y, q.plane) & Collision.BlockMovementFull) === 0;
 
-  /** Landing tiles round `centre`: mostly within 2 tiles each way, now and then 4; none on `taken`. */
+  const spreadTotal = SPREAD.weights.reduce((a, b) => a + b, 0);
+  function spreadRadius(c: EncounterContext): number {
+    let w = c.world.rng.next() * spreadTotal;
+    for (let i = 0; i < SPREAD.radii.length; i++) if ((w -= SPREAD.weights[i]!) < 0) return SPREAD.radii[i]!;
+    return SPREAD.radii[SPREAD.radii.length - 1]!;
+  }
+
+  /** Landing tiles round `centre`: mostly within 2 tiles each way, now and then 3 or 4; none on `taken`. */
   function spread(c: EncounterContext, centre: Tile, n: number, taken: readonly Tile[]): Tile[] {
     const out: Tile[] = [];
     for (let tries = 0; out.length < n && tries < 200; tries++) {
-      const r = c.world.rng.next() < SPREAD.farChance ? SPREAD.far : SPREAD.near;
+      const r = spreadRadius(c);
       const q = { x: centre.x + c.world.rng.int(2 * r) - r, y: centre.y + c.world.rng.int(2 * r) - r, plane: centre.plane };
       if (same(q, centre) || !floor(c, q) || [...taken, ...out].some((u) => same(u, q))) continue;
       out.push(q);
@@ -138,12 +145,16 @@ export function createFight(ctx: EncounterContext): ArchaeologistInstance {
       spotAnimId: SPOT.book, source: bossRef, sourceTile: n.tile, target: PLAYER, startCycle: BOOK.start, endCycle: end,
       startHeight: BOOK.startHeight, endHeight: BOOK.endHeight, slope: BOOK.slope, progress: BOOK.progress,
     });
-    c.spotAnim(PLAYER, SPOT.bookImpact, 0, end);
-    c.soundAt(c.world.player.tile, SOUND.impact, SOUND_RANGE.impact, end);
     const at = c.now + bookTicks(d);
+    // Prayer read at the throw; a prayed throw still rolls, and only a hit roll sends the impact.
     c.queueHit({
-      source: bossRef, target: PLAYER, style: 'ranged', maxHit: MAX_HIT.ranged, prayerTick: at, applyTick: at,
-      accuracy: 'roll', blockedByPrayer: true, capped: true, label: LABEL.ranged,
+      source: bossRef, target: PLAYER, style: 'ranged', maxHit: MAX_HIT.ranged, prayerTick: c.now, applyTick: at,
+      accuracy: 'roll', blockedByPrayer: true, prayed: { minHit: 0, maxHit: 0 }, capped: true, label: LABEL.ranged,
+      onRoll: (roll) => {
+        if (roll.accuracy !== 'hit') return;
+        c.spotAnim(PLAYER, SPOT.bookImpact, 0, end);
+        c.soundAt(c.world.player.tile, SOUND.impact, SOUND_RANGE.impact, end);
+      },
     });
     s.log.push([c.now, 'ranged']);
   }

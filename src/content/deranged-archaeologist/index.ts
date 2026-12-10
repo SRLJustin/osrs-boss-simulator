@@ -47,7 +47,7 @@ export const PRESETS: readonly Loadout[] = [
 const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
   { kind: 'toggle', id: SPECIAL_OPTION, section: 'mechanics', label: 'Learn to Read!', help: 'His special: three books that explode on and round your tile, the middle one bursting into two more.', default: true },
-  { kind: 'toggle', id: MELEE_OPTION, section: 'mechanics', label: 'Melee', help: 'He punches when you stand next to him, diagonals too.', default: true },
+  { kind: 'toggle', id: MELEE_OPTION, section: 'mechanics', label: 'Melee', help: 'Next to him, diagonals too, he hits you in melee instead of throwing.', default: true },
 ];
 
 export const derangedArchaeologistEncounter: Encounter = {
@@ -56,7 +56,7 @@ export const derangedArchaeologistEncounter: Encounter = {
     name: 'Deranged archaeologist',
     subtitle: 'Fossil Island',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Deranged_archaeologist',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
     showcase: { seqs: [SEQ.ranged, SEQ.melee] },
     options: OPTIONS,

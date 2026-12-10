@@ -3,7 +3,10 @@
 World boss at the south end of the Tar Swamp, Fossil Island. Code: `src/content/deranged-archaeologist/` (`data.ts`
 numbers, `fight.ts`, `index.ts`, `deranged-archaeologist.test.ts`). Sources: the recording
 `replays/bosses/OSRS-DerangedArcheo` (rev 239, 546 ticks, 6 kills, a magic player with Protect from Missiles at range
-1..6; cited as R t<tick>), the OSRS wiki (Deranged_archaeologist oldid 15392075, Deranged_archaeologist/Strategies
+1..6; cited as R t<tick>); four rev 227 recordings with him in them, `replays/community/bosses/OSRS-DerangedArchaeologist-80-rev227-LeaguesV`,
+`replays/community/bosses/OSRS-DagannothKings-89-rev227-LeaguesV`, `replays/community/bosses/toa/OSRS-ToA-1751-rev227-LeaguesV`
+and `replays/community/minigames/OSRS-FightCaves-83-rev227-LeaguesV` (120 specials, 942 throws, 50 deaths, a player who
+often stood in the books; cited as L, one of them as L<number> t<tick>); the OSRS wiki (Deranged_archaeologist oldid 15392075, Deranged_archaeologist/Strategies
 oldid 15394474), the default cache (npc def, seqs, map collision of regions 14649 / 14650).
 
 ## 1. Arena
@@ -27,7 +30,8 @@ oldid 15394474), the default cache (npc def, seqs, map collision of regions 1464
   slash +20, crush +50, magic +300, ranged +300 (all three classes). One npc id the whole recording, no forms.
 - Seqs: stand 3846, walk 819 [CACHE def]; book_chuck 3353 on throws and the special [R t18, t293]; human_unarmed_def 425
   when hit [R t15] (the server sends it delayed to the player's projectile, and on a tick he is hit and throws the
-  client shows 425 instead of 3353, R t12, t15); human_death 836 [R t51]. Def scale 140.
+  client shows 425 instead of 3353, R t12, t15); human_death 836 [R t51]; 423 on every melee attack [L 5 of 5, e.g.
+  L83 t140]. Def scale 140.
 - Spotanims: 1259 the thrown book, 1260 the special's book, 157 an explosion (map anim, height 75, delay 2), 305 the book
   hitting the player (spotanim on the player at the book's end cycle) [R].
 - Sounds (area): 2708 on every throw at him (range 8; 10 on the special and at the centre when it bursts), 360 the
@@ -39,13 +43,18 @@ oldid 15394474), the default cache (npc def, seqs, map collision of regions 1464
   190 -> 191, 292 -> 293, 381 -> 382, 476 -> 477]; the sim starts the fight with him attacking on tick 1.
 - Book flight [R]: launch cycle 41, end 46 + 5 per tile (56 / 61 / 66 / 76 at 2 / 3 / 4 / 6 tiles), heights 163 -> 146,
   slope 15, progress 11. The hit lands 1 + floor((3 + d) / 6) ticks after the throw: t296 -> 297 at 2 tiles, t18 -> 20 at
-  4, t12 -> 14 at 6. Max 25 [W]; Protect from Missiles blocks it (every prayed throw in R is a 0).
+  4, t12 -> 14 at 6. Max 25 [W]; Protect from Missiles blocks it (every prayed throw in R is a 0). The prayer counts
+  at the throw: raised while the book flew it still hit (R t296 -> 297 for 8, L89 t25 -> 27 for 4).
+- A missed roll sends no impact: the impact sound 360 (and spotanim 305, unless the player's own cast took the spot
+  that tick) came with 850 of 942 throws [L] and 65 of 73 [R], prayed throws included; the sim sends both only on a
+  hit roll.
 - Shouts: one of six lines on every throw, at random (17 / 13 / 13 / 11 / 11 / 8 of 73 throws) [R]: "They came from
   the ground! They came from the ground!!!", "Time is running out! She will rise again!!!", "They're cheering! Why are
   they cheering?", "The plants! They're alive!", "Round and round and round and round!", "The doors won't stay closed
   forever!". "Learn to Read!" on the special, "Oh!" as he dies.
-- Melee: only when the player is next to him, diagonals included [W Strategies], crush, max 25, Protect from Melee
-  blocks it [W]. No recording has one.
+- Melee: next to him, diagonals included, every attack that is not the special is melee: 5 of 5 (3 diagonal, L83
+  t140, t1494, L80 t579, L1751 t2786, t2827), and none of the 942 throws came with the player next to him [L]; seq
+  423, the hit on the attack tick (5 of 5), 6..16 unprayed. Crush, max 25, Protect from Melee blocks it [W].
 - He stood still for every recorded kill. Out of range or sight he walks to you (range UNVERIFIED, 10 in the sim).
 
 ## 4. Learn to Read! (11 casts in R, all alike)
@@ -56,21 +65,20 @@ oldid 15394474), the default cache (npc def, seqs, map collision of regions 1464
 - All three explode 4 ticks after the shout (map anim 157 on each tile, R t15 -> 19). On that tick the centre book bursts
   into two more books (start 0, end 120 / 122, heights 10 -> 10, source the centre tile) that explode 4 ticks later
   (t19 -> 23).
-- Where the other books land (offsets from the centre, 22 first-wave and 22 burst books): 37 of 44 within 2 tiles on each
-  axis, the rest up to 3 (first wave) or 4 (burst); a burst book never landed on the centre and three times landed on a
-  first-wave tile (t195, t222, t515). The wiki: "typically a 5x5 area, on rare occasions 9x9", two books of one wave never
-  share a tile. The sim: each book 5x5 with chance 37 / 44, else 9x9, distinct within its wave, not the centre.
+- Where the other books land (offsets from the centre, chebyshev, 474 books of 120 specials [L]): 1 tile 143, 2 tiles
+  232, 3 tiles 69, 4 tiles 30, never further, never the centre (0 of 240 burst books); two books of one wave never shared
+  a tile (0 of 240 waves), a burst book landed on a first-wave tile 15 times. The wiki: "typically a 5x5 area, on rare
+  occasions 9x9". The sim: each book in a square of 2, 3 or 4 tiles each way, picked 306 / 93 / 75, which gives those
+  rings; distinct within its wave, not the centre.
 - Damage [W Strategies, Mod Ash]: up to 56 on the landing tile and up to 18 on the tiles next to it (diagonals too),
-  ignoring armour and protection prayers; each book is its own hit. Books still explode after he dies [W]. The player's
-  tile is the one they ended the previous tick on (the npc phase runs before the player moves). The recording has no
-  explosion hit (the player always moved 2+ tiles off), so the hit roll (uniform 0..max) and its tick (the explosion
-  tick) are UNVERIFIED.
-- Cadence: [W] a 25-tick cooldown, then "a 1/3 chance on each attack", also possible as his first attack. The
-  recording has 10 specials in the 16 attacks where one was allowed: the first attack after 4 of 5 respawns (t103, 191,
-  293, 382; t477 threw a book and 480 was the special), the first throw past the cooldown, 27 ticks after the last, in
-  4 (t191 -> 218, 293 -> 320, 382 -> 409, 480 -> 507), and t15 -> 48 after misses at 42 and 45; after t103 he threw
-  books at 130, 133 and 136 until he died. The sim uses a 25-tick cooldown and a 10 / 16 chance per attack (the first
-  kill's t12 throw is left out: the recording starts mid-fight).
+  through armour and protection prayers. [L, 47 of 47 impacts with a book in reach]: each book in reach is its own
+  splat, on the explosion tick, from the tile the player ended the previous tick on (the tile after that tick's step
+  breaks 12 of 47); splats seen 2..56 on the landing tile (56 at L1751 t2917), 1..18 next to it. Books still explode
+  after he dies [W; R t48 -> 52, 56].
+- Cadence: never within 9 attacks (27 ticks) of the last special: 68 gaps [L], 28 of them 9, none shorter; the sim
+  keeps the wiki's 25-tick cooldown, which is the same at one attack per 3 ticks. Past it the special is 1 in 3 per
+  attack, his first attack included: [W] "a 1/3 chance on each attack"; [L] 68 specials in the 184 attacks where one was
+  allowed, 12 of 38 first attacks after he appeared.
 
 ## 5. Death
 
@@ -86,12 +94,10 @@ oldid 15394474), the default cache (npc def, seqs, map collision of regions 1464
 
 ## 7. UNVERIFIED
 
-- Melee: seq 422 (human unarmed punch), the 1 in 2 chance of a punch over a throw when adjacent, its hit landing on the
-  attack tick. Not in any recording.
-- His throwing range (10) and walking to the player past it.
-- The explosion hit: the roll (uniform 0..56 / 0..18, no accuracy roll) and that it lands on the explosion tick.
-- The special's chance per attack (10 / 16 from the recorded chances, against the wiki's 1/3).
-- The book spread: 5x5 with chance 37 / 44, else 9x9, uniform within it.
+- His throwing range (10) and walking to the player past it (he never moved in a recorded fight).
+- The explosion roll's shape (uniform 0..56 / 0..18, no accuracy roll); its maxima and tick are recorded.
+- The spread rule (three squares by weight): fitted to the recorded rings, not a known rule.
+- Protect from Melee on his melee (no prayed melee recorded).
 
 ## 8. Needs from the engine
 

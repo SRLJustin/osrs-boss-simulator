@@ -56,7 +56,18 @@ update), Defence 220 (drains to 0), Ranged / Magic 185, ranged attack +250, magi
 
 - One shot every 7 / 6 / 5 / 4 ticks with the tiers [W][REC]. Counted from their first shot in cycles of 6, shot 2 is
   always the napalm (105 of 105) and shot 4 or 5 the big bomb (36 / 41; no rule found, random in the sim); the rest
-  are ranged (4056) or magic (4057, impact 4058 on the player) shots [REC].
+  are ranged (4056) or magic (4057, impact 4058 on the player) shots [REC]. A missed big bomb and Bork's death leave
+  the cycle as it is: the next napalm is 6 shots after the last in every recorded miss and enrage [REC every fight's
+  shot order].
+- Unprayed shots that deal damage [W: "bleed starting at 2", "buff the combat stats of one attack style by +10 (+4 for
+  magic)"; REC the recorder's hits]:
+  - ranged: a bleed of 2 every 4 ticks (and each tick run) for 14 ticks. 2 of the 12 recorded such hits bled
+    (`-01` t900, `-Bork-Dreadnoth-Xarth-Ocellus-3raids` t2060: bleed 2 on t2061, 2065, 2069), none of 152 prayed
+    hits; the sim bleeds one in 6.
+  - magic: one style's levels up, Attack and Strength together +10, Ranged +10 or Magic +4, never above base + the
+    boost and never lowered (`-01` t964 Attack / Strength 35 -> 45, `-3raids` t4734 41 -> 51, `-Ocellus-02` t2006
+    Ranged 99 -> 109; Ranged 112 re-sent unchanged at `-Moia-Xarth-Ocellus-4raids` t998 and `-Ocellus-3raids` t2072).
+    6 of the 23 recorded such hits buffed; the sim buffs one in 4, the style picked evenly.
 - Shots fly 150 / 120 / 90 cycles at speed 7 / 6 / 5-4 (land 5 / 4 / 3 ticks on) [REC every recorded shot] and are prayed on
   the landing tick. Rolled, up to 29 (most seen 29 magic, 28 ranged); the protection prayer leaves up to 7 [REC 710
   prayed shots 0-7, 398 of them 0]. The target hears synth 12245 (ranged) or 12241 (magic) at the shot and synth 24
@@ -71,6 +82,9 @@ update), Defence 220 (drains to 0), Ranged / Magic 185, ranged attack +250, magi
   of 300 landings; W "a 3-tile-wide line pointing toward the Smorks"]. Fire delay = 3 cycles per tile (Chebyshev) from
   the target (300 of 300). The blast hits a player on any splashed tile, 19-28 (19 of 19) [REC], up to 30 [W]; a
   player on oil at the end of a tick takes 6-7 the next [REC 38 of 50; W]. Oil splashed onto Bork deals him 25-30 [W].
+  Burn: the blast adds 2 stacks, each tick on oil 1; a hit of the stacks held every 4 ticks from 4 after the first,
+  each stack held 20 ticks [W "a burn that starts at 2 damage"; REC `-Ocellus-02` blast t1904 -> 2 x5, oil t1936 ->
+  1 x5; `-02` oil t1429-1431 -> 3 on t1435-1447, 1 on t1451; `-Ocellus-03` oil t837-839 the same; `-Ocellus-04` t784].
 - Big bomb: "Big bomb! Bork watch out!" 2 ticks before the shot (14555, projectile 4440 at the target's tile with
   shadow 1448, sound 12248), lands 5 ticks on [REC 77 of 77]. Next shot 2s - 2 after it [REC]. On the player's tile:
   up to 30 [W]; 1-2 tiles off it no hit (36 of 36) [REC]. Missed, it splashes on landing: fire 4046 at delay 0 and a
@@ -85,7 +99,8 @@ update), Defence 220 (drains to 0), Ranged / Magic 185, ranged attack +250, magi
   "Bork smash <name> now." 13 after the stomp and his next beat 17 after it (170 of 170 with the line); with his target
   the only player left there is no line and he beats again 15 after the stomp (3 of 3: 01 t1373 -> t1388) [REC]. Solo,
   the sim beats 15 after every stomp. The Smorks hold fire from the stun: their next shot is one beat after his
-  first [REC]. Flat armour 0 for 32 ticks [W].
+  first [REC]. Flat armour 0 for 32 ticks, and every melee attack on him hits in the first 26 [W Strategies]
+  (the sim passes the accuracy roll of each melee attack on Bork before stun + 26).
 - Missed: he walks and beats on until "It stomp time!" 7 after the shot (beats on the landing tick 6 times, the next
   1), stomp 10 after, 14551 16 after (13 of 13) [REC]. The Smorks shoot on up to 10 ticks into the stomp, then wait
   until one beat after his beats come back (every recorded stomp; W "who will not attack during this period") [REC].
@@ -141,19 +156,18 @@ Each with what would settle it:
 - The big bomb's hit on its own tile (wiki 30) and whether its miss splash hurts: a recorder standing on the target.
 - The slam's damage law (unprayed 28-51 in 14 hits, prayed 17-33 in 40, rolled flat in the sim).
 - Which way he faces for the stomp feet when not toward the Smorks (dust delay only).
-- The Smorks' cycle after a missed bomb (the sim keeps its 6-shot cycle; one shot between napalm and bomb may be the rule).
 - A player under Bork on a beat (hit in the sim; 1 recorded case, hit).
 - The endless stomp gap (12): a recording that kills the Smorks first.
+- The bleed and buff chances (one in 6, one in 4: 2 of 12 and 6 of 23 recorded hits) and the bleed's 4-tick step (one
+  clean run): more unprayed shots on a recorder.
+- The magic buff's +4 [W]: the one recorded Magic buff (`-02` t1389, 94 -> 100) came with a prayer change, so it may
+  be something else; an unprayed magic shot on a recorder at base Magic.
 - Team scaling (7).
 
 ## 10. Needs from the engine
 
-- Player attacks that always hit: every melee hit on Bork in the first 26 ticks of a stun lands [W]; the sim only
-  lifts his flat armour.
-- Burn (napalm blast and oil, from 2 damage) and bleed (an unprayed ranged shot, from 2) damage over time, and the
-  unprayed magic shot's +10 combat stat buff [W]: not modelled.
-- Teammates: the Smorks' non-tank targeting and Bork's tank rotation need other players.
+- Teammates: the Smorks' non-tank targeting and Bork's tank rotation need other players. The sim is solo, where the
+  Smorks shoot the player [W], so the solo fight does not need them.
 
-The engine's form change, flying, hit results, attack type, forced movement, combined headicons and weakness
-(docs/engine.md 16, docs/combat.md 13) cover none of these; the fight uses none of them. Always-hit attacks and
-burn / bleed still change how the fight plays, so it stays 'Unfinished'.
+Always-hit melee in the stun (`modifyPlayerAttack`), burn and bleed (`burnPlayer`, `bleedPlayer`) and the buff
+(`setPlayerSkill`) use docs/engine.md 17 and 18.

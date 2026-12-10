@@ -42,7 +42,7 @@ export const borkEncounter: Encounter = {
     name: 'Bork and the Smorks',
     subtitle: 'The Fractured Archive - second boss',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Bork',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.bork,
     showcase: { seqs: [SEQ.gong, SEQ.stompIn, SEQ.stomp, SEQ.stun] },
     options: [...SETUP_OPTIONS],

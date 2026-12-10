@@ -9,7 +9,7 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import {
   BEAT2, BEAT_PRAYED, BOMB_LAND, BOMB_SAY, BORK_GONE, BORK_HP, ENRAGE, FIRE_DELAY_PER_TILE, FIRST_GONG, FIRST_SHOT, FLOOR, GONG_AFTER_STOMP, MISS, NAPALM_SAY,
-  NAPALM_VOICES, OIL_AT, OIL_TICKS, SHOT_END, SLAMS, SMORKS_DEATH_SPOTS, SMORKS_HOLD_FROM, SMORKS_HP, SPEEDS, START_TICK, STUN, WIN_AFTER, afterBomb,
+  NAPALM_VOICES, OIL_AT, OIL_TICKS, PLAYER_START, SHOT_END, ALWAYS_HIT_TICKS, BLEED, BUFF, BURN, SLAMS, SMORKS_DEATH_SPOTS, SMORKS_HOLD_FROM, SMORKS_HP, SPEEDS, START_TICK, STUN, WIN_AFTER, afterBomb,
   afterNapalm,
 } from './data';
 import { beatDelay, bombTiles, createFight, edgeDistance, napalmTiles, onFloor, sheltered, slamFoot, type BorkInstance } from './fight';
@@ -50,6 +50,7 @@ function start(options: Record<string, boolean | string> = { invincible: true },
     onHit: k.onHit && ((n, d, b, c, src) => k.onHit!(n, d, b, spy(c), src)),
     modifyIncoming: k.modifyIncoming && ((n, h, c) => k.modifyIncoming!(n, h, spy(c))),
     onDeath: k.onDeath && ((n, c) => k.onDeath!(n, spy(c))),
+    modifyPlayerAttack: k.modifyPlayerAttack && ((n, a, c) => k.modifyPlayerAttack!(n, a, spy(c))),
   });
   const enc: Encounter = {
     ...borkEncounter,
@@ -199,6 +200,97 @@ describe('bork and the smorks', () => {
     expect(ticksOf(inst(), 'gong').find((t) => t > stun)).toBe(stomp + GONG_AFTER_STOMP);
     expect(shotTicks(inst()).find((t) => t > shot)).toBe(stomp + GONG_AFTER_STOMP + SPEEDS[0]);
     expect(inst().state.armourOffUntil).toBe(stun + 32);
+  });
+
+  it('stunned, every melee attack on Bork hits for ALWAYS_HIT_TICKS; ranged rolls as usual', () => {
+    const { e, inst, ctx } = start();
+    run(e, 3);
+    const b = inst().state.bork;
+    const k = inst().controller(b)!;
+    const melee = { style: 'melee', meleeType: 'crush', category: 'bludgeon', special: false } as const;
+    const ranged = { style: 'ranged', category: 'crossbow', special: false } as const;
+    expect(k.modifyPlayerAttack!(b, melee, ctx())).toBeNull();
+    ctx().placePlayer(T(inst().state.bork.tile.x + 1, inst().state.bork.tile.y + 1));
+    inst().practice!('bomb', ctx());
+    run(e, 9);
+    const stun = ticksOf(inst(), 'stun')[0]!;
+    expect(inst().state.alwaysHitUntil).toBe(stun + ALWAYS_HIT_TICKS);
+    const at = (tick: number) => ({ ...ctx(), now: tick }) as EncounterContext;
+    expect(k.modifyPlayerAttack!(b, melee, at(stun))).toEqual({ alwaysHit: true });
+    expect(k.modifyPlayerAttack!(b, melee, at(stun + ALWAYS_HIT_TICKS - 1))).toEqual({ alwaysHit: true });
+    expect(k.modifyPlayerAttack!(b, melee, at(stun + ALWAYS_HIT_TICKS))).toBeNull();
+    expect(k.modifyPlayerAttack!(b, ranged, at(stun))).toBeNull();
+  });
+
+  it('the napalm blast burns 2 stacks, each tick on oil 1; a stack lasts BURN.ticks and burns every 4', () => {
+    const { e, inst, ctx } = start();
+    run(e, 3);
+    inst().onPlayerHit!(20, 'Smorks napalm', ctx());
+    expect(e.world.player.effects?.burn?.stacks).toEqual([e.world.tick + BURN.ticks, e.world.tick + BURN.ticks]);
+    inst().onPlayerHit!(6, 'Napalm oil', ctx());
+    expect(e.world.player.effects?.burn?.stacks.length).toBe(3);
+    const burns = hitsOnPlayer(runFull(e, BURN.ticks + 4)).filter((h) => h.label === 'Burn');
+    // The fight's own napalm can add stacks after these: only the first five are this test's.
+    expect(burns.slice(0, 5).map((h) => h.damage)).toEqual([3, 3, 3, 3, 3]);
+    expect(burns[1]!.at - burns[0]!.at).toBe(4);
+  });
+
+  it('standing on oil in a fight burns: burn splats follow the oil hits', () => {
+    const { e, inst, ctx } = start();
+    run(e, 5);
+    inst().practice!('napalm', ctx());
+    run(e, 2 + OIL_AT);
+    const [o] = [...inst().state.oil.values()];
+    ctx().placePlayer(o!.tile);
+    const rs = runFull(e, 2);
+    ctx().placePlayer(PLAYER_START);
+    const burns = hitsOnPlayer([...rs, ...runFull(e, 10)]).filter((h) => h.label === 'Burn');
+    expect(burns.length).toBeGreaterThan(0);
+  });
+
+  it('an unprayed ranged shot that hits bleeds 2 every 4 one time in 6; prayed or 0, never', () => {
+    const { e, inst, ctx } = start();
+    run(e, 3);
+    const calls: unknown[][] = [];
+    const c = new Proxy(ctx(), { get: (t, k, r) => (k === 'bleedPlayer' ? (...a: unknown[]) => void calls.push(a) : Reflect.get(t, k, r)) });
+    const unprayed = { source: { kind: 'npc', index: inst().state.smorks.index }, style: 'ranged', prayed: null, accuracy: 'hit', damage: 10 } as const;
+    for (let i = 0; i < 600; i++) inst().onPlayerHit!(10, 'Smorks ranged', c, unprayed);
+    expect(calls.length).toBeGreaterThan(60);
+    expect(calls.length).toBeLessThan(150);
+    expect(calls[0]).toEqual([BLEED.damage, BLEED.every]);
+    const n = calls.length;
+    for (let i = 0; i < 200; i++) inst().onPlayerHit!(5, 'Smorks ranged', c, { ...unprayed, prayed: 'protect_from_missiles' });
+    for (let i = 0; i < 200; i++) inst().onPlayerHit!(0, 'Smorks ranged', c, { ...unprayed, damage: 0 });
+    expect(calls.length).toBe(n);
+  });
+
+  it('an unprayed magic shot that hits buffs one style +10 (Magic +4) one time in 4, never past base + the boost', () => {
+    const { e, inst, ctx } = start();
+    run(e, 3);
+    const sk = e.world.player.skills;
+    const unprayed = { source: { kind: 'npc', index: inst().state.smorks.index }, style: 'magic', prayed: null, accuracy: 'hit', damage: 10 } as const;
+    const seen = new Set<string>();
+    let buffs = 0;
+    for (let i = 0; i < 400; i++) {
+      for (const s of ['attack', 'strength', 'ranged', 'magic'] as const) ctx().setPlayerSkill(s, 40);
+      inst().onPlayerHit!(10, 'Smorks magic', ctx(), unprayed);
+      const up = (['attack', 'strength', 'ranged', 'magic'] as const).filter((s) => sk[s].current !== 40);
+      if (up.length === 0) continue;
+      buffs++;
+      seen.add(up.join('+'));
+      for (const s of up) expect(sk[s].current).toBe(s === 'magic' ? 40 + BUFF.magic : 50);
+    }
+    expect([...seen].sort()).toEqual(['attack+strength', 'magic', 'ranged']);
+    expect(buffs).toBeGreaterThan(60);
+    expect(buffs).toBeLessThan(140);
+    // Above base + 10 it stays; at base it stops at base + 10.
+    for (let i = 0; i < 200; i++) {
+      ctx().setPlayerSkill('ranged', 112);
+      ctx().setPlayerSkill('attack', sk.attack.base);
+      inst().onPlayerHit!(10, 'Smorks magic', ctx(), unprayed);
+      expect(sk.ranged.current).toBe(112);
+      expect([sk.attack.base, sk.attack.base + BUFF.melee]).toContain(sk.attack.current);
+    }
   });
 
   it('a stun drops the pending second beat', () => {

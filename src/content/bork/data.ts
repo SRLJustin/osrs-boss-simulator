@@ -149,7 +149,11 @@ export const OIL_AT = 5;
 export const OIL_TICKS = 199;
 /** The big bomb lands 5 ticks on [REC BOMB_FLIGHT]. */
 export const BOMB_LAND = 5;
-/** In the 6-shot cycle counted from the first shot the napalm is shot 2 [REC 105 of 105] and the big bomb shot 4 or 5 [REC 36 / 41; no rule found]. */
+/**
+ * In the 6-shot cycle counted from the first shot the napalm is shot 2 [REC 105 of 105] and the big bomb shot 4 or 5
+ * [REC 36 / 41; no rule found]. A missed bomb and Bork's death leave the cycle as it is (every recorded miss and
+ * enrage: the next napalm 6 shots after the last).
+ */
 export const CYCLE = 6;
 export const NAPALM_POS = 2;
 export const BOMB_POS: readonly number[] = [4, 5];
@@ -248,8 +252,30 @@ export const SMORKS_HP = 650;
 /** Bork's flat armour 8 (+2 per 25% the Smorks lose, at most 14), 0 while stunned; magic resistance 0 (+2 per 25%) [W]. */
 export const FLAT_ARMOUR = 8;
 export const SMORKS_FLAT_ARMOUR = 2; // [W]
-/** Flat armour is lifted for 32 ticks from the stun [W]. */
+/** Flat armour is lifted for 32 ticks from the stun, and every melee hit on him lands in the first 26 [W Strategies]. */
 export const NO_ARMOUR_TICKS = 32;
+export const ALWAYS_HIT_TICKS = 26;
+
+// ---- effects on the player ----
+/**
+ * Burn: the napalm blast adds 2 stacks, each tick on oil 1 [W "a burn that starts at 2 damage"; REC: blast 26 at
+ * Ocellus-02 t1904 -> burn 2 x5, oil 7 at t1936 -> burn 1 x5, three oil ticks Bork-02 t1429-1431 -> 3 x4 then 1,
+ * Ocellus-03 t837-839 the same]. A stack is held 20 ticks: present 20 after it, gone by 22 (Bork-02 t1451, Ocellus-04 t784).
+ */
+export const BURN = { blast: 2, oil: 1, ticks: 20 } as const;
+/**
+ * Bleed from an unprayed ranged shot that deals damage, 2 a hit [W]: 2 of the 12 recorded such hits on the recorder bled
+ * (Bork-01 t900, Ocellus-3raids t2060), none of 152 prayed. One in 6 is that ratio, UNVERIFIED; every 4 ticks
+ * (Ocellus-3raids t2061 / 2065 / 2069, runs on top) [REC], 14 ticks the engine's default [W Bleed].
+ */
+export const BLEED = { damage: 2, every: 4, oneIn: 6 } as const;
+/**
+ * Buff from an unprayed magic shot that deals damage: one style's levels +10 (Attack and Strength together, or Ranged;
+ * Magic +4 [W]), never above base + 10, never lowered [REC: 35 -> 45 and 41 -> 51 Attack / Strength, 99 -> 109 Ranged,
+ * Ranged 112 re-sent unchanged twice]. 6 of the 23 recorded such hits buffed: one in 4, UNVERIFIED; style picked evenly
+ * (seen melee 2, Ranged 3, Magic 1).
+ */
+export const BUFF = { melee: 10, ranged: 10, magic: 4, oneIn: 4 } as const;
 export const DEFENCE_FLOOR = 180; // [W] 300 x 0.6
 
 /** Bork [W infobox; CACHE levels]: crush, speed 7. */

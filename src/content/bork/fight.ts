@@ -2,6 +2,7 @@
 // twice per attack; the Smorks' cannon fires ranged / magic shots, a napalm (oil on the floor) and a big bomb in a
 // 6-shot cycle. A big bomb landing on Bork stuns him, then he stomps the room four times; missed, he stomps 10 ticks
 // after the shot. Tiles the Smorks hide from him are safe from beats and slams. Every 25% the Smorks lose speeds both up.
+// Napalm and oil burn; unprayed ranged shots can bleed, unprayed magic shots can boost a style; melee on the stunned Bork always hits.
 
 import type { ActorRef, EncounterContext, EncounterInstance, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
@@ -10,7 +11,7 @@ import {
   ENDLESS_STOMP_GAP, ENRAGE, ENRAGED_PRAYED, FIRST_GONG, FIRST_SHOT, FLAT_ARMOUR, FLOOR, LINES, MISS, NAPALM_FLIGHT, NAPALM_LAND, NAPALM_MAX, NAPALM_MIN,
   NAPALM_POS, NAPALM_SAY, NO_ARMOUR_TICKS, OIL_HIT, OIL_LOC, OIL_ON_BORK, OIL_SHAPE, OIL_TICKS, PLAYER_START, SEQ, SHOT, SHOT_END, SHOT_MAX,
   SHOT_PRAYED, SLAMS, SLAM_MAX, SLAM_MIN, SLAM_PRAYED, SMORKS_FLAT_ARMOUR, SMORKS_SIZE, SMORKS_TILE, SOUND, SPEEDS, SPOT, START_TICK, STUN, TIER_AT,
-  TIER_LINES, WIN_AFTER, afterBomb, afterNapalm, borkSpawn, smorksSpawn,
+  TIER_LINES, WIN_AFTER, afterBomb, afterNapalm, borkSpawn, smorksSpawn, ALWAYS_HIT_TICKS, BLEED, BUFF, BURN,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -155,6 +156,8 @@ export interface BorkState {
   announced: 'napalm' | 'bomb' | null;
   /** Bork's flat armour is 0 until this tick (stunned). */
   armourOffUntil: number;
+  /** Every melee hit on Bork lands before this tick (stunned). */
+  alwaysHitUntil: number;
   /** The Smorks wait for his beats to come back (a stun, or 11+ ticks into a stomp). */
   smorksHeld: boolean;
   /** A missed big bomb's stomp is on its way. */
@@ -179,7 +182,7 @@ export function createFight(ctx: EncounterContext): BorkInstance {
   const bork = ctx.spawnNpc(borkSpawn());
   const smorks = ctx.spawnNpc(smorksSpawn());
   const s: BorkState = {
-    bork, smorks, mode: 'chase', tier: 0, gongAt: Infinity, shotAt: Infinity, shots: 0, bombPos: BOMB_POS[0]!, announced: null, armourOffUntil: -1,
+    bork, smorks, mode: 'chase', tier: 0, gongAt: Infinity, shotAt: Infinity, shots: 0, bombPos: BOMB_POS[0]!, announced: null, armourOffUntil: -1, alwaysHitUntil: -1,
     smorksHeld: false, stompDue: false, ringEpoch: 0, enraged: false, oil: new Map(), borkDeath: -1, smorksDeath: -1, log: [],
   };
 
@@ -283,6 +286,7 @@ export function createFight(ctx: EncounterContext): BorkInstance {
     s.gongAt = Infinity;
     s.ringEpoch++;
     s.armourOffUntil = c.now + NO_ARMOUR_TICKS;
+    s.alwaysHitUntil = c.now + ALWAYS_HIT_TICKS;
     c.playSeq(refOf(b), SEQ.stun);
     c.spotAnim(refOf(b), SPOT.stun, 0);
     c.say(b, LINES.stunned);
@@ -553,6 +557,7 @@ export function createFight(ctx: EncounterContext): BorkInstance {
 
   const borkController: NpcController = {
     tick: (_n, c) => borkTurn(c),
+    modifyPlayerAttack: (_n, a, c) => (a.style === 'melee' && c.now < s.alwaysHitUntil ? { alwaysHit: true } : null),
     modifyIncoming(_n, h, c) {
       if (h.damage <= 0) return h.damage;
       // Flat armour 8 + 2 per tier (0 while stunned) on melee and ranged, magic resistance 2 per tier [W].
@@ -573,11 +578,32 @@ export function createFight(ctx: EncounterContext): BorkInstance {
     onDeath: (_n, c) => smorksDied(c),
   };
 
+  /** An unprayed magic shot's potions: one style's levels up, never past base + the boost, never lowered (data.ts BUFF). */
+  const buff = (c: EncounterContext): void => {
+    const style = pick(c, ['melee', 'ranged', 'magic'] as const);
+    const skills = style === 'melee' ? (['attack', 'strength'] as const) : ([style] as const);
+    for (const k of skills) {
+      const lv = c.world.player.skills[k];
+      const up = Math.max(lv.current, Math.min(lv.current + BUFF[style], lv.base + BUFF[style]));
+      c.setPlayerSkill(k, up);
+    }
+    log(c, `buff-${style}`);
+  };
+
+  const onPlayerHit = (dmg: number, label: string, c: EncounterContext, h?: { readonly prayed: unknown }): void => {
+    if (label === 'Smorks napalm') return c.burnPlayer(BURN.blast, BURN.ticks);
+    if (label === 'Napalm oil') return c.burnPlayer(BURN.oil, BURN.ticks);
+    if (dmg <= 0 || h?.prayed) return;
+    if (label === 'Smorks ranged' && rng(c).int(BLEED.oneIn - 1) === 0) c.bleedPlayer(BLEED.damage, BLEED.every);
+    if (label === 'Smorks magic' && rng(c).int(BUFF.oneIn - 1) === 0) buff(c);
+  };
+
   const lastDeath = (): number => (s.borkDeath >= 0 && s.smorksDeath >= 0 ? Math.max(s.borkDeath, s.smorksDeath) : -1);
 
   return {
     state: s,
     controller: (n) => (n.index === bork.index ? borkController : n.index === smorks.index ? smorksController : undefined),
+    onPlayerHit,
     onTickStart(c) {
       if (c.now === START_TICK) {
         log(c, 'start');

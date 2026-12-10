@@ -3,10 +3,12 @@ import { regionIdOf, tileIndex, type EncounterInfo, type NpcDef } from '../share
 import { jadEncounter } from '../content/jad';
 import { OrbitCamera, PITCH_MAX, PITCH_MIN, projectPoint } from '../render/camera';
 import { ENCOUNTERS } from '../content';
+import { buildLobbyFx } from '../render/renderer';
+import { FX_FLOATS } from '../render/fx';
 import { dockLayout, estimateLabel, stageLayout } from '../ui/screens/bossSelectLayout';
 import {
   FLOOR_CENTRE, FLOOR_OVERLAY, FLOOR_RADIUS, FLOOR_TILE, LOBBY_BASE, LOBBY_GROUPS, LOBBY_ORDER, LOBBY_REGIONS, LOBBY_START, MORE,
-  SHOWCASE, SHOWCASE_FILL, SHOWCASE_ZOOM, lobbyLoc, lobbySquares, selectGroups, showcaseBox, showcaseCentre, showcaseEncounter,
+  PORTRAIT_FILL, SHOWCASE, SHOWCASE_FILL, SHOWCASE_ZOOM, boxExtent, lobbyLoc, lobbySquares, selectGroups, showcaseBox, showcaseCentre, showcaseEncounter,
   showcaseFit, showcaseModels, showcaseScene, showcaseShift, type LobbyExtent, type Rect,
 } from './lobby';
 
@@ -26,7 +28,7 @@ const SIZE: Record<number, number> = {
  * the def's widthScale / heightScale; the Olm with its head loc 29881 on its anim): farthest vertex along x or z
  * and top, units.
  */
-const EXTENT: Record<number, LobbyExtent> = {
+const EXTENT: Record<number, { reach: number; top: number }> = {
   7706: { reach: 420, top: 595 }, 3127: { reach: 309, top: 530 }, 16674: { reach: 189, top: 325 }, 12821: { reach: 427, top: 787 },
   8340: { reach: 332, top: 607 }, 8374: { reach: 402, top: 556 }, 7554: { reach: 512, top: 705 }, 12191: { reach: 457, top: 928 },
   12214: { reach: 451, top: 531 }, 12204: { reach: 201, top: 495 }, 12223: { reach: 129, top: 237 }, 14176: { reach: 474, top: 720 },
@@ -36,7 +38,10 @@ const EXTENT: Record<number, LobbyExtent> = {
   15742: { reach: 340, top: 425 }, 16305: { reach: 123, top: 446 }, 2668: { reach: 64, top: 212 },
   11730: { reach: 578, top: 453 }, 8061: { reach: 584, top: 439 },
 };
-const registered = () => showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => def(SIZE[id]!), (i) => EXTENT[i.lobbyNpcId]);
+const registered = () => showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => def(SIZE[id]!), (i) => {
+  const e = EXTENT[i.lobbyNpcId];
+  return e && boxExtent(e.reach, e.top);
+});
 const fromCentre = (x: number, y: number): number => Math.hypot(x - FLOOR_CENTRE.x, y - FLOOR_CENTRE.y);
 /** The stage at a window size, as the select screen lays it out. */
 const stageAt = (w: number, h: number): Rect => {
@@ -109,13 +114,13 @@ describe('boss select groups', () => {
 
 describe('showcaseModels', () => {
   it('stands each boss alone on the floor centre at its def size, idling and facing south', () => {
-    const [m] = showcaseModels([jadEncounter.info], () => def(5), () => ({ reach: 300, top: 500 }));
+    const [m] = showcaseModels([jadEncounter.info], () => def(5), () => boxExtent(300, 500));
     expect(m!.spawn).toMatchObject({ npcId: jadEncounter.info.lobbyNpcId, size: 5, standSeq: 105, orientation: 0, boss: false, combatLevel: 7 });
     expect(m!.spawn.tile).toEqual({ x: FLOOR_TILE.x - 2, y: FLOOR_TILE.y - 2, plane: 0 });
     expect(showcaseCentre(m!)).toEqual(FLOOR_CENTRE);
-    expect(m!.extent).toEqual({ reach: 300, top: 500 });
+    expect(m!.extent).toEqual(boxExtent(300, 500));
     // No extent: a box on its footprint.
-    expect(showcaseModels([jadEncounter.info], () => def(3))[0]!.extent).toEqual({ reach: 192, top: 384 });
+    expect(showcaseModels([jadEncounter.info], () => def(3))[0]!.extent).toEqual(boxExtent(192, 384));
   });
 
   it('lists the registered bosses in dock order, each in its group, every footprint on the floor', () => {
@@ -147,44 +152,76 @@ describe('showcaseModels', () => {
 });
 
 describe('showcase camera', () => {
-  it('fits every registered boss into the stage at each window size, never past SHOWCASE_FILL', () => {
-    expect(SHOWCASE.pitch).toBeGreaterThanOrEqual(PITCH_MIN);
-    expect(SHOWCASE.pitch).toBeLessThanOrEqual(PITCH_MAX);
+  /** Share of the stage's limiting dimension a box fills. */
+  const fillOf = (box: Rect, stage: Rect): number => Math.max(box.w / stage.w, box.h / stage.h);
+  const S = SHOWCASE;
+
+  it('projects the posed box corners: the box is projectPoint of the eight corners at that zoom', () => {
+    const e: LobbyExtent = { minX: -300, maxX: 120, minZ: -80, maxZ: 200, top: 640 };
+    const cam = new OrbitCamera();
+    cam.yaw = S.yaw;
+    cam.pitch = S.pitch;
+    cam.zoom = 700;
+    cam.setFocus({ x: 0, y: -50, z: 0 });
+    const v = cam.view(1280, 720);
+    const pts = [e.minX, e.maxX].flatMap((x) => [0, -e.top].flatMap((y) => [e.minZ, e.maxZ].map((z) => projectPoint(v, x, y, z)!)));
+    const box = showcaseBox(e, 1280, 720, S.yaw, S.pitch, 700);
+    expect(box.x).toBeCloseTo(Math.min(...pts.map((p) => p.x)), 6);
+    expect(box.y).toBeCloseTo(Math.min(...pts.map((p) => p.y)), 6);
+    expect(box.x + box.w).toBeCloseTo(Math.max(...pts.map((p) => p.x)), 6);
+    expect(box.y + box.h).toBeCloseTo(Math.max(...pts.map((p) => p.y)), 6);
+  });
+
+  it('lands a wide flat boss and a tall thin one both at the target fill of the limiting dimension', () => {
+    const flat: LobbyExtent = { minX: -900, maxX: 900, minZ: -120, maxZ: 120, top: 100 };
+    const thin: LobbyExtent = { minX: -60, maxX: 60, minZ: -60, maxZ: 60, top: 700 };
+    for (const [w, h] of SIZES) {
+      const stage = stageAt(w, h);
+      for (const e of [flat, thin]) {
+        const f = fillOf(showcaseBox(e, w, h, S.yaw, S.pitch, showcaseFit(e, h, stage)), stage);
+        expect(f, `${w}x${h}`).toBeLessThanOrEqual(SHOWCASE_FILL + 1e-9);
+        expect(f, `${w}x${h}`).toBeGreaterThan(SHOWCASE_FILL - 0.01);
+      }
+    }
+    // Height limits the thin one on every stage.
+    const stage = stageAt(1280, 720);
+    const thinBox = showcaseBox(thin, 1280, 720, S.yaw, S.pitch, showcaseFit(thin, 720, stage));
+    expect(thinBox.h / stage.h).toBeGreaterThan(thinBox.w / stage.w);
+  });
+
+  it('fills every registered boss to the target share of the stage at each window size', () => {
+    expect(S.pitch).toBeGreaterThanOrEqual(PITCH_MIN);
+    expect(S.pitch).toBeLessThanOrEqual(PITCH_MAX);
     for (const [w, h] of SIZES) {
       const stage = stageAt(w, h);
       for (const m of registered()) {
-        const zoom = showcaseFit(m.extent, w, h, stage, SHOWCASE.pitch);
-        expect(zoom).toBeGreaterThanOrEqual(SHOWCASE_ZOOM.min);
-        expect(zoom).toBeLessThanOrEqual(SHOWCASE_ZOOM.max);
-        const box = showcaseBox(m.extent, w, h, SHOWCASE.pitch, zoom);
-        const what = `${m.info.id} at ${w}x${h}`;
-        expect(box.w, what).toBeLessThanOrEqual(stage.w * SHOWCASE_FILL + 1e-9);
-        expect(box.h, what).toBeLessThanOrEqual(stage.h * SHOWCASE_FILL + 1e-9);
-        // As large as the zoom allows: filling one way, or at the closest zoom.
-        if (zoom < SHOWCASE_ZOOM.max) {
-          const next = showcaseBox(m.extent, w, h, SHOWCASE.pitch, zoom + 1);
-          expect(next.w > stage.w * SHOWCASE_FILL || next.h > stage.h * SHOWCASE_FILL, what).toBe(true);
-        }
+        const zoom = showcaseFit(m.extent, h, stage);
+        expect(zoom).toBeGreaterThan(SHOWCASE_ZOOM.min);
+        expect(zoom).toBeLessThan(SHOWCASE_ZOOM.max);
+        const f = fillOf(showcaseBox(m.extent, w, h, S.yaw, S.pitch, zoom), stage);
+        expect(f, `${m.info.id} at ${w}x${h}`).toBeLessThanOrEqual(SHOWCASE_FILL + 1e-9);
+        expect(f, `${m.info.id} at ${w}x${h}`).toBeGreaterThan(SHOWCASE_FILL - 0.01);
       }
     }
   });
 
-  it('frames a size-1 dummy and a 10-tile Vorkath both large on the 1280x720 stage', () => {
-    const stage = stageAt(1280, 720);
-    for (const id of ['sandbox', 'vorkath']) {
-      const m = registered().find((x) => x.info.id === id)!;
-      const box = showcaseBox(m.extent, 1280, 720, SHOWCASE.pitch, showcaseFit(m.extent, 1280, 720, stage, SHOWCASE.pitch));
-      expect(Math.max(box.w / stage.w, box.h / stage.h), id).toBeGreaterThan(0.5);
+  it('fills a square portrait card to PORTRAIT_FILL', () => {
+    const card: Rect = { x: 0, y: 0, w: 192, h: 192 };
+    for (const m of registered()) {
+      const f = fillOf(showcaseBox(m.extent, 192, 192, S.yaw, S.pitch, showcaseFit(m.extent, 192, card, PORTRAIT_FILL)), card);
+      expect(f, m.info.id).toBeLessThanOrEqual(PORTRAIT_FILL + 1e-9);
+      expect(f, m.info.id).toBeGreaterThan(PORTRAIT_FILL - 0.02);
     }
   });
 
-  it('centres the boss on the stage with the lens shift, the projection moved and not turned', () => {
-    const e = EXTENT[8061]!;
+  it('centres the projected box on the stage with the lens shift, the projection moved and not turned', () => {
+    const e = boxExtent(584, 439);
     const stage = stageAt(1280, 720);
-    const zoom = showcaseFit(e, 1280, 720, stage, SHOWCASE.pitch);
-    const box = showcaseBox(e, 1280, 720, SHOWCASE.pitch, zoom);
+    const zoom = showcaseFit(e, 720, stage);
+    const box = showcaseBox(e, 1280, 720, S.yaw, S.pitch, zoom);
     const s = showcaseShift(box, stage);
     const cam = new OrbitCamera();
+    cam.yaw = S.yaw;
     cam.pitch = SHOWCASE.pitch;
     cam.zoom = zoom;
     cam.setFocus({ x: 0, y: -50, z: 0 });
@@ -216,6 +253,23 @@ describe('showcase scene', () => {
     expect(l.z).toBe((m.spawn.tile.y - LOBBY_BASE.y) * 128 + m.spawn.size * 64);
     expect(Math.hypot(l.x - d.floorX, l.z - d.floorZ) + l.radius).toBeLessThan(d.disc!.radius);
     expect(showcaseScene(null).lobby!.lights).toEqual([]);
+  });
+
+  it('is a dark stage: no rim, the floor faint under the boss and black just past its pool, well inside the disc', () => {
+    for (const m of registered()) {
+      const d = showcaseScene(m).lobby!;
+      const shade = d.disc!.shade!;
+      expect(d.disc!.rim).toBeUndefined();
+      expect(shade.centre).toBeGreaterThanOrEqual(0.4);
+      expect(shade.centre).toBeLessThan(1);
+      expect(shade.black).toBeGreaterThan(d.lights[0]!.radius);
+      expect(shade.black, m.info.id).toBeLessThan(d.disc!.radius * 0.75);
+    }
+    // The fx: no rim vertices, and the shade ends solid black from `black` to the edge.
+    const fx = buildLobbyFx(showcaseScene(registered()[0]!).lobby!);
+    expect(fx.ranges.rim[1]).toBe(0);
+    const last = fx.ranges.shade[0] + fx.ranges.shade[1] - 1;
+    expect(fx.floats[last * FX_FLOATS + 9]).toBe(1);
   });
 
   it('spawns only the boss and the (never drawn) player, and never turns the boss', () => {

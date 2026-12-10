@@ -23,9 +23,10 @@ Code: `src/ui/screens/bossSelect.ts` (DOM), `src/ui/screens/bossSelectLayout.ts`
 
 - The game loads into the boss select screen; Return to boss select, the top bar's `Boss select`, the home
   teleport and the end of a fight or replay all come back to it. No player, no walking and no game HUD here.
-- Hero stage: the selected boss alone, live in 3D, idling on its stand animation on a dark round floor under a
-  soft spotlight in a black void, facing south and first seen from a fixed 3/4 angle. The camera is fitted to the
-  boss's posed size, so a size-1 dummy and Vorkath both fill the stage; the model is never scaled. A left or
+- Hero stage: the selected boss alone, live in 3D, idling on its stand animation under a soft spotlight on a dark stage (the floor
+  shows faintly in the spotlight pool and falls to black just past it), facing south and first seen from a fixed 3/4 angle. The camera is fitted to the
+  boss's posed box as projected from that angle (80% of the stage's limiting side, centred), so a size-1 dummy
+  and Vorkath both fill the stage; the model is never scaled. A left or
   middle drag on the stage turns the camera round the boss (yaw only); the wheel zooms a little either side of the
   fit. Nothing in the scene is clickable.
 - Text at the top left of the stage: the boss's group name as a small letter-spaced kicker, the boss name large in

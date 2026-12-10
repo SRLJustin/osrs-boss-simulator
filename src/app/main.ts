@@ -21,7 +21,7 @@ import { achievementStore, createTracker } from '../achievements';
 import type { AchievementOutcome } from '../shared/achievements';
 import { createLoadingScreen } from './loading';
 import {
-  LOBBY_LOADOUT, SHOWCASE, SHOWCASE_ZOOM, lobbySquares, showcaseBox, showcaseCentre, showcaseEncounter, showcaseFit, showcaseModels,
+  LOBBY_LOADOUT, PORTRAIT_FILL, SHOWCASE, SHOWCASE_ZOOM, lobbySquares, showcaseBox, showcaseCentre, showcaseEncounter, showcaseFit, showcaseModels,
   showcaseScene, showcaseShift, type Rect, type ShowcaseModel,
 } from './lobby';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
@@ -300,7 +300,7 @@ async function boot(): Promise<void> {
   let fitZoom: number = SHOWCASE_ZOOM.min;
   /**
    * Boss select camera for a viewport (CSS px): a new boss starts at the showcase yaw and pitch, a new boss or size
-   * refits the zoom (showcaseFit), wheel zoom stays near the fit, and the lens shift centres the boss on the stage.
+   * refits the zoom (showcaseFit), wheel zoom stays near the fit, and the lens shift centres the posed box (at the current yaw) on the stage.
    */
   const showcaseCamera = (w: number, h: number): void => {
     const cam = renderer.camera;
@@ -308,14 +308,14 @@ async function boot(): Promise<void> {
     if (size !== fitSize) stage = selectView.layout(w, h);
     if (size !== fitSize || fitBossId !== hero.info.id) {
       if (fitBossId !== hero.info.id) cam.rotate(SHOWCASE.yaw - cam.yaw, SHOWCASE.pitch - cam.pitch);
-      fitZoom = showcaseFit(hero.extent, w, h, stage, SHOWCASE.pitch);
+      fitZoom = showcaseFit(hero.extent, h, stage);
       cam.zoomBy(fitZoom - cam.zoom);
       fitSize = size;
       fitBossId = hero.info.id;
     }
     const lo = Math.max(SHOWCASE_ZOOM.min, fitZoom - SHOWCASE_ZOOM_OUT), hi = Math.min(SHOWCASE_ZOOM.max, fitZoom + SHOWCASE_ZOOM_IN);
     if (cam.zoom < lo || cam.zoom > hi) cam.zoomBy(Math.min(hi, Math.max(lo, cam.zoom)) - cam.zoom);
-    const s = showcaseShift(showcaseBox(hero.extent, w, h, cam.pitch, cam.zoom), stage);
+    const s = showcaseShift(showcaseBox(hero.extent, w, h, cam.yaw, cam.pitch, cam.zoom), stage);
     cam.setShift(s.x, s.y);
   };
   /** Leaving the select screen for a fight or a replay. */
@@ -501,8 +501,8 @@ async function boot(): Promise<void> {
       engine.start({ encounter: showcaseEncounter(m), options: {}, loadout: LOBBY_LOADOUT, collision: lobbyMap, items, assets, seed: 1 });
       showScene(`select:${m.info.id}`, specOf(m));
       cam.rotate(SHOWCASE.yaw - cam.yaw, SHOWCASE.pitch - cam.pitch);
-      cam.zoomBy(showcaseFit(m.extent, PORTRAIT, PORTRAIT, box, SHOWCASE.pitch) - cam.zoom);
-      const s = showcaseShift(showcaseBox(m.extent, PORTRAIT, PORTRAIT, cam.pitch, cam.zoom), box);
+      cam.zoomBy(showcaseFit(m.extent, PORTRAIT, box, PORTRAIT_FILL) - cam.zoom);
+      const s = showcaseShift(showcaseBox(m.extent, PORTRAIT, PORTRAIT, cam.yaw, cam.pitch, cam.zoom), box);
       cam.setShift(s.x, s.y);
       const snap = engine.snapshot();
       renderer.render({ snapshot: heroSnapshot(snap), now: performance.now(), cycle: snap.cycleBase, alpha: 0, focus: showcaseCentre(m) });

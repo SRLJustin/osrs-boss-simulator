@@ -15,6 +15,11 @@ export interface PosedExtent {
   readonly reach: number;
   /** Highest drawn vertex above the origin (units, scaled). */
   readonly top: number;
+  /** Box of the drawn vertices in model space (x east, z north at orientation 0; units, scaled, holds the origin). */
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
 }
 
 /** Extent of `m` over the frames of seq `seqId` (its rest pose when the seq is missing), at a def scale. */
@@ -26,7 +31,7 @@ export function posedExtent(assets: Assets, m: LitModel, seqId: number, scaleXZ 
   const animator = skeletal ? new SkeletalAnimator(assets) : null;
   const p = newPose(m);
   const drawn = new Uint8Array(m.vertexCount);
-  let reach = 0, top = 0;
+  let reach = 0, top = 0, x0 = 0, x1 = 0, z0 = 0, z1 = 0;
   for (let f = 0; f < frames; f += step) {
     resetPose(p, m);
     if (seq && animator) animator.pose(p, m, seq, skeletalFrameAt(seq, f, false), undefined, 0);
@@ -45,9 +50,11 @@ export function posedExtent(assets: Assets, m: LitModel, seqId: number, scaleXZ 
       if (!drawn[v]) continue;
       reach = Math.max(reach, Math.abs(p.x[v]!), Math.abs(p.z[v]!));
       top = Math.max(top, -p.y[v]!);
+      x0 = Math.min(x0, p.x[v]!), x1 = Math.max(x1, p.x[v]!), z0 = Math.min(z0, p.z[v]!), z1 = Math.max(z1, p.z[v]!);
     }
   }
-  return { reach: (reach * scaleXZ) / 128, top: (top * scaleY) / 128 };
+  const k = scaleXZ / 128;
+  return { reach: reach * k, top: (top * scaleY) / 128, minX: x0 * k, maxX: x1 * k, minZ: z0 * k, maxZ: z1 * k };
 }
 
 /**
@@ -64,5 +71,8 @@ export function standingExtent(assets: Assets, npcId: number, locId?: number): P
   const lm = loc && store.loc(locId!, 10, 0);
   if (!loc || !lm) return e;
   const l = posedExtent(assets, lm, loc.anim);
-  return { reach: Math.max(e.reach, l.reach), top: Math.max(e.top, l.top) };
+  return {
+    reach: Math.max(e.reach, l.reach), top: Math.max(e.top, l.top),
+    minX: Math.min(e.minX, l.minX), maxX: Math.max(e.maxX, l.maxX), minZ: Math.min(e.minZ, l.minZ), maxZ: Math.max(e.maxZ, l.maxZ),
+  };
 }

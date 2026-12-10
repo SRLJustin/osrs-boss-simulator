@@ -31,9 +31,15 @@ export interface LobbyDecor {
   readonly embers: number;
   /**
    * A round floor centred on (floorX, floorZ) at height 0: a ring in the horizon colour from `radius` outward
-   * hides the floor tiles beyond it, and a faint additive rim glows along the edge.
+   * hides the floor tiles beyond it, and a faint additive rim glows along the edge (no `rim`, none). `shade`:
+   * the floor shade's alpha at the centre, rising to 1 (the horizon colour) at `black` units out; absent, the
+   * default SHADE_CENTRE..SHADE_EDGE over the whole disc.
    */
-  readonly disc?: { readonly radius: number; readonly rim: readonly [number, number, number] };
+  readonly disc?: {
+    readonly radius: number;
+    readonly rim?: readonly [number, number, number];
+    readonly shade?: { readonly centre: number; readonly black: number };
+  };
 }
 
 /** x y z, normal x y z, r g b a. */
@@ -121,17 +127,22 @@ const SHADE_RINGS = 12;
 /** Alpha-blended shade over the floor (under the mask's height), drawn after the floor and before the actors. */
 export function emitShade(d: LobbyDecor, w: FxWriter): void {
   if (!d.disc) return;
-  const R = d.disc.radius;
-  const alpha = (f: number): number => SHADE_CENTRE + (SHADE_EDGE - SHADE_CENTRE) * f * f;
+  const R = d.disc.radius, s = d.disc.shade;
+  // Rings over 0..span with alpha(f) at their edges, then solid shade from span to the edge.
+  const span = s ? Math.min(R, s.black) : R;
+  const alpha = s
+    ? (f: number): number => s.centre + (1 - s.centre) * f * f
+    : (f: number): number => SHADE_CENTRE + (SHADE_EDGE - SHADE_CENTRE) * f * f;
   for (let i = 0; i < SHADE_RINGS; i++) {
     const f0 = i / SHADE_RINGS, f1 = (i + 1) / SHADE_RINGS;
-    annulus(w, d.floorX, d.floorZ, 1 - MASK_LIFT, f0 * R, f1 * R, d.horizon, alpha(f0), alpha(f1));
+    annulus(w, d.floorX, d.floorZ, 1 - MASK_LIFT, f0 * span, f1 * span, d.horizon, alpha(f0), alpha(f1));
   }
+  if (span < R) annulus(w, d.floorX, d.floorZ, 1 - MASK_LIFT, span, R, d.horizon, alpha(1), alpha(1));
 }
 
 /** Additive glow along the disc's edge, over the mask: brightest on the edge, gone RIM_IN inside and RIM_OUT outside. */
 export function emitRim(d: LobbyDecor, w: FxWriter): void {
-  if (!d.disc) return;
+  if (!d.disc?.rim) return;
   const R = d.disc.radius, y = -MASK_LIFT - 1;
   annulus(w, d.floorX, d.floorZ, y, R - RIM_IN, R, d.disc.rim, 0, RIM_ALPHA);
   annulus(w, d.floorX, d.floorZ, y, R, R + RIM_OUT, d.disc.rim, RIM_ALPHA, 0);

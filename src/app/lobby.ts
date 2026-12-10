@@ -10,7 +10,7 @@ import {
   type NpcDef, type NpcSpawn, type Tile,
 } from '../shared';
 import type { LobbyDecor, SimSceneSpec } from '../render';
-import { OrbitCamera, projectPoint } from '../render/camera';
+import { OrbitCamera, SCALE_REFERENCE_HEIGHT, toView, zoomFov } from '../render/camera';
 
 /** SW tile of the showcase's code-built map square: off the game map, so no cache region exists there. */
 export const LOBBY_BASE = { x: 6400, y: 6400 } as const;
@@ -54,15 +54,21 @@ export const LOBBY_ORDER: readonly string[] = LOBBY_GROUPS.flatMap((g) => g.ids)
  * south), and the pitch (low, inside the vanilla limits; dragging turns the yaw only). Our choice.
  */
 export const SHOWCASE = { yaw: 2048, pitch: 1408 } as const;
-/** Share of the stage's width and height the posed boss may fill. */
-export const SHOWCASE_FILL = 0.82;
+/** Share of the stage's limiting dimension the posed boss fills (the other one fills less). */
+export const SHOWCASE_FILL = 0.8;
+/** The same for a dock portrait (the square card). */
+export const PORTRAIT_FILL = 0.85;
 /** Zoom range the showcase camera may use (the expanded inner limit; the vanilla outer one). */
 export const SHOWCASE_ZOOM = { min: 128, max: 1400 } as const;
 /** Light colour (rgb 0..1, warm) and cone height in tiles. */
 const LIGHT_COLOR: readonly [number, number, number] = [210 / 255, 170 / 255, 120 / 255];
 const LIGHT_HEIGHT = 14;
-/** Rim glow colour (rgb 0..1, the light's warm tint). */
-const RIM_COLOR: readonly [number, number, number] = [210 / 255, 170 / 255, 120 / 255];
+/**
+ * Floor shade: alpha of black over the floor under the boss, and how far past the spotlight pool (tiles) it reaches
+ * full black, so the floor shows faintly in the pool and falls to black well inside the disc. Own values.
+ */
+const SHADE_CENTRE = 0.55;
+const SHADE_BEYOND_POOL = 1.5;
 
 export const LOBBY_LOADOUT: Loadout = {
   name: 'Lobby',
@@ -78,11 +84,20 @@ const IDLE_COMBAT: NpcCombat = {
   defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 0, ranged: 0 }, attackBonus: 0, attackSpeed: 4,
 };
 
-/** A posed model's extent (render standingExtent): farthest drawn vertex along x or z, and its top (units). */
+/**
+ * A posed model's box (render standingExtent): x / z in model space (at orientation 0 these are the world's east
+ * and north) and its top above the feet, units.
+ */
 export interface LobbyExtent {
-  readonly reach: number;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
   readonly top: number;
 }
+
+/** A box `reach` out each way from the origin and `top` high. */
+export const boxExtent = (reach: number, top: number): LobbyExtent => ({ minX: -reach, maxX: reach, minZ: -reach, maxZ: reach, top });
 
 /** One selectable boss: its encounter, dock group, the npc stood on the stage and its posed extent. */
 export interface ShowcaseModel {
@@ -118,7 +133,7 @@ export function showcaseModels(
       tile: { x: FLOOR_TILE.x - off, y: FLOOR_TILE.y - off, plane: 0 }, size,
       standSeq: def?.standSeq ?? -1, walkSeq: def?.walkSeq ?? -1, orientation: 0, combat: IDLE_COMBAT, boss: false,
     };
-    return { info, group: g.name, spawn, extent: extent?.(info) ?? { reach: size * 64, top: size * TILE_UNITS } };
+    return { info, group: g.name, spawn, extent: extent?.(info) ?? boxExtent(size * 64, size * TILE_UNITS) };
   }));
 }
 
@@ -135,42 +150,59 @@ export interface Rect {
   readonly h: number;
 }
 
-/** Points round the posed extent: a cylinder of radius `reach` from the feet to `top`. */
-const RING = 16;
-
-/**
- * Screen box of a boss's posed extent with no lens shift, at a viewport (CSS px), pitch and zoom; the focus is
- * the renderer's (50 units above the feet). The cylinder makes it the same at every yaw.
- */
-export function showcaseBox(e: LobbyExtent, w: number, h: number, pitch: number, zoom: number): Rect {
-  const cam = new OrbitCamera();
-  cam.pitch = pitch;
-  cam.zoom = zoom;
-  cam.setFocus({ x: 0, y: -50, z: 0 });
-  const v = cam.view(w, h);
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let i = 0; i < RING; i++) {
-    const a = (i / RING) * 2 * Math.PI;
-    for (const y of [0, -e.top]) {
-      const p = projectPoint(v, e.reach * Math.cos(a), y, e.reach * Math.sin(a));
-      if (!p) continue;
-      x0 = Math.min(x0, p.x), y0 = Math.min(y0, p.y), x1 = Math.max(x1, p.x), y1 = Math.max(y1, p.y);
-    }
-  }
-  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+/** Screen bounds per unit of screen scale, relative to the view centre. */
+export interface ScaledBounds {
+  readonly x0: number;
+  readonly x1: number;
+  readonly y0: number;
+  readonly y1: number;
 }
 
-/** Largest zoom in SHOWCASE_ZOOM at which the posed boss fills at most SHOWCASE_FILL of the stage both ways. */
-export function showcaseFit(e: LobbyExtent, w: number, h: number, stage: Rect, pitch: number): number {
-  const fits = (z: number): boolean => {
-    const b = showcaseBox(e, w, h, pitch, z);
-    return b.w <= stage.w * SHOWCASE_FILL && b.h <= stage.h * SHOWCASE_FILL;
-  };
+/**
+ * The posed box's eight corners projected at a yaw and pitch, the focus the renderer's (50 units above the feet),
+ * per unit of screen scale. Zoom only scales it: the eye stays ORBIT_DISTANCE from the focus whatever the zoom.
+ */
+export function showcaseBounds(e: LobbyExtent, yaw: number, pitch: number): ScaledBounds {
+  const cam = new OrbitCamera();
+  cam.yaw = yaw;
+  cam.pitch = pitch;
+  cam.setFocus({ x: 0, y: -50, z: 0 });
+  const v = cam.view(1, 1);
+  const t = new Float64Array(3);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const x of [e.minX, e.maxX]) {
+    for (const y of [0, -e.top]) {
+      for (const z of [e.minZ, e.maxZ]) {
+        toView(v, x, y, z, t);
+        const px = t[0]! / t[2]!, py = t[1]! / t[2]!;
+        x0 = Math.min(x0, px), y0 = Math.min(y0, py), x1 = Math.max(x1, px), y1 = Math.max(y1, py);
+      }
+    }
+  }
+  return { x0, y0, x1, y1 };
+}
+
+/** Screen scale (CSS px per view unit at unit depth) of a zoom at a viewport height, as OrbitCamera.view. */
+export const zoomScale = (zoom: number, h: number): number => (zoomFov(zoom) * h) / SCALE_REFERENCE_HEIGHT;
+
+/** Screen box (no lens shift) of the posed box at a viewport (CSS px), yaw, pitch and zoom. */
+export function showcaseBox(e: LobbyExtent, w: number, h: number, yaw: number, pitch: number, zoom: number): Rect {
+  const b = showcaseBounds(e, yaw, pitch), k = zoomScale(zoom, h);
+  return { x: w / 2 + b.x0 * k, y: h / 2 + b.y0 * k, w: (b.x1 - b.x0) * k, h: (b.y1 - b.y0) * k };
+}
+
+/**
+ * Largest zoom in SHOWCASE_ZOOM at which the posed box, seen from the SHOWCASE angle, fills at most `fill` of the
+ * stage both ways: the limiting dimension lands at `fill` (to a zoom step) unless the zoom range ends first.
+ */
+export function showcaseFit(e: LobbyExtent, h: number, stage: Rect, fill = SHOWCASE_FILL): number {
+  const b = showcaseBounds(e, SHOWCASE.yaw, SHOWCASE.pitch);
+  const want = fill * Math.min(stage.w / (b.x1 - b.x0), stage.h / (b.y1 - b.y0));
   let lo: number = SHOWCASE_ZOOM.min, hi: number = SHOWCASE_ZOOM.max;
-  if (!fits(lo)) return lo;
+  if (zoomScale(lo, h) > want) return lo;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (fits(mid)) lo = mid;
+    if (zoomScale(mid, h) <= want) lo = mid;
     else hi = mid - 1;
   }
   return lo;
@@ -207,20 +239,24 @@ export function lobbySquares(): MapSquare[] {
 
 const local = (world: number, base: number): number => (world - base) * TILE_UNITS;
 
-/** The showcase scene: the code-built square in a black void, cut round with a faint rim, one spotlight on the boss. */
+/**
+ * The showcase scene: a dark stage. The code-built square in a black void, cut round with no rim, shaded to black
+ * a little past the boss's spotlight pool (the floor shows faintly only in the pool); one spotlight on the boss.
+ */
 export function showcaseScene(m: ShowcaseModel | null): SimSceneSpec {
   const black: readonly [number, number, number] = [0, 0, 0];
+  const pool = ((m?.spawn.size ?? 1) / 2 + 1) * TILE_UNITS;
   const decor: LobbyDecor = {
     floorX: local(FLOOR_TILE.x, LOBBY_BASE.x) + TILE_UNITS / 2,
     floorZ: local(FLOOR_TILE.y, LOBBY_BASE.y) + TILE_UNITS / 2,
     top: black,
     horizon: black,
-    disc: { radius: FLOOR_RADIUS * TILE_UNITS, rim: RIM_COLOR },
+    disc: { radius: FLOOR_RADIUS * TILE_UNITS, shade: { centre: SHADE_CENTRE, black: pool + SHADE_BEYOND_POOL * TILE_UNITS } },
     lights: m
       ? [{
           x: local(m.spawn.tile.x, LOBBY_BASE.x) + (m.spawn.size * TILE_UNITS) / 2,
           z: local(m.spawn.tile.y, LOBBY_BASE.y) + (m.spawn.size * TILE_UNITS) / 2,
-          radius: (m.spawn.size / 2 + 1) * TILE_UNITS,
+          radius: pool,
           height: LIGHT_HEIGHT * TILE_UNITS,
           color: LIGHT_COLOR,
         }]

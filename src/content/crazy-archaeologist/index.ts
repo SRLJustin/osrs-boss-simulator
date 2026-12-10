@@ -44,7 +44,7 @@ export const PRESETS: readonly Loadout[] = [
 
 const OPTIONS: readonly EncounterOptionDef[] = [
   ...SETUP_OPTIONS,
-  { kind: 'toggle', id: SPECIAL_OPTION, section: 'mechanics', label: 'Rain of knowledge!', help: 'His special: three books on and next to your tile that explode round where they land, one splitting into two more.', default: true },
+  { kind: 'toggle', id: SPECIAL_OPTION, section: 'mechanics', label: 'Rain of knowledge!', help: 'His special: three books, one on your tile, that explode round where they land; the one on your tile splits into two more.', default: true },
   { kind: 'toggle', id: MELEE_OPTION, section: 'mechanics', label: 'Melee', help: 'He punches when you stand next to him.', default: true },
 ];
 
@@ -54,7 +54,7 @@ export const crazyArchaeologistEncounter: Encounter = {
     name: 'Crazy archaeologist',
     subtitle: 'Wilderness',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Crazy_archaeologist',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
     showcase: { seqs: [SEQ.ranged, SEQ.melee] },
     options: OPTIONS,

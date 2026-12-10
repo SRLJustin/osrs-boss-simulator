@@ -1,6 +1,6 @@
 // The Crazy archaeologist on the real engine over the ruins' full blocks (regions 11833 / 11834 collision dump, walls
-// left out): each timing of data.ts pinned (all UNVERIFIED, no recording), a kill with each preset and a death with
-// Invincible off.
+// left out): each timing of data.ts pinned, the recorded throws and death of replays/community/slayer/
+// OSRS-SpiritualMage-1463-rev224 replayed, a kill with each preset and a death with Invincible off.
 
 import { describe, expect, it } from 'vitest';
 import type { CombatEvent, Encounter, EncounterContext, EncounterOptions, InputPacket, Loadout, NpcController, Tile, TickReport } from '../../shared';
@@ -9,7 +9,8 @@ import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, BOSS_START, DESPAWN, EXPLOSION_HIT, MAX_HIT, NPC, PLAYER_START, SEQ, SHOUTS, SPECIAL, SPECIAL_CHANCE, SPOT, bookEnd, bookTicks,
+  ATTACK_SPEED, BOOK, BOSS_START, DEATH, DESPAWN, EXPLOSION, EXPLOSION_HIT, MAX_HIT, NPC, PLAYER_START, SEQ, SHOUTS, SOUND, SPECIAL, SPECIAL_CHANCE,
+  SPECIAL_COOLDOWN, SPOT, bookEnd, bookTicks,
 } from './data';
 import { createFight, LABEL, type CrazyInstance } from './fight';
 import { crazyArchaeologistEncounter, PRESETS } from '.';
@@ -126,9 +127,10 @@ describe('Crazy archaeologist: attacks', () => {
     for (let i = 1; i < ticks.length; i++) expect(ticks[i]! - ticks[i - 1]!).toBe(ATTACK_SPEED);
   });
 
-  it('the book flies 65 + 5 per tile and hits ceil(end / 30) ticks later', () => {
-    expect([1, 4, 9, 10].map(bookEnd)).toEqual([70, 85, 110, 115]);
-    expect([1, 4, 9, 10].map(bookTicks)).toEqual([3, 3, 4, 4]);
+  it('the book flies 41 -> 46 + 5 per tile (71 at 5 tiles, as recorded) and hits 1 + floor((3 + d) / 6) ticks later', () => {
+    expect([1, 2, 4, 5, 9, 10].map(bookEnd)).toEqual([51, 56, 66, 71, 91, 96]);
+    expect([1, 2, 4, 5, 9, 10].map(bookTicks)).toEqual([1, 1, 2, 2, 3, 3]);
+    expect([BOOK.start, BOOK.slope, BOOK.progress]).toEqual([41, 15, 11]);
     const r = start(NO_SPECIAL);
     const rs = runN(r, 30);
     const hits = hitsBy(rs, LABEL.ranged);
@@ -156,51 +158,67 @@ describe('Crazy archaeologist: attacks', () => {
     expect(hits.every((h) => h.damage === 0)).toBe(true);
   });
 
-  it('on a side tile he always punches (crush, up to 14, on the attack tick); diagonal he throws', () => {
-    const r = start();
+  it('next to him (diagonals too) every attack that is not the special is a punch (crush, up to 14, on the attack tick)', () => {
+    for (const at of [T(BOSS_START.x + 1, BOSS_START.y), T(BOSS_START.x + 1, BOSS_START.y + 1)]) {
+      const r = start(NO_SPECIAL);
+      r.ctx().placePlayer(at);
+      const rs = runN(r, 60);
+      const log = r.s().log;
+      expect(log.length).toBeGreaterThan(15);
+      expect(log.every(([, k]) => k === 'melee')).toBe(true);
+      const hits = hitsBy(rs, LABEL.melee);
+      expect(hits.map((h) => h.at)).toEqual(log.map(([t]) => t));
+      expect(Math.max(...hits.map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT.melee);
+    }
+    // With the special on he still casts it in melee range.
+    const r = start({}, 4);
     r.ctx().placePlayer(T(BOSS_START.x + 1, BOSS_START.y));
-    const rs = runN(r, 60);
-    const log = r.s().log;
-    expect(log.length).toBeGreaterThan(15);
-    expect(log.every(([, k]) => k === 'melee')).toBe(true);
-    const hits = hitsBy(rs, LABEL.melee);
-    expect(hits.map((h) => h.at)).toEqual(log.map(([t]) => t));
-    expect(Math.max(...hits.map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT.melee);
-    const diag = start(NO_SPECIAL);
-    diag.ctx().placePlayer(T(BOSS_START.x + 1, BOSS_START.y + 1));
-    runN(diag, 30);
-    expect(diag.s().log.some(([, k]) => k === 'melee')).toBe(false);
+    runN(r, 300);
+    const kinds = new Set(r.s().log.map(([, k]) => k));
+    expect([...kinds].sort()).toEqual(['melee', 'special']);
   });
 });
 
 describe('Crazy archaeologist: Rain of knowledge!', () => {
-  it('three books on your tile and two side neighbours, exploding 4 ticks on; the centre splits into two more 4 ticks later', () => {
-    const r = start(NO_SPECIAL, 2);
-    r.inst().practice!('special', r.ctx());
-    runN(r, 1);
-    expect(r.s().log).toEqual([[1, 'special']]);
-    const at = 1;
-    const centre = { ...r.engine.world.player.tile };
-    const first = r.inst().pendingBooks.filter((b) => b.lands === at + SPECIAL.lands);
-    expect(first.length).toBe(3);
-    expect(first.filter((b) => b.centre).map((b) => [b.tile.x, b.tile.y])).toEqual([[centre.x, centre.y]]);
-    for (const b of first.filter((q) => !q.centre)) expect(Math.abs(b.tile.x - centre.x) + Math.abs(b.tile.y - centre.y)).toBe(1);
-    runN(r, SPECIAL.lands);
-    const burst = r.inst().pendingBooks.filter((b) => b.lands === at + SPECIAL.lands + SPECIAL.burstLands);
-    expect(burst.length).toBe(2);
-    for (const b of burst) expect(b.tile.x === centre.x && b.tile.y === centre.y).toBe(false);
-    runN(r, SPECIAL.burstLands);
-    expect(r.inst().pendingBooks.length).toBe(0);
+  it('three books, one on your tile and two within 4 tiles, exploding 4 ticks on; the centre splits into two more 4 ticks later', () => {
+    for (const seed of [2, 3, 4, 5, 6, 7]) {
+      const r = start(NO_SPECIAL, seed);
+      r.inst().practice!('special', r.ctx());
+      runN(r, 1);
+      expect(r.s().log).toEqual([[1, 'special']]);
+      const at = 1;
+      const centre = { ...r.engine.world.player.tile };
+      const first = r.inst().pendingBooks.filter((b) => b.lands === at + SPECIAL.lands);
+      expect(first.length).toBe(3);
+      expect(first.filter((b) => b.centre).map((b) => [b.tile.x, b.tile.y])).toEqual([[centre.x, centre.y]]);
+      const key = (q: Tile) => `${q.x},${q.y}`;
+      expect(new Set(first.map((b) => key(b.tile))).size).toBe(3);
+      for (const b of first) expect(Math.max(Math.abs(b.tile.x - centre.x), Math.abs(b.tile.y - centre.y))).toBeLessThanOrEqual(4);
+      runN(r, SPECIAL.lands);
+      const burst = r.inst().pendingBooks.filter((b) => b.lands === at + SPECIAL.lands + SPECIAL.burstLands);
+      expect(burst.length).toBe(2);
+      for (const b of burst) expect(b.tile.x === centre.x && b.tile.y === centre.y).toBe(false);
+      runN(r, SPECIAL.burstLands);
+      expect(r.inst().pendingBooks.length).toBe(0);
+    }
   });
 
-  it('standing still takes hits of up to 24 each through Protect from Missiles; running 6 tiles off takes nothing', () => {
+  it('books land at 120 / 122 / 124 whatever the distance and explode as 157 at height 75, delay 2', () => {
+    expect(SPECIAL.first.map((f) => [f.start, f.end])).toEqual([[41, 120], [43, 122], [45, 124]]);
+    expect(EXPLOSION).toEqual({ height: 75, delay: 2 });
+    expect([SPECIAL.lands, SPECIAL.burstLands]).toEqual([4, 4]);
+  });
+
+  it('standing still takes hits of up to 24 through Protect from Missiles; running 6 tiles off takes nothing', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const r = start({ quickPrayersOn: true }, seed, PRAY_MISSILES);
       r.inst().practice!('special', r.ctx());
       const rs = runN(r, 12);
       const book = hitsBy(rs, LABEL.book);
-      // All three first-wave books' 3x3s hold the centre tile.
-      expect(book.filter((h) => h.at === 1 + SPECIAL.lands).length).toBe(3);
+      // The centre book's 3x3 always holds you; one hit per book in reach.
+      const first = hitsBy(rs, LABEL.book).filter((h) => h.at === 1 + SPECIAL.lands).length;
+      expect(first).toBeGreaterThanOrEqual(1);
+      expect(first).toBeLessThanOrEqual(3);
       for (const h of book) expect(h.damage).toBeLessThanOrEqual(EXPLOSION_HIT);
     }
     const run = start({ quickPrayersOn: true }, 1, PRAY_MISSILES);
@@ -212,28 +230,60 @@ describe('Crazy archaeologist: Rain of knowledge!', () => {
     expect(hitsBy(rs, LABEL.book)).toEqual([]);
   });
 
-  it('about 1 in 3 of his attacks at range is the special', () => {
+  it('never twice within 25 ticks; past that 1 in 3 of his attacks', () => {
     const r = start({}, 4);
-    runN(r, 900);
+    runN(r, 1500);
     const log = r.s().log;
-    const share = log.filter(([, k]) => k === 'special').length / log.length;
-    expect(Math.abs(share - SPECIAL_CHANCE)).toBeLessThan(0.08);
+    const specials = log.filter(([, k]) => k === 'special').map(([t]) => t);
+    expect(specials.length).toBeGreaterThan(20);
+    for (let i = 1; i < specials.length; i++) expect(specials[i]! - specials[i - 1]!).toBeGreaterThanOrEqual(SPECIAL_COOLDOWN);
+    // Attacks on or after the cooldown that could be a special: about a third are.
+    let open = 0, taken = 0, ready = 0;
+    for (const [t, k] of log) {
+      if (t < ready) continue;
+      open++;
+      if (k === 'special') (taken++, (ready = t + SPECIAL_COOLDOWN));
+    }
+    expect(Math.abs(taken / open - SPECIAL_CHANCE)).toBeLessThan(0.1);
   });
 });
 
-describe('Crazy archaeologist: death and the manifest', () => {
-  it('plays 836, says "Ow!", is gone 2 ticks later and the run is won', () => {
+describe('Crazy archaeologist: the recording', () => {
+  it('two throws 3 ticks apart at a player 5 tiles off fly 41 -> 71 with the throw and impact sounds (t1783, t1786)', () => {
+    const r = start(NO_SPECIAL);
+    const projectiles: { start: number; end: number; at: number }[] = [];
+    const sounds: [number, number, number | undefined][] = [];
+    const c = r.ctx();
+    const pj = c.projectile.bind(c), sa = c.soundAt.bind(c);
+    (c as { projectile: typeof c.projectile }).projectile = (p) => (projectiles.push({ start: p.startCycle, end: p.endCycle, at: c.now }), pj(p));
+    (c as { soundAt: typeof c.soundAt }).soundAt = (tile, id, range, delay) => (sounds.push([id, range, delay]), sa(tile, id, range, delay));
+    // 5 tiles off as recorded (the recorded tile, (2978, 3707), is behind a full block of this test's mask).
+    r.ctx().placePlayer(T(BOSS_START.x + 5, BOSS_START.y));
+    runN(r, 4);
+    expect(projectiles.map((p) => [p.at, p.start, p.end])).toEqual([[1, 41, 71], [4, 41, 71]]);
+    expect(sounds.filter(([id]) => id === SOUND.throw).map(([, range]) => range)).toEqual([8, 8]);
+  });
+
+  it('says "Ow!" on his death tick, plays 836 two ticks later, is gone two after that and the run is won (t1764 .. t1768)', () => {
     const r = start();
     runN(r, 3);
     const boss = r.inst().boss!;
+    const said: [number, string][] = [];
+    const c = r.ctx();
+    const orig = c.say.bind(c);
+    (c as { say: typeof c.say }).say = (n, text) => (said.push([c.now, text]), orig(n, text));
     r.ctx().damageNpc(boss, 999, { kind: 'player', pid: 0 });
     const rs = runN(r, DESPAWN + 2);
     const d = r.s().deathTick;
     expect(d).toBeGreaterThan(0);
+    expect(said.filter(([, t]) => t === 'Ow!').map(([t]) => t)).toEqual([d]);
+    const seqAt = rs.find((x) => x.tick === d + DEATH.seq)!;
+    expect(seqAt).toBeDefined();
+    expect(r.e.seqs.has(SEQ.death)).toBe(true);
     expect(rs.find((x) => x.tick === d + DESPAWN - 1)?.status ?? 'running').toBe('running');
     expect(rs.find((x) => x.tick === d + DESPAWN)!.status).toBe('won');
     expect(r.inst().boss).toBeNull();
-    expect(r.e.seqs.has(SEQ.death)).toBe(true);
+    expect([DEATH.seq, DEATH.despawn]).toEqual([2, 4]);
   });
 
   it('every id the fight emits is in assets()', () => {
@@ -264,7 +314,9 @@ describe('Crazy archaeologist: whole fights', () => {
       const r = start({ quickPrayersOn: true }, 7, lo);
       const idx = r.inst().boss!.index;
       let pt = 0;
-      const rs = runN(r, 600, () => [{ t: pt++, frameId: 0, kind: 'opnpc', index: idx, op: 2 }]);
+      // 240 Defence and +250 ranged / magic defence: the mid-level sets miss a lot, so allow a long fight.
+      const rs: TickReport[] = [];
+      while (rs.length < 3000 && rs.at(-1)?.status !== 'won') rs.push(...runN(r, 1, () => [{ t: pt++, frameId: 0, kind: 'opnpc', index: idx, op: 2 }]));
       expect(r.s().deathTick, `hp left ${r.inst().boss?.hp}`).toBeGreaterThan(0);
       expect(rs.at(-1)!.status).toBe('won');
     });

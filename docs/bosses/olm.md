@@ -90,8 +90,8 @@ Code: `src/content/olm/` (export `olmEncounter`). Numbers live in `data.ts` with
 ## 5. Head attacks that replace an auto
 
 - Spheres (6% of attacks, never two in a row): overheads off on the cast (13/13), prayer halved if one was up;
-  end 180 (damage +7) for a cast's first target, 120 (+5) only for a second one in the same cast (every one-sphere
-  cast flew 180, 14/14 CM and solo; 11/11 second spheres 120 in the party of 4), so solo always 180; the matching prayer on the impact tick blocks it (6/6), else half your hp. The
+  end 180 (damage +7) for a cast's first target, 120 (+5) for every later one in the same cast (every one-sphere
+  cast flew 180, 25/25; every second or third sphere of a cast 120, 22/22 in the party of 4), so solo always 180; the matching prayer on the impact tick blocks it (6/6), else half your hp. The
   impact spotanim (1342/1344/1346) shows on you on the impact tick at height 64 (7/7).
 - Phase specials: never in the first 3 attacks of a phase (27/27), then at least 3 attacks apart (2 between; 49 of 135 came 3 on, none sooner; life siphons came 1-3 after the last special, 5/5, UNVERIFIED rule); 1/3 a roll, 1/2 in the
   last rise and final stand, avoiding ones already used this phase (wiki).

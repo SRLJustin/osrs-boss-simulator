@@ -191,7 +191,7 @@ export const PHASE_SPECIAL = { firstAfter: 3, gap: 2, chance: 1 / 3, chanceLast:
 export const SPHERE_CHANCE = 0.06;
 /**
  * Sphere flight: end 180 (impact +6, damage +7) on the first target of a cast; a second target in the same cast gets
- * 120 (+4, +5). Every one-sphere cast flew 180 (14/14 CM trio + solo); 120 only on the second sphere (11/11, party of 4).
+ * 120 (+4, +5). Every one-sphere cast flew 180 (25/25); every later sphere of a cast 120 (22/22, party of 4).
  */
 export const SPHERE_FLIGHTS = [{ end: 180, impact: 6, hit: 7 }, { end: 120, impact: 4, hit: 5 }] as const;
 export const SPHERE = {

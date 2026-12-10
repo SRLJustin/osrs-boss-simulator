@@ -1,5 +1,6 @@
-// What boot downloads before the boss select screen: every boss shown there, the player's kits, every item, the standard book's
-// spell sprites and the engine's player assets (every weapon's seqs, shots and sounds; engine playerAssets()).
+// Boot downloads the bosses shown on the boss select screen before it appears (selectManifest); the player's kits,
+// every item, the standard book's spell sprites and the engine's player assets (every weapon's seqs, shots and
+// sounds; engine playerAssets()) follow in the background (bootManifest) and are awaited by setup and fight start.
 // Each encounter's own arena, npcs, seqs and sounds, and the loadout's spellbook sprites, load when its fight
 // starts (fightManifest), so four arenas never download up front.
 
@@ -27,6 +28,14 @@ export interface BootInputs {
   /** The engine's playerAssets(): every seq, spotanim and sound it can put on the player. */
   readonly playerAssets: PlayerAssets;
   readonly itemIds: readonly number[];
+}
+
+/** The boss select screen alone: each boss's npc and lobby loc. */
+export function selectManifest(encounters: readonly Encounter[]): AssetManifest {
+  return {
+    npcs: uniq(encounters.map((e) => e.info.lobbyNpcId)),
+    locs: uniq(encounters.flatMap((e) => (e.info.lobbyLocId === undefined ? [] : [e.info.lobbyLocId]))),
+  };
 }
 
 export function bootManifest(b: BootInputs): AssetManifest {

@@ -32,7 +32,7 @@ import { ORBIT_DISTANCE } from '../render/camera';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
 import { createOverlayLayer, type GroundMark } from './overlayLayer';
 import { argbOf, cssOf, groundMarkerStore, visibleMarkers } from '../ui/settings/groundMarkers';
-import { bootManifest, fightManifest, manifestSounds } from './manifest';
+import { bootManifest, fightManifest, manifestSounds, selectManifest } from './manifest';
 import { frameTime } from './timeline';
 import {
   createRecorder, createReplayBar, createReplayList, createReplayRunner, createReplayStore, decodeRecording, encodeRecording, freeCameraDrag,
@@ -91,7 +91,7 @@ async function boot(): Promise<void> {
   const me = engine.snapshot().actors.find((a) => a.kind === 'player')!.appearance!;
   const manifest = bootManifest({ encounters: ENCOUNTERS, player: me, playerAssets: playerAssets(), itemIds: items.ids() });
   try {
-    await assets.require(manifest, (p) => loading.progress('Loading game data', p));
+    await assets.require(selectManifest(ENCOUNTERS), (p) => loading.progress('Loading game data', p));
     // Showcase bosses idle on their def's stand seq.
     const idle = ENCOUNTERS.map((e) => e.info.lobbyStand?.standSeq ?? assets.npc(e.info.lobbyNpcId)?.standSeq ?? -1).filter((s) => s >= 0);
     await assets.require({ seqs: idle });
@@ -314,10 +314,26 @@ async function boot(): Promise<void> {
     else selectGroups.push({ name: m.group, entries: [entry] });
   }
   /** Set up fight (the setup modal, variant chooser first) or Quick start (`direct`: the last setup at once). */
+  // The player's kits, items and weapon assets download behind the select screen (started at the end of boot);
+  // setup and a fight's start wait for them, behind a loading screen while they are still coming.
+  let playerLoad: Promise<void> | null = null;
+  let playerLoaded = false;
+  const loadPlayer = (): Promise<void> =>
+    (playerLoad ??= assets.require(manifest).then(
+      () => void (playerLoaded = true),
+      (e: unknown) => ((playerLoad = null), console.warn('[sim] player assets', e)),
+    ));
+  const playerReady = async (): Promise<void> => {
+    if (playerLoaded) return;
+    const screen = createLoadingScreen(document.body);
+    screen.progress('Loading items', { done: 0, total: 1, bytes: 0 });
+    await loadPlayer();
+    screen.close();
+  };
   const setupFight = (info: EncounterInfo, direct: boolean): void => {
     if (modalOpen || phase !== 'lobby') return;
     modalOpen = true;
-    void ui.openEncounter(info, null, direct).then((req) => {
+    void playerReady().then(() => ui.openEncounter(info, null, direct)).then((req) => {
       modalOpen = false;
       if (req) void startFight(req);
     });
@@ -751,6 +767,7 @@ async function boot(): Promise<void> {
    */
   async function prepare(enc: Encounter, options: EncounterOptions, loadout: Loadout): Promise<{ key: string; spec: SimSceneSpec; collision: CollisionMap }> {
     starting = true;
+    await playerReady();
     const screen = loaded.has(enc.info.id) ? null : createLoadingScreen(document.body);
     const manifest = fightManifest(enc, options, loadout, addon?.fightSprites?.(enc.info.id, options) ?? []);
     const progress = (p: LoadProgress): void => screen?.progress(`Loading ${enc.info.name}`, p);
@@ -905,8 +922,10 @@ async function boot(): Promise<void> {
   // Portraits before the page hook appears, so a headless check waiting for it finds the dock drawn.
   startLobby();
   await drawPortraits();
-  // Every other boss's showcase seqs in the background, one at a time, so a boss performs the moment it is selected.
+  // Then the player's assets and every other boss's showcase seqs in the background, the seqs one boss at a
+  // time, so a boss performs the moment it is selected.
   void (async () => {
+    await loadPlayer();
     for (const m of lobbyModels) {
       await warm(m);
       await new Promise((r) => setTimeout(r, 60));

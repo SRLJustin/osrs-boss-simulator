@@ -7,7 +7,7 @@ import {
   ATTACK_SPEED, BLOOD_CHANCE, BLOOD_COOLDOWN, BLOOD_EXTRAS, BLOOD_PROJ, CENTRE, DEATH, DEATH_ANGLE, EXTRA_RADIUS, FIRST_ATTACK, HARD_SPEEDUPS,
   LOC, LOC_SHAPE, MAIDEN_SIZE, MAIDEN_TILE, MATE_TILES, MAX_SPAWNS, MESSAGES, MODES, NPC, NYLO_DESPAWN, NYLO_HEAL_FACTOR, NYLO_HP, NYLO_SIZE,
   NYLO_TILES, PARTY_LABELS, PLAYER_START, SEQ, SOUND, SOUND_RANGE, SPAWN_CHANCE, SPAWN_CHANCE_HIT, SPAWN_DELAY, SPAWN_DESPAWN, SPAWN_KEEP_HEADING,
-  SPOT, SPOT_LIFE, SPOT_MIN, START_HP, TEAM_HIT, TEAM_NYLO_KILL, THRESHOLDS, TORNADO, TRAIL_DAMAGE, TRAIL_LIFE, attackHitDelay, attackMax,
+  SPOT, SPOT_LIFE, SPOT_MIN, START_HP, TEAM_HIT, TEAM_NYLO_KILL, THRESHOLDS, TORNADO, TRAIL_DAMAGE, TRAIL_LIFE, attackHitDelay, attackMax, tornadoEnd,
   bloodEnd, bloodSpawn, cheb, gapTo, inRoom, landDelay, maidenSpawn, nyloCount, nyloSpawn, spotDrain, spotMax, underMaiden, type Mode,
 } from './data';
 
@@ -132,9 +132,10 @@ export function createFight(ctx: EncounterContext): MaidenInstance {
     const tile = tileOf(who, c);
     const d = cheb(CENTRE, tile);
     const delay = attackHitDelay(d);
+    const end = tornadoEnd(d);
     c.playSeq(refOf(boss), SEQ.attack);
-    c.soundAt(CENTRE, SOUND.attack, SOUND_RANGE, TORNADO.end);
-    const flight = { spotAnimId: SPOT.tornado, source: refOf(boss), sourceTile: CENTRE, startCycle: TORNADO.start, endCycle: TORNADO.end, startHeight: TORNADO.startHeight, endHeight: TORNADO.endHeight, slope: TORNADO.slope, progress: TORNADO.progress };
+    c.soundAt(CENTRE, SOUND.attack, SOUND_RANGE, end);
+    const flight = { spotAnimId: SPOT.tornado, source: refOf(boss), sourceTile: CENTRE, startCycle: TORNADO.start, endCycle: end, startHeight: TORNADO.startHeight, endHeight: TORNADO.endHeight, slope: TORNADO.slope, progress: TORNADO.progress };
     s.log.push({ tick: c.now, what: 'attack', tile, target: who });
     if (who !== 0) {
       c.faceTile(boss, tile);
@@ -172,14 +173,15 @@ export function createFight(ctx: EncounterContext): MaidenInstance {
     s.throws.push({ hit: false, spawned: 0 });
     c.playSeq(refOf(boss), SEQ.blood);
     const members = s.order.map((m) => ({ m, tile: { ...tileOf(m, c) } }));
-    const far = members.reduce((a, b) => (cheb(CENTRE, b.tile) > cheb(CENTRE, a.tile) ? b : a));
+    // The two extras go round one random player and fly for that player's distance (maiden.md 4.1).
+    const anchor = members[c.world.rng.int(members.length - 1)]!;
     const shots: { tile: Tile; start: number; end: number }[] = members.map((e) => ({ tile: e.tile, start: BLOOD_PROJ.start, end: bloodEnd(BLOOD_PROJ.start, cheb(CENTRE, e.tile)) }));
     const taken = members.map((e) => e.tile);
     for (let i = 0; i < BLOOD_EXTRAS; i++) {
-      const p = freeTileNear(c, far.tile, taken);
+      const p = freeTileNear(c, anchor.tile, taken);
       if (!p) break;
       taken.push(p);
-      shots.push({ tile: p, start: BLOOD_PROJ.extraStart, end: bloodEnd(BLOOD_PROJ.extraStart, cheb(CENTRE, far.tile)) });
+      shots.push({ tile: p, start: BLOOD_PROJ.extraStart, end: bloodEnd(BLOOD_PROJ.extraStart, cheb(CENTRE, anchor.tile)) });
     }
     for (const { tile, start, end } of shots) {
       c.projectileToTile({ spotAnimId: SPOT.bloodProj, source: refOf(boss), sourceTile: CENTRE, targetTile: tile, startCycle: start, endCycle: end, startHeight: BLOOD_PROJ.startHeight, endHeight: BLOOD_PROJ.endHeight, slope: BLOOD_PROJ.slope, progress: BLOOD_PROJ.progress });
@@ -189,7 +191,7 @@ export function createFight(ctx: EncounterContext): MaidenInstance {
       s.spots.push({ tile, land, throwId });
       at(land + SPAWN_DELAY, (cc) => maybeSpawn(cc, tile, throwId));
     }
-    s.log.push({ tick: c.now, what: 'blood', target: far.m });
+    s.log.push({ tick: c.now, what: 'blood', target: anchor.m });
   };
 
   const maybeSpawn = (c: EncounterContext, tile: Tile, throwId: number): void => {

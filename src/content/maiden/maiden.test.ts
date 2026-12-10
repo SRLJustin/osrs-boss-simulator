@@ -8,7 +8,7 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
   BLOOD_PROJ, CENTRE, DEATH, FIRST_ATTACK, LOC, MAIDEN_TILE, NPC, NYLO_HP, NYLO_TILES, PLANE, PLAYER_START, ROOM, SEQ, SOUND, SPOT, SPOT_LIFE, START_HP,
-  TRAIL_LIFE, attackHitDelay, attackMax, cheb, inRoom, landDelay, nyloCount, spotMax, underMaiden,
+  TRAIL_LIFE, attackHitDelay, attackMax, cheb, inRoom, landDelay, nyloCount, spotMax, tornadoEnd, underMaiden,
 } from './data';
 import { createFight, type MaidenInstance } from './fight';
 import { maidenEncounter } from '.';
@@ -156,8 +156,16 @@ describe('Maiden: the room and her attack (maiden.md 1, 3)', () => {
     expect(throws / eligible).toBeLessThan(0.45);
   });
 
-  it('the tornado hit lands at 3 + floor((1 + d) / 3) by distance from her centre', () => {
+  it('the tornado flies 109 -> 109 + 10 per tile, its sound waits for the end, the hit lands at end / 30', () => {
+    expect([3, 4, 5, 6, 7, 8, 9, 11].map(tornadoEnd)).toEqual([139, 149, 159, 169, 179, 189, 199, 219]);
     expect([3, 4, 5, 6, 7, 8, 9, 11].map(attackHitDelay)).toEqual([4, 4, 5, 5, 5, 6, 6, 7]);
+    const r = start({}, 2);
+    runUntil(r, () => cheb(r.engine.world.player.tile, T(3172, 4446)) === 0, 20, (t) => (t === 1 ? [walk(3172, 4446)] : []));
+    runN(r, 30);
+    const shots = of(r, 'projectile').map((c) => c.args[0] as { spotAnimId: number; startCycle: number; endCycle: number }).filter((x) => x.spotAnimId === SPOT.tornado);
+    expect(shots.length).toBeGreaterThan(0);
+    expect(shots.at(-1)).toMatchObject({ startCycle: 109, endCycle: tornadoEnd(7) });
+    expect(of(r, 'soundAt').filter((c) => c.args[1] === SOUND.attack).at(-1)!.args[3]).toBe(tornadoEnd(7));
     for (const tile of [T(3168, 4446), T(3172, 4446), T(3178, 4446)]) {
       const r = start({}, 2);
       runUntil(r, () => cheb(r.engine.world.player.tile, tile) === 0, 20, (t) => (t === 1 ? [walk(tile.x, tile.y)] : []));
@@ -228,10 +236,22 @@ describe('Maiden: blood (maiden.md 4)', () => {
     expect(BLOOD_PROJ.perTile).toBe(15);
   });
 
-  it('a duo throw is one per player plus two at the player furthest from her', () => {
-    const r = start({ party: 'Duo' }, 4);
-    const t = forceThrow(r);
-    expect(of(r, 'projectileToTile').filter((c) => c.tick === t && (c.args[0] as { spotAnimId: number }).spotAnimId === SPOT.bloodProj)).toHaveLength(4);
+  it('a party throw is one per player plus two round one random player, flying for that player\'s distance', () => {
+    const anchors = new Set<number>();
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const r = start({ party: '4-man' }, seed);
+      const t = forceThrow(r);
+      const shots = of(r, 'projectileToTile').map((c) => ({ tick: c.tick, ...(c.args[0] as { spotAnimId: number; targetTile: Tile; startCycle: number; endCycle: number }) }))
+        .filter((x) => x.tick === t && x.spotAnimId === SPOT.bloodProj);
+      expect(shots).toHaveLength(6);
+      const main = shots.filter((x) => x.startCycle === 20);
+      const extras = shots.filter((x) => x.startCycle === 45);
+      expect(main).toHaveLength(4);
+      const fits = main.filter((m) => extras.every((x) => cheb(x.targetTile, m.targetTile) <= 2 && x.endCycle === 45 + 15 * cheb(CENTRE, m.targetTile)));
+      expect(fits.length).toBeGreaterThan(0);
+      anchors.add(logOf(r, 'blood')[0]!.target!);
+    }
+    expect(anchors.size).toBeGreaterThan(1);
   });
 
   it('standing on a spot hurts from its landing tick through +10, heals her the same and drains prayer', () => {

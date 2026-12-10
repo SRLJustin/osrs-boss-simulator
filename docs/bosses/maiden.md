@@ -41,12 +41,14 @@ players, 87 at 4, 100 at 5 (hard too); the cache says 100.
 - Every 10 ticks [REC 12 kills, every gap 10 in normal mode; W]. First attack 3..9 ticks after the room loads
   (median 7); the sim uses 7.
 - Target: the closest player, ties by party order [W Strategies].
-- Seq 8092 on the attack tick; tornado 1577 from her centre to the target, start 109, end 139, heights 0, progress
-  11 [REC 157 of 157]; sound 176 at her centre, delay 139.
-- The hit lands 3 + floor((1 + d) / 3) ticks after the seq, d = Chebyshev distance of the target from her centre
-  [REC 63 of 64 recorder hits: d 3-4 -> 4, 5-7 -> 5, 8-9 -> 6, 11 -> 7].
+- Seq 8092 on the attack tick; tornado 1577 from her centre to the target, start 109, end 109 + 10 x d, d =
+  Chebyshev distance of the target from her centre (139 at 3 .. 219 at 11), heights 0, progress 11 [REC 157 of
+  157]; sound 176 at her centre, range 10, delay = that end [REC 88 of 88].
+- The hit lands floor(end / 30) ticks after the seq [REC 63 of 64 recorder hits: d 3-4 -> 4, 5-7 -> 5, 8-9 -> 6,
+  11 -> 7].
 - Max 36.5 + 3.5 per Matomenos that reached her, floored; Protect from Magic halves it; it always hits and is not
-  capped at your hitpoints [W Strategies, W infobox max 36]. Recorded prayed hits: 0..20 [REC].
+  capped at your hitpoints [W Strategies, W infobox max 36]. Recorded prayed hits: 0..20 [REC], 13-16 before any
+  Matomenos reached her (TOB-1 t364-414; the first reach heal is t422).
 - Hard Mode: 9 ticks after one Matomenos reached her [REC HMT2 t271-280, HMT 1 t937-946]; the sim takes 1 tick off per
   Matomenos up to 5 (UNVERIFIED beyond the first, W "the first five increase her attack speed").
 
@@ -54,11 +56,13 @@ players, 87 at 4, 100 at 5 (hard too); the cache says 100.
 ### 4.1 The throw
 - Seq 8091 replaces an attack. Never in the 2 attack slots after a throw; otherwise 43 of 118 eligible slots were
   throws [REC], the sim rolls 1 in 3.
-- One thrown blood per player at their tile (start 20) and two more at random tiles within 2 of the player furthest
-  from her (start 45) [REC 206 projectiles; W "two additional blood splats ... 5x5 area"].
-- Flight 1578: end = start + 15 x the target's distance from her centre (the extras use the furthest player's
-  distance), start height 163, end 0, slope 15, progress 11 [REC 206 of 206]. Spot gfx 1579 and sound 3547 at the
-  tile, delayed to the flight end.
+- One thrown blood per player at their tile (start 20) and two more, on the same tick, at random tiles within 2 of
+  one random player (start 45) [REC 206 projectiles, 43 of 43 throws fit one player; W "One player will have two
+  additional blood splats ... 5x5 area"]. That player was not the furthest from her in 11 of 24 throws at 3+ players,
+  and not the one she faced in 12 of 14. Two extras in 38 throws, one in 5 (the other tile taken or off the floor).
+- Flight 1578: end = start + 15 x the target's distance from her centre (the extras use that player's distance),
+  start height 163, end 0, slope 15, progress 11 [REC 206 of 206]. Spot gfx 1579 and sound 3547 (range 10) at the
+  tile on the throw tick, delayed to the flight end; no loc on a spot (0 of 963 trail locs sat on a landing spot).
 ### 4.2 The spot
 - It lands at throw + floor(end / 30). Whoever ended the tick before on it is hit that tick, every tick through
   land + 10 [REC: 12 of 12 at land, hits at +1, +2 and +10, a miss at +11; its gfx lasts 300 cycles]. A hit uses
@@ -72,7 +76,8 @@ players, 87 at 4, 100 at 5 (hard too); the cache says 100.
   20% if someone stood in it; a throw nobody stood in makes at most one; at most 8 alive [W Strategies, W Blood
   spawn]. 120 hp [CACHE].
 - It walks a tile a tick from the next tick on, wandering; frozen, it stands (TOB-1 t347-383). The sim keeps its
-  heading half the time and turns to a random one of 8 otherwise (UNVERIFIED).
+  heading half the time and turns to a random one of 8 otherwise (UNVERIFIED). Recorded steps (1082 step pairs):
+  same heading 40%, 45 degrees off 33%, 90 off 10%, 135 off 14%, reversed 3%; straight runs mostly 1-2 steps.
 - Killed: seq 8103, gone 3 ticks later [REC].
 ### 4.4 Trails
 - Each tick a spawn steps, loc 32984 goes on the tile it left (random rotation) [REC]; gone 29 ticks later [REC 464
@@ -85,7 +90,8 @@ players, 87 at 4, 100 at 5 (hard too); the cache says 100.
 - Two per player (2 / 4 / 6 / 8 recorded at 1-4 players), ten in Hard Mode at every size [W, REC].
 - The ten tiles (south-west tile, size 2), in the recorded Hard Mode order (12 waves of 10): (3185,4454),
   (3173,4436), (3181,4436), (3177,4436), (3185,4438), (3185,4436), (3185,4456), (3177,4456), (3181,4456),
-  (3173,4456). Fewer than ten: a random set [W; REC solo and duo waves vary].
+  (3173,4456). Fewer than ten: a random set [W; REC solo and duo waves vary; TOB-1's three 4-man waves (t365, t412,
+  t468) each leave out a different pair].
 - They walk a tile a tick from the next tick, straight at her south-west tile (diagonal first): TOB-1 t468-486, from
   (3185,4454) 10 diagonal steps to y 4444, then west to (3168,4444) at +17 [REC]. They walk through each other (three
   stood on (3168,4444) at TOB-1 t485).
@@ -131,7 +137,8 @@ blood spawn 120 hp, defence 0, weak to earth 50% [W]. Elemental weaknesses are n
   only; with the attack seqs 448 / 940).
 
 ## 11. Tests
-`src/content/maiden/maiden.test.ts`: attack cadence and hit delay, prayer halving, the throw shape and timings,
+`src/content/maiden/maiden.test.ts`: attack cadence, tornado flight, sound and hit delay, prayer halving, the throw
+shape and timings (extras round one random player),
 spot hits through +10 with the heal and drain, spawn timing and trail life, Hard Mode trails and spawns, the
 Matomenos count, path, reach heal and freeze, thresholds, death timings, a full solo kill, a death with Invincible
 off and the asset manifest.

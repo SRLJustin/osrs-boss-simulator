@@ -100,10 +100,14 @@ export const ATTACK_SPEED = 10;
 export const FIRST_ATTACK = 7;
 /** Hard Mode: 1 tick faster per Matomenos that reached her, up to 5 (REC 10 -> 9 after one; more UNVERIFIED). */
 export const HARD_SPEEDUPS = 5;
-/** Tornado flight [REC one shape in all 157]: drawn from cycle 109 to 139 at her centre to the target. */
-export const TORNADO = { start: 109, end: 139, startHeight: 0, endHeight: 0, slope: 0, progress: 11 } as const;
-/** Hit delay by the target's Chebyshev distance from her centre tile [REC 63 of 64 hits: d 3-4 -> 4, 5-7 -> 5, 8-9 -> 6, 11 -> 7]. */
-export const attackHitDelay = (d: number): number => 3 + Math.floor((1 + d) / 3);
+/**
+ * Tornado flight from her centre [REC 157 of 157]: start 109, end 109 + 10 per tile of the target's Chebyshev distance
+ * from her centre (139 at 3 .. 219 at 11); its landing sound waits for the same end.
+ */
+export const TORNADO = { start: 109, perTile: 10, startHeight: 0, endHeight: 0, slope: 0, progress: 11 } as const;
+export const tornadoEnd = (d: number): number => TORNADO.start + TORNADO.perTile * d;
+/** Hit delay = end / 30 [REC 63 of 64 hits: d 3-4 -> 4, 5-7 -> 5, 8-9 -> 6, 11 -> 7]. */
+export const attackHitDelay = (d: number): number => Math.floor(tornadoEnd(d) / 30);
 /** Max hit 36.5 + 3.5 per Matomenos that reached her, halved by Protect from Magic [W Strategies]. */
 export const attackMax = (reached: number): number => Math.floor(36.5 + 3.5 * reached);
 
@@ -115,9 +119,9 @@ export const attackMax = (reached: number): number => Math.floor(36.5 + 3.5 * re
 export const BLOOD_COOLDOWN = 2;
 export const BLOOD_CHANCE = 1 / 3;
 /**
- * Flights [REC 206 projectiles]: one at each player's tile (start 20), two more at random tiles within 2 of the
- * player furthest from her (start 45); end = start + 15 x the target's distance from her centre (the extras use the
- * furthest player's distance).
+ * Flights [REC 206 projectiles]: one at each player's tile (start 20), two more at random tiles within 2 of one
+ * random player (start 45; W "one player"); end = start + 15 x the target's distance from her centre (the extras use
+ * that player's distance) [REC 43 of 43 throws; that player was not the furthest in 11 of 24 throws at 3+ players].
  */
 export const BLOOD_PROJ = { start: 20, extraStart: 45, perTile: 15, startHeight: 163, endHeight: 0, slope: 15, progress: 11 } as const;
 export const bloodEnd = (start: number, d: number): number => start + BLOOD_PROJ.perTile * d;

@@ -1,6 +1,6 @@
 // Araxxor, the Morytania Spider Cave slayer boss (docs/bosses/araxxor.md). Every id, tile, stat and timing with its
 // source: R = recordings (replays/community/bosses/OSRS-Araxxor-1093-rev237.bin: spawn, eggs, attack clock, enrage seqs,
-// hatch clock, sounds), C = the cache (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim / loc defs, regions 14489
+// hatch clock, sounds; R+ = also OSRS-Araxxor-{1084,1087,1088,1094,1095}-rev237 and the 3280 / 4067 kill logs), C = the cache (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim / loc defs, regions 14489
 // and 14745), W = the OSRS wiki (Araxxor oldid 15423340, Araxxor/Strategies oldid 15422628, Mirrorback / Acidic /
 // Ruptura Araxyte oldids 15371180 / 15398274 / 15371182). UNVERIFIED = no recording or wiki number: a figure taken
 // from a third-party summary of logged fights that none of our recordings or the wiki confirms.
@@ -41,19 +41,24 @@ export const POOL_SHAPE = 10;
 
 export const SEQ = {
   /** Stand and walk are the cache defs' (C). */
+  // ranged: 11493 is the cache's "acid cannon" seq; no recording has a ranged attack (UNVERIFIED).
   idle: 11473, walk: 11474, spawn: 11482, melee: 11480, magic: 11479, ranged: 11493, ball: 11476, spray: 11478, drip: 11477,
   cleave: 11487, enrage: 11488, enraged: 11489, death: 11481, corpseIdle: 11485,
   eggSpawn: 11506, eggIdle: 11507, eggCrumble: 11508, hatch: 11503, araxyteIdle: 9137, araxyteWalk: 9138,
   acidicAttack: 11498, mirrorbackAttack: 11500, mirrorbackDeath: 11510, explode: 11504, ballRoll: 11491, ballBurst: 11492,
 } as const;
-/** R 1093 recorded 11482, 11480, 11478, 11488, 11489 and the egg spawn; the rest are C ids named in the gameval. */
+/** R+ recorded every one of these but ranged; 11476 is the acid ball's throw (R+ 23 of 23). */
 
 export const SPOT = {
   hatch: { mirrorback: 2929, ruptura: 2928, acidic: 2927 } as Record<Araxyte, number>,
+  // ranged 2360 is a web projectile standing in for the unrecorded ranged attack (UNVERIFIED).
   rupturaExplosion: 2925, acidicDeath: 2926, drip: 1626, splat: 2923, blob: 2924, magic: 1622, magicImpact: 1625, ranged: 2360, acidic: 1560,
 } as const;
 
-/** Synths and area sounds (R 1093: 9413, 9479, 5196, 9378, 4135; UNVERIFIED: 9470, 9488, 9401). Delays in cycles. */
+/**
+ * Synths and area sounds, delays in cycles (R 1093: 9413, 9479, 5196, 9378, 4135; R+: 9488 on the ball's throw 23 of
+ * 23, 9470 delay 30 on the tick before the ball bursts 23 of 23, 9401 as the drip lands 20 of 20). The ranged sound is UNVERIFIED.
+ */
 export const SOUND = {
   melee: { id: 9413, delay: 40 }, magic: { id: 9479, delay: 120 }, ranged: { id: 9470, delay: 120 }, ball: { id: 9488, delay: 0 },
   burst: { id: 9470, delay: 30 }, drip: { id: 9401, delay: 0 }, recoil: { id: 5196, delay: 0 },
@@ -85,16 +90,23 @@ const EGG_COMBAT: NpcCombat = {
 };
 export const ARAXYTE_HP = 58;
 
-/** Max hits (W: 38 / 21 / 34; araxytes 15). The Acidic's logged spits were 1-7 (UNVERIFIED), W says 15. */
+/**
+ * Max hits (W: 38 / 21 / 34; araxytes 15). The Acidic's spit: R+ 79 unprayed spits in the six main-world logs
+ * were 0-7, none above, though W says 15.
+ */
 export const MAX_HIT = { melee: 38, ranged: 34, magic: 21, acidic: 7, bite: 15 } as const;
-/** What a protection prayer leaves of each (W: ranged -45%, magic -50%, cleave -66%; melee max 3 UNVERIFIED, W says 5). */
+/**
+ * What a protection prayer leaves of each: melee 0-3 (R+ 250 of 262 Protect from Melee splats a tick after the swing,
+ * the other 12 4-18 as spit or acid can be; W says up to 5), ranged -45% and magic -50% (W), the cleave 12-19 (R+
+ * main-world prayed cleaves 28 of 30, the other two 5 and 7 as a spit can be: half of 25-38).
+ */
 export const PRAYED = {
   melee: { minHit: 0, maxHit: 3 },
   ranged: { minHit: 0, maxHit: Math.floor(MAX_HIT.ranged * 0.55) },
   magic: { minHit: 0, maxHit: Math.floor(MAX_HIT.magic * 0.5) },
-  cleave: { minHit: Math.floor(25 * 0.34), maxHit: Math.floor(38 * 0.34) },
+  cleave: { minHit: 12, maxHit: 19 },
 } as const;
-/** The cleave (W: up to 38; the 25 floor is UNVERIFIED), never a miss (UNVERIFIED). */
+/** The cleave (W: up to 38; R+ unprayed 25, 30, 36; the 25 floor is UNVERIFIED), never a miss (UNVERIFIED). */
 export const CLEAVE_DAMAGE = [25, 38] as const;
 /** Acid pool and blob damage (W: "starting from 4"; 4-5 UNVERIFIED), the acid ball (W: about 18; 14-18 UNVERIFIED). */
 export const POOL_DAMAGE = [4, 5] as const;
@@ -107,7 +119,7 @@ export const SELF_CUT = [8, 12] as const;
 /** The Mirrorback takes a fifth of what Araxxor takes and throws half of that back (W). */
 export const MIRROR_SHARE = 5;
 export const MIRROR_RECOIL = 2;
-/** Prayer drain on a landed magic hit: 9% of the points left, rounded down (UNVERIFIED rounding; W: drains). */
+/** Prayer drain on a landed magic hit: 9% of the points left, rounded down (W; R 1084 t796-838: 91 -> 83 -> 76 -> 70 -> 64 -> 59 -> 54). */
 export const PRAYER_DRAIN = 0.09;
 /** Aranea boots negate his ranged once every 8 ticks and his cleave once every 20 (W). */
 export const ARANEA = { boots: 29806, range: 8, cleave: 20, message: 'Your Aranea boots let you avoid the spider-based attack.' } as const;
@@ -120,10 +132,16 @@ export const ENRAGED_ATTACK_TICKS = 4;
 export const FIRST_ATTACK = 6;
 /** The seventh attack is the special (R 1093: 6 melees, special at +42, +84, +126). */
 export const SPECIAL_EVERY = 7;
-/** R 1093: eggs leave at +21, +63, +105, +147, +189: the first 21 ticks after spawn, then every 42 (38 once enraged, UNVERIFIED). */
+/**
+ * R 1093: eggs leave at +21, +63, +105, +147, +189: the first 21 ticks after spawn, then every 42. Once enraged every
+ * 38, and the enrage cuts a wait longer than 38 to 38 (R+ 1087 / 1093 gaps of 38; 3280 enrage 2 and 1 ticks after a
+ * hatch, next hatch 40 and 39 after it).
+ */
 export const FIRST_HATCH = 21;
 export const HATCH_TICKS = 42;
 export const ENRAGED_HATCH_TICKS = 38;
+/** An acid pool goes 199 ticks after it last landed; a new blob on it starts the wait again (R+ 88 of 96 at 199, 8 at 200). */
+export const POOL_TICKS = 199;
 /** He does not step for 3 ticks after coming up (UNVERIFIED). */
 export const STILL_TICKS = 3;
 /** The araxyte turns to the player 3 ticks after it hatches and walks from 5 (UNVERIFIED). */
@@ -135,7 +153,11 @@ export const ACIDIC_HOLD = 8;
 export const ENRAGE_FIRST_ATTACK = 5;
 export const ENRAGE_BODY_TICKS = 2;
 export const CLEAVE_REACH = 2;
-export const CLEAVE_HIT = 1;
+/**
+ * The cleave's line runs through the player's tile as he swings and hits whoever ends the next tick in it (R+ 52 of
+ * 57 cleaves; checked a tick earlier 27 of 57): the hit resolves 2 ticks on, as recorded (splat at cast +2).
+ */
+export const CLEAVE_HIT = 2;
 export const CLEAVE_POOL = 2;
 export const CLEAVE_CUT = 3;
 export const CLEAVE_TARGET_TICKS = 3;
@@ -161,18 +183,22 @@ export const ARAXYTES_GONE = 2;
 export const EGGS_GONE = 3;
 export const CYCLES_PER_TICK = 30;
 
-/** Projectile shapes: start and end cycles (`base` + 10 a tile when the end depends on the distance), heights, slope. */
+/**
+ * Projectile shapes: start and end cycles (`base` + 10 a tile when the end depends on the distance), heights, slope,
+ * progress (R+ every 1622 / 2924 / 1560 packet; the ranged shape is UNVERIFIED).
+ */
 export const PROJ = {
-  ranged: { spot: SPOT.ranged, start: 30, end: 120, startHeight: 296, endHeight: 50, slope: 35 },
-  magic: { spot: SPOT.magic, start: 30, end: 120, startHeight: 69, endHeight: 50, slope: 35 },
-  drip: { spot: SPOT.blob, start: 30, end: 120, startHeight: 170, endHeight: 30, slope: 35 },
-  spray: { spot: SPOT.blob, start: 30, base: 90, startHeight: 170, endHeight: 0, slope: 35 },
-  burst: { spot: SPOT.blob, start: 30, base: 90, startHeight: 254, endHeight: 0, slope: 35 },
-  acidicDeath: { spot: SPOT.blob, start: 30, base: 90, startHeight: 140, endHeight: 0, slope: 35 },
-  acidic: { spot: SPOT.acidic, start: 39, base: 39, startHeight: 32, endHeight: 64, slope: 16 },
+  ranged: { spot: SPOT.ranged, start: 30, end: 120, startHeight: 296, endHeight: 50, slope: 35, progress: 0 },
+  magic: { spot: SPOT.magic, start: 30, end: 120, startHeight: 69, endHeight: 50, slope: 35, progress: 62 },
+  drip: { spot: SPOT.blob, start: 30, end: 120, startHeight: 170, endHeight: 30, slope: 35, progress: 200 },
+  spray: { spot: SPOT.blob, start: 30, base: 90, startHeight: 170, endHeight: 0, slope: 35, progress: 200 },
+  burst: { spot: SPOT.blob, start: 30, base: 90, startHeight: 254, endHeight: 0, slope: 35, progress: 0 },
+  acidicDeath: { spot: SPOT.blob, start: 30, base: 90, startHeight: 140, endHeight: 0, slope: 35, progress: 20 },
+  acidic: { spot: SPOT.acidic, start: 39, base: 39, startHeight: 32, endHeight: 64, slope: 16, progress: 40 },
 } as const;
 export const MAGIC_IMPACT_HEIGHT = 50;
-export const SPRAY = { blobs: 9, spread: 2 } as const;
+/** The spray: nine blobs on different acid-free tiles within 3 of the player, none under him (R+ 336 of 336 blobs in 40 sprays). */
+export const SPRAY = { blobs: 9, spread: 3 } as const;
 export const BURST = { blobs: 6, spread: 2, tries: 25 } as const;
 export const ACIDIC_DEATH = { blobs: 13, spread: 4 } as const;
 

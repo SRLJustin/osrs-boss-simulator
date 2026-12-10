@@ -9,10 +9,13 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  ATTACK_SPEED, DAWN_DIES, DAWN_SEQ, DUSK_DIES, DUSK_SEQ, FLY_AWAY, LIGHTNING, NPC, ORB, P1, P2, P3, PHASE_HP, PLAYER_START,
-  PRISON, PRISON_BOX, RETURN, ROCK, ROOM, SIZE, SPAWN, SPOT, orbFlight, rockLand, sphereEnd, stoneLand, stoneShadow,
+  ABSORB, ATTACK_SPEED, DAWN_DIES, DAWN_ORB, DAWN_SEQ, DUSK_DIES, DUSK_ORB, DUSK_SEQ, FLY_AWAY, FORCEFIELD, LIGHTNING, NPC,
+  ORB, P1, P2, P3, P4, PHASE_HP, PLAYER_START, PRISON, PRISON_BOX, RETURN, ROCK, ROOM, SIZE, SPAWN, SPOT, STONE, orbFlight,
+  rockLand, sphereEnd, stoneLand, stoneShadow,
 } from './data';
-import { createFight, type GuardiansInstance } from './fight';
+import { createFight, knockDir, type GuardiansInstance } from './fight';
+
+const cheb = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 import { grotesqueGuardiansEncounter as enc } from '.';
 
 /** The roof [MAP: region 6727 plane 0]: the 16 x 16 square; everything else blocked. */
@@ -52,6 +55,11 @@ function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loa
     spy('transformNpc', (_n: unknown, f: { npcId?: number }) => ({ id: f.npcId ?? -1 }));
     spy('spawnNpc', (sp: { npcId: number }) => ({ id: sp.npcId }));
     spy('placePlayer', (tile: Tile) => ({ id: 0, tile }));
+    spy('holdPlayer', (until: number, stun: boolean) => ({ id: until, a: stun ? 1 : 0 }));
+    spy('forceMovePlayer', (tile: Tile, d: number, dur: number, o?: { seq?: number; lockUntil?: number }) =>
+      ({ id: o?.seq ?? -1, tile, a: dur, b: o?.lockUntil ?? -1 }));
+    spy('sayPlayer', () => ({ id: 0 }));
+    spy('message', () => ({ id: 0 }));
   };
   const e: Encounter = { ...enc, create: (c) => { ctx = c; wrap(c); inst = createFight(c); return inst; } };
   const engine = createEngine();
@@ -102,14 +110,19 @@ describe('grotesque guardians: phase 1', () => {
     for (let i = 1; i < t.length; i++) expect(t[i]! - t[i - 1]!).toBe(ATTACK_SPEED);
   });
 
-  it('Dusk walks in from +4 and slashes every 6 ticks', () => {
+  it('Dusk walks in from +3, five steps to (1694, 4578), slashes on +8, then every 6 ticks', () => {
     const r = start();
+    // The recorded quick-start tile north of his path (1697, 4582).
+    r.ctx().placePlayer({ x: 1697, y: 4582, plane: 0 });
+    r.ctx().holdPlayer(200, false);
     runN(r, P1.duskFirstStep - 1);
     expect(r.s().dusk!.tile).toEqual(SPAWN.dusk);
     runN(r, 1);
     expect(r.s().dusk!.tile).not.toEqual(SPAWN.dusk);
     runN(r, 50);
     const t = r.s().attacks.filter((a) => a.who === 'dusk').map((a) => a.tick);
+    expect(t[0]).toBe(8);
+    expect(r.s().dusk!.tile).toEqual({ x: 1694, y: 4578, plane: 0 });
     expect(t.length).toBeGreaterThan(3);
     for (let i = 1; i < t.length; i++) expect(t[i]! - t[i - 1]!).toBe(ATTACK_SPEED);
     expect(seqs(r, DUSK_SEQ.slash).length).toBe(t.length);
@@ -126,7 +139,36 @@ describe('grotesque guardians: phase 1', () => {
     expect(pair[1]!.b! - pair[1]!.a!).toBe(pair[0]!.b! - pair[0]!.a!);
     const hits = playerHits(rs, 'Dawn ranged').filter((h) => h.tick <= first.tick + 4);
     expect(hits.map((h) => h.tick)).toEqual(pair.map((o) => first.tick + Math.floor(o.b! / 30)));
-    expect(orbFlight(3)).toBe(30);
+    expect([0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((g) => orbFlight(g))).toEqual([15, 15, 25, 25, 30, 40, 40, 50, 50, 60, 60]);
+    expect(orbFlight(1, true)).toBe(40);
+    expect(orbFlight(3, true)).toBe(25);
+  });
+
+  it("Dawn's orbs: the first a fixed 8 on a hit, the second 0..8; Protect from Missiles blocks both", () => {
+    const r = start({}, 5);
+    const rs = runN(r, 300);
+    const hits = playerHits(rs, 'Dawn ranged');
+    expect(hits.length).toBeGreaterThan(10);
+    expect(hits.every((h) => h.damage <= DAWN_ORB.first)).toBe(true);
+    expect(hits.some((h) => h.damage === DAWN_ORB.first)).toBe(true);
+    const r2 = start({}, 5);
+    (r2.engine.world.player.prayers as Set<string>).add('protect_from_missiles');
+    const rs2 = runN(r2, 300, () => {
+      (r2.engine.world.player as { prayerPoints: number }).prayerPoints = 990;
+      return [];
+    });
+    expect(playerHits(rs2, 'Dawn ranged').every((h) => h.damage === 0)).toBe(true);
+  });
+
+  it('a stone ball traps a player within one tile and freezes them through +8', () => {
+    const r = start();
+    runN(r, 1);
+    r.inst().practice!('stone', r.ctx());
+    const ball = r.emits.find((x) => x.kind === 'projectileToTile' && x.id === SPOT.stone)!;
+    r.ctx().placePlayer({ x: ball.tile!.x, y: ball.tile!.y - 1, plane: 0 });
+    const land = ball.tick + stoneLand(ball.b!);
+    runN(r, land - tick(r));
+    expect(r.emits.filter((x) => x.kind === 'holdPlayer').map((x) => [x.tick, x.id, x.a])).toEqual([[land, land + STONE.freezeTicks, 0]]);
   });
 
   it('Dusk takes no damage in his wing stance; Dawn refuses melee (flying)', () => {
@@ -193,31 +235,111 @@ describe('grotesque guardians: phase 1 -> 2 -> 3', () => {
     expect(new Set(volley.map((v) => `${v.tile!.x},${v.tile!.y}`)).size).toBe(ROCK.count);
   });
 
-  it('a rock knocks out a player within one tile on floor(end / 30)', () => {
+  /** A P2 fight with Dusk frozen in place (no attacks, no steps) so practice actions run alone. */
+  function p2Still(): Run {
     const r = start();
     r.inst().practice!('p2', r.ctx());
     until(r, () => r.s().phase === 2);
-    r.inst().practice!('rocks', r.ctx());
-    const rock = r.emits.filter((x) => x.kind === 'projectileToTile' && x.id === SPOT.rock).at(-1)!;
-    r.ctx().placePlayer(rock.tile!);
-    const rs = runN(r, rockLand(rock.b!));
-    const hits = playerHits(rs, 'Falling rock');
-    expect(hits.length).toBeGreaterThan(0);
-    expect(hits.every((h) => h.damage >= ROCK.min && h.damage <= ROCK.max)).toBe(true);
+    r.s().duskNext = 10_000;
+    return r;
+  }
+
+  it('a rock hurts a player within one tile on floor(end / 30); only a direct hit knocks out and stuns through +10', () => {
+    const ran: number[] = [];
+    for (const off of [0, 1]) {
+      const r = p2Still();
+      r.inst().practice!('rocks', r.ctx());
+      const all = r.emits.filter((x) => x.kind === 'projectileToTile' && x.id === SPOT.rock);
+      // A rock with no other within 3 tiles, so only it can land on the player.
+      const rock = all.find((k) => all.every((o) => o === k || cheb(o.tile!, k.tile!) > 3))!;
+      const land = rock.tick + rockLand(rock.b!);
+      const tile = { x: rock.tile!.x + off, y: rock.tile!.y, plane: 0 };
+      r.ctx().placePlayer(tile);
+      r.ctx().holdPlayer(land + 20, false);
+      const rs = runN(r, land - tick(r));
+      const hits = playerHits(rs, 'Falling rock');
+      expect(hits.map((h) => h.tick)).toEqual([land]);
+      expect(hits[0]!.damage).toBeGreaterThanOrEqual(ROCK.min);
+      expect(hits[0]!.damage).toBeLessThanOrEqual(ROCK.max);
+      const stun = r.emits.filter((x) => x.kind === 'holdPlayer' && x.tick === land && x.a === 1);
+      expect(stun.map((x) => x.id)).toEqual(off === 0 ? [land + ROCK.stunTicks] : []);
+      ran.push(off);
+    }
+    expect(ran).toEqual([0, 1]);
   });
 
-  it('the forcefield blinds a player next to Dusk and hits on +8', () => {
-    const r = start();
-    r.inst().practice!('p2', r.ctx());
-    until(r, () => r.s().phase === 2);
+  it('rock volleys come every 15..30 ticks in P2', () => {
+    const r = p2Still();
+    runN(r, 300);
+    const ticks = [...new Set(r.emits.filter((x) => x.kind === 'projectileToTile' && x.id === SPOT.rock).map((x) => x.tick))];
+    expect(ticks.length).toBeGreaterThan(8);
+    for (let i = 1; i < ticks.length; i++) {
+      expect(ticks[i]! - ticks[i - 1]!).toBeGreaterThanOrEqual(P2.rocksMin);
+      expect(ticks[i]! - ticks[i - 1]!).toBeLessThanOrEqual(P2.rocksMax);
+    }
+  });
+
+  it('the forcefield blinds a player next to Dusk, knocks them away on +4 and hits on +8', () => {
+    const r = p2Still();
     const dk = r.s().dusk!;
-    r.ctx().placePlayer({ x: dk.tile.x + 4, y: dk.tile.y + 1, plane: 0 });
+    // East of him, level with his centre: knocked east.
+    const from = { x: dk.tile.x + 4, y: dk.tile.y + 2, plane: 0 };
+    r.ctx().placePlayer(from);
     r.inst().practice!('forcefield', r.ctx());
     const t0 = tick(r);
     const rs = runN(r, 9);
     const hits = playerHits(rs, 'Dusk forcefield');
     expect(hits.map((h) => h.tick)).toEqual([t0 + 8]);
     expect(seqs(r, 7208)).toEqual([t0 + 3]);
+    const knock = r.emits.filter((x) => x.kind === 'forceMovePlayer');
+    expect(knock.length).toBe(1);
+    expect(knock[0]!.tick).toBe(t0 + FORCEFIELD.knock);
+    expect(knock[0]!.id).toBe(368);
+    expect(knock[0]!.b).toBe(t0 + FORCEFIELD.hit);
+    const moved = knock[0]!.tile!.x - from.x;
+    expect(knock[0]!.tile!.y).toBe(from.y);
+    expect(moved).toBeGreaterThan(0);
+    expect(moved).toBeLessThanOrEqual(FORCEFIELD.knockTiles);
+    expect(knock[0]!.a).toBe(FORCEFIELD.cyclesPerTile * moved);
+  });
+
+  it('the knock direction matches the recorded knocks (offsets from his centre)', () => {
+    // [offset x, offset y, direction] from replays/community/bosses/OSRS-GrotesqueGuardians-*-LeaguesV.
+    const cases: [number, number, [number, number]][] = [
+      [0, 2, [0, 1]], [1, 2, [0, 1]], [0, 2, [0, 1]], [-3, -2, [-1, 0]], [-2, 2, [-1, 0]], [-2, 2, [-1, 0]],
+      [2, -2, [0, -1]], [2, -3, [0, -1]], [2, -1, [1, 0]], [-3, -1, [-1, 0]], [-3, 0, [-1, 0]], [0, -3, [0, -1]],
+      [1, -3, [0, -1]], [-3, -1, [-1, 0]], [1, -3, [0, -1]], [-3, -2, [-1, 0]],
+    ];
+    for (const [x, y, d] of cases) expect(knockDir(x, y), `${x},${y}`).toEqual(d);
+  });
+
+  it('P2 forcefields: the second attack, then after every 7 other attacks', () => {
+    const r = start();
+    r.inst().practice!('p2', r.ctx());
+    until(r, () => r.s().phase === 2);
+    const t2 = tick(r);
+    // Stay in his reach and out from under him: north of him, re-placed each tick.
+    runN(r, 200, () => {
+      const dk = r.s().dusk!;
+      r.ctx().placePlayer({ x: dk.tile.x + 1, y: dk.tile.y + dk.spawn.size, plane: 0 });
+      r.ctx().setNpcHp(dk, 400);
+      return [];
+    });
+    const att = r.s().attacks.filter((a) => a.who === 'dusk' && a.tick >= t2 && a.seq >= 0).map((a) => a.seq);
+    expect(att.length).toBeGreaterThan(17);
+    att.forEach((sq, i) => expect(sq === DUSK_SEQ.forcefield, `attack ${i}`).toBe(i === 1 || (i > 1 && (i - 1) % 8 === 0)));
+  });
+
+  it('standing under Dusk in P2 tramples once a cycle when he is due, and his attack waits', () => {
+    const r = p2Still();
+    const dk = r.s().dusk!;
+    r.s().duskNext = tick(r) + 3;
+    const rs = runN(r, 12, () => { r.ctx().placePlayer({ x: dk.tile.x + 1, y: dk.tile.y + 1, plane: 0 }); return []; });
+    const t = playerHits(rs, 'Dusk trample').map((h) => h.tick);
+    expect(t.length).toBe(2);
+    expect(t[1]! - t[0]!).toBe(ATTACK_SPEED);
+    expect(r.s().attacks.filter((a) => a.who === 'dusk' && a.seq >= 0).length).toBe(0);
+    expect(playerHits(rs, 'Dusk trample').every((h) => h.damage >= P4.trampleMin && h.damage <= P4.trampleMax)).toBe(true);
   });
 
   it('Dusk at 55%: glides away, Dawn back with her hp, lightning on +4, P3 forms on +15, spheres on +20', () => {
@@ -245,40 +367,76 @@ describe('grotesque guardians: phase 1 -> 2 -> 3', () => {
     }
   });
 
-  it('lightning hurts 5..9 a tick next to a live strike', () => {
-    const r = start();
-    r.inst().practice!('p3', r.ctx());
-    runN(r, RETURN.lightning);
-    const k = r.s().strikes.find((x) => x.delay === 0)!;
-    r.ctx().placePlayer(k.tile);
-    r.ctx().holdPlayer(tick(r) + 20, false);
-    const rs = runN(r, 8);
-    const hits = playerHits(rs, 'Lightning');
-    expect(hits.length).toBeGreaterThanOrEqual(LIGHTNING.to - LIGHTNING.from + 1);
-    expect(hits.every((h) => h.damage >= LIGHTNING.min && h.damage <= LIGHTNING.max)).toBe(true);
+  it('lightning hurts 5..9 a tick next to a live strike, from 3 + delay / 30 ticks after the cast through +9', () => {
+    let ran = 0;
+    for (const delay of LIGHTNING.delays) {
+      const r = start();
+      r.inst().practice!('p3', r.ctx());
+      runN(r, RETURN.lightning);
+      const cast = r.s().castTick;
+      const k = r.s().strikes.find((x) => x.delay === delay && r.s().strikes.every((o) => o === x || cheb(o.tile, x.tile) > 2));
+      if (!k) continue;
+      r.ctx().placePlayer(k.tile);
+      r.ctx().holdPlayer(tick(r) + 20, false);
+      const rs = runN(r, 12);
+      const hits = playerHits(rs, 'Lightning');
+      const want: number[] = [];
+      for (let t = cast + LIGHTNING.from + delay / 30; t <= cast + LIGHTNING.to; t++) want.push(t);
+      expect(hits.map((h) => h.tick), `delay ${delay}`).toEqual(want);
+      expect(hits.every((h) => h.damage >= LIGHTNING.min && h.damage <= LIGHTNING.max)).toBe(true);
+      ran++;
+    }
+    expect(ran).toBeGreaterThan(1);
   });
 
-  it('an unabsorbed sphere heals Dawn 90; one reached is absorbed', () => {
+  /** Into P3 with Dusk and Dawn idle, the spheres of the first volley landed. */
+  function p3Spheres(): Run {
     const r = start();
     r.inst().practice!('p3', r.ctx());
     runN(r, RETURN.forms + P3.spheres + 6);
+    r.s().duskNext = 10_000;
+    r.s().dawnNext = 10_000;
+    return r;
+  }
+
+  it('spheres grow every 10 ticks; one left 30 ticks flies to Dawn and heals her 90 on landing', () => {
+    const r = p3Spheres();
     expect(r.s().spheres.length).toBe(3);
     const d = r.s().dawn!;
     r.ctx().setNpcHp(d, 100);
-    // Keep the player away from them all.
-    const corners = [[ROOM.x0, ROOM.y0], [ROOM.x1, ROOM.y0], [ROOM.x0, ROOM.y1], [ROOM.x1, ROOM.y1]].map(([x, y]) => ({ x: x!, y: y!, plane: 0 }));
-    const far = corners.find((c) => r.s().spheres.every((sp) => Math.max(Math.abs(sp.tile.x - c.x), Math.abs(sp.tile.y - c.y)) > 1))!;
-    r.ctx().placePlayer(far);
-    r.ctx().holdPlayer(tick(r) + 40, false);
-    runN(r, 3 * P3.sphereGrow + 2);
-    expect(d.hp).toBeGreaterThan(100);
-    const r2 = start();
-    r2.inst().practice!('p3', r2.ctx());
-    runN(r2, RETURN.forms + P3.spheres + 6);
-    const sp = r2.s().spheres[0]!;
-    r2.ctx().placePlayer(sp.tile);
-    runN(r2, 1);
-    expect(r2.s().spheres).not.toContain(sp);
+    const born = Math.min(...r.s().spheres.map((sp) => sp.born));
+    runN(r, born + 2 * P3.sphereGrow - tick(r));
+    expect(r.s().spheres.every((sp) => sp.stage === Math.floor((tick(r) - sp.born) / P3.sphereGrow))).toBe(true);
+    const rs = runN(r, born + P3.sphereLife + 8 - tick(r));
+    const heals = r.emits.filter((x) => x.kind === 'projectile' && x.id === SPOT.sphereLarge);
+    expect(heals.length).toBe(3);
+    const healTicks = rs.flatMap((x) => x.events).filter((ev) => ev.kind === 'heal').map((ev) => ev.tick);
+    expect(healTicks.sort()).toEqual(heals.map((h) => h.tick + Math.ceil(h.b! / 30)).sort());
+    expect(d.hp).toBe(100 + 3 * P3.sphereHeal);
+    expect(r.s().spheres).toEqual([]);
+  });
+
+  it('Absorb on a sphere (loc op 1) walks beside it and absorbs it', () => {
+    const r = p3Spheres();
+    const sp = r.s().spheres[0]!;
+    r.ctx().placePlayer({ x: sp.tile.x, y: sp.tile.y + 1, plane: 0 });
+    r.engine.runTick([{ t: 0, frameId: 0, kind: 'oploc', id: sp.loc, x: sp.tile.x, y: sp.tile.y, op: ABSORB.op }]);
+    runN(r, 2);
+    expect(r.s().spheres).not.toContain(sp);
+    expect(r.emits.some((x) => x.kind === 'spotAnim' && x.id === SPOT.absorbSmall)).toBe(true);
+  });
+
+  it("Dawn's P3 clock: a sphere volley on +5, the next attack 6 later, the next volley 16 slots on", () => {
+    const r = start();
+    r.inst().practice!('p3', r.ctx());
+    runN(r, RETURN.forms);
+    const t3 = tick(r);
+    runN(r, 5 + 16 * ATTACK_SPEED + 1, () => { r.ctx().setNpcHp(r.s().dawn!, 400); return []; });
+    const dawn = r.s().attacks.filter((a) => a.who === 'dawn' && a.tick > t3);
+    const volleys = [...new Set(r.emits.filter((x) => x.kind === 'projectileToTile' && x.id === SPOT.sphereSmall).map((x) => x.tick))];
+    expect(dawn[0]!.tick).toBe(t3 + P3.spheres);
+    expect(dawn[1]!.tick).toBe(t3 + P3.spheres + ATTACK_SPEED);
+    expect(volleys).toEqual([t3 + P3.spheres, t3 + P3.spheres + P3.sphereEvery * ATTACK_SPEED]);
   });
 });
 
@@ -294,10 +452,20 @@ describe('grotesque guardians: phase 3 -> 4', () => {
     expect(forms(r, NPC.duskP4Spawn)).toEqual([t0 + DAWN_DIES.jump]);
     expect(r.s().dusk!.tile).toEqual({ x: sw.x - 1, y: sw.y - 1, plane: 0 });
     expect(r.s().dusk!.spawn.size).toBe(SIZE.big);
-    const pull = r.emits.filter((x) => x.kind === 'placePlayer').at(-1)!;
+    const pull = r.emits.filter((x) => x.kind === 'forceMovePlayer').at(-1)!;
     expect(pull.tick).toBe(t0 + DAWN_DIES.firstPull);
+    expect(pull.id).toBe(1157);
+    expect(pull.a).toBe(PRISON.pullCycles);
+    expect(pull.b).toBe(pull.tick + PRISON.hold);
+    expect(r.emits.filter((x) => x.kind === 'sayPlayer').map((x) => x.tick)).toEqual([pull.tick]);
     expect(pull.tile!.x).toBeGreaterThanOrEqual(PRISON_BOX.x0);
     expect(pull.tile!.x).toBeLessThanOrEqual(PRISON_BOX.x1);
+    const dk = r.s().dusk!;
+    const g = Math.max(
+      Math.max(0, dk.tile.x - pull.tile!.x, pull.tile!.x - (dk.tile.x + SIZE.big - 1)),
+      Math.max(0, dk.tile.y - pull.tile!.y, pull.tile!.y - (dk.tile.y + SIZE.big - 1)),
+    );
+    expect(g).toBeGreaterThanOrEqual(PRISON.minGap);
     runN(r, DAWN_DIES.enraged - DAWN_DIES.firstPull + DAWN_DIES.firstAttack);
     expect(forms(r, NPC.duskP4)).toEqual([t0 + DAWN_DIES.enraged]);
     const att = r.s().attacks.filter((a) => a.who === 'dusk');
@@ -341,13 +509,78 @@ describe('grotesque guardians: phase 3 -> 4', () => {
     expect(rs.at(-1)!.status).toBe('won');
   });
 
-  it('P4 Dusk ranged orbs: the first is a fixed 60% of 15, halved under Protect from Missiles', () => {
-    const r = start({}, 7);
+  /** Into P4, Dusk enraged; the player kept `away` tiles east of his footprint each tick (0 = in reach). */
+  function p4(away: number, seed = 7, prayer?: 'protect_from_missiles') {
+    const r = start({}, seed);
     r.inst().practice!('p4', r.ctx());
-    const rs = runN(r, 120);
-    const orbHits = playerHits(rs, 'Dusk ranged');
-    expect(orbHits.length).toBeGreaterThan(0);
-    expect(orbHits.every((h) => h.damage <= 15)).toBe(true);
+    runN(r, DAWN_DIES.enraged);
+    const place = () => {
+      const dk = r.s().dusk!;
+      r.ctx().placePlayer({ x: Math.min(ROOM.x1, dk.tile.x + SIZE.big + away), y: dk.tile.y + 2, plane: 0 });
+      r.ctx().setNpcHp(dk, 400);
+      if (prayer) {
+        (r.engine.world.player.prayers as Set<string>).add(prayer);
+        (r.engine.world.player as { prayerPoints: number }).prayerPoints = 990;
+      }
+      return [];
+    };
+    return { r, place };
+  }
+
+  it('P4 ranged orbs: the first a fixed 13 on a hit (6 under Protect from Missiles), the second at most that', () => {
+    const { r, place } = p4(4);
+    const first = (rs: TickReport[]) => {
+      const hits = playerHits(rs, 'Dusk ranged');
+      return hits.filter((_, i) => i % 2 === 0).filter((h) => h.damage > 0).map((h) => h.damage);
+    };
+    const rs = runN(r, 200, place);
+    expect(first(rs).length).toBeGreaterThan(3);
+    expect(new Set(first(rs))).toEqual(new Set([DUSK_ORB.first]));
+    expect(playerHits(rs, 'Dusk ranged').every((h) => h.damage <= DUSK_ORB.first)).toBe(true);
+    const q = p4(4, 7, 'protect_from_missiles');
+    const rs2 = runN(q.r, 200, q.place);
+    expect(new Set(first(rs2))).toEqual(new Set([DUSK_ORB.prayed]));
+    expect(playerHits(rs2, 'Dusk ranged').every((h) => h.damage <= DUSK_ORB.prayed)).toBe(true);
+  });
+
+  it('P4 from out of reach: only ranged; he walks toward the player', () => {
+    const { r } = p4(3);
+    const t0 = tick(r);
+    const sw = r.s().dusk!.tile;
+    // Kept two tiles out north of him each tick (he walks after, up to the roof edge).
+    const gapAt = new Map<number, number>();
+    runN(r, 60, (t) => {
+      const dk = r.s().dusk!;
+      const spot = { x: dk.tile.x + 2, y: dk.tile.y + SIZE.big + 1, plane: 0 };
+      r.ctx().placePlayer(spot);
+      r.ctx().setNpcHp(dk, 400);
+      gapAt.set(t, Math.max(
+        Math.max(0, dk.tile.x - spot.x, spot.x - (dk.tile.x + SIZE.big - 1)),
+        Math.max(0, dk.tile.y - spot.y, spot.y - (dk.tile.y + SIZE.big - 1)),
+      ));
+      return [];
+    });
+    const att = r.s().attacks.filter((a) => a.who === 'dusk' && a.tick > t0 && a.seq >= 0);
+    const far = att.filter((a) => (gapAt.get(a.tick) ?? 0) >= 2);
+    expect(far.length).toBeGreaterThan(0);
+    expect(far.every((a) => a.seq === DUSK_SEQ.p4Ranged || a.seq === DUSK_SEQ.prison)).toBe(true);
+    expect(r.s().dusk!.tile).not.toEqual(sw);
+  });
+
+  it('later prisons: 7799 after 8..10 attacks, then after every 15; the pull 3 later and his next attack 15 after it', () => {
+    const { r, place } = p4(0, 11);
+    const t0 = tick(r);
+    runN(r, 260, place);
+    const att = r.s().attacks.filter((a) => a.who === 'dusk' && a.tick > t0 && a.seq >= 0);
+    const ps = att.map((a, i) => (a.seq === DUSK_SEQ.prison ? i : -1)).filter((i) => i >= 0);
+    expect(ps.length).toBeGreaterThanOrEqual(2);
+    expect(ps[0]).toBeGreaterThanOrEqual(PRISON.before2ndMin);
+    expect(ps[0]).toBeLessThanOrEqual(PRISON.before2ndMax);
+    expect(ps[1]! - ps[0]! - 1).toBe(PRISON.between);
+    const p0 = att[ps[0]!]!;
+    const pulls = r.emits.filter((x) => x.kind === 'forceMovePlayer' && x.id === 1157 && x.tick > p0.tick).map((x) => x.tick);
+    expect(pulls[0]).toBe(p0.tick + PRISON.animToPull);
+    expect(att[ps[0]! + 1]!.tick).toBe(p0.tick + PRISON.animToPull + PRISON.pullToAttack);
   });
 });
 

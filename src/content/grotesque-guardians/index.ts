@@ -44,7 +44,7 @@ export const grotesqueGuardiansEncounter: Encounter = {
     name: 'Grotesque Guardians',
     subtitle: 'Slayer Tower roof',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Grotesque_Guardians',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.duskP1,
     showcase: { seqs: [DUSK_SEQ.slash, DUSK_SEQ.p2Sweep, DUSK_SEQ.forcefield] },
     options: [...SETUP_OPTIONS],

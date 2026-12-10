@@ -1059,7 +1059,7 @@ export function createEncounterModal(info: EncounterInfo, last: Loadout | null, 
       h(
         'div',
         { class: 'other' },
-        ...([['Strength', sign(b.strength)], ['Ranged str', sign(b.rangedStrength)], ['Magic dmg', `${sign(b.magicDamage)}%`], ['Prayer', sign(b.prayer)], ['Speed', `${t.speed}t`]] as const).map(([k, v]) =>
+        ...([['Str', sign(b.strength)], ['Ranged str', sign(b.rangedStrength)], ['Magic dmg', `${sign(b.magicDamage)}%`], ['Prayer', sign(b.prayer)], ['Speed', `${t.speed}t`]] as const).map(([k, v]) =>
           h('span', {}, h('span', { class: 'k', text: k }), h('span', { class: 'v', text: v })),
         ),
       ),

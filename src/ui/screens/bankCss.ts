@@ -27,8 +27,8 @@ export const BANK_CSS = `
 .rl-setup .pbody.items { display: flex; flex-direction: column; overflow: hidden; }
 .rl-setup .itemsTab { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .rl-setup .itemsTab .search { flex: 0 0 32px; }
-.rl-setup .btabs { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
-.rl-setup .btabs button { flex: 1 1 auto; height: 26px; padding: 0 4px; font-size: 12px; white-space: nowrap; background: var(--m-input); border: 1px solid var(--m-line-hi); border-radius: 4px; cursor: pointer; }
+.rl-setup .btabs { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 6px; }
+.rl-setup .btabs button { flex: 1 1 auto; height: 26px; padding: 0 3px; font-size: 11px; white-space: nowrap; background: var(--m-input); border: 1px solid var(--m-line-hi); border-radius: 4px; cursor: pointer; }
 .rl-setup .btabs button:hover { border-color: var(--m-gold); }
 .rl-setup .btabs button.on { background: #c8a25a40; border-color: var(--m-gold); color: var(--m-gold-hi); }
 .rl-setup .bgrid { position: relative; flex: 1 1 0; min-height: 0; margin-top: 6px; overflow-y: auto; overflow-x: hidden; background: var(--m-well); border: 1px solid var(--m-line); border-radius: 4px; }

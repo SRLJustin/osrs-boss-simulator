@@ -183,6 +183,7 @@ export const SETUP_CSS = `
 .rl-setup .summary td.v { font-family: var(--m-mono); text-align: right; }
 .rl-setup .summary th:first-child, .rl-setup .summary td.k { width: 64px; text-align: left; color: var(--m-dim); }
 .rl-setup .summary .other { min-height: 17px; display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; font-size: 11px; line-height: 17px; white-space: nowrap; }
+@media (max-width: 1240px) { .rl-setup .summary th, .rl-setup .summary td { font-size: 10px; padding-right: 2px; } .rl-setup .summary th:first-child, .rl-setup .summary td.k { width: 48px; } }
 .rl-setup .summary .other .k { color: var(--m-dim); margin-right: 4px; }
 .rl-setup .summary .other .v { font-family: var(--m-mono); }
 

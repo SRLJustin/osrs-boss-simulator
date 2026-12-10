@@ -25,7 +25,8 @@ counted only where it is hers by tick and value.
 - Player starts: Rope = (3508, 9493), where the lair rope lands (R545 t2415); In range = (3488, 9493), 10 tiles east of
   her spawn, the distance the R545 ranger fought from (t2428: player (3484, 9493), Queen at (3470, 9498)).
 - Not modelled: the Kalphite guardians, workers, larvae and cocoons of the lair (the wiki's 1/20 worker hatch per hit
-  near a cocoon), and the instance braziers.
+  near a cocoon), and the instance braziers. A cocoon hatching sends area sound 556 (range 10) at the cocoon tile
+  [R545, R1864: (3482, 9502), (3486, 9498), (3464, 9495), (3477, 9481), (3480, 9481), (3486, 9506), (3472, 9508)].
 
 ## 2. Npcs
 
@@ -46,15 +47,19 @@ cycles), 6270 the emerge seq (345 cycles), all framemap 1425.
 ## 3. Attacks
 
 - Every 4 ticks [W; R: 473 of 475 gaps are 4]. She attacks from up to 10 tiles edge to edge [R: never from 11; at 11
-  she walks toward the player, R545 t2606, t2691], with line of sight. From under her she cannot attack [W Strategies].
+  she steps toward the player and attacks on that same tick from the new tile, R545 t2606, t2691], with line of sight.
+  Within 10 she never steps (0 steps on any engaged tick of the R545 and R1864 kills). From under her she cannot
+  attack [W Strategies].
 - Aggressive: her first attack comes on the first tick the player is within 10 tiles, whether he has attacked or not
   [R: 54 of 54 pulls; R1511 t19 before his first click t45, R1864 t2603 before t2645]. Until then she does not chase
   him; once engaged (in range once, or hit) she walks toward him whenever he is out of range.
 - On a side tile (melee reach) she picks melee, ranged or magic, elsewhere ranged or magic, with equal odds [R: side
   tiles grounded 35 / 37 / 48, airborne 47 / 39 / 48; beyond reach grounded 69 ranged / 71 magic, airborne 79 / 67;
-  each is consistent with equal weights]. Diagonal tiles: ranged or magic only (R1511, 2 attacks).
+  each is consistent with equal weights]. Diagonal tiles: ranged or magic only (R1511, 2 attacks; R1864 t1675 shows one
+  melee with the player on a diagonal, which a moving player's lagging tile can explain).
 - Melee: stab, rolls accuracy (attack 300, +0), max 31, lands on the attack tick (grounded 31 of 32, airborne 44 of
-  45). The grounded form plays 6241 or 1185 (23 and 12 of 35), taken at equal odds.
+  45). The grounded form plays 6241 with synth 563 or 1185 with synth 574 (R1511 + R1864: 24 and 13 of 37, each seq
+  always with its synth), taken at equal odds.
 - Ranged (spines, 288 grounded / 289 airborne): always hits, 0..31, Protect from Missiles blocks it [R: 53 of 53
   prayed spines splat 0; unprayed 5 of ~170 splat 0, 1 in 32 rolls 0, the highest 30]. A roll above 0 drains 1 prayer
   point even when prayed [W Strategies]; the fight rolls the damage when she attacks so the drain follows the roll. It
@@ -75,11 +80,12 @@ Projectiles [R map_projanim_v1, every one of her 496; end = base + per tile x di
 Hit delays (attack tick to hitsplat) [R, player standing still]:
 
 - Ranged, both forms: floor(end / 30): 1 tick at distance 1..4 (123 of 123), 3 at 9..10 (83 of 83).
-- Grounded magic: 2 ticks at distance 1 (38 of 39), 4 at 9 (R545 t2774, t2839, t2901, t3812, t3820, t4492), 5 at 10
-  (R545 t2428, t4282, t4286, t4290, t5135). The rule between (one tick per 3 tiles) is UNVERIFIED: R1511's distance-4
-  orbs (t27, t35, t43) splat 0 on +1 and +5 among guardian hits, which fits neither cleanly. At distance 10 the splat
-  of 19 of 42 orbs never shows, mostly the first orb after spines (t4278, t4427, t4556, t4627: the next orbs land
-  on +5); not modelled.
+- Grounded magic: 2 + ceil(3 (d - 1) / 4) ticks, well after the orb's flight (190 cycles at distance 10, the splat 9
+  ticks after the cast). Guardians hit the player on the same 4-tick clock, so the orb's splat is the one that follows
+  the prayer on its landing tick (0 under Protect from Magic, damage without): distance 1 -> 2 (R1511 + R1864, 41 of 41
+  prayed orbs), 2 -> 3 (R1864, 5 of 5), 3 -> 4 (R545, 1 of 1), 4 -> 5 (R1511 t27, t35, t43 ..., 9 of 9), 5 -> 5 (R1511,
+  1 of 1), 8 -> 8 (R545, 2 of 2), 9 -> 8 (R545, 16 of 16 prayed, 3 of 3 unprayed), 10 -> 9 (R545, 25 of 25 prayed, 24 of
+  24 unprayed). The splat 4 ticks earlier at distance 9 and 10 is the previous orb's.
 - Airborne magic: on the attack tick at distance 1 (48 of 48), 1 tick at 2..5 (47 of 47), 2 at 9..10 (18 of 18).
 
 Flinching [W Flinching 15259611, whose example is this boss]: a hit while she is out of combat holds her next attack
@@ -97,8 +103,9 @@ Timings [R, 52 of 52 kills]:
 - The grounded form's death seq 6242 (sound 564) starts 3 ticks after a ranged killing hitsplat (R545, 36 of 37) and 4
   after a melee one (R1864, 14 of 15). The fight reads the killing hit's style in `modifyIncoming`.
 - 4 ticks after 6242 the airborne form appears (52 of 52): spotanim 1055 (the shed exoskeleton), seq 6270, area sound
-  552, and loc 23591 "Kalphite queen legs" (5x5, def anim 6269, shape 10) on her SW tile. The legs block nothing:
-  players and the Queen stand on them (R1864 t1942..1956), so the fight clears their tiles.
+  552, and loc 23591 "Kalphite queen legs" (5x5, def anim 6269, shape 10) on her SW tile, removed 9 ticks later
+  (loc_del at +9 in 52 of 52 kills). The legs block nothing: players and the Queen stand on them (R1864 t1942..1956),
+  so the fight clears their tiles.
 - Its first attack comes 13 ticks after the change (51 of 52; one 14), so a ranged kill to the first airborne attack
   is 20 ticks, the wiki's "20 game ticks" for the transition.
 - The airborne form's death seq 6233 (synth 553) starts a tick after its last hitsplat (melee 15 of 15; ranged 19 of
@@ -110,8 +117,8 @@ Timings [R, 52 of 52 kills]:
 
 Server sounds [R]: area 557 grounded magic cast (range 16, at her SW tile), area 559 its impact (range 10, at the target
 tile, delay = the orb's end cycle), area 564 grounded death (range 20), area 552 the form change (range 20); synths 555
-spines (both forms), 563 grounded melee, 551 airborne melee, 558 + 559 airborne magic, 553 airborne death. Area 556 on 4
-of 52 airborne deaths is not emitted (UNVERIFIED what it is).
+spines (both forms), 563 grounded jaws 6241, 574 grounded claws 1185, 551 airborne melee, 558 + 559 airborne magic, 553
+airborne death. Area 556 is a cocoon hatching (section 1), not emitted: the sim has no cocoons.
 
 ## 6. Replay check
 
@@ -120,14 +127,16 @@ damage, style) and her recorded style picks, melee seqs and spine rolls scripted
 projectiles (id, end cycle), spotanims, the form change, the legs loc, the despawn and her hit ticks on the player
 tick by tick with the transcript:
 
-- R545 kill 1, t2427..t2485: twisted bow from distance 10, then 2 after the change. Every event and hit tick matches.
+- R545 kill 1, t2427..t2485: twisted bow from distance 10, then 2 after the change. Every event and hit tick matches
+  (orbs on t2437, t2441, t2445; the splats on t2433 and the second ones on t2437..t2445 are the guardians').
 - R1864, t2126..t2237: melee from her south side. Every event matches. Her melee on t2171, the tick she dies, shows its
   seq in the recording but never lands; in the sim the player's hit lands before her turn, so in a live fight she does
   not swing that tick at all (the engine's npc / player order), and the test leaves that tick's hit out.
 
-Mismatches found against the transcripts and fixed (each pinned in a test): the second grounded melee seq 1185, her
-aggression (she used to walk at the player from the rope), the melee kill's extra tick before 6242, the legs loc, and
-despawn + spawn in place of the transformation.
+Mismatches found against the transcripts and fixed (each pinned in a test): the second grounded melee seq 1185 and
+its synth 574, her aggression (she used to walk at the player from the rope), the melee kill's extra tick before
+6242, the legs loc and its removal, despawn + spawn in place of the transformation, the grounded orb's hit delay
+(was one tick per 3 tiles), and the attack on the tick a step brings her in range.
 
 ## 7. Setup
 
@@ -139,9 +148,7 @@ despawn + spawn in place of the transformation.
 
 ## 8. UNVERIFIED
 
-- Grounded magic hit delay at distances 2..8, and the long-range orbs whose splat never shows (section 3). A recording of
-  a player standing still at distance 3..8 with Protect from Missiles (so her orbs splat damage) and no guardians near
-  would settle it.
+- Grounded magic hit delay at distances 6 and 7 (no recording; the section 3 rule gives 6 and 7).
 - Airborne magic delay at distance 6..8 (no recording; taken as 1).
 - Equal odds between her two grounded melee seqs (23 / 12 recorded).
 - Before she engages she wanders near her spawn (R545 / R1864: random runs of 3..14 steps); the sim has her stand.

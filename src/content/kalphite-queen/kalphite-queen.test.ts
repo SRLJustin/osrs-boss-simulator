@@ -13,7 +13,7 @@ import { loadout } from '../../engine/enginetest';
 import {
   AIR_DEATH_SEQ_DELAY, AIR_DESPAWN, AIR_FIRST_ATTACK, AIR_SEQ, ATTACK_RANGE, ATTACK_SPEED, CHANGE_DELAY, CRAWL_DEATH_SEQ_DELAY,
   CRAWL_DEATH_SEQ_DELAY_MELEE, CRAWL_SEQ, LEGS, MAGIC_AIR, MAGIC_CRAWL, MAX_HIT, NPC, PLANE, QUEEN_TILE, RANGED_AIR, RANGED_CRAWL,
-  RETALIATION_DELAY, REVERT_TICKS, SIZE, SPOT, STARTS, flightEnd, magicAirDelay, magicCrawlDelay, rangedDelay,
+  RETALIATION_DELAY, REVERT_TICKS, SIZE, SOUND, SPOT, STARTS, flightEnd, magicAirDelay, magicCrawlDelay, rangedDelay,
 } from './data';
 import { createFight, type QueenInstance } from './fight';
 import { kalphiteQueenEncounter } from '.';
@@ -101,6 +101,7 @@ function start(options: Record<string, boolean | string> = {}, seed = 1, lo: Loa
           emitted.locs.add((a[0] as { id: number }).id);
           emitted.log.push({ tick: at, what: `loc ${(a[0] as { id: number }).id}` });
         }
+        if (key === 'removeLoc') emitted.log.push({ tick: at, what: 'loc del' });
         if (key === 'transformNpc') emitted.log.push({ tick: at, what: `form ${(a[1] as { npcId: number }).npcId}` });
         if (key === 'setNpcOverhead') emitted.overheads.push(a[1] as string | null);
         if (key === 'despawnNpc') emitted.log.push({ tick: at, what: 'despawn' });
@@ -206,6 +207,18 @@ describe('Kalphite Queen: spawn (data.ts)', () => {
     expect(r.s().attacks.every((a) => a.distance <= ATTACK_RANGE)).toBe(true);
   });
 
+  it('a step that brings her in range attacks on that same tick (R545 t2606, t2691)', () => {
+    const r = start({ start: 'In range' });
+    runN(r, 1);
+    const first = r.s().attacks[0]!.tick;
+    runN(r, ATTACK_SPEED - 1);
+    r.ctx().placePlayer(T(3489, 9493));
+    runN(r, 1);
+    const q = r.s().boss;
+    expect(q.tile.x).toBe(QUEEN_TILE.x + 1);
+    expect(r.s().attacks.map((a) => [a.tick, a.distance])).toEqual([[first, 10], [first + ATTACK_SPEED, 10]]);
+  });
+
   it('a hit from out of range engages her', () => {
     const r = start();
     runN(r, 2);
@@ -224,9 +237,9 @@ describe('Kalphite Queen: attacks (recordings, wiki Kalphite_Queen 15430025)', (
     for (let i = 1; i < atks.length; i++) expect(atks[i]!.tick - atks[i - 1]!.tick).toBe(ATTACK_SPEED);
     expect(new Set(atks.map((a) => a.kind))).toEqual(new Set(['ranged', 'magic']));
     const hits = hitsOnPlayer(rs);
-    for (const a of atks.slice(0, -2)) {
+    for (const a of atks.slice(0, -3)) {
       expect(a.distance).toBe(10);
-      expect(a.lands - a.tick).toBe(a.kind === 'ranged' ? 3 : 5);
+      expect(a.lands - a.tick).toBe(a.kind === 'ranged' ? 3 : 9);
       expect(hits.some((h) => h.at === a.lands && h.label === `Kalphite Queen ${a.kind}`)).toBe(true);
     }
     expect(Math.max(...hits.map((h) => h.damage))).toBeLessThanOrEqual(MAX_HIT);
@@ -239,6 +252,8 @@ describe('Kalphite Queen: attacks (recordings, wiki Kalphite_Queen 15430025)', (
     const atks = r.s().attacks;
     expect(new Set(atks.map((a) => a.kind))).toEqual(new Set(['melee', 'ranged', 'magic']));
     expect(new Set(atks.filter((a) => a.kind === 'melee').map((a) => a.seq))).toEqual(new Set([CRAWL_SEQ.melee, CRAWL_SEQ.claws]));
+    // Jaws 6241 play synth 563, claws 1185 synth 574 (R1511 + R1864, 37 of 37).
+    expect([SOUND.meleeCrawl, SOUND.meleeClaws].every((id) => r.emitted.sounds.has(id))).toBe(true);
     const hits = hitsOnPlayer(rs);
     for (const a of atks.filter((x) => x.kind === 'melee')) {
       expect(a.lands).toBe(a.tick);
@@ -261,7 +276,8 @@ describe('Kalphite Queen: attacks (recordings, wiki Kalphite_Queen 15430025)', (
     expect([flightEnd(MAGIC_CRAWL, 1), flightEnd(MAGIC_CRAWL, 9), flightEnd(MAGIC_CRAWL, 10)]).toEqual([55, 175, 190]);
     expect([flightEnd(MAGIC_AIR, 1), flightEnd(MAGIC_AIR, 2), flightEnd(MAGIC_AIR, 10)]).toEqual([19, 22, 46]);
     expect([1, 2, 4, 5, 9, 10].map(rangedDelay)).toEqual([1, 1, 1, 2, 3, 3]);
-    expect([1, 9, 10].map(magicCrawlDelay)).toEqual([2, 4, 5]);
+    // Grounded orbs, prayer-matched splats (data.ts): R1864 d 2, R545 d 3 / 8 / 9 / 10, R1511 d 4 / 5.
+    expect([1, 2, 3, 4, 5, 8, 9, 10].map(magicCrawlDelay)).toEqual([2, 3, 4, 5, 5, 8, 8, 9]);
     expect([1, 2, 5, 9, 10].map(magicAirDelay)).toEqual([0, 1, 1, 2, 2]);
   });
 
@@ -324,6 +340,8 @@ describe('Kalphite Queen: the form change (recordings, 52 kills)', () => {
     expect(air[0]!.tick - died).toBe(20);
     expect(r.emitted.seqs.has(CRAWL_SEQ.death) && r.emitted.seqs.has(AIR_SEQ.emerge) && r.emitted.spots.has(SPOT.shed)).toBe(true);
     expect(r.emitted.locs).toEqual(new Set([LEGS.id]));
+    // The legs go 9 ticks after the change (52 of 52 kills).
+    expect(r.emitted.log.filter((e) => e.what === 'loc del').map((e) => e.tick)).toEqual([r.s().changeTick! + LEGS.ticks]);
   });
 
   it('a melee kill holds the grounded death seq one tick more', () => {
@@ -459,14 +477,15 @@ describe('Kalphite Queen: recorded kills replayed', () => {
         [2436, 'seq 1172'], [2436, 'spot npc 278'], [2436, 'proj 280 190'], [2436, 'spot player 281'],
         [2440, 'seq 6240'], [2440, 'proj 288 106'], [2444, 'seq 6240'], [2444, 'proj 288 106'],
         [2448, 'seq 6242'],
-        [2452, 'form 965'], [2452, 'spot npc 1055'], [2452, 'seq 6270'], [2452, 'loc 23591'],
+        [2452, 'form 965'], [2452, 'spot npc 1055'], [2452, 'seq 6270'], [2452, 'loc 23591'], [2461, 'loc del'],
         [2465, 'seq 6234'], [2465, 'proj 289 42'],
         [2469, 'seq 1170'], [2469, 'spot npc 279'], [2469, 'proj 280 22'], [2469, 'spot player 281'],
         [2473, 'seq 1170'], [2473, 'spot npc 279'], [2473, 'proj 280 22'], [2473, 'spot player 281'],
         [2477, 'seq 1170'], [2477, 'spot npc 279'], [2477, 'proj 280 22'], [2477, 'spot player 281'],
         [2479, 'seq 6233'], [2485, 'despawn'],
       ],
-      playerHits: [[2433, 0], [2437, 0], [2441, 0], [2443, 0], [2447, 0], [2466, 2], [2470, 0], [2474, 0], [2478, 0]],
+      // Orbs land 9 ticks after the cast at distance 10, spines 3; the recording's other splats are the guardians'.
+      playerHits: [[2437, 0], [2441, 0], [2443, 0], [2445, 0], [2447, 0], [2466, 2], [2470, 0], [2474, 0], [2478, 0]],
       won: 2485,
     };
     check(k, 1);
@@ -496,7 +515,7 @@ describe('Kalphite Queen: recorded kills replayed', () => {
         [2135, 'seq 6241'], [2139, 'seq 6240'], [2139, 'proj 288 34'], [2143, 'seq 1172'], [2143, 'spot npc 278'], [2143, 'proj 280 55'],
         [2143, 'spot player 281'], [2147, 'seq 6241'], [2151, 'seq 1185'], [2155, 'seq 6240'], [2155, 'proj 288 34'], [2159, 'seq 6241'],
         [2163, 'seq 6241'], [2167, 'seq 1172'], [2167, 'spot npc 278'], [2167, 'proj 280 55'], [2167, 'spot player 281'], [2171, 'seq 6241'],
-        [2175, 'seq 6242'], [2179, 'form 965'], [2179, 'spot npc 1055'], [2179, 'seq 6270'], [2179, 'loc 23591'],
+        [2175, 'seq 6242'], [2179, 'form 965'], [2179, 'spot npc 1055'], [2179, 'seq 6270'], [2179, 'loc 23591'], [2188, 'loc del'],
         [2192, 'seq 6234'], [2192, 'proj 289 34'], [2196, 'seq 1170'], [2196, 'spot npc 279'], [2196, 'proj 280 19'], [2196, 'spot player 281'],
         [2200, 'seq 6235'], [2204, 'seq 1170'], [2204, 'spot npc 279'], [2204, 'proj 280 19'], [2204, 'spot player 281'], [2208, 'seq 6235'],
         [2212, 'seq 1170'], [2212, 'spot npc 279'], [2212, 'proj 280 19'], [2212, 'spot player 281'], [2216, 'seq 6235'], [2220, 'seq 6235'],

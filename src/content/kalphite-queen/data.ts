@@ -36,19 +36,20 @@ export const SPOT = { castCrawl: 278, castAir: 279, orb: 280, impact: 281, spine
 
 /**
  * The shed legs: loc 23591 "Kalphite queen legs" (5x5, def anim 6269 of 345 cycles [CACHE]), added on her SW tile with
- * shape 10 on the tick she changes form [R, 52 of 52 kills; never removed while the recordings run]. Rotation 0 in 41
- * of 52 (1 or 3 in the rest, where she faced west or east); UNVERIFIED: the rule, so the fight always uses 0.
+ * shape 10 on the tick she changes form and removed 9 ticks later [R, loc_del at +9 in 52 of 52 kills]. Rotation 0 in
+ * 41 of 52 (1 or 3 in the rest, where she faced west or east); UNVERIFIED: the rule, so the fight always uses 0.
  */
-export const LEGS = { id: 23591, shape: 10, seq: 6269 } as const;
+export const LEGS = { id: 23591, shape: 10, seq: 6269, ticks: 9 } as const;
 
 /**
  * Server sounds [R545, R1511]: area 557 the grounded magic cast (range 16, at her tile), area 559 its impact (range 10,
  * at the target tile, delay = the orb's end cycle), area 564 the grounded death (range 20), area 552 the form change
- * (range 20); synths 555 the ranged attack (both forms), 563 / 551 the melee (grounded / airborne), 558 + 559 the
- * airborne magic, 553 the airborne death [R1864].
+ * (range 20); synths 555 the ranged attack (both forms), 563 with the grounded jaws 6241 (24 of 24), 574 with its claws
+ * 1185 (13 of 13) [R1511, R1864], 551 the airborne melee, 558 + 559 the airborne magic, 553 the airborne death [R1864].
  */
 export const SOUND = {
-  castCrawl: 557, impact: 559, deathCrawl: 564, change: 552, ranged: 555, meleeCrawl: 563, meleeAir: 551, castAir: 558, deathAir: 553,
+  castCrawl: 557, impact: 559, deathCrawl: 564, change: 552, ranged: 555, meleeCrawl: 563, meleeClaws: 574, meleeAir: 551, castAir: 558,
+  deathAir: 553,
 } as const;
 export const SOUND_RANGE = { cast: 16, impact: 10, death: 20, change: 20 } as const;
 
@@ -82,8 +83,9 @@ export const MAX_HIT = 31;
 export const RANGED_PRAYER_DRAIN = 1;
 
 /**
- * Attack range for ranged and magic, edge to edge: 10 [R: attacks seen from distance 1..10, never 11; at 11 she walks,
- * R545 t2606 / t2691]. In melee reach (a side tile) she picks melee, ranged or magic, otherwise ranged or magic, with
+ * Attack range for ranged and magic, edge to edge: 10 [R: attacks seen from distance 1..10, never 11; at 11 she steps
+ * in and attacks on that same tick from the new tile, R545 t2606 / t2691; within 10 she never steps (0 steps over the
+ * R545 and R1864 kills)]. In melee reach (a side tile) she picks melee, ranged or magic, otherwise ranged or magic, with
  * equal odds [R: side tiles, grounded 35 melee / 37 ranged / 48 magic, airborne 47 / 39 / 48; beyond reach grounded
  * 69 ranged / 71 magic, airborne 79 / 67 - each consistent with equal weights]. The two grounded melee seqs are
  * taken at equal odds (UNVERIFIED: 23 / 12 recorded).
@@ -123,11 +125,13 @@ export const flightEnd = (f: Flight, d: number): number => f.base + f.perTile * 
  */
 export const rangedDelay = (d: number): number => Math.floor(flightEnd(RANGED_CRAWL, d) / 30);
 /**
- * Grounded magic: 2 ticks at distance 1 (38 of 39), 4 at 9 (R545 t2774, t2839, t2901, t3812, t3820, t4492), 5 at 10
- * (R545 t2428, t4282, t4286, t4290, t5135). UNVERIFIED: distances 2..8 (one tick per 3 tiles), and the many long-range
- * orbs whose splat never shows (19 of 42 at distance 10, mostly the first orb after spines).
+ * Grounded magic: 2 + ceil(3 (d - 1) / 4) ticks, well after the orb's flight. Each orb's splat follows the prayer the
+ * player had on its landing tick (0 under Protect from Magic, damage without), which a guardian's or a spine's does
+ * not: 2 ticks at distance 1 (R1511 + R1864, 41 of 41 prayed), 3 at 2 (R1864, 5 of 5), 4 at 3 (R545 1 of 1), 5 at 4 (R1511, 9 of 9) and at 5
+ * (1 of 1), 8 at 8 (R545, 2 of 2) and at 9 (19 of 19), 9 at 10 (R545, 49 of 49). UNVERIFIED: distances 6 and 7 (no
+ * recording), taken from the same rule (6 and 7).
  */
-export const magicCrawlDelay = (d: number): number => 2 + Math.floor((Math.max(1, d) - 1) / 3);
+export const magicCrawlDelay = (d: number): number => 2 + Math.ceil((3 * (Math.max(1, d) - 1)) / 4);
 /**
  * Airborne magic: on the attack tick at distance 1 (48 of 48), 1 tick at 2..5 (47 of 47), 2 at 9..10 (18 of 18).
  * UNVERIFIED: distances 6..8 (no recording) taken as 1.

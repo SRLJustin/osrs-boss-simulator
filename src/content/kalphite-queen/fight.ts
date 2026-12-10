@@ -49,6 +49,8 @@ export interface QueenState {
   airDied: number | null;
   /** Prayer drains the spines applied (ranged rolls above 0). */
   drains: number;
+  /** The shed legs loc and the tick it is removed. */
+  legs: { tile: Tile; until: number } | null;
 }
 
 export interface QueenInstance extends EncounterInstance { readonly state: QueenState }
@@ -70,7 +72,7 @@ export function createFight(ctx: EncounterContext): QueenInstance {
   ctx.setNpcOverhead(first, OVERHEAD.crawling);
   const s: QueenState = {
     boss: first, form: 'crawling', attacks: [], nextAttack: ctx.now, combatUntil: -1, engaged: false, lastHitStyle: null,
-    crawlDied: null, crawlSeqAt: null, changeTick: null, airDied: null, drains: 0,
+    crawlDied: null, crawlSeqAt: null, changeTick: null, airDied: null, drains: 0, legs: null,
   };
 
   function projectile(c: EncounterContext, n: NpcState, spot: number, f: Flight, d: number): void {
@@ -90,7 +92,7 @@ export function createFight(ctx: EncounterContext): QueenInstance {
     if (kind === 'melee') {
       seq = air ? AIR_SEQ.melee : c.world.rng.int(1) === 0 ? CRAWL_SEQ.melee : CRAWL_SEQ.claws;
       c.playSeq(refOf(n), seq);
-      c.sound(air ? SOUND.meleeAir : SOUND.meleeCrawl);
+      c.sound(air ? SOUND.meleeAir : seq === CRAWL_SEQ.claws ? SOUND.meleeClaws : SOUND.meleeCrawl);
       c.queueHit({
         source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'stab', maxHit: MAX_HIT,
         prayerTick: lands, applyTick: lands, accuracy: 'roll', blockedByPrayer: true, capped: true, label: name,
@@ -159,6 +161,7 @@ export function createFight(ctx: EncounterContext): QueenInstance {
     c.soundAt(n.tile, SOUND.change, SOUND_RANGE.change);
     c.addLoc({ id: LEGS.id, tile: n.tile, shape: LEGS.shape, rotation: 0 });
     c.locAnim(n.tile, LEGS.seq);
+    s.legs = { tile: n.tile, until: c.now + LEGS.ticks };
     // Players and the Queen stand on the legs (R1864 t1942..1956): the loc blocks nothing.
     for (let dx = 0; dx < SIZE; dx++) for (let dy = 0; dy < SIZE; dy++) c.setBlocked({ ...n.tile, x: n.tile.x + dx, y: n.tile.y + dy }, false);
     s.form = 'airborne';
@@ -180,6 +183,10 @@ export function createFight(ctx: EncounterContext): QueenInstance {
 
   const controller: NpcController = {
     tick(n, c) {
+      if (s.legs && c.now >= s.legs.until) {
+        c.removeLoc(s.legs.tile, LEGS.shape);
+        s.legs = null;
+      }
       if (n.dead) {
         if (s.form === 'crawling' && s.crawlSeqAt !== null) {
           if (c.now === s.crawlSeqAt) {
@@ -200,18 +207,23 @@ export function createFight(ctx: EncounterContext): QueenInstance {
       if (s.form === 'airborne' && s.changeTick !== null && c.now - s.changeTick >= REVERT_TICKS) revert(c);
       const p = c.world.player;
       if (p.dead || under(n, p.tile)) return;
-      const me = footprint(n), pa = playerArea(c.world);
-      const d = c.world.distance(me, pa);
-      const melee = c.world.inMeleeRange(me, pa);
-      const inRange = melee || (d <= ATTACK_RANGE && c.world.collision.hasLineOfSight(me, pa));
-      if (inRange) s.engaged = true;
+      const reach = () => {
+        const me = footprint(n), pa = playerArea(c.world);
+        const d = c.world.distance(me, pa);
+        const melee = c.world.inMeleeRange(me, pa);
+        return { d, melee, inRange: melee || (d <= ATTACK_RANGE && c.world.collision.hasLineOfSight(me, pa)) };
+      };
+      let r = reach();
+      if (r.inRange) s.engaged = true;
       if (!s.engaged) return;
-      if (!inRange) {
-        c.stepToward(n, p.tile);
-        return;
+      if (!r.inRange) {
+        // A step that brings her in range attacks on the same tick from the new tile (R545 t2606, t2691).
+        if (!c.stepToward(n, p.tile)) return;
+        r = reach();
+        if (!r.inRange) return;
       }
       if (c.now < s.nextAttack) return;
-      attack(n, c, Math.max(1, d), melee);
+      attack(n, c, Math.max(1, r.d), r.melee);
     },
     modifyIncoming(_n, hit) {
       s.lastHitStyle = hit.style;

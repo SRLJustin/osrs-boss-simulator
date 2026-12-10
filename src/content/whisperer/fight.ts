@@ -6,12 +6,13 @@
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, NpcController, NpcState, Tile } from '../../shared';
 import { Collision } from '../../shared';
 import {
-  AFTER, AFTER_CHASE, AFTER_MELEE, ALL_DIRS, BIND_FLIGHT, BIND_LAND, BOSS_TILE, CHASE, COLUMN_HIT, COLUMN_HP, COLUMN_TILES, DEATH_DESPAWN,
-  ENRAGE, ENRAGE_HEAL, FRAGMENT, INSANE_TICKS, LOC, LOC_SHAPE, MAX_HIT, MELEE, NPC, MESSAGES, MODES, MODE_OPTION, PLAYER_START, PLUS_DIRS, ROTATIONS,
-  SANITY, SCREECHES, SCREECH_DAMAGE, SCREECH_FLIGHT, SCREECH_TILE, SEED_DANGER, SEED_HATCH, SEED_LAYOUTS, SEED_PERFECT_SANITY, SEED_TIMER,
-  SEQ, SHOTS, SHOT_FLIGHT, SHOT_LAND, SOUL_CHANT, SOUL_EFFECT, SOUL_FAIL, SOUL_RESULT, SOUL_SAY_EVERY, SOUL_SETS, SOUL_TILES,
-  SOUL_TILES_AWAKENED, SOUND, SPEC, SPECIAL_TAKEN, SPOT, TENTACLE, TENTACLE_DAMAGE, THRESHOLDS, X_DIRS, bossSpawn, columnShadow,
-  columnSpawn, isShadow, seedLayout, soulSpawn, tentacleSpawn, toReal, toShadow, volleyGap, volleyPattern,
+  AFTER, AFTER_MELEE, ALL_DIRS, BIND_CANCEL_HP, BIND_FLIGHT, BIND_FLIGHT_END, BIND_LAND, BOSS_TILE, CHASE, CHASE_END, COLUMN_HIT, COLUMN_HP,
+  COLUMN_MEDIUM_CHANCE, COLUMN_TILES, DEATH_DESPAWN, ENRAGE, ENRAGE_HEAL, FRAGMENT, INSANE_TICKS, LOC, LOC_SHAPE, MAX_HIT, MELEE, NPC, MESSAGES,
+  MODES, MODE_OPTION, PLAYER_START, PLUS_BELOW, PLUS_DIRS, ROTATIONS, SANITY, SCREECHES, SCREECH_DAMAGE, SCREECH_FLIGHT, SCREECH_TILE,
+  SEEDS_SKIP_BIND, SEED_DANGER, SEED_HATCH, SEED_LAYOUTS, SEED_PERFECT_SANITY, SEED_TIMER, SEQ, SHOTS, SHOT_FLIGHT, SHOT_LAND, SOUL_CHANT,
+  SOUL_EFFECT, SOUL_FAIL, SOUL_RESULT, SOUL_SAY_EVERY, SOUL_SAY_FIRST, SOUL_SETS, SOUL_TILES, SOUL_TILES_AWAKENED, SOUND, SPEC, SPECIAL_TAKEN,
+  SPOT, TENTACLE, TENTACLE_DAMAGE, THRESHOLDS, X_DIRS, awakenedXDirs, below, bossSpawn, columnShadow, columnSpawn, isShadow, seedLayout,
+  soulSpawn, tentacleSpawn, toReal, toShadow, volleyGap, volleyPattern,
   type Mode, type Phrase, type Special, type Style,
 } from './data';
 
@@ -63,7 +64,7 @@ export interface WhispererState {
   screechesDone: number;
   souls: Soul[];
   /** Bind: projectile tick, landing tick, chase window. */
-  bind: { readonly cast: number; readonly land: number; readonly from: number; run: number; walk: number } | null;
+  bind: { readonly cast: number; readonly land: number; readonly from: number; walk: number; last: number } | null;
   enrageStart: number;
   enrageAttacks: number;
   deathTick: number;
@@ -149,6 +150,7 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
       source: refOf(b), target: PLAYER, style, maxHit: MAX_HIT[mode][style], prayerTick: land, applyTick: land, accuracy: 'roll',
       blockedByPrayer: true, capped: true, label: `The Whisperer ${style}`,
     });
+    if (style === 'magic') at(land, (cc) => cc.spotAnim(PLAYER, SPOT.magicImpact, 100));
     s.shots.push({ land, style });
     s.log.push({ tick: c.now, what: style });
   };
@@ -225,20 +227,23 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
 
   const volleyTentacles = (c: EncounterContext): void => {
     const done = s.specialsDone;
-    if (mode === 'Normal') return tentacles(c, done >= 2 && rng(c).int(1) === 1 ? PLUS_DIRS : X_DIRS);
-    // Awakened: all eight; after four specials sometimes rows of three either side (rsprox-3299 15959).
+    const b = live(c);
+    if (mode === 'Normal') return tentacles(c, below(b.hp, b.maxHp, PLUS_BELOW) && rng(c).int(1) === 1 ? PLUS_DIRS : X_DIRS);
+    // Awakened: the X of seven; after four specials sometimes rows of three either side (rsprox-3299 15959).
     if (done >= 4 && rng(c).int(1) === 1) return tentacles(c, rng(c).int(1) === 1 ? [[0, -1], [0, 1]] : [[-1, 0], [1, 0]], [-1, 0, 1]);
-    tentacles(c, ALL_DIRS);
+    tentacles(c, awakenedXDirs(rng(c).int(1) === 1));
   };
 
   const volley = (c: EncounterContext): void => {
-    const pattern = volleyPattern(mode, s.specialsDone);
+    const boss = live(c);
+    const pattern = volleyPattern(mode, s.specialsDone, boss.hp, boss.maxHp);
     const a: Style = rng(c).int(1) === 0 ? 'ranged' : 'magic';
     const b: Style = a === 'ranged' ? 'magic' : 'ranged';
     const start = c.now;
-    s.nextAttack = start + volleyGap(s.specialsDone);
+    const next = start + volleyGap(boss.hp, boss.maxHp);
+    s.nextAttack = next;
     const fire = (k: number) => (cc: EncounterContext): void => {
-      if (s.phase !== 'fight' || s.nextAttack !== start + volleyGap(s.specialsDone)) return;
+      if (s.phase !== 'fight' || s.nextAttack !== next) return;
       // Stepping beside her mid-volley turns the rest into her melee (wiki).
       if (inMelee(cc)) {
         melee(cc);
@@ -280,9 +285,9 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
   };
 
   /** Ends the special: back to the real world, then the bind (whisperer.md 5). */
-  const afterSpecial = (end: number, eject: number, bindAt: number): void => {
+  const afterSpecial = (end: number, eject: number, bindAt: number, seedsCleared = false): void => {
     at(end + eject, (cc) => swapRealm(cc, false));
-    at(end + bindAt, (cc) => bind(cc));
+    at(end + bindAt, (cc) => bind(cc, seedsCleared));
   };
 
   // Corrupted seeds (whisperer.md 4.1).
@@ -354,7 +359,7 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
     }
     s.log.push({ tick: c.now, what: won ? 'seeds deterred' : 'seeds hatched' });
     s.seeds = null;
-    afterSpecial(c.now, AFTER.seeds.eject, AFTER.seeds.bind);
+    afterSpecial(c.now, AFTER.seeds.eject, AFTER.seeds.bind, won);
   };
 
   // Screech (whisperer.md 4.2).
@@ -363,10 +368,17 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
     at(t0 + SPEC.screech.start, (c) => c.playSeq(refOf(live(c)), SEQ.screechStart));
     at(t0 + SPEC.screech.idle, (c) => {
       c.playSeq(refOf(live(c)), SEQ.screechIdle);
-      const hps = [...COLUMN_HP[mode]];
-      for (let i = hps.length - 1; i > 0; i--) {
-        const j = rng(c).int(i);
-        [hps[i], hps[j]] = [hps[j]!, hps[i]!];
+      let hps = [...COLUMN_HP[mode]];
+      if (mode === 'Normal') {
+        // One strong column, each other medium one time in three [REC 13 screeches].
+        const [strong, medium, weak] = hps as [number, number, number];
+        const at60 = rng(c).int(COLUMN_TILES.length - 1);
+        hps = COLUMN_TILES.map((_, i) => (i === at60 ? strong : rng(c).int(COLUMN_MEDIUM_CHANCE - 1) === 0 ? medium : weak));
+      } else {
+        for (let i = hps.length - 1; i > 0; i--) {
+          const j = rng(c).int(i);
+          [hps[i], hps[j]] = [hps[j]!, hps[i]!];
+        }
       }
       const max = Math.max(...hps);
       s.columns = COLUMN_TILES.map((tile, i) => {
@@ -486,7 +498,7 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
       });
     });
     const chant = t0 + SOUL_CHANT[mode];
-    for (let t = t0 + SPEC.souls.spawn + 2; t < chant; t += SOUL_SAY_EVERY) {
+    for (let t = t0 + SOUL_SAY_FIRST; t < chant; t += SOUL_SAY_EVERY) {
       at(t, (c) => s.souls.forEach((so) => !so.killed && so.shadow && c.say(so.shadow, so.phrase)));
     }
     at(chant, (c) => {
@@ -516,10 +528,13 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
     if (all) c.message(MESSAGES.soulsAll);
     else if (cleared.length > 0 && !(mode === 'Awakened' && left)) c.message(MESSAGES.soulsSome);
     else if (cleared.length > 0) c.message(MESSAGES.soulsLeft);
+    else c.message(MESSAGES.soulsFail);
     // A normal chant fails with no set killed; awakened leftovers always do (wiki).
     if ((mode === 'Normal' && cleared.length === 0) || (mode === 'Awakened' && left)) {
-      typeless(c, 'Soul siphon', SOUL_FAIL.damage, SOUL_FAIL.damage, c.now);
-      c.heal(b, SOUL_FAIL.heal, true);
+      const f = SOUL_FAIL[mode];
+      typeless(c, 'Soul siphon', f.damage, f.damage, c.now);
+      if (f.sanity > 0) setSanity(c, s.sanity - f.sanity);
+      c.heal(b, f.heal, true);
     }
     for (const so of s.souls) {
       if (so.real) c.despawnNpc(so.real);
@@ -531,20 +546,40 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
 
   // ---- bind and chase (whisperer.md 5) ----
 
-  const bind = (c: EncounterContext): void => {
+  /** The next threshold she is already below, if any (a special due). */
+  const specialDue = (c: EncounterContext): boolean => {
+    const th = THRESHOLDS[mode][s.specialsDone];
+    return th !== undefined && live(c).hp <= th;
+  };
+
+  const bind = (c: EncounterContext, seedsCleared = false): void => {
     if (s.phase !== 'special') return;
-    s.phase = 'bind';
     s.special = null;
     const b = live(c);
+    // Already below the next threshold: that special starts here instead [REC Grid Master 3281, 7 of 7].
+    if (specialDue(c)) {
+      s.phase = 'fight';
+      return attackSlot(c);
+    }
+    // Under 100 hitpoints, or a cleared seeds' 1 in 3 skip: no bind, she attacks the next tick.
+    if (b.hp < BIND_CANCEL_HP || (seedsCleared && rng(c).int(SEEDS_SKIP_BIND - 1) === 0)) {
+      s.phase = 'fight';
+      s.nextAttack = c.now + 1;
+      s.log.push({ tick: c.now, what: 'bind skipped' });
+      return;
+    }
+    s.phase = 'bind';
     c.playSeq(refOf(b), SEQ.leeches);
+    c.spotAnim(refOf(b), SPOT.bindCast, 120);
     c.projectile({
       spotAnimId: SPOT.bind, source: refOf(b), sourceTile: centre(b), target: PLAYER, startCycle: BIND_FLIGHT.start,
-      endCycle: BIND_FLIGHT.end, startHeight: BIND_FLIGHT.startHeight, endHeight: BIND_FLIGHT.endHeight, slope: BIND_FLIGHT.slope,
+      endCycle: BIND_FLIGHT_END[mode], startHeight: BIND_FLIGHT.startHeight, endHeight: BIND_FLIGHT.endHeight, slope: BIND_FLIGHT.slope,
       progress: BIND_FLIGHT.progress,
     });
     const ch = CHASE[mode];
-    s.bind = { cast: c.now, land: c.now + BIND_LAND, from: c.now + ch.start, run: ch.run, walk: ch.walk };
-    at(c.now + BIND_LAND, (cc) => {
+    const land = c.now + BIND_LAND[mode];
+    s.bind = { cast: c.now, land, from: c.now + ch.start, walk: ch.walk, last: c.now + ch.start - 1 };
+    at(land, (cc) => {
       if (s.phase !== 'bind') return;
       cc.message(MESSAGES.bind);
       cc.holdPlayer(cc.now + 30, false);
@@ -559,6 +594,10 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
     c.holdPlayer(c.now - 1, false);
   };
 
+  /** She turns back 4 after her last step (at most 15 after the cast) and attacks 2 later. */
+  const chaseOver = (c: EncounterContext, bd: NonNullable<WhispererState['bind']>): void =>
+    endBind(c, Math.min(bd.last + CHASE_END.afterStep, bd.cast + CHASE_END.cap) + CHASE_END.attack);
+
   const chaseTick = (c: EncounterContext): void => {
     const bd = s.bind;
     if (!bd || c.now < bd.from) return;
@@ -567,17 +606,12 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
       endBind(c, c.now + AFTER_MELEE);
       return;
     }
-    const b = live(c);
-    let moved = false;
-    if (bd.run > 0) {
-      bd.run--;
-      moved = c.stepToward(b, c.world.player.tile);
-      if (moved && !inMelee(c)) c.stepToward(live(c), c.world.player.tile);
-    } else if (bd.walk > 0) {
+    const moved = bd.walk > 0 && c.stepToward(live(c), c.world.player.tile);
+    if (moved) {
       bd.walk--;
-      moved = c.stepToward(b, c.world.player.tile);
+      bd.last = c.now;
     }
-    if (!moved || (bd.run === 0 && bd.walk === 0)) endBind(c, c.now + AFTER_CHASE);
+    if (!moved || bd.walk === 0) chaseOver(c, bd);
   };
 
   // ---- enrage and death (whisperer.md 7) ----
@@ -638,6 +672,7 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
 
   // ---- controllers ----
 
+  let hurtTick = -1;
   const bossController: NpcController = {
     tick(_n, c) {
       if (s.phase === 'bind') chaseTick(c);
@@ -650,7 +685,12 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
       void c;
       return Math.max(0, d);
     },
-    onHit(npc, _damage, _before, c) {
+    onHit(npc, damage, _before, c) {
+      // Her hurt sound, once a tick she takes damage [REC].
+      if (damage > 0 && hurtTick !== c.now) {
+        hurtTick = c.now;
+        c.soundAt(centre(npc), SOUND.hurt, 9);
+      }
       if (s.enrageStart < 0 && npc.hp <= 1) startEnrage(c);
     },
     onDeath(_npc, c) {
@@ -697,6 +737,7 @@ export function createFight(ctx: EncounterContext): WhispererInstance {
     }
     if (!hit || c.world.player.dead) return;
     typeless(c, 'Tentacle', TENTACLE_DAMAGE[mode], TENTACLE_DAMAGE[mode], c.now);
+    c.sound(SOUND.tentacleHit);
     setSanity(c, s.sanity - TENTACLE_DAMAGE[mode]);
     s.log.push({ tick: c.now, what: 'tentacle hit', tile: p });
   };

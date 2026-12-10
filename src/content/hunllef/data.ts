@@ -1,7 +1,8 @@
 // Corrupted Hunllef numbers (docs/bosses/hunllef.md). Sources per value:
 // [W] OSRS wiki Corrupted_Hunllef oldid 15404193 (fetched 2026-12-10), [CACHE] cache 2746 npc / seq / spotanim / loc
-// dumps, [REC] replays/bosses/OSRS-GauntletCorrupted.bin (one kill, ticks 733..1042 of the transcript; first number of
-// each cite is the transcript tick), UNVERIFIED = no source covers it.
+// dumps, [REC] replays/bosses/OSRS-GauntletCorrupted.bin (two kills, ticks 730..1042 and 1782..2152 of the transcript;
+// a bare tick cite is the first kill), [REC3] the corrupted kill at 3200..3413 of
+// replays/community/bosses/OSRS-Yama-3285-rev234-GridMaster.bin, UNVERIFIED = no source covers it.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 
@@ -15,14 +16,18 @@ export const ARENA_SIZE = 12;
 
 const t = (x: number, y: number): Tile => ({ x, y, plane: PLANE });
 
-/** South-west tile of the 5x5 boss; he never walks once the fight starts [REC 733..1042: no walk step]. */
+/**
+ * South-west tile of the 5x5 boss. He wanders the room until the player enters, so the tile differs per kill (REC
+ * (1972,5684) and (1975,5683), REC3 (1977,5684)); in the fight he stays put (REC 733..1042 no step; one step in each
+ * of the other two kills, the rule behind it UNVERIFIED and not simulated).
+ */
 export const BOSS_TILE = t(1972, 5684);
 export const SIZE = 5;
 /** Where the player stands when the fight starts: inside the room's south edge, in front of him. UNVERIFIED (REC: 731). */
 export const PLAYER_START = t(1976, 5682);
 
 /** Npc forms by his protection prayer [REC 46: 9035 melee, 9036 ranged / 9037 magic with headicon sprite 1 / 2]. */
-export const NPC = { melee: 9035, ranged: 9036, magic: 9037, tornado: 9039 } as const;
+export const NPC = { melee: 9035, ranged: 9036, magic: 9037, death: 9038, tornado: 9039 } as const;
 export type Protection = 'melee' | 'ranged' | 'magic';
 export const PROTECTIONS: readonly Protection[] = ['melee', 'ranged', 'magic'];
 
@@ -40,11 +45,19 @@ export const SPOT = {
 export const LOC = { warning: 36047, hit: 36048 } as const;
 export const FLOOR_SHAPE = 22;
 
-/** Synth sounds on the boss's own ticks: [id, delay in cycles] [REC 733, 753, 758, 783, 750]. The unlabelled ones UNVERIFIED as his (the player's own sounds share the tick). */
+/**
+ * Synth sounds on his own ticks: [id, delay in cycles], counted over REC + REC3: ranged 87 of 87, magic 69 of 69,
+ * disable 20 of 20, special 15 of 15, transition 47 of 47, the stomp 26 of 26 (REC3 and
+ * replays/community/bosses/OSRS-Gauntlet-1158-rev237-LeaguesVI.bin), death 4167 [REC 1042].
+ */
 export const SOUND = {
-  ranged: [[4161, 2]], magic: [[4166, 0], [4154, 2]], disable: [[2670, 0], [4154, 2], [134, 6]],
-  special: [[4180, 0], [3752, 60]], transition: [[6994, 0]],
+  ranged: [[4161, 2], [1965, 6]], magic: [[4154, 2], [222, 6]], disable: [[4154, 2], [134, 6]],
+  special: [[4180, 0], [3752, 60], [975, 65]], stomp: [[4180, 0], [3752, 60]], transition: [[6994, 0]], death: [[4167, 0]],
 } as const;
+/** Sent with the magic / disable cast, delayed to the projectile's end: 223 magic (69 of 69), 135 disable (20 of 20) [REC, REC3]. */
+export const LAND_SOUND = { magic: 223, disable: 135 } as const;
+/** Area sound when a floor pattern appears and when it turns orange, at the room's centre tile, range 16 [REC: 104 of 104 at (1976,5688)]. */
+export const FLOOR_SOUND = { id: 1315, range: 16 } as const;
 
 /** Wiki stats [W]: 1000 hp, 240 in every level, +20 in every defence, +90 attack in every style, speed 5; levels [CACHE]. */
 export const ATTACK_SPEED = 5;
@@ -55,8 +68,8 @@ export const COMBAT: NpcCombat = {
   attackSpeed: ATTACK_SPEED,
 };
 
-/** Ticks from the fight's first tick to his first attack. UNVERIFIED (REC: the first attack 2 ticks after the player is in). */
-export const FIRST_ATTACK = 2;
+/** Ticks from the player stepping in to his first attack [REC 730 -> 733, REC3 3200 -> 3203; REC 1782 -> 1790 once, a late one]. */
+export const FIRST_ATTACK = 3;
 
 /** Attacks per style before he switches (specials count, never the last one; stomps do not) [W]. */
 export const ATTACKS_PER_STYLE = 4;
@@ -71,13 +84,19 @@ export const CRYSTAL_ARMOUR: readonly { readonly head: number; readonly body: nu
 /** By armour tier 0..3 [W]: max hit unprayed, and with the right protection prayer. */
 export const MAX_HIT = [68, 55, 45, 35] as const;
 export const PRAYED_MAX_HIT = [16, 13, 10, 8] as const;
-/** Stomp: up to 68 typeless on a player under him, no counter [W]. The seq is UNVERIFIED. */
+/**
+ * Stomp: up to 68 typeless on a player under him, no counter [W]. Seq 8420, the message on the attack tick and the
+ * splat 2 ticks later [REC3 3203 / 3264 and 23 in OSRS-Gauntlet-1158: 25 of 26 at +2]; the recorded splats top out at
+ * 40 (25 hits, event worlds), so 68 is the wiki's.
+ */
 export const STOMP_MAX = 68;
+export const STOMP_LAND = 2;
+export const STOMP_MESSAGE = "You're trampled beneath the Hunllef.";
 
 /**
- * Projectile flight [REC]: end cycle = 39 + 5 x tiles from the boss's centre tile to the player (69 at 6, 59 at 4, 64
- * at 5, 74 at 7); the hit lands ceil((end - 29) / 30) ticks after the attack (1 at 59, 2 at 64..74; 3 from 90 is
- * extrapolated, UNVERIFIED).
+ * Projectile flight [REC, REC3, replays/bosses/OSRS-GauntletNormal.bin]: end cycle = 39 + 5 x tiles from the boss's
+ * centre tile to the player, 252 of 252 (the same count from his south-west tile misses 145 of them); the hit lands
+ * ceil((end - 29) / 30) ticks after the attack (1 at 59, 2 at 64..74; 3 from 90 is extrapolated, UNVERIFIED).
  */
 export const FLIGHT = { start: 19, base: 39, perTile: 5, startHeight: 214, endHeight: 124, slope: 18, progress: 0, impactHeight: 124 } as const;
 export function flightEnd(distance: number): number {
@@ -87,24 +106,38 @@ export function landTicks(endCycle: number): number {
   return Math.max(1, Math.ceil((endCycle - 29) / 30));
 }
 
-/** Share of his standard magic attacks that are the prayer-disabling one: 7 of 28 recorded [REC 758, 798, 843, 878, 913, 928, 1003]; once or twice per magic run, UNVERIFIED as a rule. */
-export const DISABLE_CHANCE = 0.25;
+/** Share of his magic-run attacks that are the prayer-disabling one: 27 of 127 over REC and REC3 (none in a ranged run); a flat chance per attack is UNVERIFIED as the rule. */
+export const DISABLE_CHANCE = 0.21;
 export const DISABLE_MESSAGE = 'Your prayers have been disabled!';
 
 // ---- tornadoes ----
 
-/** Attack index (1-based, counting specials) gap between specials: 10..14 [REC gaps 11 (first), 14, 10, 12, 14]. The pick inside is UNVERIFIED. */
-export const SPECIAL_GAP = { min: 10, max: 14 } as const;
+/**
+ * Attack index (1-based, counting specials) of the first special and the gap to each next one, over REC, REC3 and
+ * the crystalline kills of OSRS-GauntletNormal and OSRS-Yama-3285: first at 10 in 5 of 6 kills (11 once), gaps 9..15
+ * (16 gaps); 22 of 22 specials were not the fourth attack of a run. The pick inside the range is UNVERIFIED.
+ */
+export const FIRST_SPECIAL = 10;
+export const SPECIAL_GAP = { min: 9, max: 15 } as const;
 /** Ticks from the special seq to the tornadoes appearing [REC 783 -> 786, 853 -> 856, 903 -> 906]. */
 export const TORNADO_SPAWN_DELAY = 3;
-/** Tornadoes by hp third (> 2/3, > 1/3, below) [REC 2, 3, 4 at ~75%, ~54%, ~32% hp; W]. */
+/** Tornadoes by hp third (> 2/3, > 1/3, below) [REC + REC3: 13 of 13 specials; W]. */
 export const TORNADO_COUNT = [2, 3, 4] as const;
-/** Moves one tile a tick toward the player, diagonals allowed, from the tick after it spawns; gone after 20 ticks [W, REC 786 -> 806]. */
+/**
+ * Moves one tile a tick toward the player, diagonals allowed, from the tick after it spawns; last step 20 ticks after
+ * it appears and gone the tick after [W: 20 ticks; REC + REC3: 20 of 36, the other 16 one tick shorter, UNVERIFIED why].
+ */
 export const TORNADO_LIFE = 20;
-/** Spawn: within 2 tiles of a room corner in each axis [REC 15 spawn tiles all in the four 3x3 corners]. UNVERIFIED as the rule. */
-export const TORNADO_CORNER = 2;
-/** Damage per tick on the player's tile by armour tier [W]; the roll inside is UNVERIFIED. */
+/**
+ * Spawn: each tornado in its own quarter of the room, on a tile within 3 of that quarter's room corner on each axis
+ * (REC + REC3 + OSRS-Gauntlet-1158: 36 of 36 specials one per quarter, 97 of 105 tiles in the corner box, the rest up
+ * to 5 in). The pick inside the box is UNVERIFIED.
+ */
+export const TORNADO_CORNER = 3;
+/** Damage on the player's tile by armour tier [W]; the roll inside is UNVERIFIED. */
 export const TORNADO_DAMAGE: readonly (readonly [number, number])[] = [[15, 30], [15, 25], [10, 20], [7, 15]];
+/** The splat comes the tick after a tornado reaches the player's tile [REC 2019 -> 2020, REC3 3270 / 3318 / 3372: 4 of 5 contacts, the fifth splatted on neither tick]. */
+export const TORNADO_LAND = 1;
 
 // ---- floor ----
 
@@ -112,14 +145,20 @@ export const TORNADO_DAMAGE: readonly (readonly [number, number])[] = [[15, 30],
 export function floorPhase(hp: number, maxHp: number): 0 | 1 | 2 {
   return hp * 3 > maxHp * 2 ? 0 : hp * 3 > maxHp ? 1 : 2;
 }
-/** Crimson warning ticks by stage, and the first pattern's [REC 7 / 5 / 3 on 40 patterns, 8 for the first of each kill]. */
+/** Crimson warning ticks by stage, and the first pattern's [REC + REC3: 7 / 5 / 3 on 65 patterns, 8 for the first of each kill, 3 of 3]. */
 export const WARN_TICKS = [7, 5, 3] as const;
 export const FIRST_WARN_TICKS = 8;
-/** Orange ticks by stage, read when the warning ends (a pattern whose stage changed mid-way takes the new one) [REC 14 / 10 / 6, 7:10 and 5:6 on the changes]. */
+/**
+ * Orange ticks by the stage of every tick: it ends once it has lasted the current stage's length, so a stage change
+ * mid-way shortens it [REC + REC3 14 / 10 / 6; the three changes 864, 956, 3250 ended at +10, +6, +10].
+ */
 export const HIT_TICKS = [14, 10, 6] as const;
-/** First pattern: ticks after his first attack [REC 733 -> 737]. */
+/** First pattern: ticks after his first attack, 7 after the player steps in [REC 730 -> 737, 1782 -> 1789, REC3 3200 -> 3207]. */
 export const FIRST_PATTERN_AFTER = 4;
-/** Per-tick damage on an orange tile [W: 10-20, "confirmation needed"]; UNVERIFIED. */
+/**
+ * Per-tick damage on an orange tile [W: 10-20, "confirmation needed"]; UNVERIFIED. It reads the tile the player
+ * starts the tick on and never hurts on the first orange tick (REC + REC3: 0 of 3 players on it then, 5 of 5 later).
+ */
 export const FLOOR_DAMAGE: readonly [number, number] = [10, 20];
 
 type Rect = readonly [x: number, y: number, w: number, h: number];
@@ -127,16 +166,18 @@ const tilesOf = (rects: readonly Rect[]): readonly (readonly [number, number])[]
   rects.flatMap(([x, y, w, h]) => Array.from({ length: w * h }, (_, i): [number, number] => [x + (i % w), y + Math.floor(i / w)]));
 
 /**
- * Patterns by stage, room coordinates (0,0 = south-west floor tile) [REC: all 17 distinct shapes of one kill, 40
- * patterns]. Each stage's pool is the shapes seen in it; whether the game has more is UNVERIFIED. The 6x6 squares
- * also appeared in stage 2 (REC 911, 1945, 1960) and are in its pool.
+ * Patterns by stage, room coordinates (0,0 = south-west floor tile) [REC + REC3 + OSRS-GauntletNormal: 93 of 93
+ * warnings in their stage's pool]. Each stage's pool is the shapes seen in it; whether the game has more is
+ * UNVERIFIED. Stage 0 is only 6x6 squares; stage 2's square is the centred one.
  */
-const SQUARES: readonly Rect[][] = [[[4, 4, 6, 6]], [[0, 6, 6, 6]], [[4, 2, 6, 6]], [[2, 4, 6, 6]], [[6, 0, 6, 6]], [[2, 2, 6, 6]]];
+const SQUARES: readonly Rect[][] = [
+  [[4, 4, 6, 6]], [[0, 6, 6, 6]], [[4, 2, 6, 6]], [[2, 4, 6, 6]], [[6, 0, 6, 6]], [[2, 2, 6, 6]], [[6, 6, 6, 6]], [[0, 0, 6, 6]],
+];
 export const PATTERNS: readonly (readonly (readonly (readonly [number, number])[])[])[] = [
   SQUARES.map(tilesOf),
   [
     ...[[[0, 0, 12, 3], [0, 9, 12, 3]], [[8, 0, 4, 12]], [[0, 8, 12, 4]], [[0, 0, 3, 12], [9, 0, 3, 12]], [[0, 0, 4, 12]], [[0, 0, 12, 4]]] as Rect[][],
-    SQUARES[0]!, SQUARES[2]!,
+    SQUARES[0]!, SQUARES[2]!, SQUARES[3]!,
   ].map(tilesOf),
   ([
     [[0, 0, 4, 4], [8, 0, 4, 4], [0, 8, 4, 4], [8, 8, 4, 4]],
@@ -173,5 +214,5 @@ export function armourTier(worn: { readonly head?: number; readonly body?: numbe
   return 0;
 }
 
-/** Death: seq 8421, then 8422 three ticks later, the run won after four [REC 1042, 1045, 1046]. */
+/** Death: seq 8421, then the death form 9038 with seq 8422 three ticks later, the run won after four [REC 1042, 1045, 1046]. */
 export const DEATH = { second: 3, won: 4 } as const;

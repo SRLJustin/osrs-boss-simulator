@@ -29,8 +29,8 @@ export const SIZE = { boss: 5, jelly: 1 } as const;
 
 /** C: stand / walk from the npc defs; the rest are the seqs R plays on him (dreadnoth_melee01 / jump01 / jump02 / death01). */
 export const SEQ = { stand: 14776, walk: 14778, melee: 14779, slam: 14777, hop: 14780, death: 14782 } as const;
-/** C: the jelly's stand / walk; jelly_attack 1586 on every swing (A: the only jelly seq, 6902 swings). */
-export const JELLY_SEQ = { stand: 1583, walk: 1584, attack: 1586 } as const;
+/** C: the jelly's stand / walk. A: 15162 on the tick it rises (every add), 1586 on every swing, 1587 as it dies. */
+export const JELLY_SEQ = { stand: 1583, walk: 1584, rise: 15162, attack: 1586, death: 1587 } as const;
 
 /**
  * R / P: hop landing (tfa_boss_jelly_5x5_jump, map anim on his landing middle), jelly spawning (jelly_spawning_idle on
@@ -38,6 +38,12 @@ export const JELLY_SEQ = { stand: 1583, walk: 1584, attack: 1586 } as const;
  * the splat where a blob lands (tob_bloat_blood_splat).
  */
 export const SPOT = { hopLanding: 4209, jellySpawn: 4210, blob: 4211, bloodThrow: 4212, splat: 1576 } as const;
+/**
+ * P / A: a blob whose landing tile already holds one hops to a free tile next to it: projectile 4210 (start 0, end 30, heights
+ * 0) from the taken tile, its 4210 / 1576 graphics on the new tile 30 cycles late. P: 6 of 6 hops 1 tile; A (teams) 127 of
+ * 193 within 1, the rest 2.
+ */
+export const BLOB_HOP = { start: 0, end: 30, delay: 30 } as const;
 /** R: tfa_jelly_boss_damage_tile, shape 10, any of the four rotations. */
 export const DAMAGE_TILE = 62609;
 export const DAMAGE_TILE_SHAPE = 10;
@@ -70,8 +76,8 @@ export const BOSS_COMBAT: NpcCombat = {
   defenceFloor: 0,
 };
 /**
- * C: Attack 200, Strength 160, Defence 100, hitpoints 75, Magic 100, Ranged 1 (W's infobox has 61 hitpoints; the cache's
- * 75 is kept). W: defence stab 4 / slash 5 / crush 0, magic 15, ranged light -45 / standard 18 / heavy -50; no
+ * C: Attack 200, Strength 160, Defence 100, hitpoints 75, Magic 100, Ranged 1. A: 75 is right (W's infobox says 61): each
+ * of 1279 risen jellies took exactly 75 damage before its health bar emptied. W: defence stab 4 / slash 5 / crush 0, magic 15, ranged light -45 / standard 18 / heavy -50; no
  * attack bonuses. A: a swing every 3 ticks (4647 of 5718 gaps; W says 5).
  */
 export const JELLY_COMBAT: NpcCombat = {
@@ -101,14 +107,17 @@ export const MELEE_PRAYED_MAX = 30;
 
 /** W / A: a set starts once his health is below 85%, 65% and 45%: 1, 2, then 3 slams (114 of 114 sets). */
 export const SET_BELOW = [0.85, 0.65, 0.45] as const;
-/** A: the first slam 1 tick after the hp drops under the line (87 of 114; the rest are tracking gaps in the recordings). */
+/** A: the first slam 1 tick after the boss HUD's hp (varbit 6099) first reads under the line (36 of 36 fights, each line). */
 export const SET_DELAY = 1;
 /** A: slams of a set 6 ticks apart (114 of 114). */
 export const SLAM_GAP = 6;
 /** R / A: each slam hits every player 1 tick later: 0 through Protect from Melee (240 of 242). Max: W infobox 45 (unprayed 20 and 30 recorded; W Strategies "up to 30"). */
 export const SLAM_HIT = 1;
 export const SLAM_MAX = 45;
-/** A: 2-3 damage tiles a slam (208 of 228), on or 1 tile round his footprint, a tick after it. Here 3. */
+/**
+ * A: damage tiles a tick after each slam: 3 in 150 of 228 slams, 2 in 58, 1 in 12, 0 / 4 / 5 in 8; every one -1..+5 from his
+ * south-west tile on each axis (on or 1 round the footprint). Here 3 random tiles there, a taken one dropped.
+ */
 export const SLAM_TILES = 3;
 /**
  * R / A: three blobs at each player leave 1 tick after the slam (start / end cycles 10/90, 12/120, 14/150; 228 of 228),
@@ -120,11 +129,12 @@ export const BLOB_LEAVES = 1;
 /** A: 0 on Protect from Missiles (603 of 624 hits on the landing tick; the rest are jellies or damage tiles that tick); 2 to 34 on melee. W says up to 30; 34 is recorded (twice). */
 export const BLOB_MAX = 34;
 /**
- * A: one jelly rises on each blob's tile 8 ticks after the set's last slam (108 of 114, else 9). P (solo): 3, 6 and 8 jellies for
- * the three sets (one per blob); a team of 4-8 gets 12 a set (A, 96 of 108). Here one per blob, at most 12.
+ * A: one jelly rises on each blob's tile 8 ticks after the set's last slam (108 of 114, else 9). A set never holds more than
+ * 12 blob tiles (A, teams: blobs past that land nowhere). P (solo): 3, 6 and 8 for the three sets - the set of 9 blobs
+ * stopped at 8 and its ninth neither landed nor hit, so the solo cap is 8 (UNVERIFIED: that one set).
  */
 export const JELLY_RISE = 8;
-export const JELLIES_MAX = 12;
+export const JELLIES_MAX = 8;
 /** A: after a set's last slam he takes his first step 10 ticks on (92 sets, the earliest) and swings no sooner than 11 (96 sets). */
 export const SET_STILL = 10;
 export const SET_NEXT_ATTACK = 11;
@@ -137,10 +147,12 @@ export const JELLY_FIRST = 2;
 export const JELLY_MAX = 17;
 export const JELLY_DRAIN = 1;
 /**
- * A: a dying jelly leaves damage tiles on and next to its tile on its last tick (2 most often, 1 to 3), and is removed 3
- * ticks later (243 of 371). Here 2.
+ * A, from the tick its health bar empties (D): a damage tile on its own tile a tick later (348 of 348 deaths on a bare
+ * tile) and one next to it (P 3 of 3; A lone deaths 1 or 2 tiles about evenly, the neighbour often already tiled); its
+ * death seq at D + 1 (255 of 348; else 2 or 3) or at D when it dies on a damage tile (780 of 780); removed 3 ticks after
+ * the seq (1542 of 1542).
  */
-export const JELLY_DEATH_TILES = 2;
+export const JELLY_DEATH_SEQ = 1;
 export const JELLY_GONE = 3;
 
 // ---- damage tiles ----
@@ -150,25 +162,32 @@ export const TILE_DAMAGE = { min: 7, max: 8 } as const;
 
 // ---- enrage: the hops ----
 
-/** A: "*glub glub*" once his health is under 26% (shouted at 25.05..25.97% in 18 of 38; W says 25%). */
+/** A: "*glub glub*" on the tick the boss HUD's hp first reads under 26% (37 of 37; at 22.7..25.97%; W says 25%). */
 export const ENRAGE_BELOW = 0.26;
 /** A: the first hop 5 ticks after the shout (38 of 38), then one every 8 (313 of 315). */
 export const FIRST_HOP = 5;
 export const HOP_EVERY = 8;
-/** W: at most 5 tiles from his middle; A: 5 in 266 of 353 hops (shorter at the walls). He lands on his target's tile of the tick before (130 of 141 under him). */
+/**
+ * W: at most 5 tiles; A: 5 in 266 of 353 hops. His middle lands on the target's tile at the start of the hop tick, each
+ * axis at most 5 from where he stood, clamped into the floor: P 65 of 74 solo hops exactly (the rest 1-2 tiles short on one
+ * axis). exact_move over 90 cycles from his old tile (353 of 353 hops).
+ */
 export const HOP_REACH = 5;
+export const HOP_MOVE_CYCLES = 90;
 /**
  * R / P: his landing, the room-wide hit and up to 5 damage tiles on and round his footprint 3 ticks after the hop (P: 5
  * in 20 of 77 hops, fewer where tiles already lie or the wall is). A: through Protect from Melee 0 to anyone outside his
  * landing (197 of 199; unprayed 22..44, max W infobox 45). A player under him then takes 28 to 36 through any prayer
- * (P, 30 hits; A with teams up to 41) instead, no blob or throw follows, and he heals that hit + 8 (P: 28 -> 36 ..
- * 32 -> 40; from 32 up +9 in 13 of 15; W "30-40").
+ * (P, 30 hits; A with teams up to 41) instead and no blob or throw follows. He heals as one splat that tick: damage + 8
+ * + floor((damage - 29) / 4) from 29 up (A: 36 of 39 under-hop hits, 28 -> 36 .. 37 -> 47, 41 -> 52; W "30-40").
+ * Jellies under his landing go the same tick, no death seq (A 47 of 60), and that heal splat adds the hp they had left
+ * (A: 64 = 40 + 24, 152 = five jellies; every multi-jelly landing).
  */
 export const HOP_HIT = 3;
 export const HOP_TILES = 5;
 export const HOP_SLAM_MAX = 45;
 export const UNDER_HOP = { min: 28, max: 36 } as const;
-export const hopHeal = (damage: number): number => damage + (damage > 32 ? 9 : 8);
+export const hopHeal = (damage: number): number => damage + 8 + Math.max(0, Math.floor((damage - 29) / 4));
 /**
  * R / P: with no one under him, a blob (start 10, end 90: lands 6 after the hop) and a blood throw (4212, start 10, end
  * 180, heights 650 -> 60, angle 30, progress 0: lands 9 after the hop) leave with the room-wide hit, the throw at the
@@ -184,16 +203,17 @@ export const THROW_DAMAGE = { min: 15, max: 22 } as const;
 export const DEATH_JELLIES = 7;
 export const DEATH_RISE = 3;
 export const DEATH_GONE = 4;
-/** W: "seven jellies with 50% health"; of the cache's 75. */
+/** W: "seven jellies with 50% health"; A: each of 263 took exactly 37 before its bar emptied. */
 export const DEATH_JELLY_HP = 37;
 
-/** In-game practice (P from 6813): he starts at 25% (525 of 2100), shouts 3 ticks in and hops 8 ticks in. */
+/** In-game practice (P from 6813): he starts at 25% (525 of 2100) and shouts 3 ticks in (2 of 3 runs; 2 in the third). */
 export const PRACTICE_ENRAGE = { hp: 0.25, shout: 3 } as const;
 
 export function bossSpawn(): NpcSpawn {
   return {
     npcId: NPC.boss, name: 'Dreadnoth the Jellied', combatLevel: 888, tile: BOSS_START, size: SIZE.boss, standSeq: SEQ.stand, walkSeq: SEQ.walk,
-    // W Strategies: ice spells and the scorching bow's special bind him (40% freeze resistance, not modelled).
+    // W Strategies: ice spells and the scorching bow's special bind him. A: an Ice Barrage holds him 20 ticks (40% freeze
+    // resistance); the engine gives the full duration (docs/bosses/dreadnoth.md 12).
     orientation: BOSS_FACING, combat: BOSS_COMBAT, boss: true, freezable: true,
   };
 }

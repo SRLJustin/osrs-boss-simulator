@@ -4,11 +4,11 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, NpcController, NpcState, Tile } from '../../shared';
 import {
-  ARENA, BLOBS, BLOB_FLIGHT, BLOB_LEAVES, BLOB_MAX, DAMAGE_TILE, DAMAGE_TILE_SHAPE, DEATH_GONE, DEATH_JELLIES, DEATH_JELLY_HP, DEATH_RISE,
-  ENRAGE_BELOW, FIRST_ATTACK, FIRST_HOP, HOP_BLOB, HOP_EVERY, HOP_HIT, HOP_REACH, HOP_SLAM_MAX, HOP_TILES, JELLIES_MAX, JELLY_DEATH_TILES,
-  JELLY_DRAIN, JELLY_FIRST, JELLY_GONE, JELLY_MAX, JELLY_RISE, JELLY_SEQ, LINES, MELEE_MAX, MELEE_PRAYED_MAX, NPC, PLAYER_START,
-  PRACTICE_ENRAGE, SEQ, SET_BELOW, SET_NEXT_ATTACK, SET_STILL, SIZE, SLAM_GAP, SLAM_HIT, SLAM_MAX, SLAM_TILES, SOUND, SPOT,
-  STEP_EVERY, THROW, THROW_DAMAGE, TILE_DAMAGE, UNDER_HOP, T, bossSpawn, hopHeal, inArena, jellySpawn,
+  ARENA, BLOBS, BLOB_FLIGHT, BLOB_HOP, BLOB_LEAVES, BLOB_MAX, DAMAGE_TILE, DAMAGE_TILE_SHAPE, DEATH_GONE, DEATH_JELLIES, DEATH_JELLY_HP,
+  DEATH_RISE, ENRAGE_BELOW, FIRST_ATTACK, FIRST_HOP, HOP_BLOB, HOP_EVERY, HOP_HIT, HOP_MOVE_CYCLES, HOP_REACH, HOP_SLAM_MAX, HOP_TILES,
+  JELLIES_MAX, JELLY_DEATH_SEQ, JELLY_DRAIN, JELLY_FIRST, JELLY_GONE, JELLY_MAX, JELLY_RISE, JELLY_SEQ, LINES, MELEE_MAX, MELEE_PRAYED_MAX,
+  NPC, PLAYER_START, PRACTICE_ENRAGE, SEQ, SET_BELOW, SET_DELAY, SET_NEXT_ATTACK, SET_STILL, SIZE, SLAM_GAP, SLAM_HIT, SLAM_MAX, SLAM_TILES,
+  SOUND, SPOT, STEP_EVERY, THROW, THROW_DAMAGE, TILE_DAMAGE, UNDER_HOP, T, bossSpawn, hopHeal, inArena, jellySpawn,
 } from './data';
 
 /** Mechanics option: start at the enrage, as the game's practice does. */
@@ -17,6 +17,7 @@ export const ENRAGE_OPTION = 'startEnrage';
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const ref = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 const key = (t: Tile): string => `${t.x},${t.y}`;
+const NEIGHBOURS = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
 const LABEL = {
   melee: 'Dreadnoth melee', slam: 'Dreadnoth slam', blob: 'Dreadnoth ranged blob', jelly: 'Jelly', tile: 'Damage tile',
   under: 'Dreadnoth landing', throw: 'Dreadnoth blood throw',
@@ -65,11 +66,13 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
 
   const s: DreadnothState = {
     phase: 'fighting', sets: 0, slamsLeft: 0, nextSlamAt: -1, spawnTiles: [], riseAt: -1, nextAttack: start + FIRST_ATTACK, stillUntil: -1,
-    lastStep: -Infinity, shoutAt: -1, nextHopAt: -1, damageTiles: new Set(), jellies: [], deathTick: -1, log: [],
+    // A: his first step 3 ticks after the start (38 of 38).
+    lastStep: start + 1, shoutAt: -1, nextHopAt: -1, damageTiles: new Set(), jellies: [], deathTick: -1, log: [],
   };
   let tasks: Task[] = [];
   const jellyNext = new Map<number, number>();
-  const jellyDied = new Map<number, number>();
+  /** Dying jellies: the tick of their death tiles and of their death seq. */
+  const jellyDied = new Map<number, { tiles: number; seq: number }>();
 
   const between = (c: EncounterContext, lo: number, hi: number): number => lo + c.world.rng.int(hi - lo);
   const later = (at: number, run: () => void): void => void tasks.push({ tick: at, run });
@@ -78,6 +81,8 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
   const middle = (n: NpcState): Tile => T(n.tile.x + 2, n.tile.y + 2);
   const footprint = (n: NpcState) => ({ ...n.tile, size: n.spawn.size });
   const playerArea = (c: EncounterContext) => ({ ...c.world.player.tile, size: 1 });
+  /** P: his swing reaches the tiles round his footprint, corners too (5 of the run's 22 swings were diagonal). */
+  const reaches = (n: NpcState, p: Tile): boolean => p.x >= n.tile.x - 1 && p.x <= n.tile.x + SIZE.boss && p.y >= n.tile.y - 1 && p.y <= n.tile.y + SIZE.boss;
   const under = (n: NpcState, p: Tile): boolean => p.x >= n.tile.x && p.x < n.tile.x + SIZE.boss && p.y >= n.tile.y && p.y < n.tile.y + SIZE.boss;
 
   if (startEnrage) {
@@ -129,14 +134,7 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
           spotAnimId: SPOT.blob, source: bossRef, sourceTile: middle(n), target: PLAYER, startCycle: b.start, endCycle: b.end,
           startHeight: BLOB_FLIGHT.startHeight, endHeight: BLOB_FLIGHT.endHeight, slope: BLOB_FLIGHT.slope, progress: BLOB_FLIGHT.progress,
         });
-        const land = c.now + b.end / 30;
-        blobHit(c, land);
-        later(land, () => {
-          const t = c.world.player.tile;
-          c.mapAnim(t, SPOT.splat, 0);
-          c.mapAnim(t, SPOT.jellySpawn, 0);
-          if (s.spawnTiles.length < JELLIES_MAX) s.spawnTiles.push(t);
-        });
+        later(c.now + b.end / 30, () => landBlob(c));
       }
     });
     if (last) {
@@ -152,6 +150,40 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
       source: bossRef, target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: max, prayerTick: c.now, applyTick: c.now, accuracy: 'roll',
       blockedByPrayer: true, capped: true, label,
     });
+  }
+
+  /**
+   * A slam blob lands on the player's tile (where they ended last tick); one already there sends it hopping to a free tile
+   * within 1, else 2. With the set's tiles full, or nowhere free, it lands nowhere and hits nobody (P).
+   */
+  function landBlob(c: EncounterContext): void {
+    const at = c.world.player.tile;
+    const taken = (t: Tile): boolean => s.spawnTiles.some((x) => x.x === t.x && x.y === t.y);
+    if (s.spawnTiles.length >= JELLIES_MAX) return void note(c, 'blobLost');
+    let to: Tile | undefined = at;
+    if (taken(at)) {
+      to = undefined;
+      for (let r = 1; r <= 2 && !to; r++) {
+        const free: Tile[] = [];
+        for (let dx = -r; dx <= r; dx++) {
+          for (let dy = -r; dy <= r; dy++) {
+            const t = T(at.x + dx, at.y + dy);
+            if (Math.max(Math.abs(dx), Math.abs(dy)) === r && inArena(t) && !taken(t)) free.push(t);
+          }
+        }
+        if (free.length) to = free[c.world.rng.int(free.length - 1)];
+      }
+      if (!to) return void note(c, 'blobLost');
+      c.projectileToTile({
+        spotAnimId: SPOT.jellySpawn, source: { kind: 'npc', index: -1 }, sourceTile: at, targetTile: to, startCycle: BLOB_HOP.start,
+        endCycle: BLOB_HOP.end, startHeight: 0, endHeight: 0, slope: 0, progress: 0,
+      });
+    }
+    const delay = to === at ? 0 : BLOB_HOP.delay;
+    c.mapAnim(to, SPOT.jellySpawn, 0, delay);
+    c.mapAnim(to, SPOT.splat, 0, delay);
+    s.spawnTiles.push(to);
+    blobHit(c, c.now);
   }
 
   function blobHit(c: EncounterContext, land: number): void {
@@ -171,6 +203,7 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
 
   function spawnJelly(c: EncounterContext, t: Tile, hp?: number): void {
     const j = c.spawnNpc(jellySpawn(t, hp));
+    c.playSeq(ref(j), JELLY_SEQ.rise);
     c.setTarget(j, PLAYER);
     c.face(j, PLAYER);
     s.jellies.push(j);
@@ -186,7 +219,7 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
     const reach = (want: number, from: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, Math.max(from - HOP_REACH, Math.min(from + HOP_REACH, want))));
     const to = T(reach(p.x - 2, n.tile.x, ARENA.x0, ARENA.x1 - SIZE.boss + 1), reach(p.y - 2, n.tile.y, ARENA.y0, ARENA.y1 - SIZE.boss + 1));
     c.playSeq(bossRef, SEQ.hop);
-    c.moveNpc(n, to, 'teleport');
+    c.forceMoveNpc(n, to, 0, HOP_MOVE_CYCLES);
     c.face(n, PLAYER);
     c.mapAnim(T(to.x + 2, to.y + 2), SPOT.hopLanding, 0);
     note(c, 'hop');
@@ -199,15 +232,17 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
     if (n.dead) return;
     c.soundAt(middle(n), SOUND.slam[0], SOUND.slam[1]);
     tilesRound(c, n.tile, SIZE.boss, HOP_TILES);
-    // W: a jelly he lands on is absorbed and heals him its health (tick UNVERIFIED).
+    // A: jellies under his landing go now, no death seq, and he heals what they had left as one splat.
+    let absorbed = 0;
     for (const j of s.jellies) {
       const lj = c.world.npc(j.index);
       if (lj && !lj.dead && under(n, lj.tile)) {
-        c.heal(n, lj.hp, true);
+        absorbed += lj.hp;
         c.despawnNpc(lj);
         note(c, 'absorb');
       }
     }
+    if (absorbed > 0) c.heal(n, absorbed, true);
     s.jellies = s.jellies.filter((j) => { const lj = c.world.npc(j.index); return lj !== undefined && !lj.dead; });
     if (under(n, c.world.player.tile)) {
       c.queueHit({
@@ -241,18 +276,37 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
     });
   }
 
+  /**
+   * P: each step heads from his south-west tile toward the player's tile (sign of the difference on each axis), diagonal
+   * first, then the x and the y step alone, never onto the player's tile. Not the footprint-edge rule of `stepToward`, so
+   * the chosen step aims `stepToward` (which keeps freezes and collision) at a tile just past his footprint.
+   */
+  function step(c: EncounterContext, n: NpcState, to: Tile): boolean {
+    const dx = Math.sign(to.x - n.tile.x), dy = Math.sign(to.y - n.tile.y);
+    const aim = (d: number, sw: number): number => (d < 0 ? sw - 1 : d > 0 ? sw + SIZE.boss : sw);
+    for (const [x, y] of [[dx, dy], [dx, 0], [0, dy]] as const) {
+      if (x === 0 && y === 0) continue;
+      const sw = T(n.tile.x + x, n.tile.y + y);
+      const onPlayer = to.x >= sw.x && to.x < sw.x + SIZE.boss && to.y >= sw.y && to.y < sw.y + SIZE.boss;
+      if (onPlayer || !c.world.collision.canStep(footprint(n), x, y)) continue;
+      return c.stepToward(n, T(aim(x, n.tile.x), aim(y, n.tile.y)));
+    }
+    return false;
+  }
+
   // ---- controllers ----
   const bossController: NpcController = {
     tick(n, c) {
       if (n.dead) return;
       const hpFrac = n.hp / n.maxHp;
-      // A slam set: the tick after his health drops under its line (npcs act before the player's hits, so this tick);
+      // A slam set: the tick after the one his health first reads under its line (hits on him land before this);
       // the next set waits for this one's jellies.
       if (s.phase === 'fighting' && s.sets < SET_BELOW.length && hpFrac < SET_BELOW[s.sets]! && s.riseAt < 0) {
         s.phase = 'slamming';
         s.sets++;
         s.slamsLeft = s.sets;
-        s.nextSlamAt = c.now;
+        s.nextSlamAt = c.now + SET_DELAY;
+        return;
       }
       if (s.phase === 'fighting' && s.sets >= SET_BELOW.length && s.riseAt < 0 && s.shoutAt < 0 && hpFrac < ENRAGE_BELOW) s.shoutAt = c.now;
       if (s.shoutAt === c.now) {
@@ -271,12 +325,10 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
       }
       const p = c.world.player;
       if (p.dead || c.now < s.stillUntil || s.shoutAt >= 0) return;
-      if (under(n, p.tile) || !c.world.inMeleeRange(footprint(n), playerArea(c))) {
-        // W: one tile every 2 ticks.
-        if (!under(n, p.tile) && c.now - s.lastStep >= STEP_EVERY && c.stepToward(n, p.tile)) s.lastStep = c.now;
-        return;
-      }
-      if (c.now >= s.nextAttack) melee(c);
+      if (under(n, p.tile)) return;
+      // P: a ready swing takes a diagonal too; otherwise he walks on until he is beside the player on a side.
+      if (c.now >= s.nextAttack && reaches(n, p.tile)) return melee(c);
+      if (!c.world.inMeleeRange(footprint(n), playerArea(c)) && c.now - s.lastStep >= STEP_EVERY && step(c, n, p.tile)) s.lastStep = c.now;
     },
     onDeath(n, c) {
       s.phase = 'dead';
@@ -284,6 +336,7 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
       c.playSeq(bossRef, SEQ.death);
       note(c, 'death');
       tasks = tasks.filter((t) => t.tick <= c.now);
+      s.spawnTiles = [];
       later(c.now + DEATH_RISE, () => {
         for (let i = 0; i < DEATH_JELLIES; i++) spawnJelly(c, T(n.tile.x + c.world.rng.int(SIZE.boss - 1), n.tile.y + c.world.rng.int(SIZE.boss - 1)), DEATH_JELLY_HP);
         note(c, 'deathJellies');
@@ -295,7 +348,16 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
   const jellyController: NpcController = {
     tick(j, c) {
       if (j.dead) {
-        if (c.now >= (jellyDied.get(j.index) ?? Infinity) + JELLY_GONE) c.despawnNpc(j);
+        const d = jellyDied.get(j.index);
+        if (!d) return;
+        if (c.now === d.tiles) {
+          // A: its own tile and one next to it.
+          addTile(c, j.tile);
+          const [dx, dy] = NEIGHBOURS[c.world.rng.int(NEIGHBOURS.length - 1)]!;
+          addTile(c, T(j.tile.x + dx, j.tile.y + dy));
+        }
+        if (c.now === d.seq) c.playSeq(ref(j), JELLY_SEQ.death);
+        if (c.now >= d.seq + JELLY_GONE) c.despawnNpc(j);
         return;
       }
       const p = c.world.player;
@@ -321,8 +383,8 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
       });
     },
     onDeath(j, c) {
-      jellyDied.set(j.index, c.now);
-      tilesRound(c, j.tile, 1, JELLY_DEATH_TILES);
+      // A: the seq comes at once when it dies on a damage tile, a tick later on a bare one.
+      jellyDied.set(j.index, { tiles: c.now + 1, seq: s.damageTiles.has(key(j.tile)) ? c.now : c.now + JELLY_DEATH_SEQ });
     },
   };
 
@@ -333,6 +395,8 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
     boss,
     controller: (n) => controllers.get(n.index),
     onTickStart(c) {
+      // The jelly spawn graphic on every landed blob is sent again each tick until they rise (P), before this tick's landings.
+      if (c.now !== s.riseAt) for (const t of s.spawnTiles) c.mapAnim(t, SPOT.jellySpawn, 0);
       const due = tasks.filter((t) => t.tick <= c.now);
       tasks = tasks.filter((t) => t.tick > c.now);
       for (const t of due) t.run();
@@ -345,8 +409,6 @@ export function createFight(ctx: EncounterContext): DreadnothInstance {
           });
         }
       }
-      // The jelly spawn graphic is sent again each tick until they rise (A).
-      if (s.riseAt > c.now) for (const t of s.spawnTiles) c.mapAnim(t, SPOT.jellySpawn, 0);
       s.jellies = s.jellies.filter((j) => c.world.npc(j.index) !== undefined);
     },
     onPlayerHit(damage, label, c) {

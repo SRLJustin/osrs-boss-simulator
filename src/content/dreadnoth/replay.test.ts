@@ -142,8 +142,8 @@ describe('Dreadnoth replay check: the solo enrage kill', () => {
     expect(seenSeqs(s, SEQ.hop).slice(0, rec.length)).toEqual(rec);
   });
 
-  it('lands on the recorded tiles (13 of 17) and throws only on recorded ticks', () => {
-    expect(matched(s.moves, enrageKill.moves)).toBeGreaterThanOrEqual(13);
+  it('lands on the recorded tiles (17 of 17) and throws only on recorded ticks', () => {
+    expect(matched(s.moves, enrageKill.moves)).toBeGreaterThanOrEqual(17);
     const rec = enrageKill.projectiles.map(([k, id]) => [k, id]);
     expect(matched(s.projectiles, rec)).toBe(s.projectiles.length);
     expect(s.projectiles.length).toBeGreaterThanOrEqual(26);

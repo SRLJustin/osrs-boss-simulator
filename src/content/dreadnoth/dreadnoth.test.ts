@@ -6,10 +6,10 @@ import { Collision, type CombatEvent, type EncounterContext, type InputPacket, t
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import {
-  ARENA, BLOB_LEAVES, BLOBS, BOSS_START, DAMAGE_TILE, DEATH_GONE, DEATH_JELLIES, DEATH_JELLY_HP, DEATH_RISE, FIRST_ATTACK, FIRST_HOP, HOP_EVERY,
-  HOP_HIT, HOP_MOVE_CYCLES, HOP_REACH, JELLIES_MAX, JELLY_FIRST, JELLY_GONE, JELLY_RISE, JELLY_SEQ, MELEE_PRAYED_MAX, NPC, PLAYER_START, SEQ, SET_BELOW,
-  SET_DELAY, SET_NEXT_ATTACK,
-  SLAM_GAP, SLAM_HIT, SOUND, SPOT, STEP_EVERY, THROW, THROW_DAMAGE, TILE_DAMAGE, UNDER_HOP, T, hopHeal, jellySpawn,
+  ARENA, BLOB_LEAVES, BLOBS, BOSS_START, CRUSH_ROLL, DAMAGE_TILE, DEATH_GONE, DEATH_JELLIES, DEATH_JELLY_FIRST, DEATH_JELLY_HP, DEATH_RISE,
+  FIRST_ATTACK, FIRST_HOP, HOP_EVERY, HOP_HIT, HOP_MOVE_CYCLES, HOP_REACH, JELLIES_MAX, JELLY_FIRST, JELLY_GONE, JELLY_HIT, JELLY_RISE, JELLY_SEQ,
+  MELEE_PRAYED_MAX, NPC, PLAYER_START, RISE_SYNTH_DELAY, SEQ, SET_BELOW, SET_DELAY, SET_NEXT_ATTACK, SLAM_DAMAGE, SLAM_GAP, SLAM_HIT, SOUND, SPOT,
+  STEP_EVERY, SYNTH, THROW, THROW_DAMAGE, TILE_DAMAGE, TILE_EVERY, T, blobFloor, crushPrayed, hopTo, jellySpawn,
 } from './data';
 import { createFight, ENRAGE_OPTION, type DreadnothInstance } from './fight';
 import { dreadnothEncounter } from '.';
@@ -24,7 +24,7 @@ function arena() {
 }
 
 /** Every id the fight sends through its context, by kind. */
-interface Emitted { seqs: Set<number>; spots: Set<number>; sounds: Set<number>; locs: Set<number>; npcs: Set<number> }
+interface Emitted { seqs: Set<number>; spots: Set<number>; sounds: Set<number>; locs: Set<number>; npcs: Set<number>; synths: [number, number, number][] }
 
 function recorder(c: EncounterContext, e: Emitted): EncounterContext {
   return new Proxy(c, {
@@ -38,7 +38,10 @@ function recorder(c: EncounterContext, e: Emitted): EncounterContext {
         if (prop === 'mapAnim') e.spots.add(a[1] as number);
         if (prop === 'projectile' || prop === 'projectileToTile') e.spots.add((a[0] as { spotAnimId: number }).spotAnimId);
         if (prop === 'soundAt') e.sounds.add(a[1] as number);
-        if (prop === 'sound') e.sounds.add(a[0] as number);
+        if (prop === 'sound') {
+          e.sounds.add(a[0] as number);
+          e.synths.push([target.now, a[0] as number, (a[1] as number | undefined) ?? 0]);
+        }
         if (prop === 'addLoc') e.locs.add((a[0] as { id: number }).id);
         const out = f.apply(target, a);
         if (prop === 'spawnNpc') e.npcs.add((a[0] as { npcId: number }).npcId);
@@ -51,7 +54,7 @@ function recorder(c: EncounterContext, e: Emitted): EncounterContext {
 function start(options: Record<string, boolean | string> = {}, lo: Loadout = dreadnothEncounter.info.presets[0]!, seed = 3) {
   let inst!: DreadnothInstance;
   let ctx!: EncounterContext;
-  const emitted: Emitted = { seqs: new Set(), spots: new Set(), sounds: new Set(), locs: new Set(), npcs: new Set() };
+  const emitted: Emitted = { seqs: new Set(), spots: new Set(), sounds: new Set(), locs: new Set(), npcs: new Set(), synths: [] };
   /** The engine hands its own context to the instance's hooks: give them the recording one. */
   const wrap = (i: DreadnothInstance): DreadnothInstance => ({
     ...i,
@@ -156,12 +159,22 @@ describe('Dreadnoth: slam sets', () => {
     // setNpcHp between ticks reads like a hit landing on t0 + 1; the set starts SET_DELAY after that tick.
     expect(slams).toEqual([t0 + 1 + SET_DELAY]);
     const at = (t: number) => rs[t - t0 - 1]!;
-    expect(hits([at(slams[0]! + SLAM_HIT)], 'Dreadnoth slam')).toHaveLength(1);
+    const slam = hits([at(slams[0]! + SLAM_HIT)], 'Dreadnoth slam');
+    expect(slam).toHaveLength(1);
+    // A: unprayed it never misses, 20 up to 45.
+    expect(slam[0]!.damage).toBeGreaterThanOrEqual(SLAM_DAMAGE.min);
+    expect(slam[0]!.damage).toBeLessThanOrEqual(SLAM_DAMAGE.max);
     for (const b of BLOBS) expect(hits([at(slams[0]! + BLOB_LEAVES + b.end / 30)], 'Dreadnoth ranged blob')).toHaveLength(1);
     expect(BLOBS.map((b) => BLOB_LEAVES + b.end / 30)).toEqual([4, 5, 6]);
     expect(logged(r, 'jellies')).toEqual([slams[0]! + JELLY_RISE]);
     expect(jellies(r)).toHaveLength(3);
     expect(r.s().damageTiles.size).toBeGreaterThan(0);
+    // A: synths with the slam's hit, each blob landing and the rise; rockfall on the player with the hit.
+    const synth = (id: number) => r.emitted.synths.filter((x) => x[1] === id).map((x) => x[0]);
+    expect(synth(SYNTH.slam)).toEqual([slams[0]! + SLAM_HIT]);
+    expect(synth(SYNTH.blobLand)).toEqual(BLOBS.map((b) => slams[0]! + BLOB_LEAVES + b.end / 30));
+    expect(r.emitted.synths.filter((x) => x[1] === SYNTH.rise)).toEqual([[slams[0]! + JELLY_RISE, SYNTH.rise, RISE_SYNTH_DELAY]]);
+    expect(r.emitted.spots.has(SPOT.rockfall)).toBe(true);
   });
 
   it('two slams 6 apart under 65%, three under 45%; Protect from Melee then Missiles blocks the slam and the blobs', () => {
@@ -217,16 +230,41 @@ describe('Dreadnoth: jellies and damage tiles', () => {
     expect(swings[0]!.tick).toBe(rose + JELLY_FIRST);
     expect(swings[1]!.tick - swings[0]!.tick).toBe(3);
     expect(r.engine.world.player.prayerPoints).toBeLessThan(before);
+    expect(r.emitted.synths.filter((x) => x[1] === SYNTH.jellyHit).map((x) => x[0])).toContain(swings[0]!.tick);
   });
 
-  it('a damage tile hits 7-8 the tick after the player stands on it, and a dead jelly leaves tiles', () => {
+  it('a risen jelly stands still for JELLY_FIRST ticks, then hits 5 to 10 unprayed', () => {
+    const r = start(PLAIN);
+    run(r, 2);
+    r.ctx().placePlayer(T(ARENA.x0, ARENA.y1));
+    r.ctx().setNpcHp(r.inst().boss, Math.floor(2100 * SET_BELOW[0]!) - 1);
+    run(r, 1 + SET_DELAY + JELLY_RISE);
+    const rose = r.engine.world.tick;
+    r.ctx().placePlayer(T(ARENA.x1, ARENA.y0));
+    const js = jellies(r).map((j) => ({ j, tile: { ...j.tile } }));
+    run(r, JELLY_FIRST - 1);
+    for (const { j, tile } of js) expect(r.engine.world.npc(j.index)!.tile).toEqual(tile);
+    run(r, 1);
+    expect(r.engine.world.tick).toBe(rose + JELLY_FIRST);
+    expect(js.some(({ j, tile }) => r.engine.world.npc(j.index)!.tile.x !== tile.x || r.engine.world.npc(j.index)!.tile.y !== tile.y)).toBe(true);
+    const j = js[0]!.j;
+    r.ctx().placePlayer(T(r.engine.world.npc(j.index)!.tile.x + 1, r.engine.world.npc(j.index)!.tile.y));
+    const jh = hits(run(r, 12), 'Jelly');
+    expect(jh.length).toBeGreaterThan(0);
+    for (const h of jh) expect(h.damage).toBeGreaterThanOrEqual(JELLY_HIT.min);
+    for (const h of jh) expect(h.damage).toBeLessThanOrEqual(JELLY_HIT.max);
+  });
+
+  it('a damage tile hits 7-8 the tick after the player stands on it, then every TILE_EVERY ticks', () => {
     const r = start(PLAIN);
     run(r, 1);
     r.ctx().addLoc({ id: DAMAGE_TILE, tile: T(4185, 5663), shape: 10, rotation: 0 });
     r.s().damageTiles.add('4185,5663');
-    const rs = run(r, 3);
+    const t0 = r.engine.world.tick;
+    const rs = run(r, 5);
     const t = hits(rs, 'Damage tile');
-    expect(t.length).toBe(3);
+    // A: the 1st, 3rd and 5th tick of the stand, never the 2nd or 4th.
+    expect(t.map((h) => h.tick)).toEqual([t0 + 1, t0 + 1 + TILE_EVERY, t0 + 1 + 2 * TILE_EVERY]);
     for (const h of t) expect(h.damage).toBeGreaterThanOrEqual(TILE_DAMAGE.min);
     for (const h of t) expect(h.damage).toBeLessThanOrEqual(TILE_DAMAGE.max);
   });
@@ -247,16 +285,20 @@ describe('Dreadnoth: enrage', () => {
     expect(rs.length).toBe(60);
   });
 
-  it('standing still he lands on the player: 28-36 through any prayer and he heals it + 8', () => {
-    const r = start({ ...PRAYING, [ENRAGE_OPTION]: true });
-    const rs = run(r, 3 + FIRST_HOP + HOP_HIT + 1);
-    const under = hits(rs, 'Dreadnoth landing');
-    expect(under).toHaveLength(1);
-    expect(under[0]!.damage).toBeGreaterThanOrEqual(UNDER_HOP.min);
-    expect(under[0]!.damage).toBeLessThanOrEqual(UNDER_HOP.max);
-    const healed = rs.flatMap((x) => x.events).filter((e) => e.kind === 'heal' && e.target.kind === 'npc');
-    expect(healed.map((e) => (e as { amount: number }).amount)).toEqual([hopHeal(under[0]!.damage)]);
-    expect(hits(rs, 'Dreadnoth ranged blob')).toHaveLength(0);
+  it('standing still he lands on the player: he heals the roll and Protect from Melee lets 4/5 of it through', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const r = start({ ...PRAYING, [ENRAGE_OPTION]: true }, dreadnothEncounter.info.presets[0], seed);
+      const rs = run(r, 3 + FIRST_HOP + HOP_HIT + 1);
+      const under = hits(rs, 'Dreadnoth landing');
+      expect(under).toHaveLength(1);
+      expect(under[0]!.prayed).toBe('protect_from_melee');
+      const healed = rs.flatMap((x) => x.events).filter((e) => e.kind === 'heal' && e.target.kind === 'npc').map((e) => (e as { amount: number }).amount);
+      expect(healed).toHaveLength(1);
+      expect(healed[0]!).toBeGreaterThanOrEqual(CRUSH_ROLL.min);
+      expect(healed[0]!).toBeLessThanOrEqual(CRUSH_ROLL.max);
+      expect(under[0]!.damage).toBe(crushPrayed(healed[0]!));
+      expect(hits(rs, 'Dreadnoth ranged blob')).toHaveLength(0);
+    }
   });
 
   it('out of his landing: the room-wide hit, a blob 6 and a blood throw 9 after the hop that hurts on its tile', () => {
@@ -340,8 +382,21 @@ describe('Dreadnoth: measured rules', () => {
     for (const j of js) expect(r.engine.world.npc(j.index)).toBeUndefined();
   });
 
-  it('heals a landing hit + 8, + 1 for every 4 from 33 (A: 28 -> 36, 33 -> 42, 37 -> 47, 41 -> 52)', () => {
-    expect([28, 32, 33, 36, 37, 41].map(hopHeal)).toEqual([36, 40, 42, 45, 47, 52]);
+  it('a crush through Protect from Melee is 4/5 of the heal, rounded down (A: 36 -> 28, 40 / 41 -> 32, 45 / 46 -> 36, 52 -> 41)', () => {
+    expect([36, 40, 41, 42, 45, 46, 47, 52].map(crushPrayed)).toEqual([28, 32, 32, 33, 36, 36, 37, 41]);
+  });
+
+  it('hops at the player 5 tiles along the nearest compass direction when they are further (P t6821, t6861, t7143, t7167)', () => {
+    expect(hopTo(T(4189, 5661), T(4185, 5661))).toEqual(T(4184, 5661));
+    expect(hopTo(T(4194, 5661), T(4195, 5669))).toEqual(T(4194, 5666));
+    expect(hopTo(T(4194, 5666), T(4190, 5667))).toEqual(T(4189, 5666));
+    expect(hopTo(T(4184, 5661), T(4187, 5657))).toEqual(T(4184, 5656));
+    // Within 5 on both axes his middle lands on them.
+    expect(hopTo(T(4188, 5660), T(4191, 5663))).toEqual(T(4189, 5661));
+  });
+
+  it('a hopping blob never goes to a corner of the floor', () => {
+    expect([blobFloor(T(ARENA.x0, ARENA.y0)), blobFloor(T(ARENA.x1, ARENA.y1)), blobFloor(T(ARENA.x0, ARENA.y0 + 1)), blobFloor(T(ARENA.x0 - 1, ARENA.y0 + 1))]).toEqual([false, false, true, false]);
   });
 
   it('a hop is the exact move of 90 cycles from where he stood', () => {
@@ -367,12 +422,31 @@ describe('Dreadnoth: the end', () => {
     const js = jellies(r);
     expect(js).toHaveLength(DEATH_JELLIES);
     for (const j of js) expect(j.hp).toBe(DEATH_JELLY_HP);
+    // A: seven different footprint tiles, each jumping out (14774) facing north, still for DEATH_JELLY_FIRST ticks.
+    expect(new Set(js.map((j) => `${j.tile.x},${j.tile.y}`)).size).toBe(DEATH_JELLIES);
+    expect(r.emitted.seqs.has(JELLY_SEQ.jump)).toBe(true);
+    for (const j of js) expect(j.spawn.orientation).toBe(1024);
     expect(r.engine.world.npcs.some((n) => n.spawn.npcId === NPC.boss)).toBe(true);
     const rs1 = run(r, DEATH_GONE - DEATH_RISE);
     expect(r.engine.world.npcs.some((n) => n.spawn.npcId === NPC.boss)).toBe(false);
     expect(rs1.at(-1)!.status).toBe('running');
     for (const j of jellies(r)) r.ctx().damageNpc(j, j.hp, { kind: 'player', pid: 0 });
     expect(run(r, 1).at(-1)!.status).toBe('won');
+  });
+
+  it('his death jellies first move DEATH_JELLY_FIRST ticks after they are added', () => {
+    const r = start(PLAIN);
+    run(r, 2);
+    r.ctx().placePlayer(T(ARENA.x1, ARENA.y1));
+    r.ctx().damageNpc(r.inst().boss, r.inst().boss.hp, { kind: 'player', pid: 0 });
+    run(r, DEATH_RISE);
+    const js = jellies(r);
+    const at = () => js.map((j) => `${r.engine.world.npc(j.index)!.tile.x},${r.engine.world.npc(j.index)!.tile.y}`);
+    const added = at();
+    run(r, DEATH_JELLY_FIRST - 1);
+    expect(at()).toEqual(added);
+    run(r, 1);
+    expect(at()).not.toEqual(added);
   });
 
   it('a full fight with a preset: the player attacks him then the jellies until the room is won', () => {

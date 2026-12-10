@@ -70,12 +70,13 @@ The boss HUD's hp is varbit 6099 (base 6100), exact every tick.
 | When | the tick after the HUD's hp first reads under 85%, 65%, 45%: 1, 2, then 3 slams; a set waits for the last one's jellies | A 36 of 36 fights, each line |
 | Slam gap | 6 | A 114 of 114 |
 | He moves | not from the first slam until 10 after the last (92 sets, the earliest); next swing 11 or more after the last | A |
-| Room-wide hit | slam + 1, melee: 0 through Protect from Melee (240 of 242); unprayed 20 and 30 recorded, max 45 (W infobox) | A |
+| Room-wide hit | slam + 1, melee: 0 through Protect from Melee (240 of 242); never misses: the 9 unprayed room-wide hits (slams and hops) were 20, 20, 22, 23, 30, 37, 38, 43, 44 (44: `replays/bosses/tfa/OSRS-TFA-Played-Guardian-Bork-Dreadnoth-Xarth-Ocellus-3raids` t2296), so 20 up to the W infobox 45 | A, W |
+| Rockfall | spotanim 60 on the player with each room-wide hit (225 of 228 slams; hops too) | A |
 | Damage tiles | a tick after each slam, -1..+5 from his south-west tile on each axis: 3 in 150 of 228 slams, 2 in 58, 1 in 12, else 0 / 4 / 5 | A |
 | Blobs | 3 at each player, launched slam + 1 (spotanim 4211, cycles 10/90, 12/120, 14/150, heights 450 -> 30, angle 25, progress 200, from his middle): land slam + 4, + 5, + 6 | R, A 228 of 228 |
 | Blob damage | 0 through Protect from Missiles (603 of 624 on the landing tick); 2..34 through melee (W says up to 30) | A |
 | Blob landing | on the player's tile at the start of the landing tick: splat 1576 and jelly_spawning_idle 4210 there, 4210 re-sent on every landed tile each tick until the jellies rise | P |
-| Taken tile | a blob whose tile already holds one hops to a free tile round it: projectile 4210 (cycles 0/30, heights 0) from the taken tile, 4210 / 1576 on the new tile 30 cycles late | P 6 of 6 one tile; A teams 127 of 193 within 1, the rest 2 |
+| Taken tile | a blob whose tile already holds one hops to a free tile round it, never a corner of the floor (0 of 710 hops; 261 to other edge tiles): projectile 4210 (cycles 0/30, heights 0) from the taken tile, 4210 / 1576 on the new tile 30 cycles late | P 6 of 6 one tile; A teams 127 of 193 within 1, the rest 2 |
 | Set cap | at most 12 blob tiles a set in teams (A, never more); solo the set of 9 blobs stopped at 8, its ninth neither landing nor hitting | A, P |
 | Jellies | one per blob on its tile, 8 after the set's last slam (108 of 114, else 9) | A, P |
 
@@ -83,15 +84,19 @@ The decision tick of each blob is its landing tick (the prayer up then), the mel
 
 ## 5. Jellies and damage tiles
 
-- A jelly rises with seq 15162, swings melee (1586) every 3 ticks (4647 of 5718 gaps; W says 5), first 2 after it rises
-  (889 jellies, the earliest and most common). Its hit lands on the swing tick.
+- A jelly rises with seq 15162 and does nothing for 2 ticks: its first step 2 after (929 of 1054, never sooner), its
+  first swing 2 after (815; later when it walks first). It swings melee (1586) every 3 ticks (4647 of 5718 gaps; W says
+  5). Its hit lands on the swing tick: unprayed 5 to 10 (35 of 37 on the recorder, two 0s, none 1-4; W's max 17 never
+  seen).
 - W: through Protect from Melee a jelly drains prayer instead of hitting. R: the recorder's prayer dropped by about one
   point per blocked hit (n blocked hits on a tick -> n + 0.4 points). The sim drains 1.
 - From the tick its bar empties (D): a damage tile on its own tile at D + 1 (348 of 348 deaths on a bare tile) and one
   next to it (P 3 of 3); the death seq 1587 at D + 1 (255 of 348; else D + 2 or + 3), or at D when it dies on a damage
   tile (780 of 780); removed 3 ticks after the seq (1542 of 1542).
-- A damage tile (loc 62609, shape 10) hurts 7 or 8 to a player who stood on it the tick before (169 of 175 hits; W 6-8).
-  None is ever removed in A; the room's reset covers them with an invisible loc (P 6787).
+- A damage tile (loc 62609, shape 10) hurts 7 or 8 to a player who stood on it the tick before (169 of 175 hits; W 6-8),
+  then every 2 ticks while they stay on tiles: the n-th tick of a stand hits for n = 1, 3, 5, 7 (134, 28, 6, 1 times)
+  and never for n = 2, 4, 6, 8 (0 of 85). None is ever removed in A; the room's reset covers them with an invisible loc
+  (P 6787).
 
 ## 6. Enrage: the hops
 
@@ -99,19 +104,21 @@ The decision tick of each blob is its landing tick (the prayer up then), the mel
 |---|---|---|
 | Shout | "*glub glub*" on the tick the HUD's hp first reads under 26% (37 of 37, at 22.7..25.97%; W says 25%) | A |
 | First hop | shout + 5 (38 of 38), then every 8 (313 of 315); no more melee | A, W |
-| Landing | his middle on the player's tile at the start of the hop tick, each axis at most 5 from where he stood (W; 266 of 353 hops are 5), clamped into the floor: P 65 of 74 solo hops exactly, the rest 1-2 tiles short on one axis | A, P |
+| Landing | aimed at the player's tile at the end of the tick before the hop: his middle on it when that is at most 5 from where he stood on both axes, else 5 tiles along the nearest of the 8 compass directions toward it (W "up to 5"; 266 of 353 hops are 5); clamped into the floor. 143 of 143 hops at the recorder in A (the per-axis cap fit 111) | A, W |
 | Move | exact_move from his tile over 90 cycles on the hop tick (353 of 353 hops); map anim 4209 on the landing's middle | A |
-| Hit | hop + 3: the room-wide melee hit (0 through Protect from Melee, 197 of 199; unprayed 22..44) and up to 5 damage tiles on and round his footprint | A, P |
-| Under him | the player under his landing takes 28..36 through any prayer instead (P, 30 hits; teams up to 41); no blob or throw follows | P, A |
-| Heal | that hit + 8 + floor((hit - 29) / 4) from 29 up, one splat (A 36 of 39: 28 -> 36, 33 -> 42, 37 -> 47, 41 -> 52) | A |
-| Jellies | under his landing: gone at hop + 3, no death seq (47 of 60); one more heal splat that tick = the hp they had left (64 = 40 + 24, 152 = five jellies; every multi-jelly landing) | A |
+| Hit | hop + 3: the room-wide melee hit (0 through Protect from Melee, 197 of 199; unprayed as the slam's) and up to 5 damage tiles on and round his footprint | A, P |
+| Under him | the player under his landing is crushed instead, no blob or throw follows: a roll he heals in full as one splat that tick; through Protect from Melee 4/5 of it lands, rounded down: all 49 recorded crushes (every one under Protect from Melee) fit taken = floor(heal x 4 / 5): 28 -> 36, 32 -> 40 and 41, 36 -> 45 and 46, 41 -> 52. Solo heals 36..45 (P, 28 crushes); teams to 52 | P, A |
+| Jellies | under his landing: gone at hop + 3, no death seq (47 of 60); one more heal splat after the crush's = the hp they had left (64 = 40 + 24, 152 = five jellies; every multi-jelly landing) | A |
 | Blob | hop + 3, 4211 (cycles 10/90): lands hop + 6, ranged like the set's, no splat or jelly | A, P |
 | Blood throw | hop + 3, 4212 (cycles 10/180, heights 650 -> 60, angle 30) at the player's tile: lands hop + 9; 15..22 (13 of 15) to whoever stood on the tile the tick before; a damage tile there | A, P |
 
 ## 7. Death
 
-- Death seq 14782; 7 jellies at 37 rise on his footprint 3 ticks later (38 of 38, R tiles all inside it), he is removed a
-  tick after that (41 of 41). The room is complete once they are dead.
+- Death seq 14782; 7 jellies at 37 are added on 7 different tiles of his footprint 3 ticks later (38 of 38), facing
+  north with seq 14774 (266 of 266), and first move 3 ticks after that (260 of 266); he is removed a tick after their add
+  (41 of 41). The room is complete once they are dead. Each also jumps out: an exact_move on its add tick from its tile to
+  as far again from his middle (28-32 cycles, 266 of 266), drawn only - its next step starts from the add tile. The sim
+  leaves the jump out (no draw-only move in the API).
 - In-game practice (P from 6813): he starts at 25% (525 of 2100), shouts 3 ticks in (2 of 3 runs; 2 in the run from 7783)
   and hops 5 after. The sim's "Start at the enrage" option shouts at 3.
 
@@ -119,6 +126,11 @@ The decision tick of each blob is its landing tick (the prayer up then), the mel
 
 Area sounds the server sends: 12361 (range 20) at his middle with each slam's and hop's hit, 12387 (range 10) on each new
 damage tile, 12362 (range 15) at the blood throw's tile.
+
+Synths to the player (A): 12388 with each slam's room-wide hit (225 of 228; never a hop's), 12385 as each blob lands on
+them (933 of 1002), 12386 at delay 30 on the tick a set's jellies rise (107 of 115), 12382 on a tick a jelly hits them
+(one a tick however many swing; 692 ticks), 12383 with a jelly's death seq (207). 12384 comes with the player's hits on
+jellies (653 of 654 ticks) and is left to the engine.
 
 ## 9. Team scaling (UNVERIFIED in the sim)
 
@@ -137,11 +149,11 @@ events are then compared with the recording:
   the recorded tick. The step misses are five ticks where he went for the player's tile after their move that tick
   and the cadence shifts that follow.
 - enrage kill (7783..7930, driven a tick late as its shout came at 2): shout and all 17 hops on the recorded ticks;
-  13 of 17 landings on the recorded tile; every blob and throw on a recorded tick (the misses are landings on the player
-  that the recording did not have). His death tick differs: the under-hop damage and heal are random.
+  17 of 17 landings on the recorded tile; every blob and throw on a recorded tick. His death tick differs: the crush
+  roll and heal are random.
 Mismatches fixed through it: the set's first slam a tick after the hp line (was the same tick), his step rule and first
 step at 3, diagonal swings, the blob hop on a taken tile and the solo set cap, the jelly rise / death seqs, death tiles
-and removal, the summed absorb heal and the heal formula.
+and removal, the summed absorb heal, and the hop landing rule (compass step past 5 tiles).
 
 ## 11. UNVERIFIED
 
@@ -152,9 +164,12 @@ and removal, the summed absorb heal and the heal formula.
 - Damage-tile placement per slam and hop (3 / 5 random tries round the footprint, a taken tile dropped) and the dying
   jelly's neighbour tile (random of 8).
 - The jelly death seq at D + 1 on a bare tile (D + 2 / + 3 in 93 of 348).
-- Hop landings next to the walls (P 9 of 74 off the plain rule by 1-2 tiles on one axis); the 5 of 140 steps that follow
-  the player's tile after their move. More solo recordings with the player's moves would settle both.
-- Jelly prayer drain of exactly 1 point.
+- The 5 of 140 steps that follow the player's tile after their move. More solo recordings with the player's moves would
+  settle it.
+- Jelly prayer drain of exactly 1 point; whether an unprayed jelly hit drains too (the recordings do not show it).
+- The crush without Protect from Melee (the whole roll, as the 4/5 rule implies): every recorded crush was prayed. The
+  solo roll range 36..45 is the 28 solo heals; teams reached 52 (team scaling, section 9).
+- Unprayed phase-1 swings (W max 45): only two recorded, both 7.
 
 ## 12. Needs from the engine
 
@@ -162,4 +177,5 @@ and removal, the summed absorb heal and the heal formula.
   Barrage holds him 20 ticks. A readable or settable freeze in the encounter API would let the fight apply it.
 - The 25% demonbane (`src/shared/npcstats.ts` has 16665 / 16666 as demons).
 - The 50% cap on offensive stat drains.
+- A draw-only exact move (the death jellies' jump out, section 7): `forceMoveNpc` moves the npc's tile too.
 - Done by the engine now: the forced movement of the hop (`forceMoveNpc`, used) and the 85% fire weakness (npcstats).

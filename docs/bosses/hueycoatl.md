@@ -101,7 +101,7 @@ kill tick). So running through the wave toward the origin (two tiles a tick) dod
 - The seer and the three prayer pillars / braziers: [WIKI] a team of one or two cannot light them, so a solo fight
   ignores them.
 - The respawn after the kill and the knock-back.
-- The 60% earth weakness and poison immunity (shared npc tables).
+- The 60% earth weakness (poison immunity is in `src/shared/npcstats.ts`).
 
 ## 8. UNVERIFIED
 
@@ -121,4 +121,4 @@ kill tick). So running through the wave toward the origin (two tiles a tick) dod
 - An npc form change that keeps the npc (index, interaction, hits in flight): the head's shield and unshield and the
   tail's break despawn and respawn, losing the player's hits in flight.
 - Turning an npc's ops off and on at runtime: the tail is clickable while in its hole; hits then do nothing instead.
-- `NPC_STATS` entries for 14009 / 14011 / 14014 / 14017 (poison and venom immunity, earth weakness).
+- Earth weakness and venom apart from poison (`src/shared/npcstats.ts` 14009 / 14011 / 14014 / 14017 are poison immune).

@@ -101,7 +101,7 @@ her next turn is that special). Option "First special": Random (default), Icicle
 
 ## 9. Not modelled / needs from the engine
 
-- An `NPC_STATS` row (`src/shared/npcstats.ts`) for 13685: poison and venom immunity (W 100%), and for 13688.
+- Venom immunity apart from poison (`src/shared/npcstats.ts` 13685 is poison immune; the wiki lists none for 13688).
 - Flat armour -2 and the 30% fire weakness (W): the engine has no flat armour or elemental weakness.
 - Freeze immunity holds already (bosses are not freezable by default).
 - Eating without delay after breaking a block (W) and the scythe hitting her and a block in one swing (W).

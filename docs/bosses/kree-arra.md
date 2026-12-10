@@ -115,8 +115,8 @@ preset's kill test uses another staff.
   melee hit.
 - A hit-result hook: Skree's impact 1195 shows only when the bolt hits (else the splash 85); the fight cannot know the
   roll when it queues the projectile, so neither is drawn.
-- Poison and venom immunity for Kree'arra (`immunePoison` in `src/shared/npcstats.ts` has no row for 3162) and the
-  wiki's 30% magic weakness on all four.
+- Venom immunity apart from poison (`src/shared/npcstats.ts` 3162 is poison immune) and the wiki's 30% magic weakness
+  on all four.
 
 The knockback needs nothing new: the game sends a 1-tile teleport, which `placePlayer` matches (it also clears the
 player's route; unverified against the game).

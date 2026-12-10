@@ -120,8 +120,8 @@ blowpipe for the corpses (W), sceptre, bludgeon. Both on the Ancient spellbook.
 - Npc freeze state readable by an encounter (the fight duplicates the ice spell durations to know a corpse is bound).
 - Undead Grasp / water binds, dousing (Corpse form 16688), fire spells spawning more corpses, and the first binding cast
   ignoring the attack delay (W).
-- Elemental weakness (85% water) and magic defence from his Defence level (W); poison / venom immunity for him (W 100%)
-  needs his row in `src/shared/npcstats.ts`.
+- Elemental weakness (85% water), 80% demonbane and magic defence from his Defence level (W); venom apart from poison
+  (`src/shared/npcstats.ts` has him poison immune and a demon).
 - A burn hitsplat and a player bleed.
 - A looping spotanim (the corpse's walking fire 4383 loops in game; the sim plays it once).
 

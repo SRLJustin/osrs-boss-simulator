@@ -32,8 +32,8 @@ Cerberus' Lair under Taverley Dungeon, the north room. Code: `src/content/cerber
 | Summoned Soul (melee) | 5869 | 1 (scale 140) | 79 | 90 | C | 8526 / 8527 |
 
 - W infobox: attack speed 6, max hit 23, aggressive +50 melee / +50 ranged / +50 magic; defence stab +50, slash +100,
-  crush +25, magic +65 (40% weakness, not modelled), ranged +100. Poison and venom immune, a demon (not modelled: no
-  `NPC_STATS` row, see 8).
+  crush +25, magic +65 (40% weakness, not modelled), ranged +100. Poison and venom immune, a demon (`NPC_STATS` /
+  `NPC_ATTRIBUTES` in `src/shared/npcstats.ts`).
 - Seqs (C, framemap 367): rise 4486 (idle to stand), defend 4489, ranged 4490, bite 4491, fire breath 4492, spray (lava)
   4493, howl 4494, death 4495. R never sends 4492: her magic attack plays no seq (66 of 66 magic shots).
 - Soul seqs (C, framemap 230): magic 8529 and ranged 8530 on their attack tick (R 9 of 9 each); the melee soul plays none,
@@ -120,7 +120,6 @@ Cerberus' Lair under Taverley Dungeon, the north room. Code: `src/content/cerber
 
 ## Needs from the engine
 
-- `NPC_STATS` / `NPC_ATTRIBUTES` (src/shared/npcstats.ts) rows for 5862: demon (arclight / emberlight), poison and venom
-  immunity, max hits.
+- Venom immunity apart from poison (`src/shared/npcstats.ts` has the demon tag and poison immunity for 5862).
 - Antifire / dragonfire protection state to cut the pool damage (W table), as Vorkath's option does.
 - A Ward of Arceuus spell (Arceuus spellbook) instead of the setup option.

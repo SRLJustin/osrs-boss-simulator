@@ -130,5 +130,6 @@ heals up to 47 were recorded only in teams.
 
 - Forced movement (the hop's exact_move over 90 cycles): the sim teleports him on the hop tick.
 - Freeze resistance (40% for him, 20% for jellies): he is freezable at the full duration.
-- An NPC_STATS entry for 16665 / 16666 (poison immunity, the 85% fire weakness, demon and demonbane 25%).
+- The 85% fire weakness and 25% demonbane (`src/shared/npcstats.ts` has 16665 poison immune and 16665 / 16666 demons;
+  the Jelly's wiki page lists no immunity).
 - The 50% cap on offensive stat drains.

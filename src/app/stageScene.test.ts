@@ -170,6 +170,11 @@ describe('stage scene placement', () => {
       { x: -256, z: (1.5 + 1) * 128, radius: 64, top: 164 * 2 },
       { x: 0, z: (1.5 + 1 + 4) * 128, radius: 128, top: PLAYER_TOP * 2 },
     ]);
+    // A loaded loc counts at its posed size, never under a player's.
+    const tall = sceneProps(s, 3, 2, () => 1, () => ({ radius: 300, top: 900 })).at(-1);
+    expect(tall).toEqual({ x: 0, z: (1.5 + 1 + 4) * 128, radius: 600, top: 1800 });
+    const small = sceneProps(s, 3, 2, () => 1, () => ({ radius: 10, top: 20 })).at(-1);
+    expect(small).toEqual({ x: 0, z: (1.5 + 1 + 4) * 128, radius: 128, top: PLAYER_TOP * 2 });
   });
 
   it('scales models, spotanim heights and items with the scene, never the boss', () => {

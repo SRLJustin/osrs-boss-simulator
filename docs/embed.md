@@ -90,11 +90,17 @@ its distance).
 - A spawn cut short by a despawn (or the other way round) starts from the model's size and glow at that moment.
 - Solo swap: `sim:select` while solo is taken at once and never waits; the front slot despawns, then, with nothing
   left on the stage and the new slot loaded, the ring is at the new slot with no turn or fade (`RingTurn.cut`) and it
-  spawns there. Another select meanwhile just changes where it goes; `sim:selected` comes when the new slot rests.
+  spawns there. The camera jumps to the new slot's fit at the cut, unless a `fixed` scene is on the stage: then
+  it eases there, as the scene stays. Another select meanwhile just changes where it goes; `sim:selected` comes when the new slot rests.
   `sim:solo` off during a swap turns the ring to the asked slot as usual.
 - Empty (`sim:empty`): no slot is wanted. A select cuts the ring the same way and nothing spawns there until empty
-  is off. With `fit=front` and a scene set, the camera frames the scene alone (the slot counts as a point,
-  `EMPTY_SLOT` in `src/app/main.ts`) and eases back to the slot's own fit when empty goes off. Scene steps on
+  is off. With `fit=front` and a scene set, the camera frames the scene as if a human-size boss (`EMPTY_STAND` in
+  `src/app/main.ts`, 64 x 240 units) stood on the scene's front row: at that boss's pitch (`EMPTY_PITCH`, from
+  `ringPitch`), the stand-in at FRONT_FIT's height share and the scene inside its `parts` share, and a scene with
+  no `scale` at its real size (scaled against the stand-in, not the boss out of sight). The camera eases from the
+  boss's fit to that one and back when empty goes off, and also across a select while empty (the scene stays on the
+  stage, so it never jumps). A scene set while empty changes starts again from its `start` tick, placed for the new
+  scale. Scene steps on
   `'boss'` are ignored while empty (its seqs, spotanims and facing have no model to play on); a projectile from or
   to `'boss'` still flies from or to the slot's tile.
 - `__sim.ring` has `solo`, `empty`, `soloNext` (the slot a swap goes to, -1 = none) and `presence` (each slot's

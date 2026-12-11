@@ -81,3 +81,10 @@ export function standingExtent(
   for (const s of [loc.anim, ...seqs]) e = join(e, posedExtent(assets, lm, s, 128, 128, locOffset.x, locOffset.z));
   return e;
 }
+
+/** A loc on its def anim (shape 10, rotation 0; the def scale is baked into its model). Undefined until loaded. */
+export function locExtent(assets: Assets, locId: number): PosedExtent | undefined {
+  const loc = assets.loc(locId);
+  const m = loc && new ModelStore(assets).loc(locId, 10, 0);
+  return loc && m ? posedExtent(assets, m, loc.anim) : undefined;
+}

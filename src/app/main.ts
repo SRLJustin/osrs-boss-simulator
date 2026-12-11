@@ -13,7 +13,7 @@ import addon from 'sim:addon';
 import { createAssets, loadItemIndex, synthesizeSound } from '../cache';
 import { createAudio } from '../audio';
 import { buildCollision, createCollisionMap, createEngine, createInputQueue, createItemTables, createTickClock, KIT_WEARPOS, playerAssets } from '../engine';
-import { createFrameLimiter, createRenderer, NO_WEBGL, standingExtent, yawToward, type SimSceneSpec } from '../render';
+import { createFrameLimiter, createRenderer, NO_WEBGL, locExtent, standingExtent, yawToward, type SimSceneSpec } from '../render';
 import { createSettingsStore, createUi } from '../ui';
 import { ENCOUNTERS } from '../content';
 import { ACHIEVEMENTS } from '../content/achievements';
@@ -27,7 +27,7 @@ import {
 } from './lobby';
 import {
   PITCH, RING_ENVELOPE_FILL, RING_ZOOM, blendView, cameraYaw, createRingTurn, crowdAt, crowdFades, groupStep, drawnSlots, frontView,
-  partsBox, ringFocus, ringView, sceneCarry, ringViews, slotOf, spotlights, type ModelInBox, type RingView,
+  partsBox, ringFocus, ringPitch, ringView, sceneCarry, ringViews, slotOf, spotlights, type ModelInBox, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
 import { createScenePlayer, parseScene, FRONT_SCENE_SHARE, sceneManifest, sceneProps, sceneScale, spriteFrameAt, type SceneAnchor, type SceneDefs, type SceneFrame, type StageScene } from './stageScene';
@@ -70,8 +70,12 @@ const MEASURE = 256;
  * the front boss stay inside a host page's frame. Own value, by eye.
  */
 const EMBED_FILL = 0.85;
-/** Embed sim:empty with fit=front: the slot's place in the camera fit, a point, so its scene alone is framed. */
-const EMPTY_SLOT: LobbyExtent = { radius: 64, top: 0 };
+/**
+ * Embed sim:empty with fit=front: the camera frames the scene as if a human-size boss (size 1, the height of the
+ * smallest ring bosses) stood on the scene's front row, at that boss's pitch, and the scene is at its real size.
+ */
+const EMPTY_STAND: LobbyExtent = { radius: 64, top: 240 };
+const EMPTY_PITCH = ringPitch(EMPTY_STAND);
 /** Spotlight weight on a portrait card's boss (the ring's front boss gets 1). Own value. */
 const PORTRAIT_SPOT = 0.5;
 
@@ -182,16 +186,24 @@ async function boot(): Promise<void> {
   // player on the front slot once the ring rests, and a count of asks so a slow load never replaces a newer scene.
   let stageScene: StageScene | null = null;
   // A fixed scene (scene.fixed) is placed once in front of slot `origin` and carried with the camera from there.
-  let scenePlay: { front: number; origin: number; player: ReturnType<typeof createScenePlayer> } | null = null;
+  // `empty`: placed for an empty stage (its scale differs), so it is placed again when that changes.
+  let scenePlay: { front: number; origin: number; empty: boolean; player: ReturnType<typeof createScenePlayer> } | null = null;
   let sceneCarried: { sf: SceneFrame; views: Set<object> } | null = null;
   let sceneAsks = 0;
+  // A scene loc's posed size for the fit=front camera, measured once (a yew stands far taller than a player).
+  const locSizes = new Map<number, { radius: number; top: number } | undefined>();
+  const locSize = (id: number): { radius: number; top: number } | undefined => {
+    if (!locSizes.has(id)) locSizes.set(id, locExtent(assets, id));
+    return locSizes.get(id);
+  };
   const sceneDefs: SceneDefs = { obj: (id) => assets.obj(id), npc: (id) => assets.npc(id), loc: (id) => assets.loc(id), kits: me.kits, kitWearPos: KIT_WEARPOS };
   // Embed fit=front: each slot's own camera, so its scene is scaled against that slot alone; otherwise one camera
   // framed on the tallest boss, and the scene with it.
   const fit = embed?.fit ?? 'ring';
   // A fixed scene has one scale for every slot: against the tallest ring boss in either mode.
+  // An empty stage (sim:empty) scales against the human-size stand-in, whatever boss is out of sight at the front.
   const sceneScaleOf = (m: ShowcaseModel): number => stageScene?.scale
-    ?? (fit === 'front' && !stageScene?.fixed ? sceneScale(m.extent.top, FRONT_SCENE_SHARE)
+    ?? (fit === 'front' && !stageScene?.fixed ? sceneScale(empty ? EMPTY_STAND.top : m.extent.top, FRONT_SCENE_SHARE)
       : sceneScale(Math.max(...lobbyModels.map((x) => x.extent.top)), fit === 'front' ? FRONT_SCENE_SHARE : 0.5));
   // A fixed scene stands clear of the biggest ring slot's footprint, the same place in front of every slot.
   const sceneClear = (m: ShowcaseModel): number => (stageScene?.fixed ? Math.max(...lobbyModels.map((x) => x.spawn.size)) : m.spawn.size);
@@ -564,12 +576,16 @@ async function boot(): Promise<void> {
       stage = embed ? insetStage(w, h, inset) : selectView.layout(w, h);
       // One view for every boss (the envelope of their stand cylinders): stepping never changes the zoom. Embed
       // fit=front: each slot's own fit on its measured model, its scene's props included; an empty stage with a
-      // scene is fitted to the scene alone.
+      // scene is fitted to the scene with EMPTY_STAND on its front row, at EMPTY_PITCH.
       const sceneOnly = empty && fit === 'front' && !!stageScene;
-      views = ringViews(fit, lobbyModels.map((m, i) => ({
-        extent: sceneOnly ? EMPTY_SLOT : m.extent, pitch: m.pitch, model: sceneOnly ? undefined : modelIn[i],
-        props: fit === 'front' && stageScene ? sceneProps(stageScene, sceneClear(m), sceneScaleOf(m), (id) => assets.npc(id)?.size ?? 1) : undefined,
-      })), stage, w, h, embed ? RING_ENVELOPE_FILL * EMBED_FILL : RING_ENVELOPE_FILL);
+      views = ringViews(fit, lobbyModels.map((m, i) => {
+        const k = sceneScaleOf(m);
+        return {
+          extent: sceneOnly ? EMPTY_STAND : m.extent, pitch: sceneOnly ? EMPTY_PITCH : m.pitch, model: sceneOnly ? undefined : modelIn[i],
+          z: sceneOnly ? ((sceneClear(m) + k) / 2) * 128 : 0,
+          props: fit === 'front' && stageScene ? sceneProps(stageScene, sceneClear(m), k, (id) => assets.npc(id)?.size ?? 1, locSize) : undefined,
+        };
+      }), stage, w, h, embed ? RING_ENVELOPE_FILL * EMBED_FILL : RING_ENVELOPE_FILL);
       crowd = fit === 'front' ? crowdFades(ring.slots, lobbyModels.map((m) => m.extent), modelIn, views, stage, w, h) : [];
       // A new size snaps the camera; new insets or a refit ease to it.
       if (size !== sizeKey) camSnap = true;
@@ -583,7 +599,8 @@ async function boot(): Promise<void> {
       if (clear && presence.isReady(soloNext)) {
         turn.cut(soloNext, now);
         soloNext = -1;
-        camSnap = true;
+        // Empty or a fixed scene: the scene stays on the stage, so the camera eases to the new slot's fit instead of jumping.
+        if (!empty && !stageScene?.fixed) camSnap = true;
       }
     }
     const f = slotOf(turn.u, n);
@@ -617,16 +634,16 @@ async function boot(): Promise<void> {
     if (stageScene?.fixed) {
       if (!scenePlay) {
         void warm(lobbyModels[front]!);
-        scenePlay = { front, origin: front, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
+        scenePlay = { front, origin: front, empty, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
       } else if (turn.settled && scenePlay.front !== front) {
         void warm(lobbyModels[front]!);
         scenePlay.front = front;
         scenePlay.player.bind(anchorOf(front));
       }
     } else if (stageScene && turn.settled) {
-      if (scenePlay?.front !== front) {
+      if (scenePlay?.front !== front || scenePlay.empty !== empty) {
         void warm(lobbyModels[front]!);
-        scenePlay = { front, origin: front, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
+        scenePlay = { front, origin: front, empty, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
       }
     } else scenePlay = null;
     renderer.stageFocus = front;

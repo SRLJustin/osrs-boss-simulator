@@ -355,9 +355,11 @@ export interface ScenePropExtent {
  * Where a scene's props stand round a slot `size` tiles wide at `k` world tiles per scene tile (sceneTile's
  * offsets, before its whole-tile rounding), as cylinders a camera fit can cover. Hidden props count too (they show
  * later in the loop), as does every tile of a walk path. Npc heights are not known here: a player's at the npc's
- * size. Sprites are flat overlay art and are left out.
+ * size. A loc is its posed model (`locExtent`, at least a player) once loaded. Sprites are flat overlay art and are left out.
  */
-export function sceneProps(s: StageScene, size: number, k: number, npcSize: (id: number) => number = () => 1): ScenePropExtent[] {
+export function sceneProps(
+  s: StageScene, size: number, k: number, npcSize: (id: number) => number = () => 1, locExtent: (id: number) => { radius: number; top: number } | undefined = () => undefined,
+): ScenePropExtent[] {
   const T = 128, out: ScenePropExtent[] = [];
   const at = (a: SceneAt, radius: number, top: number): void => {
     out.push({ x: a[0] * k * T, z: (size / 2 + k / 2 + a[1] * k) * T, radius, top });
@@ -368,7 +370,10 @@ export function sceneProps(s: StageScene, size: number, k: number, npcSize: (id:
   }
   for (const st of s.steps ?? []) if (st.move) at(st.move.to, 64 * k, PLAYER_TOP * k);
   for (const it of s.items ?? []) at(it.at, 32 * k * ((it.scale ?? 128) / 128), ((it.height ?? 96) + 64) * k);
-  for (const l of s.locs ?? []) at(l.at, 64 * k, PLAYER_TOP * k);
+  for (const l of s.locs ?? []) {
+    const e = locExtent(l.loc);
+    at(l.at, Math.max(64, e?.radius ?? 0) * k, Math.max(PLAYER_TOP, e?.top ?? 0) * k);
+  }
   return out;
 }
 /** A player's model height, units (human_ready pose, about 1.6 tiles). */

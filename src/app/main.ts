@@ -12,7 +12,7 @@ import {
 import addon from 'sim:addon';
 import { createAssets, loadItemIndex, synthesizeSound } from '../cache';
 import { createAudio } from '../audio';
-import { buildCollision, createCollisionMap, createEngine, createInputQueue, createItemTables, createTickClock, KIT_WEARPOS, playerAssets } from '../engine';
+import { buildCollision, createCollisionMap, createEngine, createInputQueue, createItemTables, createTickClock, KIT_WEARPOS, playerAssets, weaponExtra } from '../engine';
 import { createFrameLimiter, createRenderer, NO_WEBGL, locExtent, standingExtent, yawToward, type SimSceneSpec } from '../render';
 import { createSettingsStore, createUi } from '../ui';
 import { ENCOUNTERS } from '../content';
@@ -243,7 +243,8 @@ async function boot(): Promise<void> {
     if (!locSizes.has(id)) locSizes.set(id, locExtent(assets, id));
     return locSizes.get(id);
   };
-  const sceneDefs: SceneDefs = { obj: (id) => assets.obj(id), npc: (id) => assets.npc(id), loc: (id) => assets.loc(id), kits: me.kits, kitWearPos: KIT_WEARPOS };
+  const sceneBas = (id: number) => weaponExtra(id).bas;
+  const sceneDefs: SceneDefs = { obj: (id) => assets.obj(id), npc: (id) => assets.npc(id), loc: (id) => assets.loc(id), kits: me.kits, kitWearPos: KIT_WEARPOS, bas: sceneBas };
   // Embed fit=front: each slot's own camera, so its scene is scaled against that slot alone; otherwise one camera
   // framed on the tallest boss, and the scene with it.
   const fit = embed?.fit ?? 'ring';
@@ -752,7 +753,7 @@ async function boot(): Promise<void> {
       } else if (turn.settled && scenePlay.front !== front) {
         void warm(lobbyModels[front]!);
         scenePlay.front = front;
-        scenePlay.player.bind(anchorOf(front));
+        scenePlay.player.bind(anchorOf(front), engine.world.tick);
       }
     } else if (stageScene && turn.settled) {
       if (scenePlay?.front !== front || scenePlay.empty !== fitEmpty) {
@@ -1509,7 +1510,7 @@ async function boot(): Promise<void> {
   /** A scene's models, seqs and defs (the first require brings the npc and loc defs the second one reads). */
   async function loadSceneAssets(scene: StageScene, key?: string): Promise<void> {
     try {
-      await assets.require(sceneManifest(scene, me.kits.filter((k) => k >= 0)), key ? tracked(`${key}:a`) : undefined);
+      await assets.require(sceneManifest(scene, me.kits.filter((k) => k >= 0), sceneBas), key ? tracked(`${key}:a`) : undefined);
       // Npc stand seqs and runtime loc models / anims come with their defs above.
       const npcs = (scene.actors ?? []).flatMap((a) => (a.npc === undefined ? [] : [a.npc]));
       const locDefs = [...(scene.locs ?? []), ...(scene.decor ?? [])].flatMap((l) => assets.loc(l.loc) ?? []);

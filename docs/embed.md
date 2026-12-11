@@ -206,7 +206,8 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
       move?: { to: [x, y], run?: false, click?: true },  // a scene actor (not 'boss', not one with a path)
       overhead?: 'magic' | null,  // a scene actor's overhead icon from here on
       wear?: [21018, 21021, 21024],  // a player actor's worn items from here on (a gear switch)
-      hit?: { amount: 0, kind?: 'block' | 'damage' | ... } },  // a hitsplat on the actor
+      hit?: { amount: 0, kind?: 'block' | 'damage' | ... },  // a hitsplat on the actor
+      by?: '<actor>' },  // whose attack this step shows (held while that actor walks, below)
     { at: 1, projectile: { id, from: [x, y], to: [x, y] | '<actor>', ticks } },  // no actor: flies from a tile
     { at: 1, marks: { tiles: [[0, 0], [1, 0]], ticks: 3, colour?: [255, 90, 30] } }, // up to 16 tiles
     { at: 2, mapAnim: { id, at, height? } },
@@ -224,12 +225,20 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
   footprint (scaled with the scene, about its centre), on the side its own `at` is on, never diagonal, facing the
   footprint's centre unless `face` is set (`besideTile`). A numeric `face` is a world orientation, so it points
   another way on every slot; `beside` or an actor id does not. `beside: 'boss'` is melee distance from the front
-  boss: the tile next to its footprint (its own size, never scaled), about the slot's centre. In a `fixed` scene it
-  is placed again for each new front boss's size (a size 1 boss and a size 5 one put it 2 tiles apart).
+  boss: the tile next to its footprint (its own size, never scaled), about the slot's centre. Each such actor gets a
+  tile of its own (`besideBossTiles`): the side tiles first (not the far side, hidden behind the boss), nearest its
+  own `at`, then the corners and tiles further out when the sides are full, never on or just behind another actor
+  (`sceneClash`: under 0.7 tiles apart across the view and 3.5 along it, one draws over the other at the stage's
+  pitch). Other actors keep their `at`; a host spaces those itself. In a `fixed` scene they are placed again for
+  each new front boss's size: each walks there from where it stood (from the tick after the new boss comes in, one
+  tile a tick, running two a tick past 2 tiles, facing its steps, with its weapon's walk and run seqs; no click
+  cross). While it walks its own seqs, spotanims, projectiles and hits are left out, and so are the steps that name
+  it in `by` (its hits and impacts on the boss) until its first seq after it arrives.
 - An item is its inventory model with the obj's resize: `scale: 128` is the size the game draws it on the ground.
   `flat: true` lays it as a ground item (no tilt); without it the model is tilted as its inventory icon (`xan2d`).
 - A player wears each item in the slot of its `wearPos1`; the body kits its items cover are dropped, as the
-  client does. Movement seqs are the default human ones (808 stand, 819 walk, 824 run).
+  client does. It stands on 808 (or its `seq`) and walks and runs on its weapon's seqs (the sim's weapon data,
+  `SceneDefs.bas`), the default human ones (819 walk, 824 run) without one.
 - `seq: 'attack'` on the boss is the front boss's first showcase seq; a boss drawn as a loc (the Olm) plays it on
   the loc. The boss cannot fade.
 - A step's seq, spotanim, face and fade belong to the actor named; projectiles fly from it (`to` the same

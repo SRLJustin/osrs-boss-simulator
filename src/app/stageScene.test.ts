@@ -559,9 +559,9 @@ describe('stage scene clicks, overheads and scenery', () => {
     // The size 3 boss covers 100..102 x 100..102; the actor's own tile is south of it, so it stands on y 99.
     expect(p.frame(0).actors[0]!.tile).toEqual({ x: 101, y: 99, plane: 0 });
     expect(p.frame(0).actors[0]!.orientation).toBe(1024);
-    // A size 1 boss on the same centre (101, 101): the tile south of it.
+    // A size 1 boss on the same centre (101, 101): beside it, not in front where it would hide the boss.
     p.bind({ key: 'n7', attackSeq: 1, size: 1 });
-    expect(p.frame(1).actors[0]!.tile).toEqual({ x: 101, y: 100, plane: 0 });
+    expect(p.frame(1).actors[0]!.tile).toEqual({ x: 100, y: 101, plane: 0 });
     // A size 5 boss (99..103): further out.
     p.bind({ key: 'n8', attackSeq: 1, size: 5 });
     expect(p.frame(2).actors[0]!.tile).toEqual({ x: 101, y: 98, plane: 0 });

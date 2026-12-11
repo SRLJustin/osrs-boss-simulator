@@ -493,6 +493,8 @@ async function boot(): Promise<void> {
   let arenaFade = 0;
   const ARENA_FADE_MS = 150;
   const ARENA_FADE_TILES = 3;
+  // Tiles past the boss's half width, across the view, in which the cutaway takes objects in front of it.
+  const ARENA_CUT_MARGIN = 1;
   const presenceLoads = new Map<number, Promise<void>>();
   const warmPresence = (i: number, key?: string): Promise<void> => {
     let p = presenceLoads.get(i);
@@ -668,7 +670,9 @@ async function boot(): Promise<void> {
           x: m.spawn.tile.x + m.spawn.size / 2 + k * (dy * s + dx * c), y: m.spawn.tile.y + m.spawn.size / 2 + k * (dy * c - dx * s),
           plane: m.spawn.tile.plane, orientation: o, scale: k, fade: ARENA_FADE_TILES, locs: true, planes: arena.place.planes,
           // Nothing of the room between the viewer and the boss's middle row or column (pillars, rocks, walls there hide it).
-          cut: { x: arena.tile.x + (arena.size >> 1), y: arena.tile.y + (arena.size >> 1), view: arena.view, objects: true },
+          cut: { x: arena.tile.x + (arena.size >> 1), y: arena.tile.y + (arena.size >> 1), view: arena.view, objects: true, half: arena.size / 2 + ARENA_CUT_MARGIN },
+          // The room's own heights (a pool below a raised bank), the boss's footprint centre on the stage floor.
+          relief: { x: arena.tile.x + arena.size / 2, y: arena.tile.y + arena.size / 2, plane: arena.tile.plane },
         });
       }
     }

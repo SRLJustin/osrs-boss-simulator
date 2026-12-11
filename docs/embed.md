@@ -317,15 +317,23 @@ A scene can stand on real ground instead of the bare stage, with a few locs roun
 
 ### Arenas
 With `arena=1` a boss slot stands in the arena of its own fight (`src/app/stageArena.ts`): the map round where the
-boss stands at the start of its fight, built as a real place (`ground.place` above: floor, walls and locs,
-flattened, every plane up to the boss's) 7 tiles past its footprint each side (`ARENA_REACH`) and kept inside the
+boss stands at the start of its fight, built as a real place (`ground.place` above: floor, walls and locs, every
+plane the fight draws and every plane under them) 7 tiles past its footprint each side (`ARENA_REACH`) and kept inside the
 fight's own regions, centred under the boss (off centre where a region edge cut it), its rim faded into the
 stage. The room is turned so the viewer looks from the players' side: the side of the boss's footprint the fight
 puts the player on at its start (`view`, by the larger of the two offsets from the footprint's centre: 0 south, 1
 west, 2 north, 3 east), so the Olm is at its wall and Zebak in his pool with the room in front. The boss keeps
-facing out of its slot; the room turns under it (the cardinal turn plus the slot's own). Every wall and standing
-loc nearer the viewer than the boss's middle row or column (pillars, rocks, walls) is left out, so nothing of the
-room hides the boss; flat locs (a floor laid as locs, `GROUND.flatTop`) stay.
+facing out of its slot; the room turns under it (the cardinal turn plus the slot's own). Every wall nearer the
+viewer than the boss's middle row or column is left out, and every standing loc there (pillars, rocks) within one
+tile past the boss's half width across the view (`ARENA_CUT_MARGIN`), so nothing of the room hides the boss; flat
+locs (a floor laid as locs, `GROUND.flatTop`) and objects off to its sides stay. The arena keeps the map's heights
+(`relief`): the ground under the boss's footprint centre lies on the stage floor, higher ground (a bank, a raised
+platform) stands up from it, and nothing goes below it (lower ground and lower planes lie flat there, or the stage
+glass would hide them); the light is the real slopes' either way.
+
+- A boss's plane can be below the players' floor: Zebak stands in his plane-0 pool while the platform the players
+  fight on is plane 1 (bridge tiles over plane 0's own floor). Drawing only up to the boss's plane showed plane 0's
+  floor under the bridge (a bright teal slab) where the platform is.
 
 - Where the boss stands comes from the encounter itself: it is started with its default options and first preset
   on an open map with no game data and run up to 20 ticks: the boss-flagged npc, else the lobby npc, else its

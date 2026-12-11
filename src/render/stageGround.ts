@@ -56,7 +56,7 @@ export type PatchLocDef = Pick<LocDef, 'sizeX' | 'sizeY' | 'castsShadow' | 'anim
  * square it needs is not loaded.
  */
 export function buildGroundPatch(
-  g: Pick<GroundView, 'from' | 'w' | 'h' | 'fade' | 'locs' | 'planes' | 'omit' | 'cut'>, square: (r: number) => MapSquare | undefined, defs: TerrainDefs,
+  g: Pick<GroundView, 'from' | 'w' | 'h' | 'fade' | 'locs' | 'planes' | 'omit' | 'cut' | 'relief'>, square: (r: number) => MapSquare | undefined, defs: TerrainDefs,
   model: (id: number, shape: number, rotation: number) => LitModel | null = () => null,
   locDef: (id: number) => PatchLocDef | undefined = () => undefined,
 ): GroundPatch | null {
@@ -85,7 +85,15 @@ export function buildGroundPatch(
     if (!c || l.shape > (c.objects ? 11 : 9)) return false;
     const v = c.view & 3;
     const near = v === 0 ? l.y < c.y : v === 1 ? l.x < c.x : v === 2 ? l.y > c.y : l.x > c.x;
-    return near && (l.shape <= 9 || -(model(l.id, l.shape, l.rotation)?.minY ?? 0) > GROUND.flatTop);
+    if (!near) return false;
+    if (l.shape <= 9) return true;
+    if (c.half !== undefined) {
+      // An object off to the boss's side (rocks along a bank) does not hide it: only those in front of it go.
+      const d = locDef(l.id), odd = (l.rotation & 1) === 1, sx = (odd ? d?.sizeY : d?.sizeX) ?? 1, sy = (odd ? d?.sizeX : d?.sizeY) ?? 1;
+      const across = v & 1 ? l.y + sy / 2 - (c.y + 0.5) : l.x + sx / 2 - (c.x + 0.5);
+      if (Math.abs(across) > c.half) return false;
+    }
+    return -(model(l.id, l.shape, l.rotation)?.minY ?? 0) > GROUND.flatTop;
   };
   const taken = squares.flatMap((sq) => sq.locs.filter((l) => (g.locs ? inPlace(place, l) : l.shape === GROUND_DECOR && l.plane === g.from.plane
     && l.x >= g.from.x && l.y >= g.from.y && l.x < g.from.x + g.w && l.y < g.from.y + g.h) && !omitted(l, locDef(l.id)) && !cutAway(l)));
@@ -112,8 +120,13 @@ export function buildGroundPatch(
     drops.push([out.count, (g.from.plane - pl) * GROUND.planeDrop]);
   }
   const floorEnd = out.count;
-  // Locs on the flattened floor (their own alpha faces join the stream: the rim decides the pass).
-  grid.heights.fill(0);
+  // With relief the map's heights stay about the reference point's ground, none lower (the stage glass would hide
+  // it: a pool's far floor and lower planes lie flat at the boss's feet); otherwise locs stand on the flat floor
+  // (their own alpha faces join the stream: the rim decides the pass). The light was taken from the real slopes.
+  const rf = g.relief;
+  const ref = rf ? grid.heightAt((rf.x - g.from.x) * TILE_UNITS, (rf.y - g.from.y) * TILE_UNITS, rf.plane) : 0;
+  if (rf) for (let i = 0; i < grid.heights.length; i++) grid.heights[i] = Math.min(grid.heights[i]!, ref);
+  else grid.heights.fill(0);
   const see = new VertexWriter(1 << 8);
   for (const l of taken) {
     const m = model(l.id, l.shape, l.rotation);
@@ -138,7 +151,7 @@ export function buildGroundPatch(
     const k = 1 - GROUND.dim * smooth(0, 1, r);
     const abhsl = out.abhsl(i), c = abhsl & 0xffff, own = (abhsl >>> 24) & 255;
     p.x[i] = ex;
-    p.y[i] = i < floorEnd ? drops.find(([end]) => i < end)![1] : y;
+    p.y[i] = i < floorEnd ? drops.find(([end]) => i < end)![1] + (rf ? Math.min(0, y - ref) : 0) : y - ref;
     p.z[i] = nz;
     p.bias[i] = i < floorEnd ? 0 : GROUND.decorBias;
     p.flags[i] = out.i16[i * WORDS * 2 + 11]!;

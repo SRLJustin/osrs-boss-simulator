@@ -603,7 +603,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       // Ground first: its see-through rim is drawn before every other alpha face.
       for (const g of snap.grounds ?? []) {
         const key = `${g.from.x},${g.from.y},${g.from.plane},${g.w},${g.h},${g.fade}`
-          + (g.locs ? `:${(g.planes ?? []).join('.')}:${(g.omit ?? []).map((o) => `${o.id}@${o.x}.${o.y}`).join(',')}:${g.cut ? `${g.cut.x}.${g.cut.y}.${g.cut.view}.${g.cut.objects ? 1 : 0}` : ''}` : '');
+          + (g.locs ? `:${(g.planes ?? []).join('.')}:${(g.omit ?? []).map((o) => `${o.id}@${o.x}.${o.y}`).join(',')}:${g.cut ? `${g.cut.x}.${g.cut.y}.${g.cut.view}.${g.cut.objects ? 1 : 0}.${g.cut.half ?? ''}` : ''}:${g.relief ? `${g.relief.x}.${g.relief.y}.${g.relief.plane}` : ''}` : '');
         let patch = grounds.get(key);
         if (!patch) {
           const built = buildGroundPatch(g, (r) => assets.mapSquare(r), assets, (id, shape, rot) => models.loc(id, shape, rot), (id) => assets.loc(id));

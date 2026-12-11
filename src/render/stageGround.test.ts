@@ -59,6 +59,21 @@ describe('stage scene ground', () => {
     expect(faces({ ...view, cut: { x: 3212, y: 3212, view: 0 } })).toBe(floor + 2);
     // With objects too, from row 3214: the walls and the object south of it all go.
     expect(faces({ ...view, cut: { x: 3212, y: 3214, view: 0, objects: true } })).toBe(floor);
+    // With `half` the object off to the side (its centre a tile across from the cut tile's) stays; walls still go.
+    expect(faces({ ...view, cut: { x: 3212, y: 3214, view: 0, objects: true, half: 0.5 } })).toBe(floor + 1);
+    expect(faces({ ...view, cut: { x: 3212, y: 3214, view: 0, objects: true, half: 1 } })).toBe(floor);
+  });
+
+  it('keeps the map\'s heights with relief, about the reference ground, nothing under it', () => {
+    // A bank: the east half of the patch 100 units up, the west half 50 down.
+    const heights = new Int32Array(N);
+    for (let x = 0; x < 64; x++) for (let y = 0; y < 64; y++) heights[x * 64 + y] = x >= 14 ? -100 : x < 12 ? 50 : 0;
+    const sq: MapSquare = { ...SQUARE, heights };
+    const ys = (g: Parameters<typeof buildGroundPatch>[0]): number[] => Array.from(buildGroundPatch(g, () => sq, DEFS)!.y);
+    expect(ys(VIEW).every((y) => y === 0)).toBe(true);
+    const r = ys({ ...VIEW, relief: { x: 3213, y: 3213, plane: 0 } });
+    expect(Math.min(...r)).toBe(-100);
+    expect(Math.max(...r)).toBe(0);
   });
 
   it('draws flat over the stage glass, turned and scaled, faces with a see-through corner in the alpha stream', () => {

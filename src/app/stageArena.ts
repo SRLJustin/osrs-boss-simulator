@@ -78,9 +78,10 @@ export function arenaOf(enc: Encounter): StageArena | null {
   const planes = enc.planes?.(options) ?? [0];
   const side = Math.min(ARENA_MAX, found.size + 2 * ARENA_REACH);
   const reach = Math.floor((side - found.size) / 2);
-  // The boss's own plane (one the fight draws), and every plane up to it: the game draws each one under the
-  // player's, so a floor can be locs of a lower plane (the Wardens' room, Phosani's).
-  const plane = planes.includes(found.tile.plane) ? found.tile.plane : Math.max(...planes);
+  // Every plane the fight draws and every plane under them: the game draws each one under the player's, so a floor
+  // can be locs of a lower plane (the Wardens' room, Phosani's), and a bridge column's plane above the boss's is
+  // the players' floor (Zebak's platform is plane 1 over his plane-0 pool).
+  const plane = Math.max(found.tile.plane, ...planes);
   const under = Array.from({ length: plane + 1 }, (_, p) => p);
   // Kept inside the fight's own regions (the map past them may not exist): then the boss is off the patch's centre.
   const x1 = Math.max(...xs) + REGION_SIZE, y1 = Math.max(...ys) + REGION_SIZE;

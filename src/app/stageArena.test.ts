@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENCOUNTERS } from '../content';
+import { startOptions } from '../shared';
 import { arenaOf, sideOf } from './stageArena';
 
 describe('stage boss arenas', () => {
@@ -38,6 +39,17 @@ describe('stage boss arenas', () => {
     expect(view('wardens')).toBe(2);
     expect(view('vorkath')).toBe(0);
     expect(view('graardor')).toBe(1);
+  });
+
+  it('draws every plane the fight draws, not only the boss\'s', () => {
+    // Zebak stands in his plane-0 pool; the players' platform is plane 1 (bridge tiles) and must show.
+    const a = arenaOf(ENCOUNTERS.find((e) => e.info.id === 'zebak')!)!;
+    expect(a.tile.plane).toBe(0);
+    expect(a.place.planes).toEqual([0, 1]);
+    for (const e of ENCOUNTERS) {
+      const p = arenaOf(e)?.place;
+      for (const pl of e.planes?.(startOptions(e.info, null)) ?? []) expect(p?.planes, e.info.id).toContain(pl);
+    }
   });
 
   it('puts the Wardens in their P3 / P4 room', () => {

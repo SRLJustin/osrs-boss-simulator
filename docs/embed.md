@@ -187,10 +187,12 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
   sprites?: [{ id, sprite, frames?: [0], frameMs?: 100, once?: false, at | on: '<actor>', hidden? }], // up to 48
   steps?: [                 // up to 240
     { at: 0, actor: 'me' | 'boss', seq?: 10092 | 'attack', spot?: { id, height }, face?,
-      projectile?: { id, to: '<actor>' | 'boss' | [x, y], ticks: 1..20, startHeight?: 172, endHeight?: 124, slope?: 16 },
+      projectile?: { id, to: '<actor>' | 'boss' | [x, y], ticks: 1..20, startHeight?: 172, endHeight?: 124, slope?: 16, delay?: 0 },
       fade?: { from?: 0, to: 0..255, ticks },
       move?: { to: [x, y], run?: false, click?: true },  // a scene actor (not 'boss', not one with a path)
-      overhead?: 'magic' | null },  // a scene actor's overhead icon from here on
+      overhead?: 'magic' | null,  // a scene actor's overhead icon from here on
+      wear?: [21018, 21021, 21024],  // a player actor's worn items from here on (a gear switch)
+      hit?: { amount: 0, kind?: 'block' | 'damage' | ... } },  // a hitsplat on the actor
     { at: 1, projectile: { id, from: [x, y], to: [x, y] | '<actor>', ticks } },  // no actor: flies from a tile
     { at: 1, marks: { tiles: [[0, 0], [1, 0]], ticks: 3, colour?: [255, 90, 30] } }, // up to 16 tiles
     { at: 2, mapAnim: { id, at, height? } },
@@ -229,6 +231,17 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
 - `overhead` puts a prayer icon over the actor's head as the game draws one (the headicon sprite 440, frame by name
   as the engine's npc headicons, `OVERHEAD_FRAME`; `'missiles'` is `'ranged'`). The actor's own holds from each
   loop start; a step's `overhead` changes it to the end of the loop, `null` clears it. The boss takes none.
+- `wear` dresses a player actor in these items from the step's tick to the end of the loop, all at once on the tick
+  as a gear switch is in the game (no seq), by the same rules as `player`; every loop opens on the actor's own
+  `player` items again, so a scene that switches back says so with another `wear`.
+- `hit` shows a hitsplat on the actor (a scene actor or `'boss'`) from the step's tick: the local player's splats,
+  `block` (sprite 1358, the blue 0 of a hit prayer or armour stopped) or `damage` (1359, red), and the others of
+  `HITMARK` (`src/ui/draw/ids.ts`), with the amount in the p11 font. Default kind: block for 0, damage for more. As
+  in the game (hitsplat configs 26 / 28, which 12 / 16 resolve to for the local player) it stays still at the
+  model's mid height for 50 client cycles (`SCENE_SPLAT_CYCLES`, 1 s) with no fade, in the client's four slots
+  round the centre (the newest four per actor). Sized as the scene's sprites (1x on the boss).
+- A projectile's `delay` (client cycles, below `ticks` x 30) sets it off that long after the step's tick, as the
+  game's projectile delay; it still lands on `ticks`.
 - `move` walks the actor from where it stands (one tile a tick; two with `run`, or always two in a scaled scene)
   along the client's straight-then-diagonal line to the tile (`lineTiles` / `moveAt`); while it moves it faces its
   steps, then its `face` again. Every loop starts it back on its own `at`, so a scene moves it back itself.

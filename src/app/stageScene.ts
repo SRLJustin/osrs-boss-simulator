@@ -5,10 +5,10 @@
 
 import {
   CYCLES_PER_TICK, regionsUnder, stepDirection,
-  type ActorKey, type ActorSpotAnim, type ActorView, type AssetManifest, type GroundView, type LocView, type MapAnimView, type ObjDef,
-  type ObjView, type OverheadIcon, type PlayerAppearance, type ProjectileView, type SeqPlay, type Tile, type TransparencyFade,
+  type ActorKey, type ActorSpotAnim, type ActorView, type AssetManifest, type GroundView, type HitsplatKind, type LocView, type MapAnimView,
+  type ObjDef, type ObjView, type OverheadIcon, type PlayerAppearance, type ProjectileView, type SeqPlay, type Tile, type TransparencyFade,
 } from '../shared';
-import { CROSS, HEADICONS_PRAYER, OVERHEAD_FRAME } from '../ui/draw/ids';
+import { CROSS, FONT, HEADICONS_PRAYER, HITMARK, OVERHEAD_FRAME } from '../ui/draw/ids';
 
 /** A tile offset from the scene origin: x tiles to the viewer's right, y tiles toward the viewer. */
 export type SceneAt = readonly [number, number];
@@ -101,7 +101,13 @@ export interface SceneStep {
   readonly projectile?: {
     readonly id: number; readonly to: string | SceneAt; readonly from?: SceneAt; readonly ticks: number;
     readonly startHeight?: number; readonly endHeight?: number; readonly slope?: number;
+    /** Client cycles after the step's tick it sets off (the game's projectile delay); default 0. */
+    readonly delay?: number;
   };
+  /** A player actor's worn items from this tick to the end of the loop (a gear switch, all at once), as `player`. */
+  readonly wear?: readonly number[];
+  /** A hitsplat on the actor from this tick: `amount` on the game's splat (`kind` default: block for 0, else damage). */
+  readonly hit?: { readonly amount: number; readonly kind?: HitsplatKind };
   /**
    * The actor walks (runs with `run`, or when the scene is scaled) from where it stands to this scene tile, the
    * game's yellow walk click cross playing on that tile as it sets off (`click: false` = no cross).
@@ -180,6 +186,15 @@ const NAME = /^[A-Za-z0-9_-]{1,32}$/;
 const isOverhead = (v: unknown): v is SceneOverhead => v === 'missiles' || (typeof v === 'string' && Object.hasOwn(OVERHEAD_FRAME, v));
 /** The headicon sprite frame of an overhead (sprite HEADICONS_PRAYER). */
 export const overheadFrame = (o: SceneOverhead): number => OVERHEAD_FRAME[o === 'missiles' ? 'ranged' : o];
+/** A step hit's splat: its kind, else block for 0 and damage for more. */
+export const hitKind = (h: NonNullable<SceneStep['hit']>): HitsplatKind => h.kind ?? (h.amount === 0 ? 'block' : 'damage');
+/**
+ * Client cycles a scene hitsplat shows: the local player's block and damage splats (hitsplat configs 26 / 28, which
+ * 12 / 16 resolve to) last 50 cycles with no fade and no scroll (cache).
+ */
+export const SCENE_SPLAT_CYCLES = 50;
+/** The splat's number font (the fights' splats use the same). */
+export const SPLAT_FONT = FONT.p11;
 
 /**
  * Validate a scene from a message (any JSON). Returns the scene (the same object) or the first problem found. Ids are
@@ -297,13 +312,25 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
   }
   for (const [i, s] of (sprites as Record<string, unknown>[]).entries()) if (s.on !== undefined && !isActor(s.on, true)) return err(`sprites[${i}]: on names no actor`);
   const pathed = new Set((actors as Record<string, unknown>[]).filter((a) => a.path !== undefined).map((a) => a.id as string));
+  const players = new Set((actors as Record<string, unknown>[]).filter((a) => a.player !== undefined).map((a) => a.id as string));
   for (const [i, s] of (steps as unknown[]).entries()) {
     const w = `steps[${i}]`;
     if (!isObj(s)) return err(`${w}: not an object`);
     if (!Number.isInteger(s.at) || (s.at as number) < 0 || (s.at as number) >= L) return err(`${w}: at is 0..loop-1`);
     if (s.actor !== undefined && !isActor(s.actor, true)) return err(`${w}: actor names no actor`);
-    const needsActor = s.seq !== undefined || s.spot !== undefined || s.face !== undefined || s.fade !== undefined || s.move !== undefined || s.overhead !== undefined;
-    if (needsActor && s.actor === undefined) return err(`${w}: seq, spot, face, fade, move and overhead need an actor`);
+    const needsActor = s.seq !== undefined || s.spot !== undefined || s.face !== undefined || s.fade !== undefined || s.move !== undefined || s.overhead !== undefined
+      || s.wear !== undefined || s.hit !== undefined;
+    if (needsActor && s.actor === undefined) return err(`${w}: seq, spot, face, fade, move, overhead, wear and hit need an actor`);
+    if (s.wear !== undefined) {
+      if (!(Array.isArray(s.wear) && s.wear.length <= 12 && s.wear.every(isId))) return err(`${w}: wear is up to 12 item ids`);
+      if (!players.has(s.actor as string)) return err(`${w}: wear is for a player actor`);
+    }
+    if (s.hit !== undefined) {
+      const h = s.hit;
+      if (!isObj(h) || !(Number.isInteger(h.amount) && (h.amount as number) >= 0 && (h.amount as number) <= 999) || (h.kind !== undefined && !(typeof h.kind === 'string' && Object.hasOwn(HITMARK, h.kind)))) {
+        return err(`${w}: hit is { amount 0..999, kind? ${Object.keys(HITMARK).join(' | ')} }`);
+      }
+    }
     if (s.overhead !== undefined && !(s.overhead === null || isOverhead(s.overhead))) return err(`${w}: overhead is a headicon name or null`);
     if (s.overhead !== undefined && s.actor === 'boss') return err(`${w}: the boss takes no overhead`);
     if (s.seq !== undefined && !(isId(s.seq) || s.seq === 'attack')) return err(`${w}: seq is a seq id or 'attack'`);
@@ -314,6 +341,7 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
       if (!isObj(p) || !isId(p.id) || !(isActor(p.to, true) || isAt(p.to)) || !(Number.isInteger(p.ticks) && (p.ticks as number) >= 1 && (p.ticks as number) <= 20)) return err(`${w}: projectile is { id, to, ticks 1..20 }`);
       if ((s.actor === undefined) === (p.from === undefined) || (p.from !== undefined && !isAt(p.from))) return err(`${w}: projectile flies from the step's actor or from a tile, one of the two`);
       for (const k of ['startHeight', 'endHeight', 'slope'] as const) if (p[k] !== undefined && !(Number.isInteger(p[k]) && Math.abs(p[k] as number) <= 2048)) return err(`${w}: projectile ${k} is a whole number`);
+      if (p.delay !== undefined && !(Number.isInteger(p.delay) && (p.delay as number) >= 0 && (p.delay as number) < (p.ticks as number) * CYCLES_PER_TICK)) return err(`${w}: projectile delay is 0..ticks x ${CYCLES_PER_TICK} - 1 client cycles`);
     }
     if (s.mapAnim !== undefined) {
       const m = s.mapAnim;
@@ -368,10 +396,13 @@ export function sceneManifest(s: StageScene, kits: readonly number[]): AssetMani
     if (st.mapAnim) spots.add(st.mapAnim.id);
     if (st.move && st.move.click !== false) sprites.add(CROSS);
     if (st.overhead) sprites.add(HEADICONS_PRAYER);
+    for (const o of st.wear ?? []) objs.add(o);
+    if (st.hit) sprites.add(HITMARK[hitKind(st.hit)]);
   }
   const g = s.ground;
+  const hits = (s.steps ?? []).some((st) => st.hit);
   return {
-    npcs: [...npcs], objs: [...objs], seqs: [...seqs], spotAnims: [...spots], kits: [...kits],
+    npcs: [...npcs], objs: [...objs], seqs: [...seqs], spotAnims: [...spots], kits: [...kits], ...(hits ? { fonts: [SPLAT_FONT] } : {}),
     locs: [...new Set([...(s.locs ?? []), ...(s.decor ?? [])].map((l) => l.loc))], sprites: [...sprites],
     ...(g ? { floors: regionsUnder({ x: g.from[0], y: g.from[1] }, g.size[0], g.size[1]) } : {}),
   };
@@ -501,6 +532,16 @@ export interface SceneSpriteView {
   readonly scale: number;
 }
 
+/** A hitsplat over an actor (step `hit`), at the model's mid height as the game's. */
+export interface SceneSplatView {
+  readonly on: ActorKey;
+  readonly kind: HitsplatKind;
+  readonly value: number;
+  readonly startCycle: number;
+  /** Drawn size, 1 = the sprite's own pixels (the scene's scale; 1 on the boss). */
+  readonly scale: number;
+}
+
 /** One tick of the scene: views to add to the stage snapshot, and what the front boss does. */
 export interface SceneFrame {
   readonly tick: number;
@@ -511,6 +552,8 @@ export interface SceneFrame {
   readonly objs: readonly ObjView[];
   readonly sprites: readonly SceneSpriteView[];
   readonly marks: readonly SceneMarkView[];
+  /** Hitsplats still showing this tick (a frame draws those under SCENE_SPLAT_CYCLES old), oldest first. */
+  readonly splats: readonly SceneSplatView[];
   /** The scene's ground patch (the same object every tick), null = none. */
   readonly ground: GroundView | null;
   readonly boss: { readonly actionSeq: SeqPlay | null; readonly spotAnims: readonly ActorSpotAnim[]; readonly facing: ActorKey | null };
@@ -686,6 +729,10 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
   tiles.set('boss', anchor.tile);
   const looks = new Map<string, PlayerAppearance>();
   for (const a of actors) if (a.player) looks.set(a.id, sceneAppearance(a.player, defs, a.seq ?? PLAYER_SEQS.stand));
+  // Gear switches: each `wear` step's look, built once.
+  const stand = new Map(actors.map((a) => [a.id, a.seq ?? PLAYER_SEQS.stand]));
+  const wearLooks = new Map<SceneStep, PlayerAppearance>();
+  for (const s of steps) if (s.wear && s.actor) wearLooks.set(s, sceneAppearance(s.wear, defs, stand.get(s.actor) ?? PLAYER_SEQS.stand));
   const paths = new Map<string, Tile[]>();
   for (const a of actors) if (a.path) paths.set(a.id, walkTiles(a.path.map(tileOf)));
   // A scaled player runs (two tiles a tick), so its stride keeps up with its size.
@@ -735,19 +782,21 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
       // Per actor: the last seq / face / fade at or before now (this loop, else the loop before), spots of the last loop.
       const act = new Map<string, {
         seq: SeqPlay | null; face: string | number | undefined; fade: TransparencyFade | undefined; spots: ActorSpotAnim[]; overhead: SceneOverhead | null;
+        look: PlayerAppearance | undefined;
       }>();
       const stateOf = (id: string) => {
         let st = act.get(id);
-        if (!st) act.set(id, (st = { seq: null, face: undefined, fade: undefined, spots: [], overhead: null }));
+        if (!st) act.set(id, (st = { seq: null, face: undefined, fade: undefined, spots: [], overhead: null, look: undefined }));
         return st;
       };
       for (const a of actors) {
         const st = stateOf(a.id);
         st.face = a.face ?? besideFace.get(a.id);
         st.overhead = a.overhead ?? null;
+        st.look = looks.get(a.id);
         if (a.spot) st.spots.push({ spotAnimId: a.spot.id, height: up(a.id, a.spot.height), startCycle: abs(0, n) * C });
       }
-      const projectiles: ProjectileView[] = [], mapAnims: MapAnimView[] = [], marks: SceneMarkView[] = [];
+      const projectiles: ProjectileView[] = [], mapAnims: MapAnimView[] = [], marks: SceneMarkView[] = [], splats: SceneSplatView[] = [];
       for (const m of [n - 1, n]) {
         if (m < 0) continue;
         for (const { s, i } of ordered) {
@@ -762,6 +811,10 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
             if (fresh && s.spot) st.spots.push({ spotAnimId: s.spot.id, height: up(s.actor, s.spot.height), startCycle: t * C });
             if (thisLoop && s.face !== undefined) st.face = s.face;
             if (thisLoop && s.overhead !== undefined) st.overhead = s.overhead;
+            if (thisLoop && s.wear) st.look = wearLooks.get(s);
+            if (s.hit && visible.get(s.actor) !== false && tick * C < t * C + SCENE_SPLAT_CYCLES) {
+              splats.push({ on: keyOf.get(s.actor)!, kind: hitKind(s.hit), value: s.hit.amount, startCycle: t * C, scale: s.actor === 'boss' ? 1 : K });
+            }
             if (thisLoop && fresh && s.fade) st.fade = { from: s.fade.from ?? 0, to: s.fade.to, startCycle: t * C, endCycle: (t + s.fade.ticks) * C };
           }
           const p = s.projectile;
@@ -771,7 +824,7 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
               id: SCENE_NPC_KEY + m * SCENE_LIMITS.steps + i, spotAnimId: p.id,
               source: s.actor ? keyOf.get(s.actor)! : null, sourceTile: s.actor ? tiles.get(s.actor)! : tileOf(p.from!),
               target: to ? keyOf.get(to)! : null, targetTile: to ? tiles.get(to)! : tileOf(p.to as SceneAt),
-              startCycle: t * C, endCycle: (t + p.ticks) * C, startHeight: s.actor ? up(s.actor, p.startHeight ?? 172) : (p.startHeight ?? 172) * K,
+              startCycle: t * C + (p.delay ?? 0), endCycle: (t + p.ticks) * C, startHeight: s.actor ? up(s.actor, p.startHeight ?? 172) : (p.startHeight ?? 172) * K,
               endHeight: to ? up(to, p.endHeight ?? 124) : (p.endHeight ?? 124) * K, slope: p.slope ?? 16, progress: 64, scale: S,
             });
           }
@@ -830,7 +883,7 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
         }
         const def = a.npc !== undefined ? defs.npc(a.npc) : undefined;
         views.push({
-          key, kind: a.player ? 'player' : 'npc', ...(a.npc !== undefined ? { npcId: a.npc } : {}), ...(a.player ? { appearance: looks.get(a.id)! } : {}),
+          key, kind: a.player ? 'player' : 'npc', ...(a.npc !== undefined ? { npcId: a.npc } : {}), ...(a.player ? { appearance: st.look ?? looks.get(a.id)! } : {}),
           name: def?.name ?? '', combatLevel: 0, size: def?.size ?? 1, prevTile: prev, tile, moveMode: mode,
           orientation, facing: mode !== 'none' ? null : faceKey(st.face), ...(steps ? { steps } : {}),
           baseSeq: a.player ? looks.get(a.id)!.standSeq : a.seq ?? def?.standSeq ?? -1,
@@ -858,7 +911,7 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
       sprites.push(...clicks);
       const b = act.get('boss');
       last = {
-        tick, actors: views, projectiles, mapAnims, locs, objs, sprites, marks, ground: groundView,
+        tick, actors: views, projectiles, mapAnims, locs, objs, sprites, marks, splats, ground: groundView,
         boss: { actionSeq: b?.seq ?? null, spotAnims: b?.spots ?? [], facing: fixed ? null : faceKey(b?.face) },
       };
       return last;

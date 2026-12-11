@@ -30,7 +30,10 @@ import {
   partsBox, ringFocus, ringPitch, ringView, sceneCarry, ringViews, slotOf, spotlights, type ModelInBox, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
-import { createScenePlayer, parseScene, FRONT_SCENE_SHARE, sceneManifest, sceneProps, sceneScale, spriteFrameAt, type SceneAnchor, type SceneDefs, type SceneFrame, type StageScene } from './stageScene';
+import {
+  createScenePlayer, parseScene, FRONT_SCENE_SHARE, SCENE_SPLAT_CYCLES, sceneManifest, sceneProps, sceneScale, spriteFrameAt,
+  type SceneAnchor, type SceneDefs, type SceneFrame, type StageScene,
+} from './stageScene';
 import { ORBIT_DISTANCE } from '../render/camera';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
 import { createOverlayLayer, drawOverlayText, type GroundMark } from './overlayLayer';
@@ -44,6 +47,9 @@ import {
 } from '../replay';
 import { SIM_BUILD, setGraphicsInfo } from '../ui/screens/build';
 import { createSpriteCache } from '../ui/draw/sprites';
+import { createTextRenderer } from '../ui/draw/text';
+import { HITMARK } from '../ui/draw/ids';
+import { SPLAT_SLOTS } from '../ui/hud/world';
 
 type Hit = Extract<CombatEvent, { kind: 'hit' }>;
 
@@ -289,6 +295,7 @@ async function boot(): Promise<void> {
   }
   setGraphicsInfo(`${renderer.context}, ${renderer.software.renderer}${renderer.software.detected ? ' (software)' : ''}`);
   const overlaySprites = createSpriteCache(assets);
+  const sceneText = createTextRenderer(assets, null);
   const overlayLayer = createOverlayLayer(gameCanvas, renderer, (id, frame) => overlaySprites.frame(id, frame), addon);
   const audio = createAudio({ pcm: (id) => synthesizeSound(assets.soundBytes(id)) }, settings.get());
   let sceneKey = '';
@@ -1223,10 +1230,10 @@ async function boot(): Promise<void> {
   // Scene sprites (click crosses on the floor, head icons over an actor) on the overlay layer, sized to the scene's
   // models as the game's 1x sprites are to its (SPRITE_PX_PER_UNIT); `ref` is a tile the size is measured at.
   const spriteCtx: {
-    list: SceneFrame['sprites'] | null; marks: SceneFrame['marks'] | null; anchors: ReadonlyMap<string, ActorAnchor>; cycle: number; carry: StageCarry | undefined;
+    list: SceneFrame['sprites'] | null; marks: SceneFrame['marks'] | null; splats: SceneFrame['splats'] | null; anchors: ReadonlyMap<string, ActorAnchor>; cycle: number; carry: StageCarry | undefined;
     ref: Tile | null;
   } = {
-    list: null, marks: null, anchors: new Map(), cycle: 0, carry: undefined, ref: null,
+    list: null, marks: null, splats: null, anchors: new Map(), cycle: 0, carry: undefined, ref: null,
   };
   /** A fixed scene's carry this frame: its views moved from its origin slot to the camera's focus. */
   const fixedCarry = (tick: number): StageCarry | undefined => {
@@ -1285,6 +1292,30 @@ async function boot(): Promise<void> {
         if (p) g.drawImage(img, Math.round(p.x - w / 2), Math.round(p.y - h / 2), w, h);
       }
     }
+    // Hitsplats last, on the model's mid height as the game's: the newest 4 per actor in the client's slots.
+    const live = new Map<string, NonNullable<SceneFrame['splats']>[number][]>();
+    for (const sp of spriteCtx.splats ?? []) {
+      if (spriteCtx.cycle < sp.startCycle || spriteCtx.cycle >= sp.startCycle + SCENE_SPLAT_CYCLES) continue;
+      const list = live.get(sp.on) ?? [];
+      list.push(sp);
+      live.set(sp.on, list);
+    }
+    for (const [on, list] of live) {
+      const a = spriteCtx.anchors.get(on);
+      if (!a?.visible) continue;
+      list.slice(-SPLAT_SLOTS.length).forEach((sp, i) => {
+        const k = Math.max(1, Math.round(sp.scale * zoom * 2) / 2);
+        const [ox, oy] = SPLAT_SLOTS[i]!;
+        const x = Math.round(a.centre.x + ox * k), y = Math.round(a.centre.y + oy * k);
+        const img = overlaySprites.frame(HITMARK[sp.kind], 0);
+        if (img) g.drawImage(img, Math.round(x - (img.width * k) / 2), Math.round(y - (img.height * k) / 2), img.width * k, img.height * k);
+        g.save();
+        g.translate(x, y);
+        g.scale(k, k);
+        sceneText.draw(g, String(sp.value), 0, 5, '#ffffff', { font: 'p11', align: 'center' });
+        g.restore();
+      });
+    }
     g.imageSmoothingEnabled = true;
   };
   const frame = (now: number): void => {
@@ -1305,11 +1336,12 @@ async function boot(): Promise<void> {
       const sprites = sf?.sprites ?? null;
       spriteCtx.list = sprites;
       spriteCtx.marks = sf?.marks ?? null;
+      spriteCtx.splats = sf?.splats ?? null;
       spriteCtx.anchors = res.anchors;
       spriteCtx.cycle = cycle;
       spriteCtx.carry = carry;
       spriteCtx.ref = sf?.actors[0]?.tile ?? null;
-      overlayLayer.draw(snapshot, res.anchors, select ? [] : groundMarks(snapshot), !select, sprites?.length || sf?.marks.length ? drawSceneSprites : null);
+      overlayLayer.draw(snapshot, res.anchors, select ? [] : groundMarks(snapshot), !select, sprites?.length || sf?.marks.length || sf?.splats.length ? drawSceneSprites : null);
       ui.update({ snapshot, frame: res, now, cycle, fps: limiter.fps });
     }
     requestAnimationFrame(frame);

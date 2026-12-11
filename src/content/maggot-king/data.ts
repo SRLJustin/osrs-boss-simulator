@@ -28,6 +28,7 @@ export const SEQ = {
 export const SPOT = {
   rangedSpit: 1792, // R t28: the ranged spit projectile and its drops
   magicSpit: 3445, // R t71
+  spitImpact: 2293, // on the player as a spit is cast, delay 60 cycles (R t28; 139 of 171 spits, none other in the rest)
   splat: 3999, // on the three tiles a spit splashes (R t30, height 12)
   screech: 3793, // on him, R t58 delay 10
   roar: 3794, // on him 3 ticks in, R t61 delay 15
@@ -50,7 +51,7 @@ export const SOUND = {
   spitRange: 11837, // area, range 1, delay 60 cycles, on the player's tile (R t28)
   spitMagic: 11822, // same, magic
   pileBreaks: 11840, // area, range 2, from a pile as it breaks
-  lands: 11027, // area, range 2, as carrion or bile lands, 3 to 5 cycles in (R: 2673 plays)
+  lands: 11027, // area, range 2, one per carrion or bile tile as it lands, 3 to 5 cycles in (R: 3 per spit, 171 of 171)
   hurt: 11820, // the king is hit
   larvaHit: 603,
   larvaDies: 602,
@@ -67,8 +68,12 @@ export const FAR_X = { min: 25, max: 33 } as const;
 export const NEAR_X = { min: 23, max: 36 } as const;
 export const KING_START = tile(29, FAR_Y); // R: (2909, 8039)
 export const PLAYER_START = tile(31, 33); // R: (2911, 8033), beside the lair's entrance
-/** Far, he walks until the player is within this many columns of his middle (UNVERIFIED, O). */
+/** Far, he steps while the player is more than this many columns from his middle (R: 24 steps at 5-7, none in 867 ticks at 0-4). */
 export const FAR_REACH = 4;
+/** Near, he holds still this many ticks after a slam starts (R: no step in 437 such ticks). */
+export const SLAM_HOLD = 3;
+/** Near, he slams once the player is within this many columns of his middle, else steps first (R: every slam of 110). */
+export const SLAM_REACH = 1;
 
 // ---- timing ----
 
@@ -77,12 +82,13 @@ export const FIRST_ATTACK = 6;
 /** Ticks between attacks: before the first screech (R: 6 in 29 of 76 gaps, rest 5 after later screeches), after it, and slams. */
 export const FIRST_SPEED = 6;
 export const DISTANT_SPEED = 5; // R: mage 61 of 61, ranged 5 in 47 of 76
-export const SLAM_SPEED = 4; // R: 53 of 98 gaps are 4, 22 are 5 (the realign after a slam); O: 117 of 117. A slam with the player off his column may run late: UNVERIFIED
-/** Attacks per rotation before a screech (R 4-7; W 4-8). */
+export const SLAM_SPEED = 4; // R: the gap is 4 unless he had to step first, then the tick after his last step (110 of 110 slams)
+/** Attacks per rotation before a screech: 4, 5, 6 or 7 with these weights (R: 15, 24, 10 and 4 of 53 rotations; W 4-8). */
 export const ROTATION = { min: 4, max: 7 } as const;
-/** Screech to the next rotation's first attack: R 13 above about 1050 hp and 11 below (8 and 7 of 15 recorded). */
+export const ROTATION_WEIGHTS = [15, 24, 10, 4] as const;
+/** Screech to the next rotation's first attack: 13 at or above 1050 hp, else 11 (R: far rotations 13 at 1071+, 11 at 1044-, 26 of 26); a slam may come later while he steps into place. */
 export const AFTER_SCREECH = { high: 13, low: 11 } as const;
-export const SLOW_SCREECH_HP = 1050; // UNVERIFIED: the line between 13 and 11 is inferred
+export const SLOW_SCREECH_HP = 1050; // R: between 1044 and 1071
 export const SPIT_TICKS = 2; // R: block / hit splat 2 ticks after the spit (t28 -> t30)
 export const BILE_TICKS = 3; // R: bile lies 3 ticks after the spit lands (t34 spit, t39 poison splat)
 export const THROW_TICK = 3; // R: piles, larvae and roar 3 ticks into the screech
@@ -92,11 +98,11 @@ export const SLAM_TICKS = 2; // R t147 slam -> t149 hit (48)
 export const ROAR_WINDOW = [3, 8] as const; // his Defence is halved 3..8 ticks into a screech (UNVERIFIED: inferred from O; W only says during the screech)
 export const DEFENCE_RESTORED = 9; // W: drained Defence restored after a screech
 export const SCREECH_HURTS = [3, 4] as const; // UNVERIFIED (O): a protection prayer up on these ticks is hurt (W: "up to three times"; R: prayer never up)
-export const DEATH_TICKS = 8; // R: death seq t245, corpse t252; O: 8 after the killing hit
+export const DEATH_TICKS = 7; // R: death seq to corpse 7 ticks in 6 of 6 kills (t245 -> t252)
 
 // ---- hitpoint lines (screech decides; R checked the first three, W the "~" values) ----
 export const LARVA_HP = 1275; // R: none at 1288, one at 1232; W ~1250; O none at 1290 / one at 1274
-export const MELEE_HP = 1000; // R: far at 995, near at 923; W ~980; O near at 983, far at 1017
+export const MELEE_HP = 980; // W ~980; R: far at 995, near at 943
 export const FINAL_HP = 305; // W ~305; O near for good at 303, far again at 350
 export const FILL_HP = 299; // R: a fill at 13 and 82; W ~299
 
@@ -109,8 +115,8 @@ export const FRAGMENT_DAMAGE = [3, 6] as const; // R: 32 of 32 hits 3..6 (W: up 
 export const SCREECH_DAMAGE = [2, 25] as const; // W 15..25; O saw 2 and 18: UNVERIFIED lower bound
 export const POISON_CONTACT = [1, 4] as const; // R: 2..4 (13 hits); O 1..4
 export const STICKY_DAMAGE = [1, 4] as const; // R: 1..4 (7 hits); O 2..4
-/** A ranged spit poisons starting at 8 a hit (W): severity 40 on the poison scale (damage floor((s + 4) / 5)). */
-export const SPIT_POISON = 40;
+/** A ranged spit poisons as it is cast, prayed or not, starting at 8 a hit (W): severity 36 on the poison scale (damage floor((s + 4) / 5)); R t109, t1576: the poison varp goes 0 -> 36 on the cast tick of a prayed spit. A slam that hits poisons too (R t1142, t2466: the immunity erodes). */
+export const SPIT_POISON = 36;
 export const POISON_INTERVAL = 30;
 /** A punish: a melee hit on the tick a slam lands costs no weapon time and does half as much again (W, R t149 scythe at +2: 24 of 98). */
 export const PUNISH_BONUS = 1.5;
@@ -124,12 +130,12 @@ export const BURN_STACKS = 5; // W
 export const FIRE_SPELLS: ReadonlySet<number> = new Set([3279, 3291, 3307, 3321, 21879]);
 
 // ---- piles and fragments ----
-/** Five piles to each half of the floor: east x 31..38, west 24..32 (UNVERIFIED, O; R: 10 piles per screech, 53 of 53). */
-export const HALVES = [[31, 38], [24, 32]] as const;
+/** Five piles to each half of the floor: east x 30..38, west 24..33 (R: 10 piles per screech, 53 of 53, every one fits these halves; a 31 / 32 split fails 3). */
+export const HALVES = [[30, 38], [24, 33]] as const;
 export const PILES_PER_HALF = 5;
 export const FRAGMENTS_PER_PILE = 4; // R: 30..40 fragments per screech, never more than 4 a pile
 export const SLAM_BILES = 3; // W
-/** Where a pile is thrown from, local y (R: 39 and 43 seen; the range is UNVERIFIED, O). */
+/** Where a pile is thrown from: local y 39..45, x its target's -1..+1 (R: 530 piles, every y 71..82 times). */
 export const PILE_FROM_Y = [39, 45] as const;
 
 // ---- larvae ----
@@ -137,8 +143,8 @@ export const LARVA_SPAWN_Y = 43; // R: all first spawns at y 43
 export const LARVA_FLIGHT_TICKS = 8; // C 240 cycles; R t99 -> y 35 at t107
 export const LARVA_WEST_X = 27; // R: first larva at x 27, then 37, alternating
 export const LARVA_EAST_X = 37;
-export const LARVA_LEECH_START = 1; // O (1 for a first tick, then 2, 3); W says 3: UNVERIFIED
-export const LARVA_DEATH_TICKS = 3; // UNVERIFIED: ticks from a larva's death to its removal
+export const LARVA_LEECH_START = 3; // W "starting at 3 damage and increasing by 1 every tick"; R t767-769: 3, 4, 5, healing him as much
+export const LARVA_DEATH_TICKS = 2; // R: death seq 1272 to removal 2 ticks, 61 of 61
 /** Ids of standard bows (arrows) that kill a larva in the air; names with "bow" but not "crossbow" count too (W). */
 export const STANDARD_BOWS: ReadonlySet<number> = new Set([20997, 25865, 27610, 22550, 27655, 4212]);
 

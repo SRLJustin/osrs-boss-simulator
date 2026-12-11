@@ -20,7 +20,6 @@ export const SELECT_CSS = `
 .rl-ui button.rl-sel-chev.prev::before { transform: translate(-30%, -50%) rotate(45deg); }
 .rl-ui button.rl-sel-chev.next::before { transform: translate(-70%, -50%) rotate(-135deg); }
 .rl-sel-dock { position: absolute; left: 0; right: 0; bottom: 0; pointer-events: auto; background: #0b0907; border-top: 1px solid #2a231b; }
-.rl-sel-dock .inner { position: relative; }
 .rl-sel-group { position: absolute; font-size: 10px; letter-spacing: .2em; text-transform: uppercase; color: var(--dim);
   white-space: nowrap; line-height: 14px; }
 .rl-ui button.rl-sel-card { position: absolute; padding: 0; border: 1px solid #4a3d2b; border-radius: 6px; background: #000; overflow: hidden; }

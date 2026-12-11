@@ -19,8 +19,12 @@ export const key = (t: { readonly x: number; readonly y: number }): string => `$
 export const cheb = (a: { readonly x: number; readonly y: number }, b: { readonly x: number; readonly y: number }): number =>
   Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
-/** Where the player starts [REC LVL2-1: first position on the platform]. */
-export const PLAYER_START = local(29, 32);
+/** Where the challenge puts the player [REC LVL2-1 t200, LVL4-1 t3508, ToA-581 t1238: teleport to 3941,5408]. */
+export const PLAYER_START = local(37, 32);
+/** His first attack, ticks after the challenge starts [REC: +10 in all 14 recorded kills]. */
+export const FIRST_ATTACK = 10;
+/** Chance an attack changes style from the last one [REC: 169 switches in 455 back-to-back spit pairs, 37%]. */
+export const STYLE_SWITCH = 1 / 3;
 /** South-west tile of Zebak's 9x9 footprint [REC]. His tail stands 9 tiles west, one south [REC: 3909,5403]. */
 export const BOSS_TILE = local(14, 28);
 export const TAIL_TILE = local(5, 27);
@@ -68,6 +72,8 @@ export const SEQ = {
   cloudDeath: 8103,
   swimIdle: 773,
   swim: 772,
+  /** Boulder crumbling, 9 ticks after the roar [REC LVL2-1 t338, roar t329]. */
+  rockCrumble: 7717,
 } as const;
 
 export const SPOT = {
@@ -79,6 +85,9 @@ export const SPOT = {
   rangedPiece: 2187,
   rangedBurst: 2185,
   magicBurst: 2186,
+  rangedImpact: 1103,
+  magicImpact: 131,
+  dustfall: 2174,
   rock: 2172,
   jug: 2173,
   spread: 1555,
@@ -88,14 +97,14 @@ export const SPOT = {
   jugSplash: 2192,
   droplet: 2193,
   boulder: 2195,
+  /** Also the splash of a jug that leaves the platform [REC LVL2-1 t290]. */
   boulderSplash: 68,
   waterTile: 95,
-  waterBurst: 2449,
   bloodHand: 377,
 } as const;
 
-/** Ranges of the area sounds [REC LVL2-1 sound_area rows: 5908 range 15, 5913 range 5, 5909 range 15 delay 1, 2496 range 10]. */
-export const AREA = { throwSound: 15, landed: 5, acid: 15, jugBreak: 10 } as const;
+/** Ranges of the area sounds [REC LVL2-1 sound_area rows: 5908 range 15, 5913 range 5, 5909 range 15 delay 1, 2496 range 10, 5869 range 2]. */
+export const AREA = { throwSound: 15, landed: 5, acid: 15, jugBreak: 10, jugSplash: 2 } as const;
 
 /** Server sounds [REC OSRS-ZebakLVL2-1 sends each of these ids as a synth or area sound]. */
 export const SOUND = {
@@ -109,15 +118,19 @@ export const SOUND = {
   acidLanded: 5909,
   waveHit: 5868,
   surge: 5852,
-  roarA: 5845,
-  roarB: 5904,
   jugBreak: 2496,
+  jugSplash: 5869,
   shoreA: 1678,
   shoreB: 5882,
   shoreC: 5843,
   barrage: 102,
   roarPulse: [5829, 5881, 5888],
+  roarDust: 4089,
 } as const;
+/** Synths on the roar animation tick, [id, delay cycles] [REC LVL2-1 t329]. */
+export const ROAR_SOUNDS: readonly (readonly [number, number])[] = [[5860, 16], [5836, 20], [5845, 32], [5904, 69], [5838, 70], [5851, 79], [5863, 260]];
+/** The three surge synths, all sent on the rockfall tick [REC LVL2-1 t260: 5852 at 200, 530, 920]. */
+export const SURGE_DELAYS: readonly number[] = [200, 530, 920];
 
 /** Acid pool locs (ground, no collision) and the water splash tile [CACHE: interact type 0 / shape 22]. */
 export const ACID_LOCS: readonly number[] = [45570, 45571, 45574, 45575, 45570, 45574, 45572, 45573, 45576, 45571, 45575, 45570];
@@ -250,8 +263,8 @@ export function tailSpawn(s: Settings): NpcSpawn {
 export const JUG_HP = 5;
 /** Op numbers of the jug's menu (1-based: Push, -, Pull, Hit) [CACHE]. */
 export const JUG_OP = { push: 1, pull: 3, hit: 4 } as const;
-/** A pushed or pulled jug slides this many tiles at most, one a tick [UNVERIFIED: their guide says it slides until it stops; 6 matches the room]. */
-export const JUG_SLIDE = 6;
+/** A pushed or pulled jug rolls 8 tiles at most, one a tick from the tick after [REC: LVL2-1 t309, LVL4-1 t5535 / t5735, toa-left-alex t2037, toa-right-alex t2362 all stop after 8]. */
+export const JUG_SLIDE = 8;
 /** Rock: 150 hitpoints, takes 50 from each roar pulse [CACHE hp, W "each rock has 150 health", "causing the rock to take 50 damage"]. */
 export const ROCK_HP = 150;
 
@@ -288,27 +301,29 @@ export interface SpitTiming {
   readonly burstHeight: number;
   readonly burstGraphicHeight: number;
   readonly endHeight: number;
-  /** Slope of the pot and of the falling piece; null = computed from the geometry. */
-  readonly slopes: readonly [number | null, number];
-  /** The fast spit of path level 4 and up uses the enraged pot graphics when he is enraged. */
-  readonly enragedPots: boolean;
+  /** Slope of the pot and of the falling piece. */
+  readonly slopes: readonly [number, number];
+  /** The enraged animation 9626 and pots 2177 / 2179 (an enraged attack speed of 3 or less). */
+  readonly enragedAnim: boolean;
 }
 
 /**
- * Flight of a path 0..3 spit: the pot leaves 60 cycles after the animation starts, bursts at 120 and the piece lands at
- * 210 (8 ticks). UNVERIFIED: the cycle, height and slope values are not in the recordings checked (only the spit
- * cadence and the sound delays 120 / 210 match LVL2-1; the hitsplat 8 ticks on is not read off a hitsplat row).
+ * Flight of a spit [REC: 1006 spits in LVL2-1, LVL4-1, TOA-LEFT/RIGHT, ToA-581, ToA-844]: the pot (mouth 200 high ->
+ * 700 over the burst tile, slope 30) leaves 60 cycles after the animation, 30 with the enraged animation; it bursts
+ * at 120 cycles (90 at an attack speed of 5, path 4 and up) and the piece (700 -> 90, slope 127) lands 90 (60)
+ * cycles later. The hitsplat comes the tick after: 8 ticks after the spit (6 at path 4 and up), and the prayer is
+ * read the tick before it (65 hits blocked with the prayer off on the hitsplat tick, 1 hit with it off a tick earlier).
  */
-export const STANDARD_SPIT: SpitTiming = {
-  release: 60, split: 120, arrival: 210, impact: 8,
-  mouth: { x: 7.5, y: 4.5, height: 200 }, burstHeight: 700, burstGraphicHeight: 750, endHeight: 90, slopes: [30, 127], enragedPots: false,
-};
-/** Path level 4 and up [W: auto-attacks are faster, "only the projectile launch"]. Heights and cycles UNVERIFIED (ZebakLVL4-1 pins the 5-tick spit cadence, not the flight). */
-export const FAST_SPIT: SpitTiming = {
-  release: 56, split: 85, arrival: 142, impact: 5,
-  mouth: { x: 8.58, y: 4.54, height: 309 }, burstHeight: 560, burstGraphicHeight: 560, endHeight: 64, slopes: [null, 0], enragedPots: true,
-};
-export const spitTiming = (path: number): SpitTiming => (path >= 4 ? FAST_SPIT : STANDARD_SPIT);
+export function spitTiming(path: number, enraged = false): SpitTiming {
+  const tier = Math.min(2, Math.floor(path / 2));
+  const enragedAnim = enraged && 4 - tier <= 3;
+  const split = 7 - tier <= 5 ? 90 : 120;
+  const arrival = split + split - 30;
+  return {
+    release: enragedAnim ? 30 : 60, split, arrival, impact: arrival / 30 + 1,
+    mouth: { x: 7.5, y: 4.5, height: 200 }, burstHeight: 700, burstGraphicHeight: 750, endHeight: 90, slopes: [30, 127], enragedAnim,
+  };
+}
 
 /** The tile the pot bursts over: 15 east and 4 north of his south-west tile [REC, standard spit]. */
 export const SPLIT_OFFSET = { x: 15, y: 4 } as const;
@@ -333,26 +348,39 @@ export const THRESHOLDS: readonly number[] = [85, 70, 55, 40];
 export const ENRAGE_PERCENT = 25;
 
 /**
- * Ticks after the special starts: the spit is animated 1 tick on and 30 cycles in [REC LVL2-1 tick 253 after start 252];
- * rocks land at 6, jugs and acid at 6 on path 0..1 and 7 on path 2 and up [REC LVL2-1 jugs 259 / start 252; LVL4-1 jugs
- * 3657 / 3650; path 0..1 is UNVERIFIED]; the thrown pieces fall from 250 high on slope 35.
+ * Ticks after the special starts (his attack slot; the game animates it the tick after): the spit is animated 1 tick
+ * on, the throws leave 30 cycles into the tick after that and fall from 250 high on slope 35; jugs and acid land 7
+ * ticks after the start at every path level [REC: jugs on the 6th tick after the animation in all 34 recorded
+ * specials, path 0 TOA-LEFT/RIGHT included]; boulders land 5..7 ticks after it (one each in most first roars), 6 here.
  */
-export const THROW = { animationCycles: 30, releaseCycles: 60, startHeight: 250, slope: 35, bloodDelay: 1 } as const;
-export const landingTicks = (path: number): { readonly rock: number; readonly jug: number; readonly acid: number } =>
-  path >= 2 ? { rock: 6, jug: 7, acid: 7 } : { rock: 6, jug: 6, acid: 6 };
+export const THROW = { animationCycles: 30, releaseCycles: 90, startHeight: 250, slope: 35, bloodDelay: 1 } as const;
+export const landingTicks = (_path: number): { readonly rock: number; readonly jug: number; readonly acid: number } => ({ rock: 6, jug: 7, acid: 7 });
 /** Mouth the throws leave from: 8.5 east, 4.5 north of his south-west tile [REC]. */
 export const THROW_MOUTH = { x: 8, y: 4 } as const;
 
-/** Ticks from a first roar's start to its roar animation by his attack period; a second roar is 5 earlier [REC LVL2-1 roar anim 329 / spit 298 (period 6: 31); LVL4-1 3738 / 3709 (period 5: 29); period 7 = 34 UNVERIFIED]. */
-const ROAR_WINDUP: Readonly<Record<number, number>> = { 7: 34, 6: 31, 5: 29 };
+/**
+ * Ticks from a first roar's start to its roar animation by his attack period; a second roar is 5 earlier [REC, from
+ * the animation tick, one less than here: period 7 TOA-LEFT/RIGHT 33 / 28, period 6 LVL2-1 and ToA-581 31 / 26,
+ * period 5 LVL4-1 29 / 24].
+ */
+const ROAR_WINDUP: Readonly<Record<number, number>> = { 7: 34, 6: 32, 5: 30 };
 export const roarWindup = (period: number, second: boolean): number => (ROAR_WINDUP[period] ?? 34) - (second ? 5 : 0);
-/** Roar pulses after its animation: dust on 3, 5, 7; damage on 4, 6, 8; over on 11 [UNVERIFIED: ZebakLVL2-1 pins only the roar animation tick]. */
-export const ROAR = { dust: [3, 5, 7], damage: [4, 6, 8], over: 11, hit: 50, rockDamage: 50, recovery: 11, dustOrigin: { x: 22, y: 32 } } as const;
+/**
+ * After the roar animation: dust on 3, 5, 7; damage on 4, 6, 8 (boulders take 50 each); the boulders crumble on 9
+ * and are gone on 12 [REC: 21 recorded roars]. He keeps attacking through the windup from 11 ticks after the start
+ * (the 4 attacks the wiki names), holds from the tick before the roar and attacks again 11 ticks after it [REC: 21 roars].
+ * The roar's damage on a player is UNVERIFIED (no recorded player stood outside a shelter).
+ */
+export const ROAR = { dust: [3, 5, 7], damage: [4, 6, 8], crumble: 9, over: 12, hit: 50, rockDamage: 50, firstAttack: 11, holdFrom: -1, resume: 11, dustOrigin: { x: 22, y: 32 } } as const;
 /** A tile is sheltered from the roar if it is the 3 tiles east of a boulder on its row [W: "within 3 tiles behind"]. */
 export const SHELTER_REACH = 3;
 
-/** Waves: boulders on tick 8, crests rise on 15, 22, 29 [REC LVL2-1: crests 267 / 274 / 281 from start 252], over after 54. */
-export const WAVES = { boulders: 8, crests: [15, 22, 29] as readonly number[], over: 54, lifetime: 24, tail: 6, next: 39 } as const;
+/**
+ * Waves: boulders on tick 8, crests rise on 15, 22, 29 [REC LVL2-1: crests 267 / 274 / 281 from start 252], over after
+ * 54. He attacks from tick 16 on; the third crest sets his next attack to tick 33, whatever his speed [REC: 13 recorded
+ * Tidal Waves at periods 5, 6 and 7 all attack 32 ticks after the animation].
+ */
+export const WAVES = { boulders: 8, crests: [15, 22, 29] as readonly number[], over: 54, lifetime: 24, tail: 6, next: 39, firstAttack: 16, resetAt: 29, resume: 33 } as const;
 /** The first wave runs north from the south shore, then the next from the north [W "first iteration ... south"]. */
 export const crestShore = (dir: 1 | -1): number => (dir > 0 ? 21 : 43);
 /** The gap starts on a random column 23..33 [REC: observed 23, 24, 25, 28, 30; the upper bound is UNVERIFIED]. */
@@ -371,11 +399,20 @@ export const ACID_CRESTS = 3;
 
 // ---- blood magic (Not Just a Head) ----
 
-/** Every 6th auto he casts a blood spell, every 8th once enraged; clouds, barrage, barrage in turn [UNVERIFIED cadence: no blood invocation in LVL2-1, one cloud spawn seen in LVL4-1]. */
-export const BLOOD = { every: 6, everyEnraged: 8, delay: 3, hitMin: 8, hitMax: 11, healx: 2, healxSpray: 3, cloudSpray: 4 } as const;
+/**
+ * Every 6th auto he casts a blood spell, every 8th once enraged (cadence UNVERIFIED: the first cast is on the 6th
+ * attack slot in LVL2-1 and TOA-LEFT/RIGHT, later ones do not fit a plain count); barrage, barrage, clouds in turn
+ * [REC: 4 of 6 recorded kills follow it, none start on clouds but ToA-581's first]. The hands (377, no height) show on
+ * the cast tick, the barrage graphic and sound 3 ticks later and its hitsplat on the tick after [REC: 12 of 12 barrages].
+ */
+export const BLOOD = { every: 6, everyEnraged: 8, delay: 3, splatDelay: 1, hitMin: 8, hitMax: 11, healx: 2, healxSpray: 3, cloudSpray: 4 } as const;
 export const BLOOD_HANDS: readonly [number, number][] = [[7, 6], [6, 2]];
-/** A cloud loses 2 hitpoints a tick from its 4th tick, starts to follow on its 3rd [UNVERIFIED: spawn rows seen in LVL4-1, decay and rest ticks estimated]. */
-export const CLOUD = { moveFrom: 3, decayFrom: 4, decay: 2, restTicks: 2, hitMin: 1, hitMax: 3, aggroRange: 15, deathTicks: 3 } as const;
+/**
+ * A cloud loses 2 hitpoints a tick from its 4th tick [REC LVL2-1: three 30-hp clouds spawned t397, 2 a tick t401..415];
+ * plays its death 3 ticks after the last and is gone 3 later [REC t418 / t421]; follows from its 3rd tick, contact
+ * damage and rest ticks UNVERIFIED.
+ */
+export const CLOUD = { moveFrom: 3, decayFrom: 4, decay: 2, restTicks: 2, hitMin: 1, hitMax: 3, aggroRange: 15, deathSeq: 3, deathTicks: 3 } as const;
 /** Clouds spawn on columns 28-30, rows 24-26 (south) or 38-40 (north) [REC]. */
 export const CLOUD_SPAWN = { x: 28, south: 24, north: 38 } as const;
 
@@ -437,6 +474,9 @@ export const WAVE_SINGLES: readonly [number, number][] = [[25, 41], [30, 37], [3
 
 /** All sounds and spots, flat, for the asset manifest. */
 export const ALL_SPOTS: readonly number[] = Object.values(SPOT);
-export const ALL_SOUNDS: readonly number[] = Object.values(SOUND).flatMap((v) => (typeof v === 'number' ? [v] : [...v]));
+export const ALL_SOUNDS: readonly number[] = [
+  ...Object.values(SOUND).flatMap((v) => (typeof v === 'number' ? [v] : [...v])),
+  ...ROAR_SOUNDS.map(([id]) => id),
+];
 export const ALL_SEQS: readonly number[] = Object.values(SEQ);
 export const ALL_NPCS: readonly number[] = [NPC.head, NPC.tail, NPC.jug, NPC.rock, NPC.wave, NPC.cloud, NPC.thinCloud];

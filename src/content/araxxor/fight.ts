@@ -1,5 +1,5 @@
 // The running Araxxor fight (docs/bosses/araxxor.md): melee, ranged or magic every 6 ticks, a special every seventh
-// attack (the first egg's colour chooses it), nine eggs hatching one at a time, acid pools that stay, and below 25%
+// attack (the first egg's colour chooses it), nine eggs hatching one at a time, acid pools that last 199 ticks, and below 25%
 // the 4-tick cleave. A hit on the player is recorded a tick after the engine applies it (docs/engine.md 3.2).
 
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type HitSpec, type NpcController, type NpcState, type Tile } from '../../shared';
@@ -8,7 +8,7 @@ import {
   BALL_LAND_DISTANCE, BALL_TARGET_TICKS, BOSS_HP, BURST, CLEAVE_CUT, CLEAVE_DAMAGE, CLEAVE_HIT, CLEAVE_POOL, CLEAVE_REACH, CLEAVE_TARGET_TICKS, CYCLES_PER_TICK,
   DEATH_TICKS, DISTANT_HIT, DISTANT_REACH, DRIP_LAND, DRIP_POOLS, DRIP_TICKS, EGGS_FACE, EGGS_GONE, EGG_CRUMBLE_TICKS, EGG_OPTION, EGG_TILES, ENRAGED_ATTACK_TICKS,
   ENRAGED_HATCH_TICKS, ENRAGE_BODY_TICKS, ENRAGE_FIRST_ATTACK, ENRAGE_SHARE, FIRST_ATTACK, FIRST_HATCH, HATCH_TICKS, MAGIC_IMPACT_HEIGHT, MAX_HIT, MIRROR_GONE,
-  MIRROR_RECOIL, MIRROR_SHARE, MIRROR_SHARE_TICKS, NPC, PATTERNS, PLAYER_START, POOL_DAMAGE, POOL_LOC, POOL_SHAPE, PRAYED, PRAYER_DRAIN, PROJ, RUPTURA_FUSE,
+  MIRROR_RECOIL, MIRROR_SHARE, MIRROR_SHARE_TICKS, NPC, PATTERNS, PLAYER_START, POOL_DAMAGE, POOL_LOC, POOL_SHAPE, POOL_TICKS, PRAYED, PRAYER_DRAIN, PROJ, RUPTURA_FUSE,
   RUPTURA_GONE, RUPTURA_NPC_BLAST, RUPTURA_ON_NPC, RUPTURA_ON_PLAYER, RUPTURA_PLAYER_BLAST, SELF_CUT, SEQ, SIZE, SOUND, SPECIAL_EVERY, SPECIAL_OF, SPOT, SPRAY,
   STILL_TICKS, STYLE_OPTION, araxyteSpawn, ballSpawn, bossSpawn, corpseSpawn, eggSpawn, type Araxyte, type Special,
 } from './data';
@@ -94,6 +94,7 @@ export function createFight(ctx: EncounterContext): AraxxorInstance {
   let drip: { from: number; until: number; gfxUntil: number; stood: boolean } | null = null;
   let dripOwed: Tile | null = null;
   const controllers = new Map<number, NpcController>();
+  const poolUntil = new Map<string, number>();
 
   s.eggs = EGG_TILES.map((tile, index) => {
     const kind = pattern[index]!;
@@ -132,15 +133,29 @@ export function createFight(ctx: EncounterContext): AraxxorInstance {
 
   // ---- acid ----
 
+  /** A pool on a tile; acid landing on one already there restarts its 199 ticks. Returns whether it is new. */
   function placePool(c: EncounterContext, tile: Tile): boolean {
-    if (!isAcid(c, tile) || s.pools.has(key(tile))) return false;
+    if (!isAcid(c, tile)) return false;
+    const fresh = !s.pools.has(key(tile));
+    poolUntil.set(key(tile), c.now + POOL_TICKS);
+    if (!fresh) return false;
     s.pools.set(key(tile), tile);
     c.addLoc({ id: POOL_LOC, tile, shape: POOL_SHAPE, rotation: 0 });
     return true;
   }
 
-  const flight = (shape: { spot: number; start: number; startHeight: number; endHeight: number; slope: number }, end: number) => ({
-    spotAnimId: shape.spot, startCycle: Math.min(shape.start, end), endCycle: end, startHeight: shape.startHeight, endHeight: shape.endHeight, slope: shape.slope, progress: 0,
+  function expirePools(c: EncounterContext): void {
+    for (const [k, until] of poolUntil) {
+      if (until > c.now) continue;
+      poolUntil.delete(k);
+      const tile = s.pools.get(k);
+      s.pools.delete(k);
+      if (tile) c.removeLoc(tile, POOL_SHAPE);
+    }
+  }
+
+  const flight = (shape: { spot: number; start: number; startHeight: number; endHeight: number; slope: number; progress: number }, end: number) => ({
+    spotAnimId: shape.spot, startCycle: Math.min(shape.start, end), endCycle: end, startHeight: shape.startHeight, endHeight: shape.endHeight, slope: shape.slope, progress: shape.progress,
   });
 
   /** Blobs from a tile, each landing by its own distance: a splash, then the pool, which hurts a player on that tile as it lands (W). */
@@ -196,18 +211,17 @@ export function createFight(ctx: EncounterContext): AraxxorInstance {
     }
   }
 
-  /** The spray: nine blobs on different tiles of the 5 x 5 one step on from the player, away from him, none under him. */
+  /** The spray: nine blobs on different acid-free tiles within 3 of the player, none under him. */
   function spray(c: EncounterContext): void {
     const m = middleOf(boss);
     const p = c.world.player.tile;
-    const cx = p.x + Math.sign(p.x - m.x), cy = p.y + Math.sign(p.y - m.y);
     const open: Tile[] = [];
-    for (let x = cx - SPRAY.spread; x <= cx + SPRAY.spread; x++)
-      for (let y = cy - SPRAY.spread; y <= cy + SPRAY.spread; y++)
-        if (cheb(m, T(x, y)) > Math.floor(SIZE.boss / 2) && isAcid(c, T(x, y))) open.push(T(x, y));
+    for (let x = p.x - SPRAY.spread; x <= p.x + SPRAY.spread; x++)
+      for (let y = p.y - SPRAY.spread; y <= p.y + SPRAY.spread; y++)
+        if (cheb(m, T(x, y)) > Math.floor(SIZE.boss / 2) && isAcid(c, T(x, y)) && !s.pools.has(key(T(x, y)))) open.push(T(x, y));
     const tiles: Tile[] = [];
     while (tiles.length < SPRAY.blobs && open.length > 0) tiles.push(...open.splice(rng(c).int(open.length - 1), 1));
-    throwBlobs(c, m, tiles.filter((t) => !s.pools.has(key(t))), PROJ.spray, bossRef);
+    throwBlobs(c, m, tiles, PROJ.spray, bossRef);
   }
 
   /** The acid ball: toward the nearest of eight directions, 2 ticks later at his edge; it rolls 2 tiles a tick to a wall and bursts. */
@@ -286,8 +300,8 @@ export function createFight(ctx: EncounterContext): AraxxorInstance {
     return true;
   }
 
-  /** WIKI: magic or ranged, whichever of the player's defence rolls is lower; the sim has no per-slot read, so Auto is ranged (UNVERIFIED). */
-  const distantStyle = (): 'ranged' | 'magic' => (opts.style === 'magic' ? 'magic' : 'ranged');
+  /** WIKI: magic or ranged, whichever of the player's defence rolls is lower; the sim reads no defence rolls, so Auto is magic (R+ 41 of 41 from range, all in melee gear). */
+  const distantStyle = (): 'ranged' | 'magic' => (opts.style === 'ranged' ? 'ranged' : 'magic');
 
   function decide(c: EncounterContext): 'melee' | 'distant' | 'special' | 'cleave' | null {
     const p = c.world.player;
@@ -343,7 +357,7 @@ export function createFight(ctx: EncounterContext): AraxxorInstance {
     dropTarget(c, CLEAVE_TARGET_TICKS);
     c.playSeq(bossRef, SEQ.cleave);
     c.say(boss, 'Skree!');
-    // Whoever ends the tick after the swing in the line is hit, wherever they were as it began.
+    // Whoever ends the tick after the swing in the line is hit, wherever they were as it began (read before the player's step 2 ticks on).
     hitOn(c, {
       source: bossRef, style: 'melee', meleeType: 'crush', minHit: CLEAVE_DAMAGE[0], maxHit: CLEAVE_DAMAGE[1], prayed: PRAYED.cleave, accuracy: 'always', blockedByPrayer: true,
       delay: CLEAVE_HIT, label: 'Araxxor cleave',
@@ -364,6 +378,7 @@ export function createFight(ctx: EncounterContext): AraxxorInstance {
   function enrage(c: EncounterContext): void {
     s.enraged = true;
     s.nextAttack = c.now + ENRAGE_FIRST_ATTACK;
+    s.nextHatch = Math.min(s.nextHatch, c.now + ENRAGED_HATCH_TICKS);
     c.playSeq(bossRef, SEQ.enrage);
     note(c, 'enrage');
     later(c, ENRAGE_BODY_TICKS, (cc) => {
@@ -599,6 +614,7 @@ export function createFight(ctx: EncounterContext): AraxxorInstance {
     c.playSeq(bossRef, SEQ.death);
     for (const t of s.pools.values()) c.removeLoc(t, POOL_SHAPE);
     s.pools.clear();
+    poolUntil.clear();
     if (s.ball) {
       c.despawnNpc(s.ball.npc);
       s.ball = null;
@@ -643,6 +659,7 @@ export function createFight(ctx: EncounterContext): AraxxorInstance {
       queue = queue.filter((q) => q.tick > c.now);
       for (const q of due) q.run(c);
       if (!alive()) return;
+      expirePools(c);
       stepDrip(c);
       stepBall(c);
       ballHit(c);

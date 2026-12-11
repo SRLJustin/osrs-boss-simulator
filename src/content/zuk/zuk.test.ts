@@ -9,7 +9,7 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
   FLOOR, GLYPH_EAST, GLYPH_ID, GLYPH_WEST, HURKOT_COMBAT, HURKOT_ID, JAD_ID, JAD_SEQ, JAD_TILE, MEJJAK_ID, MEJJAK_SEQ, MEJJAK_TILES, MSG, PLAYER_START,
-  SEQ, SET_EVERY, SET_FIRST, SET_PAUSE_BONUS, SPOT, XIL_ID, ZEK_ID, ZUK_CENTRE, ZUK_ID, ZUK_TILE, zukHitDelay,
+  SEQ, SET_EVERY, SET_FIRST, SET_PAUSE_BONUS, SOUND, SPOT, XIL_ID, ZEK_ID, ZUK_CENTRE, ZUK_ID, ZUK_TILE, zukHitDelay,
 } from './data';
 import { covered, glyphTileAt } from './glyph';
 import type { ZukInstance } from './fight';
@@ -271,13 +271,21 @@ describe('phases (zuk.md 5, 6)', () => {
       const rs = s.run(t + 2, {}, s.heal);
       expect(s.view(mj.key)!.actionSeq).toEqual({ seqId: MEJJAK_SEQ.throw, startCycle: (t + 2) * 30 });
       rs.push(...s.run(t + 5, {}, s.heal));
-      const blasts = s.engine.snapshot().mapAnims.filter((m) => m.spotAnimId === SPOT.meteorBlast && m.startCycle === (t + 5) * 30);
+      const snap = s.engine.snapshot();
+      const land = (t + 5) * 30;
+      const blasts = snap.mapAnims.filter((m) => m.spotAnimId === SPOT.meteorBlast && m.startCycle >= land && m.startCycle <= land + 5);
       expect(blasts).toHaveLength(3);
+      // Player straight south: side 0, lanes east / middle / west (rsprox-1754 35 of 35 volleys).
+      const dxs = blasts.map((b) => b.tile.x - mj.tile.x).sort((a, b) => b - a);
+      expect(dxs[0]).toBeGreaterThanOrEqual(1);
+      expect(dxs[0]).toBeLessThanOrEqual(3);
+      expect(Math.abs(dxs[1]!)).toBeLessThanOrEqual(1);
+      expect(dxs[2]).toBeGreaterThanOrEqual(-3);
+      expect(dxs[2]).toBeLessThanOrEqual(-1);
       for (const b of blasts) {
         expect(b.tile.y).toBeGreaterThanOrEqual(5355);
         expect(b.tile.y).toBeLessThanOrEqual(5358);
-        expect(b.tile.x - mj.tile.x).toBeGreaterThanOrEqual(-4);
-        expect(b.tile.x - mj.tile.x).toBeLessThanOrEqual(5);
+        expect(snap.sounds.some((x) => x.soundId === SOUND.lavaLand && x.range === 8 && x.startCycle === b.startCycle && x.tile?.x === b.tile.x && x.tile?.y === b.tile.y)).toBe(true);
       }
       const near = blasts.some((b) => Math.max(Math.abs(b.tile.x - mj.tile.x), Math.abs(b.tile.y - 5357)) <= 1);
       const lava = hits(rs).filter((h) => h.label === 'Jal-MejJak lava' && h.tick === t + 5);
@@ -285,6 +293,35 @@ describe('phases (zuk.md 5, 6)', () => {
       if (near) return;
     }
     throw new Error('no lava near the player in 30 seeds');
+  });
+
+  it('lava lanes shift 2 tiles toward a player 3+ tiles to the side, rows y - 5..8 [REC rsprox-1754 t18210]', () => {
+    const rows = new Set<number>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const s = start({ jad: false }, seed);
+      s.run(1);
+      const t = hitUntil(s, s.zuk(), 240);
+      const mj = s.byId(MEJJAK_ID)[1]!; // (2266,5363); the recording's throw had the player 6 east
+      s.ctx().placePlayer({ x: mj.tile.x + 6, y: 5358, plane: 0 });
+      s.ctx().queueHit({ source: PLAYER, target: { kind: 'npc', index: mj.index }, style: 'ranged', maxHit: 0, prayerTick: t, applyTick: t + 1, accuracy: 'always', blockedByPrayer: false, capped: true, label: 'test' });
+      s.run(t + 5, {}, s.heal);
+      const land = (t + 5) * 30;
+      const dxs = s.engine.snapshot().mapAnims
+        .filter((m) => m.spotAnimId === SPOT.meteorBlast && m.startCycle >= land && m.startCycle <= land + 5)
+        .map((m) => (rows.add(mj.tile.y - m.tile.y), m.tile.x - mj.tile.x))
+        .sort((a, b) => b - a);
+      expect(dxs).toHaveLength(3);
+      expect(dxs[0]).toBeGreaterThanOrEqual(3);
+      expect(dxs[0]).toBeLessThanOrEqual(5);
+      expect(dxs[1]).toBeGreaterThanOrEqual(1);
+      expect(dxs[1]).toBeLessThanOrEqual(3);
+      expect(dxs[2]).toBeGreaterThanOrEqual(-1);
+      expect(dxs[2]).toBeLessThanOrEqual(1);
+    }
+    for (const r of rows) {
+      expect(r).toBeGreaterThanOrEqual(5);
+      expect(r).toBeLessThanOrEqual(8);
+    }
   });
 });
 

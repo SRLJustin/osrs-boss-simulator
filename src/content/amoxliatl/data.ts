@@ -1,7 +1,7 @@
 // Amoxliatl, the frost nagua of the Ruins of Tapoyauik (docs/bosses/amoxliatl.md). Every id, tile, stat and timing
 // with its source: C = the cache (DEFAULT_CACHE_ID npc / seq / loc defs, region 5446 collision), W = the OSRS wiki
 // ("Amoxliatl" oldid 15401516, "Amoxliatl/Strategies" 15399415, "Unstable ice" 15307552), R = the recording
-// replays/bosses/OSRS-Amoxa.bin (eight kills on a main-game world, rev 239), L = the Leagues VI recording
+// replays/bosses/OSRS-Amoxa.bin (seven kills on a main-game world, rev 239), L = the Leagues VI recording
 // replays/community/bosses/OSRS-Amoxliatl-1147-rev237-LeaguesVI.bin (one kill, same mechanics). Ticks cite R unless
 // marked L. UNVERIFIED = no source settles it.
 
@@ -63,11 +63,14 @@ export const EXIT_TILES: readonly (readonly [Tile, number])[] = [[t(1377, 4512),
 /** Synths (R synth_sound) and area sounds (R sound_area: [id, range, delay cycles]). */
 export const SOUND = { icicleImpact: 9720, poolHurt: 4464 } as const;
 export const AREA_SOUND = {
-  /** R: three ticks after each attack, always at the room's centre (1365, 4511), as the pool forms. */
+  /**
+   * R: at the room's centre (1365, 4511), once on each tick new pools form (attack + 3, a burst, a broken block:
+   * t20, 466, 650-653); none when your tile was a pool already (t231).
+   */
   pools: [9726, 30, 30],
   /** R t452: on each block as it lands. */
   iceLands: [9713, 12, 0],
-  /** R t649: on a block a player breaks. */
+  /** R: on each block as it bursts, broken (t649) or left alone (t466). */
   iceBreaks: [9721, 12, 0],
 } as const satisfies Record<string, readonly [number, number, number]>;
 
@@ -87,6 +90,8 @@ export const onFloor = (q: { readonly x: number; readonly y: number }): boolean 
 
 /** R t8 / L t327: the player arrives here. */
 export const PLAYER_START = t(1376, 4511);
+/** She appears 5 ticks after you arrive (R t8 -> 13, L t327 -> 332). */
+export const SPAWN_DELAY = 5;
 /** R: she appears here (south-west tile) facing east, every spawn of R and L. */
 export const BOSS_START = t(1362, 4510);
 /** R t13: spawn facing east, instant (JAU11). */
@@ -108,7 +113,10 @@ export const COMBAT: NpcCombat = {
 };
 export const COMBAT_LEVEL = 263; // W, C
 
-/** C 13688: hp 10, att 1, def 0, str 1, rng 1, mag 1. Defence bonuses are not on the wiki: 0 (UNVERIFIED). */
+/**
+ * C 13688: hp 10, att 1, def 0, str 1, rng 1, mag 1. Defence bonuses are not on the wiki: 0, unused, since every melee
+ * hit breaks a block (W) and nothing else hurts one.
+ */
 export const ICE_COMBAT: NpcCombat = {
   hitpoints: 10, attack: 1, strength: 1, defence: 0, ranged: 1, magic: 1,
   defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 0, ranged: 0 },
@@ -117,8 +125,14 @@ export const ICE_COMBAT: NpcCombat = {
 
 /** W infobox: 22 standard, 34 Icicle Crash. */
 export const MAX_HIT = { standard: 22, icicle: 34 } as const;
-/** W Strategies: an icy pool deals 6-10 a tick (R: 6, 6, 7, 9, 9, 10 at t225-274). */
+/** W Strategies: an icy pool deals 6-10 a tick (R: 9, 6, 9, 10, 7, 6 at t223-274). */
 export const POOL_DAMAGE: readonly [number, number] = [6, 10];
+/**
+ * A pool hurts from 3 ticks after it forms: R t572 and t613 stood on 2-tick-old pools with no damage, every hit
+ * was on a pool 8+ ticks old (t223-229, 274); kill t111 shattered its 2-tick-old pool a tick late, as it turned 3.
+ * Ages 3-7 have no recorded sample (UNVERIFIED in that span).
+ */
+export const POOL_ACTIVE = 3;
 /** Spikes rising under you: R 12 (t77), 7 (t231), 15 (t611), L 10, 6. The wiki gives no range: 6-15 is UNVERIFIED. */
 export const SPIKE_DAMAGE: readonly [number, number] = [6, 15];
 /** W: each block that shatters heals her 16-25 (R t466: 21 and 16). */
@@ -128,6 +142,15 @@ export const ICE_HEAL: readonly [number, number] = [16, 25];
 
 /** R: she attacks 4 ticks after she appears (t13 -> 17, 111 -> 115, 208 -> 212 ... 7 of 7; L 332 -> 336). */
 export const FIRST_ATTACK = 4;
+/** She stands still for 2 ticks after she appears (R 7 of 7, L; first step t16 = spawn + 3). */
+export const WALK_HOLD = 3;
+/**
+ * She steps toward you only when you are 3+ tiles from her body (R t16, 17, 175, 647, 649, 650); never at 1-2 (R 33
+ * ticks, L 2, out of melee reach with no step, e.g. t18, 28, 69, 226). She attacks from wherever she is.
+ * With you under her she takes one step in a random straight direction (R t338 north, t455 south, the same spot),
+ * but not before her first attack (R t415, spawn + 3, no step; one sample, UNVERIFIED).
+ */
+export const FOLLOW_DISTANCE = 3;
 /** W, R: standard attacks 8 apart; a special also comes 8 after the attack before it (Icicle Crash). */
 export const ATTACK_SPEED = 8;
 /** R: after Icicle Crash her next attack comes 9 later (t41 -> 50, 147 -> 156, 236 -> 245, 343 -> 352, 550 -> 559, 664 -> 673). */
@@ -135,8 +158,10 @@ export const AFTER_ICICLE = 9;
 /** R: Unstable Ice comes 9 after the attack before it (440 -> 449, 632 -> 641) and the next attack 7 after (-> 456, -> 648). */
 export const UNSTABLE_DELAY = 1;
 export const AFTER_UNSTABLE = 7;
-/** W: a special after every 2-4 standard attacks (R first specials after 3 or 4, later ones after 2-4). */
+/** W: a special after every 2-4 standard attacks (R kills 5 and 7: 2 after the first special). */
 export const STANDARDS_BETWEEN: readonly [number, number] = [2, 4];
+/** The first special of a kill comes after 3-4 standard attacks: R 3, 4, 3, 4, 4, 4, 4 and L 4 (8 of 8, never 2). */
+export const STANDARDS_FIRST: readonly [number, number] = [3, 4];
 
 /** R: the spikes rise and the pool forms 3 ticks after the attack (t17 -> 20, 25 -> 28, ... every attack of R and L). */
 export const SPIKE_DELAY = 3;
@@ -150,6 +175,7 @@ export const SPIKE_REACH = 6;
 
 /** R: the shard lands 5 ticks after she points (t41 -> 46, 147 -> 152, 236 -> 241, 343 -> 348, 478 -> 483, 550 -> 555; L 368). */
 export const ICICLE_TICKS = 5;
+// L t368 -> 370: she died with the shard in flight and nothing landed at t373 (no splat, impact or sound).
 /** R map_projanim: start 50, end 150, angle 128, progress 83, start height 448, end height 0 (every one). */
 export const ICICLE_PROJECTILE = { start: 50, end: 150, slope: 128, progress: 83, startHeight: 448, endHeight: 0 } as const;
 /** R map_projanim of the blocks: start 50, end 90, angle 255, progress 83, heights 448 -> 0; the block appears 3 ticks on. */
@@ -163,18 +189,33 @@ export const ICE_COUNT: readonly [number, number] = [1, 4];
  */
 export const ICE_STEP = 2;
 export const ICE_REACH = 4;
+/**
+ * A block left alone bursts into icy pools on every floor tile within 2 steps (|dx| + |dy| <= 2, 13 tiles): R t466,
+ * 17 pools for two blocks, every one inside those diamonds (the wiki's "3x3" misses the 4 tips; the recording wins).
+ */
+export const BURST_REACH = 2;
 /** R t452 -> 464: 12 ticks after they land she plays the shatter seq; t466 (14) they burst; t467 (15) gone (W: 15 ticks). */
 export const ICE_SHATTER_SEQ = 12;
 export const ICE_BURST = 14;
 export const ICE_GONE = 15;
-/** R t464 -> 470: her next attack came 6 after the shatter seq (one sample; UNVERIFIED as a rule). */
+/**
+ * R t464 -> 470: the shatter seq took her attack turn (456 + 8) and her next attack came 6 later (one sample;
+ * UNVERIFIED as a rule).
+ */
 export const AFTER_SHATTER = 6;
 /** R t648 -> 649 -> 650: a broken block bursts the tick after the hit and leaves one pool on its tile the tick after. */
 export const BROKEN_BURST = 1;
 export const BROKEN_GONE = 2;
 
-/** R: removed 2 ticks after the death seq (t81 -> 83, 178 -> 180, 277 -> 279 ... 8 of 8). */
+/** R: removed 2 ticks after the death seq (t81 -> 83, 178 -> 180, 277 -> 279 ... 7 of 7, L). */
 export const DEATH_TICKS = 2;
+/**
+ * Killed within 6 ticks of her last standard attack, the death seq comes a tick after the killing splat (R t177 ->
+ * 178 at 5, t682 -> 683 at 1); at 6 or more on the same tick (R at 6, 7, 7, 8, 14, L at 10). The pools shatter on the
+ * killing tick; one under 3 ticks old shatters with the death seq (R t178). The rule fits all 8 kills; the cause is
+ * UNVERIFIED.
+ */
+export const LATE_DEATH = 6;
 
 export function bossSpawn(tile: Tile = BOSS_START): NpcSpawn {
   return {

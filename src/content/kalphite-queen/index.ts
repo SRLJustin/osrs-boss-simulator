@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { AIR_SEQ, CRAWL_SEQ, NPC, PLANE, REGION, SOUND, SPOT, START_MODES } from './data';
+import { AIR_SEQ, CRAWL_SEQ, LEGS, NPC, PLANE, REGION, SOUND, SPOT, START_MODES } from './data';
 import { createFight, START_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -55,7 +55,7 @@ export const kalphiteQueenEncounter: Encounter = {
     name: 'Kalphite Queen',
     subtitle: 'Kalphite Lair',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Kalphite_Queen',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss'],
     lobbyNpcId: NPC.crawling,
     showcase: { seqs: [CRAWL_SEQ.melee, CRAWL_SEQ.ranged, CRAWL_SEQ.magic] },
     options: OPTIONS,
@@ -70,9 +70,10 @@ export const kalphiteQueenEncounter: Encounter = {
   planes: () => [PLANE],
   assets: () => ({
     npcs: [NPC.crawling, NPC.airborne],
-    seqs: [...new Set([...Object.values(CRAWL_SEQ), ...Object.values(AIR_SEQ)])],
+    seqs: [...new Set([...Object.values(CRAWL_SEQ), ...Object.values(AIR_SEQ), LEGS.seq])],
     spotAnims: Object.values(SPOT),
     sounds: [...new Set(Object.values(SOUND))],
+    locs: [LEGS.id],
     regions: [REGION],
   }),
   create: (ctx) => createFight(ctx),

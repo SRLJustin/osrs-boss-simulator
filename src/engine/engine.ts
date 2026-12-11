@@ -26,10 +26,14 @@ import {
   type InputPacket,
   type ItemTables,
   type LocView,
+  type OpLocView,
   type NpcCombat,
   type NpcState,
   type OverlayItem,
+  type PlayerAttackInfo,
+  type PlayerAttackMod,
   type PlayerState,
+  type PoisonCure,
   type Prayer,
   type Rng,
   type Skill,
@@ -56,7 +60,7 @@ import {
   type CombatSpell,
   wornOff,
 } from '../shared';
-import { addLoc as addLocCollision, areaDistance, createCollisionMap, inMeleeDistance, layeredCollision, meleeReach, withNpcBlocks, type LayeredCollisionMap, type MutableCollisionMap } from './collision';
+import { addLoc as addLocCollision, areaDistance, createCollisionMap, inMeleeDistance, layeredCollision, meleeReach, rectReach, withNpcBlocks, type LayeredCollisionMap, type MutableCollisionMap } from './collision';
 import {
   clawExpected,
   clawHits,
@@ -81,12 +85,12 @@ import {
   twistedBow,
   type Attacker,
 } from './combat';
-import { consume, prepot, tickTimed } from './consumables';
+import { consume, prepot, staminaActive, tickTimed } from './consumables';
 import { crystalFactors, obsidianBonus, rangedClassOf, rubyCanFire, SANG_PROC, SANGUINESTI_STAFF, spellStages, specBoltChance, staffBaseMax, targetStages, TUMEKENS_SHADOW, TWINFLAME_SPEED, twinflameSecond, TWISTED_BOW } from './gear';
-import { MAX_RUN_ENERGY, runDrain, runRegen } from './energy';
+import { MAX_RUN_ENERGY, runDrain, runRegen, staminaDrain } from './energy';
 import { HOME_TELE_SEQS, homeTeleStep } from './hometele';
 import { BULWARK_BLOCK_DAMAGE, bulwarkBlocks, pummelStrength } from './items/facts';
-import { ammoKind, ammoMismatch, attackSeqFor, blockSeqFor, boltEffect, FLIGHT, flightEnd, itemName, itemWeight, shotFor, ZORYA_FLOW, type Shot } from './items/table';
+import { ammoKind, ammoMismatch, attackSeqFor, blockSeqFor, boltEffect, FLIGHT, flightEnd, itemName, itemWeight, shotFor, ZORYA_FLOW, type Shot, type SpecDef } from './items/table';
 import { specMax, weaponHits } from './weaponhits';
 import {
   BOOK_OF_THE_DEAD, DEATH_CHARGE, DEATH_CHARGE_ENERGY, DEATH_CHARGE_TICKS, DEATH_CHARGE_XP_TENTHS, THRALL_ATTACK_SPEED, THRALL_CAST_SEQ, THRALL_COMBAT,
@@ -106,10 +110,12 @@ import {
   voidSet,
   weaponOf,
   wornBonuses,
+  type Approach,
   type NpcHit,
   type NpcInternal,
   type PlayerHit,
   type PlayerInternal,
+  type WeaponView,
 } from './state';
 
 /** Seq ids the engine plays itself (seqtypes names: human_eat 829, human_death 836). */
@@ -257,6 +263,33 @@ export const createEngine: CreateEngine = (opts = {}) => {
       npcs = npcs.filter((x) => x !== n);
       npcHits = npcHits.filter((h) => h.npcIndex !== n.index);
     },
+    transformNpc(npc, fields) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      const next = { ...n.spawn, ...fields };
+      n.spawn = { ...next, combat: withNpcStats(next.npcId, next.combat) };
+      // A seq of the old form's skeleton tears the new model (the skill's xform trap).
+      n.actionSeq = null;
+      if (n.spawn.attackable === false) endAttackOn(n);
+    },
+    setNpcAttackable(npc, attackable) {
+      const n = findNpc(npc.index);
+      if (!n || (n.spawn.attackable !== false) === attackable) return;
+      n.spawn = { ...n.spawn, attackable };
+      if (!attackable) endAttackOn(n);
+    },
+    forceMoveNpc(npc, tile, delayCycles, durationCycles) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      const start = cycleBase() + Math.max(0, delayCycles);
+      n.forceMove = { from: n.tile, startCycle: start, endCycle: start + Math.max(0, durationCycles) };
+      // The mover snaps to the end tile; the renderer draws the slide from forceMove.
+      n.tile = tile;
+      n.prevTile = tile;
+      n.steps = [];
+      n.moveMode = 'teleport';
+      if (n.faceCoord) n.orientation = coordAngle(n, n.faceCoord);
+    },
     placePlayer(tile) {
       player.tile = tile;
       player.prevTile = tile;
@@ -269,12 +302,21 @@ export const createEngine: CreateEngine = (opts = {}) => {
       const a = presentationOf(actor);
       if (a) a.actionSeq = { seqId, startCycle: cycleBase() + delayCycles };
     },
-    spotAnim(actor, spotAnimId, height, delayCycles = 0) {
+    spotAnim(actor, spotAnimId, height, delayCycles = 0, loopCycles) {
       const a = presentationOf(actor);
-      if (a) a.spotAnims.push({ spotAnimId, height, startCycle: cycleBase() + delayCycles });
+      const start = cycleBase() + delayCycles;
+      if (a) a.spotAnims.push({ spotAnimId, height, startCycle: start, ...(loopCycles !== undefined ? { endCycle: start + loopCycles } : {}) });
     },
-    mapAnim(tile, spotAnimId, height, delayCycles = 0) {
-      log.mapAnims.push({ id: log.nextId++, spotAnimId, tile, height, startCycle: cycleBase() + delayCycles });
+    mapAnim(tile, spotAnimId, height, delayCycles = 0, loopCycles) {
+      const start = cycleBase() + delayCycles;
+      log.mapAnims.push({ id: log.nextId++, spotAnimId, tile, height, startCycle: start, ...(loopCycles !== undefined ? { endCycle: start + loopCycles } : {}) });
+    },
+    stopSpotAnim(on, spotAnimId) {
+      const ends = (s: { spotAnimId: number; endCycle?: number }): boolean => s.spotAnimId === spotAnimId && s.endCycle !== undefined;
+      if ('kind' in on) {
+        const a = presentationOf(on);
+        if (a) a.spotAnims = a.spotAnims.filter((s) => !ends(s));
+      } else log.mapAnims = log.mapAnims.filter((m) => !(ends(m) && m.tile.x === on.x && m.tile.y === on.y && m.tile.plane === on.plane));
     },
     projectile(p) {
       const target = presentationOf(p.target);
@@ -295,13 +337,41 @@ export const createEngine: CreateEngine = (opts = {}) => {
     queueHitIf(hit, cancelIf) {
       queueHit(hit, cancelIf);
     },
-    damageNpc(npc, amount, source) {
+    damageNpc(npc, amount, source, opts) {
       const n = findNpc(npc.index);
-      if (n && !n.dead) landOnNpc(n, amount, source, 'typeless', 'fixed', undefined, false);
+      if (n && !n.dead) landOnNpc(n, amount, source, 'typeless', 'fixed', undefined, false, opts?.splat === false ? 'none' : 'damage');
     },
     setNpcHp(npc, hp) {
       const n = findNpc(npc.index);
       if (n && !n.dead) n.hp = Math.max(0, Math.min(n.maxHp, Math.round(hp)));
+    },
+    setNpcMaxHp(npc, maxHp) {
+      const n = findNpc(npc.index);
+      if (!n) return;
+      n.maxHp = Math.max(1, Math.round(maxHp));
+      n.hp = Math.min(n.hp, n.maxHp);
+    },
+    setNpcDefence(npc, level) {
+      const n = findNpc(npc.index);
+      if (n) n.defence = Math.max(0, Math.floor(level));
+    },
+    poisonNpc(npc, damage) {
+      const n = findNpc(npc.index);
+      if (n && !n.dead && damage >= 1) poisonNpc(n, 5 * Math.floor(damage));
+    },
+    venomNpc(npc) {
+      const n = findNpc(npc.index);
+      if (!n || n.dead || n.venomDamage !== undefined) return;
+      const row = npcStats(n.spawn.npcId);
+      if (row?.immuneVenom) {
+        poisonNpc(n, VENOM_AS_POISON);
+        return;
+      }
+      if (poisonImmune(n)) return;
+      // Venom takes over the one poison timer [W Venom "Notes"]; a running poison's next proc tick is kept (UNVERIFIED).
+      if (n.poisonSeverity <= 0) n.poisonNextTick = tick + POISON_INTERVAL;
+      n.poisonSeverity = 0;
+      n.venomDamage = VENOM_FIRST;
     },
     moveNpc(npc, tile, mode) {
       const n = findNpc(npc.index);
@@ -372,6 +442,116 @@ export const createEngine: CreateEngine = (opts = {}) => {
         hp.current = Math.min(hp.current, hpCap);
       }
       if (m.attackRangeDelta !== undefined) rangeDelta = m.attackRangeDelta;
+      if (m.attackSpeedDelta !== undefined) speedDelta = m.attackSpeedDelta;
+    },
+    delayPlayerAttack(ticks) {
+      player.attackTimer += Math.max(0, Math.floor(ticks));
+    },
+    setPlayerSkill(skill, level) {
+      player.skills[skill].current = Math.max(0, Math.floor(level));
+    },
+    poisonPlayer(damage) {
+      const e = effects();
+      if (poisonProof() || tick <= (e.poisonImmuneUntil ?? -1) || e.venom) return;
+      const severity = 5 * Math.max(0, Math.floor(damage));
+      // A weaker poison than the running one does nothing; a new one procs 30 ticks on [W Poison "Mechanics"].
+      if (severity <= 0 || (e.poison && poisonDamage(e.poison.severity) > poisonDamage(severity))) return;
+      e.poison = { severity, nextTick: e.poison?.nextTick ?? tick + POISON_INTERVAL };
+    },
+    venomPlayer() {
+      const e = effects();
+      if (poisonProof() || tick <= (e.venomImmuneUntil ?? -1) || e.venom) return;
+      // Venom replaces poison; 6 at the first hit 18 s on [W Venom "Venom damage"].
+      delete e.poison;
+      e.venom = { damage: VENOM_FIRST, nextTick: tick + POISON_INTERVAL };
+    },
+    burnPlayer(stacks, ticks = BURN_TICKS) {
+      const e = effects();
+      const held = e.burn ? [...e.burn.stacks] : [];
+      // At most 5 stacks; further ones are discarded [W Burn].
+      for (let i = 0; i < stacks && held.length < BURN_MAX_STACKS; i++) held.push(tick + ticks);
+      if (held.length > 0) e.burn = { stacks: held, nextTick: e.burn?.nextTick ?? tick + BURN_EVERY };
+    },
+    bleedPlayer(damage, every, ticks = BLEED_TICKS) {
+      // First hit next tick, then every `every`, over the next `ticks`: the one schedule that gives all three of the
+      // wiki's totals (3 every 3 = 15, 3 every 5 = 9, 42 running) [W Bleed]; the first tick is UNVERIFIED.
+      const step = Math.max(1, Math.floor(every));
+      effects().bleed = { damage: Math.max(0, Math.floor(damage)), every: step, nextTick: tick + 1, from: tick + 1, until: tick + ticks };
+    },
+    drainRunEnergy(amount) {
+      player.runEnergy = Math.max(0, player.runEnergy - Math.max(0, amount));
+      if (player.runEnergy === 0) {
+        player.running = false;
+        player.routeRun = false;
+      }
+    },
+    setPlayerRun(running, lockUntil) {
+      player.running = running;
+      player.routeRun = running;
+      if (lockUntil !== undefined) effects().runLockedUntil = lockUntil;
+    },
+    sayPlayer(text) {
+      player.overheadText = text;
+      player.overheadUntil = cycleBase() + OVERHEAD_TEXT_CYCLES;
+      // The client also prints the local player's forced chat as a public chat line.
+      log.chat.push({ kind: 'npc', text: text.replace(/<[^>]*>/g, ''), tick, speaker: PLAYER_NAME });
+    },
+    restorePrayer(points) {
+      const base = player.skills.prayer.base;
+      player.prayerPoints = Math.max(player.prayerPoints, Math.min(base, player.prayerPoints + Math.max(0, points)));
+    },
+    restoreSpecEnergy(amount) {
+      player.specEnergy = Math.min(1000, player.specEnergy + Math.max(0, amount));
+    },
+    playerBonuses() {
+      return wornBonuses(player, items());
+    },
+    forceMovePlayer(tile, delayCycles, durationCycles, opts = {}) {
+      const start = cycleBase() + Math.max(0, delayCycles);
+      const end = start + Math.max(0, durationCycles);
+      player.forceMove = { from: player.tile, startCycle: start, endCycle: end };
+      ctx.placePlayer(tile);
+      clearInteraction();
+      // Locked through the tick the slide ends in, unless the encounter says (the game's lock per mechanic is UNVERIFIED).
+      player.lock = { until: opts.lockUntil ?? tick + Math.max(0, Math.ceil((end - cycleBase()) / CYCLES_PER_TICK) - 1), run: false };
+      if (opts.seq !== undefined) player.actionSeq = { seqId: opts.seq, startCycle: start };
+    },
+    walkPlayer(tile, untilTick, run = false) {
+      clearInteraction();
+      const r = findPath(collision, player.tile, { kind: 'tile', x: tile.x, y: tile.y });
+      player.route = r.found ? r.checkpoints : [];
+      player.destination = player.route[player.route.length - 1] ?? null;
+      // A route left when the lock ends goes on at the same pace.
+      player.routeRun = run;
+      player.lock = { until: untilTick, run };
+    },
+    takeWorn(slot, into) {
+      const it = player.equipment[slot];
+      if (!it) return null;
+      if (into === 'inventory') {
+        const free = player.inventory.findIndex((s) => s === null);
+        if (free < 0) return null;
+        player.inventory[free] = it;
+      }
+      delete player.equipment[slot];
+      if (slot === 'weapon') player.specArmed = false;
+      return it;
+    },
+    giveWorn(item, slot) {
+      const tables = items();
+      const off = wornOff(player.equipment, item.id, slot, !!tables.combat(item.id)?.twoHanded, (id) => !!tables.combat(id)?.twoHanded);
+      if (off !== 'stack' && off.every((s) => !player.equipment[s])) {
+        player.equipment[slot] = { ...item };
+        if (slot === 'weapon') {
+          player.specArmed = false;
+          player.styleIndex = Math.min(player.styleIndex, weaponOf(player, tables).styles.length - 1);
+        }
+        return 'worn';
+      }
+      const free = player.inventory.findIndex((s) => s === null);
+      if (free < 0) return null;
+      player.inventory[free] = { ...item };
+      return 'inventory';
     },
     setBlocked(tile, blocked) {
       if (blocked) collision.add(tile.x, tile.y, tile.plane, Collision.Object);
@@ -391,6 +571,46 @@ export const createEngine: CreateEngine = (opts = {}) => {
         if (l.tile.x === tile.x && l.tile.y === tile.y && l.tile.plane === tile.plane) dynLocs.set(k, { ...l, seq: { seqId, startCycle: cycleBase() + delayCycles } });
       }
     },
+    setLocClickable(loc, clickable) {
+      const k = opLocKey(loc.id, loc.tile);
+      if (!clickable) {
+        opLocs.delete(k);
+        return;
+      }
+      // Footprint from the def, x / y swapped on a quarter turn (LocDef sizes); no def (unit tests) = 1x1.
+      const def = run?.assets.loc(loc.id);
+      const odd = ((loc.rotation ?? 0) & 1) === 1;
+      const sx = def?.sizeX ?? 1, sy = def?.sizeY ?? 1;
+      opLocs.set(k, { id: loc.id, tile: loc.tile, sizeX: odd ? sy : sx, sizeY: odd ? sx : sy });
+    },
+    giveItem(objId, qty = 1) {
+      const inv = player.inventory;
+      const n = Math.max(0, Math.floor(qty));
+      if (n === 0) return true;
+      if (run?.assets.obj(objId)?.stackable) {
+        const at = inv.findIndex((s) => s?.id === objId);
+        const slot = at >= 0 ? at : inv.findIndex((s) => s === null);
+        if (slot < 0) return false;
+        inv[slot] = { id: objId, qty: (inv[slot]?.qty ?? 0) + n };
+        return true;
+      }
+      const free = inv.flatMap((s, i) => (s === null ? [i] : []));
+      if (free.length < n) return false;
+      for (const i of free.slice(0, n)) inv[i] = { id: objId, qty: 1 };
+      return true;
+    },
+    takeItem(objId, qty = 1) {
+      const inv = player.inventory;
+      let left = Math.max(0, Math.floor(qty));
+      for (let i = 0; i < inv.length && left > 0; i++) {
+        const s = inv[i];
+        if (s?.id !== objId) continue;
+        const take = Math.min(left, s.qty);
+        left -= take;
+        inv[i] = s.qty > take ? { id: objId, qty: s.qty - take } : null;
+      }
+      return Math.max(0, Math.floor(qty)) - left;
+    },
     setVarbit(id, value) {
       varbits.set(id, value);
     },
@@ -405,6 +625,9 @@ export const createEngine: CreateEngine = (opts = {}) => {
     },
     setBossBarExtra(extra) {
       bossBarExtra = extra;
+    },
+    setScreenDarkness(level) {
+      screenDarkness = Math.max(0, Math.min(255, Math.round(level)));
     },
     heal(npc, amount, showSplat) {
       const n = findNpc(npc.index);
@@ -466,6 +689,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
   // ---- run-scoped encounter state (reset in start) ----
   let dynLocs = new Map<string, LocView>();
   let removedLocs = new Set<string>();
+  /** Clickable locs (setLocClickable) by id and tile. */
+  let opLocs = new Map<string, OpLocView>();
   let disabledPrayers = new Map<Prayer, { until: number; message: string }>();
   let boostUntil = -1;
   /** Which hand the ascension crossbows fired last. */
@@ -474,8 +699,10 @@ export const createEngine: CreateEngine = (opts = {}) => {
   let startSeen = false;
   let hpCap: number | null = null;
   let rangeDelta = 0;
+  let speedDelta = 0;
   let varbits = new Map<number, number>();
   let bossBarExtra: { readonly value: number; readonly max: number } | null = null;
+  let screenDarkness = 0;
 
   function pushProjectile(p: Omit<Parameters<EncounterContext['projectileToTile']>[0], 'targetTile'>, target: ActorKey | null, targetTile: Tile): void {
     log.projectiles.push({
@@ -506,7 +733,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     if (spec.target.kind === 'player') {
       // Attack as drained by a Shadow spell.
       const combat = src ? offenceNow(src) : null;
-      playerHits.push({ spec, combat, resolved: false, damage: 0, prayed: null, ...(cancelIf ? { cancelIf } : {}) });
+      playerHits.push({ spec, combat, resolved: false, damage: 0, prayed: null, accuracy: 'none', ...(cancelIf ? { cancelIf } : {}) });
       const chance = combat && spec.accuracy === 'roll' ? hitChance(attackRollOf(combat, spec), defenceRollOf(spec)) : 1;
       const lo = spec.minHit ?? 0;
       events.push({ kind: 'attack', tick, source: spec.source, target: spec.target, style: spec.style, maxHit: spec.maxHit, expected: (chance * (spec.maxHit + lo)) / 2 });
@@ -522,7 +749,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     return meanRoll(styles, (st) => npcAttackRoll(combat, st));
   }
   function defenceRollOf(spec: HitSpec): number {
-    const styles = spec.accuracyStyles?.length ? spec.accuracyStyles : [spec.style];
+    const styles = spec.defenceStyle ? [spec.defenceStyle] : spec.accuracyStyles?.length ? spec.accuracyStyles : [spec.style];
     return meanRoll(styles, (st) => defenceRollVs({ style: st, ...(spec.meleeType ? { meleeType: spec.meleeType } : {}) }));
   }
 
@@ -588,7 +815,9 @@ export const createEngine: CreateEngine = (opts = {}) => {
     // Seq frame sounds the client plays itself; tick 1 also covers tick 0's cycles (create() is never heard alone).
     const from = tick === 1 ? s.cycleBase - CYCLES_PER_TICK : s.cycleBase;
     const sounds = run ? [...s.sounds, ...frameSounds(s, run.assets, from)] : s.sounds;
-    return { ...s, bossBar, sounds, overlay: overlayNow(), locs: [...dynLocs.values()], removedLocs: [...removedLocs] };
+    const clickable = opLocs.size > 0 ? { opLocs: [...opLocs.values()] } : {};
+    const dark = screenDarkness > 0 ? { screenDarkness } : {};
+    return { ...s, bossBar, sounds, overlay: overlayNow(), locs: [...dynLocs.values()], removedLocs: [...removedLocs], ...clickable, ...dark };
   }
 
   // ---- player helpers ----
@@ -597,10 +826,16 @@ export const createEngine: CreateEngine = (opts = {}) => {
     // Keep facing where the target stood (docs/facing.md 5: the server sends that angle as a face angle).
     if (player.facing) player.orientation = angleToRef(player.tile, 1, player.facing, player.orientation);
     player.interaction = null;
+    if (player.approach) delete player.approach;
     player.chaseTile = null;
     player.facing = null;
     player.cantReachSaid = false;
     player.castSpell = null;
+  }
+
+  /** The npc lost its Attack op: the player stops attacking it (UNVERIFIED: the game may let a started swing finish). */
+  function endAttackOn(n: NpcInternal): void {
+    if (player.interaction?.npcIndex === n.index) clearInteraction();
   }
 
   /** The spell the next attack casts: a manual cast, else an autocast the weapon allows; null = the weapon's attack. */
@@ -625,6 +860,54 @@ export const createEngine: CreateEngine = (opts = {}) => {
     if (!ammo || ammo.qty <= 0) return 'There is no ammo left in your quiver.';
     if (ammoKind(ammo.id) !== w.extra.ammo) return `You can't use that ammo with your ${w.category === 'crossbow' ? 'crossbow' : 'bow'}.`;
     return ammoMismatch(w.extra, ammo.id);
+  }
+
+  /**
+   * A flying npc refuses melee but halberds and salamanders, magic specials of melee weapons included [W Kree'arra
+   * 15410457, Flying_(attribute) 15377914]. The line is the Aviansie's [W Aviansie] with the npc's name (UNVERIFIED for
+   * other npcs); refused on the click's tick, before any walking (UNVERIFIED).
+   */
+  function flyingRefusal(target: NpcInternal): string | null {
+    if (!target.spawn.flying || activeSpell()) return null;
+    const w = weaponOf(player, items());
+    if (currentStyle(player, w).style !== 'melee' || w.category === 'polearm' || w.category === 'salamander') return null;
+    return `The ${target.spawn.name} is flying too high for you to attack using melee.`;
+  }
+
+  /** The attack the player would make now, as an npc controller sees it. */
+  function attackInfo(w: WeaponView, style: WeaponStyle, spec: SpecDef | undefined, spell: number | undefined): PlayerAttackInfo {
+    const meleeType = spec?.meleeType ?? style.meleeType;
+    return {
+      style: spell !== undefined ? 'magic' : style.style, category: w.category, special: spec !== undefined,
+      ...(w.id !== undefined ? { weapon: w.id } : {}), ...(spell !== undefined ? { spell } : {}),
+      ...(spell === undefined && style.style === 'melee' && meleeType ? { meleeType } : {}),
+    };
+  }
+
+  /** The target's controller refuses the attack (NpcController.refuseAttack): its chat line, '' = silent, null = allowed. */
+  function refusalOf(target: NpcInternal): string | null {
+    const c = run?.instance.controller(target);
+    if (!c?.refuseAttack) return null;
+    const w = weaponOf(player, items());
+    const spell = activeSpell();
+    const spec = !spell && player.specArmed ? w.extra.spec : undefined;
+    const style = spec?.magicHit ? CAST_STYLE : currentStyle(player, w);
+    return c.refuseAttack(target, attackInfo(w, style, spec, spell?.id), ctx) ?? null;
+  }
+
+  /** The target's controller's change to this attack (NpcController.modifyPlayerAttack), or null. */
+  function attackModOf(target: NpcInternal, info: PlayerAttackInfo): PlayerAttackMod | null {
+    return run?.instance.controller(target)?.modifyPlayerAttack?.(target, info, ctx) ?? null;
+  }
+
+  /** Extra targets of a modifyPlayerAttack alsoHit: live, attackable, not the target, each once. */
+  function alsoTargets(target: NpcInternal, mod: PlayerAttackMod | null): NpcInternal[] {
+    const out: NpcInternal[] = [];
+    for (const s of mod?.alsoHit ?? []) {
+      const o = findNpc(s.index);
+      if (o && o !== target && !o.dead && o.spawn.attackable !== false && !out.includes(o)) out.push(o);
+    }
+    return out;
   }
 
   /** Worn plus carried kg, floored to whole kg (rounding UNVERIFIED). */
@@ -717,7 +1000,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     if (spec?.shove && spec.anim) {
       player.actionSeq = { seqId: spec.anim.seq, startCycle: cycleBase() };
       player.facing = refOf(target);
-      player.attackTimer = Math.max(1, w.speed + style.speedDelta);
+      player.attackTimer = Math.max(1, w.speed + style.speedDelta + speedDelta);
       return true;
     }
     // Zorya's flow: a stored follow-up boosts this tome attack (a spec spends one too) [W Zorya's_tome].
@@ -762,7 +1045,11 @@ export const createEngine: CreateEngine = (opts = {}) => {
     const baseMax = max;
     if (spec) max = specMax(max, spec, player.skills.prayer.base - player.prayerPoints);
     const accuracy = (spec?.accuracy ?? flow?.accuracy ?? 1) * (spec?.soulStacks ? 1 + 0.12 * stacks : 1);
-    const att = Math.floor(playerAttackRoll(attacker) * accuracy);
+    const baseAtt = Math.floor(playerAttackRoll(attacker) * accuracy);
+    const info = attackInfo(w, style, spec, undefined);
+    const mod = attackModOf(target, info);
+    // An always-hit attack rolls Infinity, which rollAccuracy passes without a draw.
+    const att = mod?.alwaysHit ? Infinity : mod?.accuracy !== undefined ? Math.floor(baseAtt * mod.accuracy) : baseAtt;
     const rangedClass = style.rangedClass ?? rangedClassOf(w.category);
     // The roll uses the target's current (drained) Defence; a spec may roll a fixed melee defence or magic defence.
     const def = npcDefenceRoll(combatNow(target), spec?.defenceStyle ?? style.style, spec?.meleeType ?? style.meleeType, rangedClass);
@@ -791,7 +1078,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     else if (bolt && proc && bolt.kind === 'ruby') {
       damage = Math.min(z ? bolt.zaryteCap : bolt.cap, Math.floor((target.hp * (z ? bolt.zarytePercent : bolt.percent)) / 100));
       selfDamage = Math.floor(hpNow / 10);
-    } else damage = hit ? (tick <= boostUntil ? max : playerHitDamage(rng, max)) : 0;
+    } else damage = hit ? (tick <= boostUntil || mod?.maxHit ? max : playerHitDamage(rng, max)) : 0;
     boostUntil = -1;
     // Sanguinesti staff: 1 in 5 successful hits deal 8 more and heal half the damage dealt.
     if (hit && w.id === SANGUINESTI_STAFF && style.style === 'magic' && rng.next() < SANG_PROC.chance) {
@@ -814,14 +1101,20 @@ export const createEngine: CreateEngine = (opts = {}) => {
     // A powered staff miss splashes like a spell: no hitsplat (see castOn).
     const splash = style.style === 'magic' && !hit;
     if (splash) splats = [];
-    splats.forEach(([x, extra], i) =>
+    const meleeType = spec?.meleeType ?? style.meleeType;
+    splats.forEach(([x, extra], i) => {
+      const hitStyle = special?.splats[i]?.style ?? spec?.hitStyle ?? style.style;
       npcHits.push({
         npcIndex: target.index,
         damage: x,
         applyTick: tick + delay + extra,
         source: PLAYER_REF,
-        style: special?.splats[i]?.style ?? spec?.hitStyle ?? style.style,
+        style: hitStyle,
         label: 'player',
+        attackBonuses: bonuses.attack,
+        maxHit: max,
+        accuracy: (i === 0 ? hit : x > 0) ? 'hit' : 'miss',
+        ...(hitStyle === 'melee' && meleeType ? { meleeType } : {}),
         ...(i === 0 && bolt && proc ? { spot: bolt.spot } : {}),
         ...(i === 0 && spec?.drainDefence ? { drainDefence: spec.drainDefence } : {}),
         ...(i === 0 && spec?.drainMagicDefence ? { drainMagicDefence: true } : {}),
@@ -829,8 +1122,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
         ...(i === 0 && landHeal > 0 ? { healPlayer: landHeal } : {}),
         ...(special?.splats[i]?.drainDefenceFlat ? { drainDefenceFlat: special.splats[i]!.drainDefenceFlat } : {}),
         ...(special?.splats[i]?.drainByDamage ? { drainByDamage: true } : {}),
-      }),
-    );
+      });
+    });
     // Shield Bash: one hit on the nearest others within 5 tiles, each rolled on its own crush defence. Every arena
     // counts as multicombat (UNVERIFIED: the sim has no single-combat rule).
     if (spec?.shieldBash) {
@@ -840,8 +1133,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
         .sort((a, b) => areaDistance(me, npcArea(a)) - areaDistance(me, npcArea(b)) || a.index - b.index)
         .slice(0, SHIELD_BASH_OTHERS);
       for (const o of others) {
-        const dmg = rollAccuracy(rng, att, npcDefenceRoll(combatNow(o), 'melee', 'crush')) ? playerHitDamage(rng, max) : 0;
-        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'melee', label: 'player', drainHighest: SHIELD_BASH_DRAIN });
+        const dmg = rollAccuracy(rng, baseAtt, npcDefenceRoll(combatNow(o), 'melee', 'crush')) ? playerHitDamage(rng, max) : 0;
+        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'melee', label: 'player', drainHighest: SHIELD_BASH_DRAIN, meleeType: 'crush', attackBonuses: bonuses.attack, maxHit: max, accuracy: dmg > 0 ? 'hit' : 'miss' });
       }
     }
     // Chinchompas: every other npc in the 3x3 around the target rolls its own accuracy and damage.
@@ -849,9 +1142,22 @@ export const createEngine: CreateEngine = (opts = {}) => {
       const live = npcs.filter((n) => !n.dead && !n.removed && n.spawn.attackable !== false);
       for (const o of multiTargets(target, live)) {
         const od = npcDefenceRoll({ ...o.spawn.combat, defence: o.defence }, 'ranged', undefined, rangedClass);
-        const dmg = rollAccuracy(rng, att, od) ? playerHitDamage(rng, max) : 0;
-        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'ranged', label: 'player' });
+        const dmg = rollAccuracy(rng, baseAtt, od) ? playerHitDamage(rng, max) : 0;
+        npcHits.push({ npcIndex: o.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'ranged', label: 'player', attackBonuses: bonuses.attack, maxHit: max, accuracy: dmg > 0 ? 'hit' : 'miss' });
       }
+    }
+    // modifyPlayerAttack alsoHit: one roll per extra npc against its own Defence, at this attack's max and delay.
+    for (const o of alsoTargets(target, mod)) {
+      const om = attackModOf(o, info);
+      const oAtt = om?.alwaysHit ? Infinity : om?.accuracy !== undefined ? Math.floor(baseAtt * om.accuracy) : baseAtt;
+      const oHit = rollAccuracy(rng, oAtt, npcDefenceRoll(combatNow(o), spec?.defenceStyle ?? style.style, meleeType, rangedClass));
+      if (splash && !oHit) continue;
+      const oStyle = spec?.hitStyle ?? style.style;
+      npcHits.push({
+        npcIndex: o.index, damage: oHit ? (om?.maxHit ? max : playerHitDamage(rng, max)) : 0, applyTick: tick + delay, source: PLAYER_REF,
+        style: oStyle, label: 'player', attackBonuses: bonuses.attack, maxHit: max, accuracy: oHit ? 'hit' : 'miss',
+        ...(oStyle === 'melee' && meleeType ? { meleeType } : {}),
+      });
     }
     // Healing Blade: half the damage as hitpoints (min 10) and a quarter as prayer (min 5) on a hit, "rounded up
     // in even intervals" [W Saradomin_godsword]: ceil, so a 21 heals 11.
@@ -868,7 +1174,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       log.hitsplats.push({ target: player.key, kind: 'damage', value: selfDamage, mine: true, startCycle: cycleBase() });
     }
     if (heal > 0) healPlayer(heal);
-    if (!spec?.instant) player.attackTimer = Math.max(1, spec?.speed ?? flow?.speed ?? w.speed + style.speedDelta);
+    if (!spec?.instant) player.attackTimer = Math.max(1, (spec?.speed ?? flow?.speed ?? w.speed + style.speedDelta) + speedDelta);
     // Bloodrager (dual macuahuitl + Blood Moon set): a 0..99 roll of 32 or less per landed hit, the lower of two
     // when both land, makes the next attack a tick sooner [W Blood_Moon_armour].
     if (w.extra.passive === 'macuahuitl' && (special?.landed ?? 0) > 0 && bloodMoonSet()) {
@@ -904,7 +1210,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     const expected = special ? special.expected : claws ? clawExpected(p, max) : sweepExpected(p, max, sweeps);
     events.push({ kind: 'attack', tick, source: PLAYER_REF, target: refOf(target), style: style.style, maxHit: max, expected });
     giveXp(style.style, style.stance, damage);
-    run?.instance.onPlayerAttack?.(target, ctx);
+    run?.instance.onPlayerAttack?.(target, ctx, undefined, { style: spec?.hitStyle ?? style.style, maxHit: max, damage, accuracy: hit ? 'hit' : 'miss', applyTick: tick + delay });
     return true;
   }
 
@@ -951,14 +1257,19 @@ export const createEngine: CreateEngine = (opts = {}) => {
     const baseMax = spellBaseMax(spell, player.skills.magic.current);
     const maxFor = (t: NpcInternal): number => {
       const s = gearStages(t);
-      return magicMaxHit(baseMax, worn.magicDamage, eliteVoid + magicDamagePercent(player.prayers) + s.magicDamagePercent, 1, s.damage);
+      const max = magicMaxHit(baseMax, worn.magicDamage, eliteVoid + magicDamagePercent(player.prayers) + s.magicDamagePercent, 1, s.damage);
+      return max + Math.floor((baseMax * weaknessOf(t, spell)) / 100);
     };
     const max = maxFor(target);
     const d = areaDistance(playerArea(), npcArea(target));
     const delay = playerHitDelay('staff', d) + 1;
     const land = flightEnd(FLIGHT.staff, d);
     const live = npcs.filter((n) => !n.dead && !n.removed && n.spawn.attackable !== false);
-    const targets = spell.effect?.multi ? [target, ...multiTargets(target, live)] : [target];
+    const info = attackInfo(w, SPELL_STYLE, undefined, spell.id);
+    const mods = new Map<NpcInternal, PlayerAttackMod | null>([[target, attackModOf(target, info)]]);
+    const area = spell.effect?.multi ? [target, ...multiTargets(target, live)] : [target];
+    const targets = [...area, ...alsoTargets(target, mods.get(target)!).filter((o) => !area.includes(o))];
+    let primaryHit = false;
     const freeze = freezeTicks(spell, w.id);
     const heal = healShare(spell, w.id);
     const drain = drainShare(spell, w.id);
@@ -969,13 +1280,20 @@ export const createEngine: CreateEngine = (opts = {}) => {
       const freezable = t.spawn.freezable ?? t.spawn.boss !== true;
       const frozen = tick <= t.frozenUntil;
       const baseAtt = playerAttackRoll({ ...attacker, accuracyStages: gearStages(t).accuracy });
-      const att = Math.floor(baseAtt * accuracyFactor(spell, w.id, freezable, frozen) * (spell.accuracy ?? 1));
+      const att0 = Math.floor(baseAtt * accuracyFactor(spell, w.id, freezable, frozen) * (spell.accuracy ?? 1));
+      if (!mods.has(t)) mods.set(t, attackModOf(t, info));
+      const m = mods.get(t)!;
+      const att1 = Math.floor((att0 * (100 + weaknessOf(t, spell))) / 100);
+      const att = m?.alwaysHit ? Infinity : m?.accuracy !== undefined ? Math.floor(att1 * m.accuracy) : att1;
       const def = npcDefenceRoll(combatNow(t), 'magic');
       const hit = rollAccuracy(rng, att, def);
       const tMax = t === target ? max : maxFor(t);
-      const dmg = hit ? (t === target && tick <= boostUntil ? tMax : playerHitDamage(rng, tMax)) : 0;
+      const dmg = hit ? ((t === target && tick <= boostUntil) || m?.maxHit ? tMax : playerHitDamage(rng, tMax)) : 0;
       expected += hitChance(att, def) * meanHit(tMax);
-      if (t === target) primary = dmg;
+      if (t === target) {
+        primary = dmg;
+        primaryHit = hit;
+      }
       const at = cycleBase() + land;
       if (!hit) {
         // A splash: the cloud and its sound, no hitsplat.
@@ -987,13 +1305,13 @@ export const createEngine: CreateEngine = (opts = {}) => {
       // Smoke: no roll on a poison-immune npc [W Smoke_Barrage update history].
       const poisons = poison > 0 && dmg > 0 && !poisonImmune(t) && rng.int(SMOKE_POISON_CHANCE - 1) === 0;
       npcHits.push({
-        npcIndex: t.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'magic', label: 'player',
+        npcIndex: t.index, damage: dmg, applyTick: tick + delay, source: PLAYER_REF, style: 'magic', label: 'player', attackBonuses: worn.attack, maxHit: tMax, accuracy: 'hit',
         ...(heal > 0 ? { healShare: heal } : {}), ...(drain > 0 ? { drainAttack: drain } : {}), ...(poisons ? { poison } : {}),
       });
       // Twinflame staff: a second hit a tick later; no projectile, runes or xp of its own.
       const second = twinflameSecond(player.equipment, spell, itemName, dmg);
       if (second !== undefined) {
-        npcHits.push({ npcIndex: t.index, damage: second, applyTick: tick + delay + 1, source: PLAYER_REF, style: 'magic', label: 'player' });
+        npcHits.push({ npcIndex: t.index, damage: second, applyTick: tick + delay + 1, source: PLAYER_REF, style: 'magic', label: 'player', attackBonuses: worn.attack, accuracy: 'hit' });
       }
       t.spotAnims.push({ spotAnimId: spell.impact.id, height: spell.impact.height, startCycle: at });
       if (spell.impactSound !== undefined) log.sounds.push({ soundId: spell.impactSound, startCycle: at, loops: 1, tile: t.tile, range: 10 });
@@ -1014,7 +1332,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
     }
     boostUntil = -1;
     addXpTenths('magic', spell.xpTenths);
-    player.attackTimer = w.id !== undefined && itemName(w.id)?.toLowerCase() === 'twinflame staff' ? TWINFLAME_SPEED : SPELL_ATTACK_SPEED;
+    const castSpeed = w.id !== undefined && itemName(w.id)?.toLowerCase() === 'twinflame staff' ? TWINFLAME_SPEED : SPELL_ATTACK_SPEED;
+    player.attackTimer = speedDelta === 0 ? castSpeed : Math.max(1, castSpeed + speedDelta);
     player.actionSeq = { seqId: spell.seq, startCycle: cycleBase() };
     if (spell.castGfx) player.spotAnims.push({ spotAnimId: spell.castGfx.id, height: spell.castGfx.height, startCycle: cycleBase() });
     sound(spell.castSound);
@@ -1037,7 +1356,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       if (!player.autocast || !canAutocast(player.autocast, w2.id, w2.category, player.spellbook)) clearInteraction();
     }
     player.facing = refOf(target);
-    run?.instance.onPlayerAttack?.(target, ctx, spell.id);
+    run?.instance.onPlayerAttack?.(target, ctx, spell.id, { style: 'magic', maxHit: max, damage: primary, accuracy: primaryHit ? 'hit' : 'miss', applyTick: tick + delay });
     return true;
   }
 
@@ -1263,7 +1582,9 @@ export const createEngine: CreateEngine = (opts = {}) => {
 
   function applyPacket(p: InputPacket, isLastMove: boolean): string | null {
     if (player.dead) return 'player is dead';
-    if ((p.kind === 'walk' || p.kind === 'opnpc' || p.kind === 'cast') && player.stunned && tick <= player.heldUntil) return 'stunned';
+    const move = isMovePacket(p);
+    if (move && player.stunned && tick <= player.heldUntil) return 'stunned';
+    if (move && locked()) return 'forced movement';
     switch (p.kind) {
       case 'spell':
         return castSelf(p.spell);
@@ -1294,6 +1615,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         if (!isLastMove) return 'superseded by a later move or attack click this tick';
         const npc = findNpc(p.index);
         if (!npc || npc.dead) return 'no such npc';
+        if (run?.instance.controller(npc)?.onOp && p.op !== attackOp(npc)) return approach({ kind: 'npc', npcIndex: npc.index, op: p.op });
         if (npc.spawn.attackable === false) return 'npc cannot be attacked';
         cancelHomeTele();
         // Re-clicking the npc being attacked keeps the timer and the path (engine.md 3.3).
@@ -1302,6 +1624,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
           player.route = [];
         }
         player.interaction = { npcIndex: npc.index, op: p.op };
+        if (player.approach) delete player.approach;
         player.castSpell = null;
         player.destination = null;
         player.facing = refOf(npc);
@@ -1320,10 +1643,24 @@ export const createEngine: CreateEngine = (opts = {}) => {
           player.route = [];
         }
         player.interaction = { npcIndex: npc.index, op: 2 };
+        if (player.approach) delete player.approach;
         player.castSpell = p.spell;
         player.destination = null;
         player.facing = refOf(npc);
         return null;
+      }
+      case 'useonnpc': {
+        if (!isLastMove) return 'superseded by a later move or attack click this tick';
+        const npc = findNpc(p.index);
+        if (!npc || npc.dead) return 'no such npc';
+        if (player.inventory[p.slot]?.id !== p.obj) return 'item no longer in that slot';
+        return approach({ kind: 'npc', npcIndex: npc.index, op: 0, item: { slot: p.slot, id: p.obj } });
+      }
+      case 'oploc': {
+        if (!isLastMove) return 'superseded by a later move or attack click this tick';
+        const loc = opLocs.get(opLocKey(p.id, { x: p.x, y: p.y, plane: player.tile.plane }));
+        if (!loc) return 'no such clickable loc';
+        return approach({ kind: 'loc', id: loc.id, tile: loc.tile, sizeX: loc.sizeX, sizeY: loc.sizeY, op: p.op });
       }
       case 'autocast': {
         if (p.spell === null) {
@@ -1408,6 +1745,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         return null;
       }
       case 'run': {
+        if (runLocked()) return 'run is locked';
         if (!player.running && player.runEnergy < 100) return 'not enough run energy';
         player.running = !player.running;
         player.routeRun = player.running;
@@ -1481,6 +1819,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         return why;
       }
       showPotionDamage();
+      if (food.cure) curePoison(food.cure);
       if (hpCap !== null) player.skills.hitpoints.current = Math.min(player.skills.hitpoints.current, hpCap);
       player.inventory[slot] = food.next >= 0 ? { id: food.next, qty: 1 } : null;
       player.actionSeq = { seqId: SEQ_EAT, startCycle: cycleBase() };
@@ -1532,19 +1871,26 @@ export const createEngine: CreateEngine = (opts = {}) => {
       h.resolved = true;
       const prot = protectionFor(h.spec.style);
       let range = { min: h.spec.minHit ?? 0, max: h.spec.maxHit };
+      let attMul = 1;
       if (h.spec.blockedByPrayer && prot && player.prayers.has(prot)) {
         h.prayed = prot;
         if (!h.spec.prayed) {
           h.damage = 0;
+          h.spec.onRoll?.({ prayed: prot, accuracy: 'none', damage: 0 });
           continue;
         }
         range = { min: h.spec.prayed.minHit, max: h.spec.prayed.maxHit };
+        attMul = h.spec.prayedAccuracy ?? 1;
       }
       let hit = true;
-      if (h.spec.accuracy === 'roll' && h.combat) hit = rollAccuracy(rng, attackRollOf(h.combat, h.spec), defenceRollOf(h.spec));
+      if (h.spec.accuracy === 'roll' && h.combat) hit = rollAccuracy(rng, Math.floor(attackRollOf(h.combat, h.spec) * attMul), defenceRollOf(h.spec));
       let dmg = hit ? rollRange(range.min, range.max) : 0;
+      // A protection prayer on, but not this hit's (rounding UNVERIFIED: floor).
+      if (h.spec.wrongPrayer !== undefined && dmg > 0 && PROTECTIONS.some((p) => p !== prot && player.prayers.has(p))) dmg = Math.floor(dmg * h.spec.wrongPrayer);
       if (h.spec.capped) dmg = Math.min(dmg, player.skills.hitpoints.current);
       h.damage = dmg;
+      h.accuracy = hit ? 'hit' : 'miss';
+      h.spec.onRoll?.({ prayed: h.prayed, accuracy: h.accuracy, damage: dmg });
     }
     const due = playerHits.filter((h) => h.resolved && h.spec.applyTick <= tick);
     playerHits = playerHits.filter((h) => !(h.resolved && h.spec.applyTick <= tick));
@@ -1564,7 +1910,9 @@ export const createEngine: CreateEngine = (opts = {}) => {
       }
       const dmg = Math.min(taken, hp.current);
       hp.current -= dmg;
-      log.hitsplats.push({ target: player.key, kind: dmg > 0 ? h.spec.splat ?? 'damage' : 'block', value: dmg, mine: true, startCycle: cycleBase() });
+      if (!(h.spec.hideMiss && h.accuracy === 'miss')) {
+        log.hitsplats.push({ target: player.key, kind: dmg > 0 ? h.spec.splat ?? 'damage' : 'block', value: dmg, mine: true, startCycle: cycleBase() + (h.spec.splatDelay ?? 0) });
+      }
       sound(dmg > 0 ? SOUNDS_HIT[cosmetic.int(SOUNDS_HIT.length - 1)]! : SOUND_BLOCKED, HIT_SOUND_DELAY);
       if (hp.current > 0) playBlock();
       player.healthUntil = cycleBase() + HEALTH_BAR_CYCLES;
@@ -1574,7 +1922,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
         const src = findNpc(h.spec.source.index);
         if (src && !src.dead && src.spawn.attackable !== false) player.interaction = { npcIndex: src.index, op: 2 };
       }
-      run?.instance.onPlayerHit?.(dmg, h.spec.label, ctx);
+      run?.instance.onPlayerHit?.(dmg, h.spec.label, ctx, { source: h.spec.source, style: h.spec.style, prayed: h.prayed, accuracy: h.accuracy, damage: h.damage });
     }
   }
 
@@ -1582,9 +1930,12 @@ export const createEngine: CreateEngine = (opts = {}) => {
     const due = npcHits.filter((h) => h.npcIndex === npc.index && h.applyTick <= tick);
     if (due.length === 0) return;
     npcHits = npcHits.filter((h) => !due.includes(h));
+    const armour = npc.spawn.combat.flatArmour ?? 0;
     for (const h of due) {
       if (npc.dead || npc.removed) return;
-      const dealt = landOnNpc(npc, h.damage, h.source, h.style, h.label, h.spot, true);
+      // Flat armour: off each successful player melee / ranged splat, never below 0 [W Flat_armour 15428520].
+      const armoured = armour !== 0 && h.source.kind === 'player' && h.accuracy === 'hit' && (h.style === 'melee' || h.style === 'ranged');
+      const dealt = landOnNpc(npc, armoured ? Math.max(0, h.damage - armour) : h.damage, h.source, h.style, h.label, h.spot, true, 'damage', h);
       if (h.drainDefence && h.damage > 0) npc.defence = drainedDefence(npc.defence, h.drainDefence, npc.spawn.combat.defenceFloor);
       if (h.drainMagicDefence && dealt > 0) npc.magicDefenceDrain += dealt;
       const flat = h.damage > 0 ? (h.drainDefenceFlat ?? 0) + (h.drainByDamage ? h.damage : 0) : 0;
@@ -1603,15 +1954,29 @@ export const createEngine: CreateEngine = (opts = {}) => {
 
   const poisonImmune = (npc: NpcInternal): boolean => npcStats(npc.spawn.npcId)?.immunePoison === true;
 
+  /** Elemental weakness percent a standard elemental spell of the npc's element gets (docs/combat.md 13), else 0. */
+  function weaknessOf(npc: NpcInternal, spell: CombatSpell): number {
+    const w = npcStats(npc.spawn.npcId)?.weakness;
+    return w && spell.element === w.element ? w.percent : 0;
+  }
+
   /** Poison an npc: a weaker poison than the running one does nothing; a new poison procs 30 ticks on. */
   function poisonNpc(npc: NpcInternal, severity: number): void {
-    if (poisonImmune(npc) || poisonDamage(npc.poisonSeverity) > poisonDamage(severity)) return;
+    // Venom is not downgraded by a poison [W Venom "Changes", 24 April 2024].
+    if (npc.venomDamage !== undefined || poisonImmune(npc) || poisonDamage(npc.poisonSeverity) > poisonDamage(severity)) return;
     if (npc.poisonSeverity <= 0) npc.poisonNextTick = tick + POISON_INTERVAL;
     npc.poisonSeverity = severity;
   }
 
-  /** A due poison proc: a green splat of floor((s + 4) / 5), then one less severity [W Poison 15385381]. */
+  /** A due poison proc: a green splat of floor((s + 4) / 5), then one less severity [W Poison 15385381]; venom: its own splat, +2. */
   function tickPoison(npc: NpcInternal): void {
+    if (npc.venomDamage !== undefined && tick >= npc.poisonNextTick && !npc.dead) {
+      const d = npc.venomDamage;
+      npc.venomDamage = Math.min(VENOM_MAX, d + VENOM_STEP);
+      npc.poisonNextTick = tick + POISON_INTERVAL;
+      landOnNpc(npc, d, PLAYER_REF, 'typeless', 'venom', undefined, true, 'venom');
+      return;
+    }
     if (npc.poisonSeverity <= 0 || tick < npc.poisonNextTick || npc.dead) return;
     landOnNpc(npc, poisonDamage(npc.poisonSeverity), PLAYER_REF, 'typeless', 'poison', undefined, true, 'poison');
     npc.poisonSeverity--;
@@ -1619,14 +1984,22 @@ export const createEngine: CreateEngine = (opts = {}) => {
   }
 
   /** One hit landing on an npc now: modifyIncoming, hp, splat, onHit, death. */
-  function landOnNpc(npc: NpcInternal, damage: number, source: ActorRef, style: HitSpec['style'], label: string, spot: number | undefined, modify: boolean, splat: 'damage' | 'poison' = 'damage'): number {
+  function landOnNpc(
+    npc: NpcInternal, damage: number, source: ActorRef, style: HitSpec['style'], label: string, spot: number | undefined, modify: boolean,
+    splat: 'damage' | 'poison' | 'venom' | 'none' = 'damage', from?: Pick<NpcHit, 'meleeType' | 'attackBonuses' | 'maxHit' | 'accuracy'>,
+  ): number {
     const controller = run?.instance.controller(npc);
     const before = npc.hp;
-    const raw = modify && controller?.modifyIncoming ? controller.modifyIncoming(npc, { source, style, damage }, ctx) : damage;
+    const incoming = {
+      source, style, damage,
+      ...(from?.meleeType ? { meleeType: from.meleeType } : {}), ...(from?.attackBonuses ? { attackBonuses: from.attackBonuses } : {}),
+      ...(from?.maxHit !== undefined ? { maxHit: from.maxHit } : {}), ...(from?.accuracy ? { accuracy: from.accuracy } : {}),
+    };
+    const raw = modify && controller?.modifyIncoming ? controller.modifyIncoming(npc, incoming, ctx) : damage;
     const dmg = Math.max(0, Math.min(raw, npc.hp));
     npc.hp -= dmg;
     const mine = source.kind === 'player';
-    log.hitsplats.push({ target: npc.key, kind: dmg > 0 ? splat : 'block', value: dmg, mine, startCycle: cycleBase() });
+    if (splat !== 'none') log.hitsplats.push({ target: npc.key, kind: dmg > 0 ? splat : 'block', value: dmg, mine, startCycle: cycleBase() });
     if (spot !== undefined) npc.spotAnims.push({ spotAnimId: spot, height: 0, startCycle: cycleBase() });
     npc.healthUntil = cycleBase() + HEALTH_BAR_CYCLES;
     events.push({ kind: 'hit', tick, source, target: refOf(npc), style, damage: dmg, prayed: null, label });
@@ -1645,6 +2018,85 @@ export const createEngine: CreateEngine = (opts = {}) => {
       controller?.onDeath?.(npc, ctx);
     }
     return dmg;
+  }
+
+  // ---- player status effects (docs/engine.md 17) ----
+
+  /** The player's effects record, made on first use (absent before, so old replays hash the same). */
+  function effects(): NonNullable<PlayerInternal['effects']> {
+    return (player.effects ??= {});
+  }
+
+  const runLocked = (): boolean => tick <= (player.effects?.runLockedUntil ?? -1);
+  /** Under forced movement (forceMovePlayer / walkPlayer). */
+  const locked = (): boolean => tick <= (player.lock?.until ?? -1);
+
+  /** A charged serpentine helm (or its recolours) is worn: no poison or venom takes hold [W Poison "Curing poison"]. */
+  function poisonProof(): boolean {
+    const head = player.equipment.head ? itemName(player.equipment.head.id) ?? '' : '';
+    return /^(serpentine|tanzanite|magma) helm$/i.test(head);
+  }
+
+  /**
+   * An antipoison dose [W Venom "Curing venom", W Antipoison]: one that does not cure venom turns it into poison
+   * starting at the venom's next damage and grants nothing; otherwise poison and venom end and the immunities run
+   * (a dose never shortens a running immunity).
+   */
+  function curePoison(cure: PoisonCure): void {
+    const e = player.effects;
+    if (e?.venom && !cure.venom) {
+      e.poison = { severity: 5 * e.venom.damage, nextTick: e.venom.nextTick };
+      delete e.venom;
+      return;
+    }
+    const f = effects();
+    delete f.poison;
+    delete f.venom;
+    f.poisonImmuneUntil = Math.max(f.poisonImmuneUntil ?? -1, tick + cure.poisonImmunity);
+    if (cure.venomImmunity) f.venomImmuneUntil = Math.max(f.venomImmuneUntil ?? -1, tick + cure.venomImmunity);
+  }
+
+  /** Damage over time on the player now: no roll, prayer or onPlayerHit; Invincible applies. */
+  function damageOverTime(amount: number, kind: 'poison' | 'venom' | 'burn' | 'bleed', label: string): void {
+    const hp = player.skills.hitpoints;
+    const dmg = Math.min(Math.max(0, amount), hp.current);
+    if (dmg <= 0) return;
+    hp.current -= dmg;
+    log.hitsplats.push({ target: player.key, kind, value: dmg, mine: true, startCycle: cycleBase() });
+    player.healthUntil = cycleBase() + HEALTH_BAR_CYCLES;
+    events.push({ kind: 'hit', tick, source: PLAYER_REF, target: PLAYER_REF, style: 'typeless', damage: dmg, prayed: null, label });
+    if (hp.current <= 0 && !avertDeath()) die();
+  }
+
+  /** The effects' procs this tick, after movement (a bleed also hits on a tick the player ran). */
+  function tickEffects(): void {
+    const e = player.effects;
+    if (!e) return;
+    if (e.poison && tick >= e.poison.nextTick) {
+      const s = e.poison.severity;
+      if (s - 1 > 0) e.poison = { severity: s - 1, nextTick: tick + POISON_INTERVAL };
+      else delete e.poison;
+      damageOverTime(poisonDamage(s), 'poison', 'Poison');
+    }
+    if (e.venom && tick >= e.venom.nextTick && !player.dead) {
+      const d = e.venom.damage;
+      e.venom = { damage: Math.min(VENOM_MAX, d + VENOM_STEP), nextTick: tick + POISON_INTERVAL };
+      damageOverTime(d, 'venom', 'Venom');
+    }
+    if (e.burn && tick >= e.burn.nextTick && !player.dead) {
+      const held = e.burn.stacks.filter((until) => until >= tick);
+      if (held.length > 0) e.burn = { stacks: held, nextTick: tick + BURN_EVERY };
+      else delete e.burn;
+      damageOverTime(held.length, 'burn', 'Burn');
+    }
+    if (e.bleed && !player.dead) {
+      const b = e.bleed;
+      if (tick > b.until) delete e.bleed;
+      else if (tick >= b.nextTick || (tick >= b.from && player.moveMode === 'run')) {
+        if (tick >= b.nextTick) e.bleed = { ...b, nextTick: b.nextTick + b.every };
+        damageOverTime(b.damage, 'bleed', 'Bleed');
+      }
+    }
   }
 
   // ---- movement ----
@@ -1678,6 +2130,53 @@ export const createEngine: CreateEngine = (opts = {}) => {
     }
   }
 
+  /** The npc's Attack op (1..5): its def's, else 2 as on most combat npcs. */
+  function attackOp(n: NpcInternal): number {
+    const i = run?.assets.npc(n.spawn.npcId)?.ops.indexOf('Attack') ?? -1;
+    return i >= 0 ? i + 1 : 2;
+  }
+
+  /** Start walking to a loc or npc for an op or item use (the encounter is told on arrival). */
+  function approach(a: Approach): string | null {
+    cancelHomeTele();
+    clearInteraction();
+    player.route = [];
+    player.destination = null;
+    if (a.kind === 'loc') {
+      const r = findPath(collision, player.tile, { kind: 'rect', rect: { ...a.tile, sizeX: a.sizeX, sizeY: a.sizeY } });
+      player.route = r.found ? r.checkpoints : [];
+      player.routeRun = player.running;
+      player.destination = player.route[player.route.length - 1] ?? null;
+    } else player.facing = { kind: 'npc', index: a.npcIndex };
+    player.approach = a;
+    return null;
+  }
+
+  function approachReached(a: Approach): boolean {
+    if (a.kind === 'loc') return rectReach(collision.flags, player.tile, { ...a.tile, sizeX: a.sizeX, sizeY: a.sizeY });
+    const n = findNpc(a.npcIndex);
+    return !!n && meleeReach(collision.flags, playerArea(), npcArea(n));
+  }
+
+  /** Arrived: the op or item use goes to the encounter once (docs/engine.md 19). */
+  function arrive(a: Approach): void {
+    delete player.approach;
+    player.route = [];
+    player.destination = null;
+    if (a.kind === 'loc') {
+      player.orientation = faceToward(player.tile, 1, a.tile, Math.min(a.sizeX, a.sizeY), player.orientation);
+      run?.instance.onLocOp?.({ id: a.id, tile: a.tile }, a.op, ctx);
+      return;
+    }
+    const n = findNpc(a.npcIndex);
+    const c = n ? run?.instance.controller(n) : undefined;
+    if (!n || n.dead) return;
+    if (!a.item) c?.onOp?.(n, a.op, ctx);
+    else if (player.inventory[a.item.slot]?.id !== a.item.id) return;
+    else if (c?.onItemUse) c.onItemUse(n, a.item, ctx);
+    else ctx.message('Nothing interesting happens.');
+  }
+
   function playerCombatAndMove(): void {
     let target = player.interaction ? findNpc(player.interaction.npcIndex) : undefined;
     if (player.interaction && (!target || target.dead)) {
@@ -1691,10 +2190,12 @@ export const createEngine: CreateEngine = (opts = {}) => {
       player.destination = null;
       if (player.stunned) target = undefined;
     }
+    const forced = locked();
+    if (forced) target = undefined;
     if (target) {
-      const why = ammoProblem();
-      if (why) {
-        ctx.message(why);
+      const why = ammoProblem() ?? flyingRefusal(target) ?? refusalOf(target);
+      if (why !== null) {
+        if (why) ctx.message(why);
         clearInteraction();
         target = undefined;
       }
@@ -1705,14 +2206,29 @@ export const createEngine: CreateEngine = (opts = {}) => {
         attacked = tryAttack(target);
       } else if (tick > player.heldUntil) chase(target);
     }
-    const running = target ? player.running : player.routeRun;
+    // An op or item use: told on arrival, before or after this tick's steps.
+    let ap = !target && !forced ? player.approach : undefined;
+    if (ap?.kind === 'npc') {
+      const n = findNpc(ap.npcIndex);
+      if (!n || n.dead) {
+        clearInteraction();
+        ap = undefined;
+      } else if (!approachReached(ap) && tick > player.heldUntil) chase(n);
+    }
+    if (ap && approachReached(ap)) {
+      arrive(ap);
+      ap = undefined;
+    }
+    const running = forced ? player.lock!.run : target || runLocked() ? player.running : player.routeRun;
     const wantSteps = running && player.runEnergy > 0 ? 2 : 1;
     let steps = 0;
     while (steps < wantSteps && player.route.length > 0) {
       if (target && canAttackFrom(target)) break;
+      if (ap && approachReached(ap)) break;
       if (!stepPlayer()) break;
       steps++;
     }
+    if (ap && player.approach === ap && approachReached(ap)) arrive(ap);
     if (player.route.length === 0) player.destination = null;
     if (steps > 0) player.moveMode = steps === 2 ? 'run' : 'walk';
     if (target && !attacked && steps > 0 && canAttackFrom(target)) {
@@ -1722,7 +2238,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
     // Energy (engine.md 10): only 2-tile ticks drain, faster with carried weight.
     const agility = player.skills.agility.current;
     if (steps === 2) {
-      player.runEnergy = Math.max(0, player.runEnergy - runDrain(carriedWeight(), agility));
+      const drain = runDrain(carriedWeight(), agility);
+      player.runEnergy = Math.max(0, player.runEnergy - (staminaActive(player) ? staminaDrain(drain) : drain));
       if (player.runEnergy === 0) {
         player.running = false;
         player.routeRun = false;
@@ -1755,6 +2272,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     if (!player.dead) {
       tickTimed(player, tick);
       showPotionDamage();
+      tickEffects();
     } else player.timed = [];
     if (player.soulStacks > 0) {
       const worn = weaponOf(player, items()).extra.passive === 'soulreaper';
@@ -1790,12 +2308,12 @@ export const createEngine: CreateEngine = (opts = {}) => {
     const cb = cycleBase();
     // Keep projectiles until they land and anims for a few ticks; the renderer ends seqs by their length.
     log.projectiles = log.projectiles.filter((p) => p.endCycle >= cb);
-    log.mapAnims = log.mapAnims.filter((m) => m.startCycle >= cb - KEEP_CYCLES);
+    log.mapAnims = log.mapAnims.filter((m) => m.startCycle >= cb - KEEP_CYCLES || (m.endCycle ?? -1) >= cb);
     for (const a of [player, ...npcs]) {
       a.prevTile = a.tile;
       a.moveMode = 'none';
       a.steps = [];
-      a.spotAnims = a.spotAnims.filter((s) => s.startCycle >= cb - KEEP_CYCLES);
+      a.spotAnims = a.spotAnims.filter((s) => s.startCycle >= cb - KEEP_CYCLES || (s.endCycle ?? -1) >= cb);
     }
     player.activatedThisTick = new Set();
     player.xpDrops = {};
@@ -1819,7 +2337,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
     // 3. player: packets in arrival order; only the last walk/opnpc sets the route or interaction.
     let lastMove = -1;
     packets.forEach((p, i) => {
-      if (p.kind === 'walk' || p.kind === 'opnpc' || p.kind === 'cast') lastMove = i;
+      if (isMovePacket(p)) lastMove = i;
     });
     const dropped = (p: InputPacket): boolean =>
       !!run && addon?.consumePacket?.({ encounterId: run.encounter.info.id, instance: run.instance, world, options: startOptions }, p) === true;
@@ -1837,6 +2355,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       playerCombatAndMove();
       endOfTickTimers();
     }
+    run?.instance.afterPlayer?.(ctx);
     let homeTeleport = false;
     if (player.homeTele !== null && !player.dead) {
       const step = homeTeleStep(tick - player.homeTele);
@@ -1864,13 +2383,16 @@ export const createEngine: CreateEngine = (opts = {}) => {
       collision = layeredCollision(s.collision);
       dynLocs = new Map();
       removedLocs = new Set();
+      opLocs = new Map();
       disabledPrayers = new Map();
       boostUntil = -1;
       startSeen = false;
       hpCap = null;
       rangeDelta = 0;
+      speedDelta = 0;
       varbits = new Map();
       bossBarExtra = null;
+      screenDarkness = 0;
       npcs = [];
       nextNpcIndex = 0;
       npcHits = [];
@@ -1899,8 +2421,28 @@ export const createEngine: CreateEngine = (opts = {}) => {
   };
 };
 
-/** Overhead text shows for 150 client cycles (5 ticks). UNVERIFIED for npc say. */
+/** Packets that set the route or the interaction: only the last one of a tick counts. */
+const isMovePacket = (p: InputPacket): boolean => p.kind === 'walk' || p.kind === 'opnpc' || p.kind === 'cast' || p.kind === 'oploc' || p.kind === 'useonnpc';
+/** Key of a clickable loc: its id and SW tile. */
+const opLocKey = (id: number, t: Tile): string => `${id}@${t.x},${t.y},${t.plane}`;
+
+/** Overhead text shows for 150 client cycles (5 ticks): the game client's forced chat timer. UNVERIFIED for npc say. */
 const OVERHEAD_TEXT_CYCLES = 5 * CYCLES_PER_TICK;
+/** The local player's name in the snapshot and chat. */
+const PLAYER_NAME = 'You';
+/** Venom: 6, then 2 more a hit, at most 20 [W Venom "Venom damage"]. */
+const VENOM_FIRST = 6;
+const VENOM_STEP = 2;
+const VENOM_MAX = 20;
+const PROTECTIONS: readonly Prayer[] = ['protect_from_melee', 'protect_from_missiles', 'protect_from_magic'];
+/** Venom on a venom-immune, poisonable npc is poison of severity 26 (6 a proc) [W Poison 15421204 "Venom converted to poison"]. */
+const VENOM_AS_POISON = 26;
+/** Burn: a hit every 4 ticks of the stacks held, a stack lasts 40 ticks, at most 5 [W Burn]. */
+const BURN_EVERY = 4;
+const BURN_TICKS = 40;
+const BURN_MAX_STACKS = 5;
+/** Bleed lasts 14 ticks [W Bleed]. */
+const BLEED_TICKS = 14;
 
 /** How long spotanims and mapanims stay in the snapshot after they start (the renderer ends them earlier). */
 const KEEP_CYCLES = 10 * CYCLES_PER_TICK;

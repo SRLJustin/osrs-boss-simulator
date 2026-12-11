@@ -28,7 +28,7 @@ export const maggotKingEncounter: Encounter = {
     presets: PRESETS,
     practice: [
       { id: 'larvae', label: 'Larvae (hp 1245)', kind: 'phase' },
-      { id: 'melee', label: 'Head slams (hp 980)', kind: 'phase' },
+      { id: 'melee', label: 'Head slams (hp 960)', kind: 'phase' },
       { id: 'fill', label: 'Four larvae (hp 289)', kind: 'phase' },
       { id: 'final', label: 'Final stand (hp 300)', kind: 'phase' },
       { id: 'screech', label: 'Screech now', kind: 'action' },

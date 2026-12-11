@@ -3,6 +3,8 @@
 import {
   EQUIP_SLOTS,
   SKILLS,
+  type AttackBonuses,
+  type MeleeType,
   type Autocast,
   type Spellbook,
   type ActorKey,
@@ -11,6 +13,8 @@ import {
   type Assets,
   type Bonuses,
   type EquipSlot,
+  type ForceMove,
+  type HitRoll,
   type HitSpec,
   type ItemStack,
   type ItemTables,
@@ -18,6 +22,7 @@ import {
   type NpcCombat,
   type NpcSpawn,
   type OverheadIcon,
+  type PlayerEffects,
   type Prayer,
   type SeqPlay,
   type Skill,
@@ -47,11 +52,12 @@ export interface Presentation {
 export interface NpcInternal extends Presentation {
   readonly index: number;
   readonly key: ActorKey;
-  readonly spawn: NpcSpawn;
+  /** Replaced whole by transformNpc / setNpcAttackable (the same npc in a new form). */
+  spawn: NpcSpawn;
   tile: Tile;
   prevTile: Tile;
   hp: number;
-  readonly maxHp: number;
+  maxHp: number;
   defence: number;
   dead: boolean;
   target: ActorRef | null;
@@ -78,10 +84,14 @@ export interface NpcInternal extends Presentation {
   attackDrained: boolean;
   /** Poison severity (damage floor((s + 4) / 5), one less per proc); 0 = not poisoned. */
   poisonSeverity: number;
-  /** Tick of the next poison proc (every 30 ticks from the poisoning). */
+  /** Tick of the next poison or venom proc (every 30 ticks from the poisoning; one timer for both). */
   poisonNextTick: number;
   /** Magic defence bonus lowered by Soul Rend (never below 0 from a positive bonus). */
   magicDefenceDrain: number;
+  /** Last forced movement (forceMoveNpc); absent until one is given, so old replays hash the same. */
+  forceMove?: ForceMove;
+  /** Envenomed (venomNpc): the next proc's damage; absent until used. */
+  venomDamage?: number;
 }
 
 /** A player hit on an npc, rolled at the attack, landing in the npc phase of applyTick. */
@@ -112,6 +122,14 @@ export interface NpcHit {
   readonly drainMagicDefence?: boolean;
   /** Share removed from the npc's highest offensive level when it lands for damage (Shield Bash). */
   readonly drainHighest?: number;
+  /** Player melee: the attack type rolled (IncomingHit.meleeType). */
+  readonly meleeType?: MeleeType;
+  /** Player attacks: worn attack bonuses when it fired (IncomingHit.attackBonuses). */
+  readonly attackBonuses?: AttackBonuses;
+  /** Player attacks: the attack's max hit (IncomingHit.maxHit). */
+  readonly maxHit?: number;
+  /** Player attacks: the accuracy roll (IncomingHit.accuracy). */
+  readonly accuracy?: 'hit' | 'miss';
 }
 
 /** An npc hit on the player: prayer + roll at prayerTick, damage at applyTick. */
@@ -124,6 +142,8 @@ export interface PlayerHit {
   resolved: boolean;
   damage: number;
   prayed: Prayer | null;
+  /** The accuracy roll at prayerTick ('none' = blocked by prayer, no roll). */
+  accuracy: HitRoll['accuracy'];
 }
 
 export interface PlayerInternal extends Presentation {
@@ -197,7 +217,23 @@ export interface PlayerInternal extends Presentation {
   /** Zorya's flow attacks stored and the last tick they keep. */
   zoryaFlow: number;
   zoryaUntil: number;
+  // Optional and unset until first used, so old replays hash the same (stateHash walks every key).
+  /** Poison, venom, burn, bleed, immunities, run lock (docs/engine.md 17). */
+  effects?: { -readonly [K in keyof PlayerEffects]: PlayerEffects[K] };
+  /** Forced chat (sayPlayer) and the cycle it hides after. */
+  overheadText?: string;
+  overheadUntil?: number;
+  /** Last exact move (forceMovePlayer) and the forced movement lock (PlayerState.lock). */
+  forceMove?: ForceMove;
+  lock?: { until: number; run: boolean };
+  /** Walking to a clickable loc or to an npc for a non-Attack op / an item use; absent until used. */
+  approach?: Approach;
 }
+
+/** What the player walks to before the encounter is told (onLocOp, onOp, onItemUse). */
+export type Approach =
+  | { readonly kind: 'loc'; readonly id: number; readonly tile: Tile; readonly sizeX: number; readonly sizeY: number; readonly op: number }
+  | { readonly kind: 'npc'; readonly npcIndex: number; readonly op: number; readonly item?: { readonly slot: number; readonly id: number } };
 
 export function createPlayer(loadout: Loadout, tile: Tile): PlayerInternal {
   const skills = Object.fromEntries(SKILLS.map((s) => [s, { base: loadout.stats[s], current: loadout.stats[s] }])) as MutableSkills;

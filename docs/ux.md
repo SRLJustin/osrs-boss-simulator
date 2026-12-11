@@ -25,9 +25,11 @@ code).
 
 - The game loads into the boss select screen; Return to boss select, the top bar's `Boss select`, the home
   teleport and the end of a fight or replay all come back to it. No player, no walking and no game HUD here.
-- The ring: every registered boss stands on one big ring, in `LOBBY_GROUPS` order (Theatre of Blood, Chambers of
-  Xeric, Tombs of Amascut, The Fractured Archive, Desert Treasure II, Inferno and Fight Caves, Fortis Colosseum,
-  Slayer bosses, God Wars Dungeon, Bosses; a boss in no group goes in a last "More bosses"), each at its def size and scale (the
+- The ring: every registered boss stands on one big ring, in `LOBBY_GROUPS` order (Chambers of Xeric, Theatre of
+  Blood, Tombs of Amascut, The Fractured Archive, God Wars Dungeon, Desert Treasure II, Inferno and Fight Caves,
+  Fortis Colosseum, Slayer bosses, Kourend and Kebos, Varlamore, World bosses, Quest bosses, Minigames,
+  Free-to-play bosses, Practice; a raid's bosses in its room order, every other group from the lowest combat level
+  up; a boss in no group goes in a last "More bosses"), each at its def size and scale (the
   model is never scaled) and facing straight out from the ring's centre. Neighbours are spaced by their posed
   bounding cylinders (radius to the farthest drawn vertex over the stand seq) plus a gap (`RING.gap`, 252 units),
   wider between groups (plus `RING.groupGap`, 364), so no two overlap.
@@ -73,11 +75,16 @@ code).
   `Quick start` (starts at once with the last setup, as the Encounters dialog's `Enter`).
 - Dock along the bottom: a square portrait card per boss (each drawn once at boot behind the loading screen, on
   the same floor with its mirror image and a little fog, the model's own screen box fitted to 80% of the card),
-  grouped under the group names in `LOBBY_GROUPS` order; the name is the card's tooltip. It fits with no scrolling at 1280x720, 1600x900 and 1920x1080 and wraps onto
-  more rows at 1000 wide; a group of more than 8 cards folds into two card rows when that gives bigger cards (at 1280x720
-  the 14 of Bosses sit 7 by 2 on 56 px cards). The front boss's card is outlined; the dock and the ring stay in step both ways.
-  Resting the pointer on a card for 100 ms turns the ring to that boss (sweeping across turns nothing on the
-  way; a far one fades through); clicking a card opens its `Set up fight`.
+  grouped under the group names in `LOBBY_GROUPS` order; the name is the card's tooltip. The dock shows every
+  boss at once and never scrolls: groups flow left to right and wrap onto further centred lines, each its label
+  over its cards in one row or two, at the biggest card (24 to 96 px) that keeps the dock within 40% of the
+  window's height; a window too small for 24 px cards gets a taller dock. With today's 94 bosses it is four lines
+  of one-row groups: 28 px cards at 1000x720 (dock 283 px), 36 px at 1280x720 (261 px), 48 px at 1600x900
+  (309 px), 60 px at 1920x1080 (357 px), 86 px at 2560x1440 (573 px).
+  The front boss's card is outlined; the dock and the ring stay in step both ways.
+  Clicking a card turns the ring to that boss (a far one fades through); clicking the front boss's card opens
+  its `Set up fight`. Hovering a card selects nothing. Portraits are drawn from the steepest ring pitch
+  (`PITCH.high`), so the floor and its fog fill the card with no horizon band.
 - The front boss is kept across reloads (localStorage `sim.bossSelect`); the default is the first of the table.
 - `Menu` > `Encounters` and Ctrl+K open a list dialog: a boss list (with `Return to boss select`) and, per boss,
   `Configure` (opens the setup modal) and `Enter` (starts at once with the last setup).
@@ -125,7 +132,8 @@ HUD (layout from the Interface settings, Resizable - Modern by default):
 - Chatbox bottom left: the filter stones (All, Game, Public, Private, Channel, Clan, Trade), a `Collapse` button,
   game messages and NPC speech. Transparent by default; clicks go through it by default.
 - Context menu in OSRS order; the top entry is the left-click action. NPC: Attack / Walk here / Examine / Cancel.
-  Inventory item: its ops, `Use`, `Examine`, `Cancel`. Shift held over a tile: `Mark` / `Unmark` on top, then
+  Inventory item: its ops, `Use`, `Examine`, `Cancel`. Shift held: `Walk here` on top, so Shift + left
+  click walks to the tile under an npc or a loc instead of attacking or using it; then `Mark` / `Unmark`, and
   `Label` and `Color` on a marked tile (Ground Markers plugin).
 - XP drops on the right: skill icons and the total, then the predicted hit in brackets.
 - Tile overlays (Tile Indicators plugin, on by default): true tile, hover tile (corners only) and destination

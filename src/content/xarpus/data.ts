@@ -57,12 +57,20 @@ export const SOUND = {
   exhume: 3230,
   exhumeEnd: 3995,
   orb: 3231,
+  heal: 3956,
   pool: 4005,
   splashOnPool: 3944,
   screech: 4007,
+  retaliate: 604,
+  guano: 2285,
   death: 3549,
 } as const;
-export const SOUND_RANGE = 15;
+/** Area sound ranges as recorded (xarpus.md 0): floor sounds 7, heal 12, screech 15, retaliation 8, guano 4, death 10. */
+export const SOUND_RANGE: Readonly<Record<keyof typeof SOUND, number>> = {
+  exhume: 7, exhumeEnd: 7, orb: 7, heal: 12, pool: 7, splashOnPool: 7, screech: 15, retaliate: 8, guano: 4, death: 10,
+};
+/** Guano sound delay in cycles (xarpus.md 3.5). */
+export const GUANO_SOUND_DELAY = 20;
 
 /** Boss HUD varbits (xarpus.md 0). */
 export const VARBIT = { type: 6447, value: 6448, max: 6449 } as const;
@@ -193,8 +201,13 @@ export const BOUNCE = { start: 15, startHeight: 0, endHeight: 0, slope: 45, prog
 export const bounceTicks = (d: number): number => Math.max(1, d) + 1;
 /** Two bounces on 46% of landings, else one [REC 264/575]; entry: never two (solo none). */
 export const TWO_BOUNCE_CHANCE = 0.46;
-/** HM opening spits land 3 ticks after the start (xarpus.md 2.4); their flight time is UNVERIFIED. */
+/** HM opening spits: start 30, end 90 for every tile, land 3 ticks after the start [REC] (xarpus.md 2.4). */
 export const PRE_POOL_TICKS = 3;
+/** Guano pair from the centre at the player under him [REC] (xarpus.md 3.5). */
+export const GUANO = [
+  { start: 0, end: 20, startHeight: 160, endHeight: 96 },
+  { start: 10, end: 30, startHeight: 150, endHeight: 96 },
+] as const;
 
 /** Damage ranges seen (xarpus.md 3.2, 3.4, 3.5, 4.3); hard and entry pool and splash values UNVERIFIED. */
 export const DAMAGE: Readonly<Record<Mode, { splash: readonly [number, number]; pool: readonly [number, number]; retaliate: readonly [number, number]; guano: readonly [number, number]; poison: number }>> = {
@@ -248,6 +261,12 @@ export function retaliateEnd(d: number): number {
   return 30 * (d - 3);
 }
 export const retaliateHitDelay = (d: number): number => Math.floor(retaliateEnd(d) / 30) + 1;
+/**
+ * Retaliation seq, spit start and sound share one delay: 1 cycle at d <= 4, 2 beyond [REC 12/12, d 4-7; d <= 3
+ * UNVERIFIED]. Spit heights 350 -> 80; spot 1556 at height 80 on the player on the cast tick (xarpus.md 4.3).
+ */
+export const retaliateDelay = (d: number): number => (d <= 4 ? 1 : 2);
+export const RETALIATE = { startHeight: 350, endHeight: 80, splashHeight: 80 } as const;
 
 /** Death: 8062 at T-1 (the killing hit), 8063 + death form at T, removed at T+3 (xarpus.md 5). */
 export const DEATH_FORM_DELAY = 1;

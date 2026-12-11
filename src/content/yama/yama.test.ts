@@ -8,7 +8,7 @@ import { createEngine, createItemTables } from '../../engine';
 import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
-import { FLOOR_ROWS, GLYPHS_A, JUDGE, PLAYER_START, SPOT, STONES, TIMING, crashShadows, onFloor, onPlatform, p3Slot, waveHalfTicks } from './data';
+import { FLARE_CYCLE, FLARE_PAIRS, FLOOR_ROWS, GLYPHS_A, JUDGE, SPOT, STONES, TIMING, crashShadows, onFloor, onPlatform, p3Slot, waveHalfTicks } from './data';
 import { NORMAL, readOptions, type YamaInstance, type YamaState } from './fight';
 import { yamaEncounter } from '.';
 
@@ -29,12 +29,17 @@ function start(options: EncounterOptions = {}, seed = 1) {
   let ctx!: EncounterContext;
   let inst!: YamaInstance;
   const hits: HitSpec[] = [];
+  const projs: { tick: number; spot: number; endCycle: number }[] = [];
   const enc: Encounter = {
     ...yamaEncounter,
     create: (c) => {
       ctx = c;
-      const [q, qIf] = [c.queueHit.bind(c), c.queueHitIf.bind(c)];
-      Object.assign(c, { queueHit: (h: HitSpec) => (hits.push(h), q(h)), queueHitIf: (h: HitSpec, f: () => boolean) => (hits.push(h), qIf(h, f)) });
+      const [q, qIf, pr] = [c.queueHit.bind(c), c.queueHitIf.bind(c), c.projectile.bind(c)];
+      Object.assign(c, {
+        queueHit: (h: HitSpec) => (hits.push(h), q(h)),
+        queueHitIf: (h: HitSpec, f: () => boolean) => (hits.push(h), qIf(h, f)),
+        projectile: (p: Parameters<EncounterContext['projectile']>[0]) => (projs.push({ tick: c.now, spot: p.spotAnimId, endCycle: p.endCycle }), pr(p)),
+      });
       return (inst = yamaEncounter.create(c) as YamaInstance);
     },
   };
@@ -44,7 +49,7 @@ function start(options: EncounterOptions = {}, seed = 1) {
   const run = (to: number, packets: Record<number, InputPacket[]> = {}) => {
     while (engine.world.tick < to) engine.runTick(packets[engine.world.tick + 1] ?? []);
   };
-  return { engine, ctx: () => ctx, inst: () => inst, s, run, hits };
+  return { engine, ctx: () => ctx, inst: () => inst, s, run, hits, projs };
 }
 
 const ticksOf = (s: YamaState, re: RegExp) => s.log.filter((x) => re.test(x.what)).map((x) => x.tick);
@@ -168,6 +173,61 @@ describe('Yama hazards', () => {
   });
 });
 
+describe('Yama hazard leads (36 wave / streak starts in 80 / 664, the official contract recording)', () => {
+  const specAt = (s: YamaState, tick: number) => s.log.some((x) => x.tick === tick && /^(special|flares 2|meteor|stomp)/.test(x.what));
+
+  it('P1: a wave 10 ticks before the special it leads, a streak set 9 (80 t4060 -> t4070, t4093 -> t4102)', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const f = start({}, seed);
+      f.run(49);
+      const s = f.s();
+      // Slot 5 (tick 48) is the second special or the flare snap; its hazard came from slot 3.
+      expect(specAt(s, 48)).toBe(true);
+      const waves = ticksOf(s, /^wave/);
+      const streaks = ticksOf(s, /^streaks/);
+      if (s.firstSpec === 'fire') expect([waves, streaks]).toEqual([[38], []]);
+      else expect([waves, streaks]).toEqual([[], [39]]);
+    }
+  });
+
+  it('P2: two waves at -10 and -6, sides crossed (80 t4195 / t4199 -> t4205)', () => {
+    const seed = [1, 2, 3, 4, 5, 6, 7, 8].find((sd) => start({}, sd).s().firstSpec === 'fire')!;
+    const f = start({}, seed);
+    f.run(1);
+    f.inst().practice!('p2', f.ctx());
+    const land = f.engine.world.tick;
+    f.run(land + 47);
+    const w = f.s().log.filter((x) => x.what.startsWith('wave'));
+    expect(w.map((x) => x.tick - land)).toEqual([36, 40]);
+    expect(w[0]!.what).not.toBe(w[1]!.what);
+  });
+
+  it('a contract one phase ahead: P1 two waves -9 / -5, P2 three at -9 / -5 / -1 (Forfeit Breath t1260/1264/1268 -> t1269)', () => {
+    const seed = [1, 2, 3, 4, 5, 6, 7, 8].find((sd) => start({}, sd).s().firstSpec === 'fire')!;
+    const f = start({ contract: 'Forfeit Breath' }, seed);
+    f.run(1);
+    f.inst().practice!('p2', f.ctx());
+    const land = f.engine.world.tick;
+    // Slots every 7 from land + 6: slot 1 the meteor, slot 4 (land + 34) the shadow turn.
+    f.run(land + 35);
+    const w = f.s().log.filter((x) => x.what.startsWith('wave'));
+    expect(w.map((x) => x.tick - land)).toEqual([25, 29, 33]);
+    expect([w[0]!.what === w[2]!.what, w[0]!.what === w[1]!.what]).toEqual([true, false]);
+  });
+
+  it('a fire streak set runs 6 to 10 rows, each from either edge (59 recorded sets)', () => {
+    const counts = new Set<number>();
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]) {
+      const f = start({}, seed);
+      if (f.s().firstSpec !== 'shadow') continue;
+      f.run(39);
+      counts.add(f.s().streaks.length);
+    }
+    for (const n of counts) expect(n >= 6 && n <= 10).toBe(true);
+    expect(counts.size).toBeGreaterThan(1);
+  });
+});
+
 describe('Yama phase 3 (80 kills 1-8: cast@6, crash@8/11/14, waves@27)', () => {
   it('slot 0 and 3 are crashes, waves with slot 3, then the 10-slot cycle', () => {
     expect(p3Slot(0, false).crash).toBe('replace');
@@ -188,6 +248,37 @@ describe('Yama phase 3 (80 kills 1-8: cast@6, crash@8/11/14, waves@27)', () => {
     expect(ticksOf(s, /^crash/)[0]).toBe(land + 6);
     expect(s.log.filter((x) => x.what.startsWith('auto')).map((x) => x.tick).slice(0, 2)).toEqual([land + 13, land + 20]);
     expect(ticksOf(s, /^wave/)).toEqual([land + 27, land + 27]);
+  });
+
+  it('slot 13 is a crash with the auto, waves on 11, 13 and 14, none on 17 (80 t4279 kill: t4356, t4370, t4377, t4398)', () => {
+    const f = start({}, 3);
+    f.run(1);
+    f.inst().practice!('p3', f.ctx());
+    const land = f.engine.world.tick;
+    f.ctx().placePlayer({ x: 1496, y: 10086, plane: 0 });
+    f.run(land + 6 + 7 * 18);
+    const s = f.s();
+    const slot = (t: number) => (t - land - 6) / 7;
+    expect([...new Set(ticksOf(s, /^wave/).map(slot))]).toEqual([3, 11, 13, 14]);
+    expect(ticksOf(s, /^crash/).map(slot)).toEqual([0, 3, 7, 10, 13, 17]);
+    expect(ticksOf(s, /^auto/).map(slot)).toContain(13);
+  });
+
+  it('a crash hurts only if you are on a shadow tile at the end of the converge tick, a tick later (22 of 26 / 1 of 32)', () => {
+    const run = (stepOff: boolean) => {
+      const f = start({}, 3);
+      f.run(1);
+      f.inst().practice!('p3', f.ctx());
+      const land = f.engine.world.tick;
+      f.ctx().placePlayer({ x: 1496, y: 10086, plane: 0 });
+      // Crash cast at land + 6: fireballs at + 8 on your tile, its shadows converge at + 11.
+      f.run(land + 11);
+      if (stepOff) f.ctx().placePlayer({ x: 1496, y: 10082, plane: 0 });
+      f.run(land + 13);
+      return f.hits.filter((h) => h.label === 'Shadow crash').map((h) => h.applyTick - land);
+    };
+    expect(run(false)).toEqual([12]);
+    expect(run(true)).toEqual([]);
   });
 });
 
@@ -240,7 +331,19 @@ describe('Yama transitions (portal 6-15 ticks after the threshold, 47 phase ends
     f.ctx().damageNpc(judge, 400, { kind: 'player', pid: 0 });
     f.run(t + JUDGE.returnAfter + 1);
     expect(f.s().phase).toBe('p2');
-    expect(f.engine.world.player.tile).toEqual(PLAYER_START);
+    // A random tile of the 3x3 round (1503,10086) (107 recorded returns).
+    const p = f.engine.world.player.tile;
+    expect(Math.abs(p.x - 1503) <= 1 && Math.abs(p.y - 10086) <= 1).toBe(true);
+  });
+
+  it('the cavern shake splats 2 ticks after the Judge\'s 5th attack (80 t4126 -> 6 at t4128)', () => {
+    const f = start();
+    f.run(20);
+    f.ctx().setNpcHp(f.s().yama!, 1600);
+    while (!f.s().log.some((x) => x.what === 'judge')) f.run(f.engine.world.tick + 1);
+    const land = f.s().judgeLand;
+    f.run(land + 21);
+    expect(f.hits.filter((h) => h.label === 'Cavern shake').map((h) => h.applyTick - land)).toEqual([18 + 2]);
   });
 });
 
@@ -251,17 +354,64 @@ describe('Yama flares and contracts', () => {
     expect(ticksOf(f.s(), /^flares/)).toEqual([7, 27]);
   });
 
-  it('a flare explodes 25 ticks after it spawns (80 t4072 -> t4098), 17 in phase 3 (80 t4335 -> t4352)', () => {
+  it('a contract flare comes alone every 20 ticks with a fuse of 25, round the four tiles (official contract t108-308)', () => {
     const f = start({ contract: 'Divine Severance' }, 2);
     f.run(7);
-    expect(f.s().flares.map((x) => x.explode)).toEqual([32, 32]);
+    expect(f.s().flares.map((x) => [x.explode, x.npc.tile.x, x.npc.tile.y])).toEqual([[32, FLARE_CYCLE[0]!.x, FLARE_CYCLE[0]!.y]]);
+    f.run(27);
+    expect(f.s().flares.map((x) => x.npc.tile.x)).toEqual([FLARE_CYCLE[0]!.x, FLARE_CYCLE[1]!.x]);
+  });
+
+  it('a snap pair explodes 26 ticks after it spawns (80 t4072 -> t4098), phase 1 on one pair and phase 2 on the other', () => {
+    const pairs = new Set<number>();
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const f = start({}, seed);
+      // The snap takes the 1st or 2nd shadow special (2nd or 3rd after a shadow opening): by slot 13 it has come [W].
+      while (!f.s().log.some((x) => x.what === 'flares 2') && f.engine.world.tick < 8 + 18 * 8) f.run(f.engine.world.tick + 1);
+      const at = f.engine.world.tick;
+      const tiles = FLARE_PAIRS[f.s().flarePair]!.map((p) => `${p.x},${p.y}`);
+      expect(f.s().flares.map((x) => [x.explode - at, tiles.includes(`${x.npc.tile.x},${x.npc.tile.y}`)])).toEqual([[26, true], [26, true]]);
+      pairs.add(f.s().flarePair);
+    }
+    expect(pairs.size).toBe(2);
+  });
+
+  it('phase 3: the pair at slot 8 shares one element with a fuse of 25; a melee brings one shadow flare, fuse 17 (80 t4335)', () => {
     const g = start({}, 3);
     g.run(1);
     g.inst().practice!('p3', g.ctx());
     const land = g.engine.world.tick;
+    g.ctx().placePlayer({ x: 1496, y: 10086, plane: 0 });
     g.run(land + 6 + 7 * 8);
-    // Phase 3 slot 8 summons two flares (80 t5267, t4405: FLARES with the auto).
-    expect(g.s().flares.map((x) => x.explode)).toEqual([land + 62 + 17, land + 62 + 17]);
+    const pair = g.s().flares;
+    expect(pair.map((x) => x.explode)).toEqual([land + 62 + 25, land + 62 + 25]);
+    expect(pair[0]!.element).toBe(pair[1]!.element);
+    const m = start({}, 3);
+    m.run(1);
+    m.inst().practice!('p3', m.ctx());
+    const l2 = m.engine.world.tick;
+    // West of his 5x5 at (1501,10076): in reach for slot 0 (l2 + 6), a melee in place of the crash.
+    m.ctx().placePlayer({ x: 1500, y: 10078, plane: 0 });
+    m.run(l2 + 6);
+    expect(ticksOf(m.s(), /^melee$/)).toEqual([l2 + 6]);
+    expect(m.s().flares.map((x) => [x.element, x.explode - (l2 + 6)])).toEqual([['shadow', 17]]);
+  });
+
+  it('a flare\'s blast hits 0.3 of its health left + 0..2 and heals Yama that health (80 t4098: heal 42, hit 14)', () => {
+    const f = start({}, 3);
+    f.run(1);
+    f.inst().practice!('p3', f.ctx());
+    const land = f.engine.world.tick;
+    f.ctx().placePlayer({ x: 1496, y: 10086, plane: 0 });
+    f.run(land + 62);
+    const [a, b] = f.s().flares;
+    f.ctx().setNpcHp(a!.npc, 42);
+    f.ctx().setNpcHp(b!.npc, 30);
+    f.ctx().setNpcHp(f.s().yama!, 1000);
+    f.run(a!.explode);
+    expect(f.s().yama!.hp).toBe(1000 + 42 + 30);
+    f.run(a!.explode + 1);
+    expect(f.hits.filter((x) => x.label === 'Void flare').map((h) => [h.minHit, h.maxHit])).toEqual([[12, 14], [9, 11]]);
   });
 
   it('the meteor lands 6 ticks after the stomp: 121 within 1 of its centre, 80 at 2, 40 at 3 (80 t4173 / 5099 / 5472)', () => {
@@ -278,6 +428,38 @@ describe('Yama flares and contracts', () => {
     f.ctx().placePlayer({ ...centre, x: centre.x + 2 });
     f.run(land + 14 + TIMING.meteorHit);
     expect(f.hits.filter((h) => h.label === 'Yama meteor').map((h) => [h.applyTick - land, h.maxHit])).toEqual([[20, 80]]);
+  });
+
+  it('the meteor burns 11 times, 4 ticks apart, from the tick after it lands (80 t4180-4220)', () => {
+    const seed = [1, 77, 1234, 99991, 424242, 31337, 8, 2024].find((sd) => start({}, sd).s().firstSpec === 'fire')!;
+    const f = start({}, seed);
+    f.run(1);
+    f.inst().practice!('p2', f.ctx());
+    const land = f.engine.world.tick;
+    f.run(land + 16);
+    const centre = f.s().meteor!.centre;
+    f.ctx().placePlayer({ ...centre, x: centre.x + 2 });
+    f.run(land + 20 + 45);
+    const burns = f.hits.filter((h) => h.label === 'Burn').map((h) => h.applyTick - land);
+    expect(burns).toEqual(Array.from({ length: 11 }, (_, i) => 21 + 4 * i));
+  });
+
+  it('the stomp sends its projectile at + 2 (end cycle 90) and binds at + 5 (80 t5067 / 5069 / 5072)', () => {
+    const seed = [1, 77, 1234, 99991, 424242, 31337, 8, 2024].find((sd) => start({}, sd).s().firstSpec === 'shadow')!;
+    const f = start({}, seed);
+    f.run(1);
+    f.inst().practice!('p2', f.ctx());
+    const land = f.engine.world.tick;
+    f.run(land + 20);
+    expect(f.projs.filter((p) => p.spot === SPOT.stompProj).map((p) => [p.tick - land, p.endCycle])).toEqual([[16, 90]]);
+    expect(f.hits.find((h) => h.label === 'Yama shadow stomp')!.applyTick - land).toBe(19);
+  });
+
+  it('Familiar Acquisition: autos hit up to 8 through the prayer (226: 11 prayed magic hits, 5-8)', () => {
+    const f = start({ contract: 'Familiar Acquisition' });
+    f.run(9);
+    const h = f.hits.find((x) => /^Yama (ranged|magic)/.test(x.label))!;
+    expect(h.prayed!.maxHit).toBe(8);
   });
 
   it('Forfeit Breath drains 1 every 4 ticks', () => {

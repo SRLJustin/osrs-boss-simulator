@@ -36,6 +36,8 @@ export interface ActorSpotAnim {
   /** Height above the actor's ground, local units. */
   readonly height: number;
   readonly startCycle: Cycle;
+  /** Loops its seq until this cycle (a channel, a burning ground); absent = plays once. */
+  readonly endCycle?: Cycle;
 }
 
 /**
@@ -54,6 +56,22 @@ export function transparencyAt(f: TransparencyFade, cycle: number): number {
   const span = f.endCycle - f.startCycle;
   const k = span <= 0 ? (cycle >= f.endCycle ? 1 : 0) : Math.min(1, Math.max(0, (cycle - f.startCycle) / span));
   return Math.max(0, Math.min(255, Math.round(f.from + (f.to - f.from) * k)));
+}
+
+/**
+ * Forced movement (the game's exact move): the actor's SW tile slides in a straight line from `from` to its `tile`,
+ * standing at `from` until startCycle and arriving at endCycle; the engine's tile is already the end tile.
+ */
+export interface ForceMove {
+  readonly from: Tile;
+  readonly startCycle: Cycle;
+  readonly endCycle: Cycle;
+}
+
+/** Share of a forced movement done at a (fractional) cycle, 0..1. */
+export function forceMoveAt(f: ForceMove, cycle: number): number {
+  const span = f.endCycle - f.startCycle;
+  return span <= 0 ? (cycle >= f.endCycle ? 1 : 0) : Math.min(1, Math.max(0, (cycle - f.startCycle) / span));
 }
 
 /** One actor as the renderer and ui see it this tick. */
@@ -107,6 +125,8 @@ export interface ActorView {
   readonly tint: { readonly h: number; readonly s: number; readonly l: number; readonly amount: number } | null;
   /** Model transparency fade (npc teleports), absent = opaque. */
   readonly transparency?: TransparencyFade;
+  /** Forced movement still running (forceMoveNpc), absent = none. */
+  readonly forceMove?: ForceMove;
   /** Overhead text (npc say), absent = none. */
   readonly overheadText?: string;
   /** False for npcs the player cannot attack (the glyph, some adds); absent = attackable. */
@@ -116,7 +136,7 @@ export interface ActorView {
 }
 
 /** Hitsplat kinds by look (cache HITSPLAT configs map to these). */
-export type HitsplatKind = 'damage' | 'block' | 'heal' | 'poison' | 'venom';
+export type HitsplatKind = 'damage' | 'block' | 'heal' | 'poison' | 'venom' | 'burn' | 'bleed';
 
 /** A hitsplat shown over an actor. */
 export interface HitsplatView {
@@ -158,6 +178,8 @@ export interface MapAnimView {
   readonly startCycle: Cycle;
   /** Drawn size, 128 = 1x (stage embed scenes only); absent = 128. */
   readonly scale?: number;
+  /** Loops its seq until this cycle; absent = plays once. */
+  readonly endCycle?: Cycle;
 }
 
 /** A synth sound to play. */
@@ -292,6 +314,8 @@ export interface WorldSnapshot {
   readonly destination: Tile | null;
   readonly hud: PlayerHud;
   readonly bossBar: BossBar | null;
+  /** Target opacity (1..255) of the black over the 3D view (EncounterContext.setScreenDarkness); absent = none. */
+  readonly screenDarkness?: number;
   /** Overlay items for this tick (the add-on's, docs/addons.md); absent = none. */
   readonly overlay?: readonly OverlayItem[];
   /** Locs added at runtime; absent = none. */
@@ -300,6 +324,16 @@ export interface WorldSnapshot {
   readonly objs?: readonly ObjView[];
   /** Static map locs removed at runtime, as locKey(tile, shape); absent = none. */
   readonly removedLocs?: readonly string[];
+  /** Locs the encounter made clickable (EncounterContext.setLocClickable): their def ops go in the world menu. */
+  readonly opLocs?: readonly OpLocView[];
+}
+
+/** A clickable loc: its footprint from its SW tile (sizes after rotation). */
+export interface OpLocView {
+  readonly id: number;
+  readonly tile: Tile;
+  readonly sizeX: number;
+  readonly sizeY: number;
 }
 
 /** Key of a map loc slot: one loc per (tile, shape). */

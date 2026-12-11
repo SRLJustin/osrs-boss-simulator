@@ -47,7 +47,7 @@ export const vardorvisEncounter: Encounter = {
     presets: PRESETS,
     practice: [
       { id: 'start', label: 'Start the fight', kind: 'phase' },
-      { id: 'specials', label: 'Heads and strangle (hp 79%)', kind: 'phase' },
+      { id: 'specials', label: 'Heads (hp 79%)', kind: 'phase' },
       { id: 'pairs', label: 'Head pairs (awakened, hp 48%)', kind: 'phase' },
       { id: 'enrage', label: 'Enrage (hp 31%)', kind: 'phase' },
       { id: 'axes', label: 'Axe set now', kind: 'action' },
@@ -57,7 +57,7 @@ export const vardorvisEncounter: Encounter = {
       optionId: MODE_OPTION,
       title: 'Choose a mode',
       list: [
-        { value: 'Awakened', label: 'Awakened', key: 'a', subtitle: 'Desert Treasure II - Awakened', help: 'Axes hit as they rise, more of them every 8 ticks, magic heads and pairs.', presets: PRESETS },
+        { value: 'Awakened', label: 'Awakened', key: 'a', subtitle: 'Desert Treasure II - Awakened', help: 'More axes every 8 ticks, magic heads and pairs.', presets: PRESETS },
         { value: 'Normal', label: 'Normal', key: 'n', subtitle: 'Desert Treasure II - Post-quest', help: 'Axes every 13 ticks until he enrages at 33%.', presets: PRESETS },
       ],
     },

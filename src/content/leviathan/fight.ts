@@ -4,12 +4,13 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
-  AURA, BEAM_BEHIND, BEAM_DIRS, BEAM_HIT, BITE_DELAY, BITE_GAP, BREAK_ROCKS, CENTRE, DESPAWN_AFTER_DEATH, ENRAGE_FALL, ENRAGE_FIRST_ORB,
-  ENRAGE_MSG, ENRAGE_ROCK_LAND, ENRAGE_SHARE, ENRAGE_VOLLEY, FIRST_ORB, FIRST_STAYS, FIRST_VOLLEY, LIGHTNING, MAX_HIT, MESSAGES, MODES,
-  MODE_OPTION, NEXT_VOLLEY, ORB, ORB_FLIGHT, PATHFINDER_CORNERS, PATHFINDER_MOVE, PATHFINDER_SIZE, PLAYER_START, PLUS, ROAR_CHIP,
-  ROAR_CHIP_DELAY, ROCK_HIT, ROCK_LAND, RUBBLE, SEQ, SHADOW_SPELLS, SMOKE, SOUND, SPARK, SPARK_HIT, SPECIAL_REDUCTION, SPOT, STUN_CAP,
-  STUN_DELAY, STUN_TICKS, THROWN, TORNADO, TORNADO_HIT, VOLLEYS, beamTiles, bossSpawn, cheb, dirOf, floorTiles, hpOf,
-  inBiteReach, lineTiles, onFloor, orbDelay, pathfinderSpawn, roarAfter, smokeHit, tornadoSpawn, type Mode, type Style, type Volley,
+  AURA, BEAM_BEHIND, BEAM_DIRS, BEAM_HIT, BITE_DELAY, BITE_GAP, BITE_ONE_IN, BREAK_DELAYS, BREAK_ROCKS, CENTRE, DESPAWN_AFTER_DEATH, ENRAGE_FALL,
+  ENRAGE_FIRST_ORB, ENRAGE_MSG, ENRAGE_SHARE, ENRAGE_VOLLEY, FIRST_ORB, FIRST_STAYS, FIRST_VOLLEY, LIGHTNING, MAX_HIT, MESSAGES, MODES,
+  MODE_OPTION, NEXT_VOLLEY, ORB, ORB_FLIGHT, ORB_SOUND, PATHFINDER_CORNERS, PATHFINDER_MOVE, PATHFINDER_SIZE, PLAYER_START, PLUS, ROAR_CHIP,
+  ROAR_CHIP_DELAY, ROCK_HIT, RUBBLE, RUBBLE_CLEAR_AFTER_DEATH, SEQ, SHADOW_SPELLS, SMOKE, SOUND, SPARK, SPARK_HIT, SPECIAL_REDUCTION, SPOT,
+  STAY_DELAY, STUN_CAP, STUN_DELAY, STUN_TICKS, THROWN, TORNADO, TORNADO_HIT, VOLLEYS, beamTiles, bossSpawn, cheb, dirOf, fieldAfter,
+  floorTiles, hpOf, inBiteReach, landAfter, lineTiles, onFloor, orbDelay, pathfinderSpawn, roarAfter, smokeHit, tornadoSpawn, type Mode,
+  type Style, type Volley,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -17,6 +18,9 @@ const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 const key = (p: Tile): string => `${p.x},${p.y}`;
 const same = (a: Tile, b: Tile): boolean => a.x === b.x && a.y === b.y;
 const tile = (x: number, y: number): Tile => ({ x, y, plane: 0 });
+type Area = { readonly id: number; readonly range: number; readonly delay: number };
+const area = (c: EncounterContext, at: Tile, snd: Area): void => c.soundAt(at, snd.id, snd.range, snd.delay);
+const synth = (c: EncounterContext, snd: { readonly id: number; readonly delay: number }): void => c.sound(snd.id, snd.delay);
 
 export interface LeviathanOptions {
   readonly mode: Mode;
@@ -49,6 +53,8 @@ export interface LeviathanState {
   /** Tick of the next orb, roar or volley start (-1 = none). */
   nextOrb: number;
   roarAt: number;
+  /** The 1-tick row's debris field came a tick before its roar. */
+  fieldDone: boolean;
   roars: number;
   lastOrbFlight: number;
   stunAt: number;
@@ -84,7 +90,7 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
   const max = MAX_HIT[mode];
   const threshold = Math.floor(hpOf(mode) * ENRAGE_SHARE);
   const s: LeviathanState = {
-    phase: 'volley', boss: null, pathfinder: null, tornado: null, volley: FIRST_VOLLEY[mode], left: 0, nextOrb: -1, roarAt: -1, roars: 0,
+    phase: 'volley', boss: null, pathfinder: null, tornado: null, volley: FIRST_VOLLEY[mode], left: 0, nextOrb: -1, roarAt: -1, fieldDone: false, roars: 0,
     lastOrbFlight: 120, stunAt: -1, stunFrom: null, specials: 0, nextSpecial: 'lightning', special: null, specialAt: -1, beamDir: 0, beamUntil: -1,
     beamHold: false, aim: null, enrageAt: -1, enrageMsg: -1, enragePending: false, pathfinderCorner: 0, tornadoRest: -1, deathAt: -1,
     falls: [], sparks: [], thrown: [], rubble: new Map(), needsBarrage: false, log: [],
@@ -101,6 +107,7 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
   ctx.placePlayer(PLAYER_START);
   s.boss = ctx.spawnNpc(bossSpawn(mode));
   ctx.playSeq(refOf(s.boss), SEQ.spawn);
+  synth(ctx, SOUND.spawn);
   ctx.setTarget(s.boss, PLAYER);
   ctx.face(s.boss, PLAYER);
   // The first roar's two extra stay rocks foretell the first special (W Strategies).
@@ -130,14 +137,20 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     const style = pick(c, v.styles);
     const o = ORB[style];
     const p = c.world.player.tile;
-    c.playSeq(refOf(boss), v.every === 1 && !first ? SEQ.orbLoop : SEQ.orbStart);
+    const seq = v.every === 1 && !first ? SEQ.orbLoop : SEQ.orbStart;
+    c.playSeq(refOf(boss), seq);
     if (v.every > 1) at(c.now + 1, (cc) => s.boss && !s.boss.dead && cc.playSeq(refOf(s.boss), SEQ.orbSingle), -1);
-    c.spotAnim(refOf(boss), v.every === 1 ? o.fast : o.slow, 0);
+    // The _02 launch spot goes with the start seq, the 1-tick row's first orb too [REC N 374 of 375].
+    c.spotAnim(refOf(boss), seq === SEQ.orbStart ? o.slow : o.fast, 0);
+    c.sound(ORB_SOUND[style].launch);
     c.projectile({ spotAnimId: o.proj, source: refOf(boss), sourceTile: CENTRE, target: PLAYER, startCycle: ORB_FLIGHT.start, endCycle: ORB_FLIGHT.start + v.flight, startHeight: ORB_FLIGHT.startHeight, endHeight: ORB_FLIGHT.endHeight, slope: ORB_FLIGHT.slope, progress: ORB_FLIGHT.progress });
     const tick = c.now + orbDelay(v.flight);
     const spec: HitSpec = {
       source: refOf(boss), target: PLAYER, style, maxHit: max[style], prayerTick: tick, applyTick: tick, accuracy: 'roll', blockedByPrayer: true,
       capped: true, label: `The Leviathan ${style} orb`, ...(style === 'melee' ? { meleeType: 'crush' as const } : {}),
+      onRoll: (r) => {
+        if (r.accuracy === 'hit' && r.damage > 0) c.sound(ORB_SOUND[style].impact);
+      },
     };
     if (s.phase === 'enrage' && s.pathfinder) {
       // Out of the pathfinder's aura the orbs pierce the protection prayer (W).
@@ -157,9 +170,9 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     s.log.push({ tick: c.now, what: 'bite' });
   };
 
-  /** One attack slot of a volley (or the enrage): a bite when you touch the pool, else an orb. */
+  /** One attack slot of a volley (or the enrage): now and then a bite when you stand next to it, else an orb. */
   const attackSlot = (c: EncounterContext, v: Volley): number => {
-    if (inBiteReach(c.world.player.tile)) {
+    if (inBiteReach(c.world.player.tile) && c.world.rng.int(BITE_ONE_IN - 1) === 0) {
       bite(c);
       return BITE_GAP;
     }
@@ -175,14 +188,23 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
       s.left--;
       if (s.left > 0) s.nextOrb = c.now + gap;
       else {
-        if (v.every === 1) at(c.now + 1, (cc) => s.phase === 'volley' && s.boss && cc.playSeq(refOf(s.boss), SEQ.orbEnd));
         s.nextOrb = c.now + Math.max(gap, roarAfter(v.every));
         s.roarAt = s.nextOrb;
+        const fieldAt = gap > v.every ? s.roarAt : c.now + fieldAfter(v.every);
+        if (fieldAt < s.roarAt) {
+          at(fieldAt, (cc) => {
+            if (s.phase !== 'volley' || !s.boss) return;
+            cc.playSeq(refOf(s.boss), SEQ.orbEnd);
+            debrisField(cc);
+            s.fieldDone = true;
+          });
+        }
       }
       return;
     }
     // The roar ends the volley; the next starts 5 ticks on.
-    roar(c, ROCK_LAND);
+    roar(c, !s.fieldDone);
+    s.fieldDone = false;
     s.needsBarrage = false;
     startVolley(s.volley + 1, c.now + NEXT_VOLLEY);
   };
@@ -199,7 +221,7 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     tile(r.x[0]! + c.world.rng.int(r.x[1]! - r.x[0]!), r.y[0]! + c.world.rng.int(r.y[1]! - r.y[0]!));
 
   /** A fall of debris: stay rocks on you (a + of five awakened), the first roar's two foretelling ones, breaks. */
-  const fall = (c: EncounterContext, land: number): void => {
+  const fall = (c: EncounterContext): void => {
     const p = c.world.player.tile;
     const stays: Tile[] = (mode === 'Awakened' ? PLUS : [[0, 0] as const]).map(([dx, dy]) => tile(p.x + dx, p.y + dy)).filter((q) => onFloor(q.x, q.y));
     if (s.roars === 0 && s.phase === 'volley') {
@@ -208,17 +230,29 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     }
     const taken = new Set(stays.map(key));
     const breaks = randomRocks(c, range(c, BREAK_ROCKS), taken);
-    for (const q of stays) c.mapAnim(q, pick(c, SPOT.rockStay), 0, 50);
-    for (const q of breaks) c.mapAnim(q, pick(c, SPOT.rockBreak), 0, 50);
-    s.falls.push({ tiles: [...stays, ...breaks], stays, land });
+    for (const q of stays) c.mapAnim(q, pick(c, SPOT.rockStay), 0, STAY_DELAY);
+    s.falls.push({ tiles: stays, stays, land: c.now + landAfter(STAY_DELAY) });
+    const byDelay = new Map<number, Tile[]>();
+    for (const q of breaks) {
+      const d = pick(c, BREAK_DELAYS);
+      c.mapAnim(q, pick(c, SPOT.rockBreak), 0, d);
+      byDelay.set(d, [...(byDelay.get(d) ?? []), q]);
+    }
+    for (const [d, tiles] of byDelay) s.falls.push({ tiles, stays: [], land: c.now + landAfter(d) });
   };
 
-  const roar = (c: EncounterContext, land: number): void => {
+  /** The debris field ending a volley: its synth, the chip a tick later, the rocks. */
+  const debrisField = (c: EncounterContext): void => {
+    synth(c, SOUND.field);
+    typeless(c, 'The Leviathan roar', ROAR_CHIP, c.now + ROAR_CHIP_DELAY);
+    fall(c);
+  };
+
+  const roar = (c: EncounterContext, withField: boolean): void => {
     const boss = s.boss!;
     c.playSeq(refOf(boss), SEQ.roar);
-    c.soundAt(CENTRE, SOUND.roar, 15);
-    typeless(c, 'The Leviathan roar', ROAR_CHIP, c.now + ROAR_CHIP_DELAY);
-    fall(c, c.now + land);
+    synth(c, SOUND.roar);
+    if (withField) debrisField(c);
     s.roars++;
     s.log.push({ tick: c.now, what: 'roar' });
   };
@@ -232,8 +266,14 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
           c.addLoc({ id: RUBBLE.id, tile: q, shape: RUBBLE.shape, rotation: c.world.rng.int(3) });
         }
       }
-      for (const q of f.tiles) c.soundAt(q, SOUND.rockA, 5);
-      if (!c.world.player.dead && f.tiles.some((q) => same(q, p))) typeless(c, 'Falling debris', ROCK_HIT, c.now);
+      for (const q of f.tiles) {
+        area(c, q, SOUND.rockA);
+        area(c, q, SOUND.rockB);
+      }
+      if (!c.world.player.dead && f.tiles.some((q) => same(q, p))) {
+        typeless(c, 'Falling debris', ROCK_HIT, c.now);
+        synth(c, SOUND.rockHit);
+      }
     }
     s.falls = s.falls.filter((x) => x.land > c.now);
   };
@@ -248,6 +288,7 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     s.needsBarrage = false;
     c.message(MESSAGES.stun);
     c.playSeq(refOf(s.boss!), SEQ.orbEnd);
+    at(c.now + 1, (cc) => s.boss && cc.spotAnim(refOf(s.boss), SPOT.stun, 0, 30), -1);
     s.log.push({ tick: c.now, what: 'stun' });
     const g = ++gen;
     at(c.now + STUN_TICKS[mode] + 1, (cc) => {
@@ -274,7 +315,8 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     c.message(MESSAGES.weakSpot);
     c.message(s.special === 'lightning' ? MESSAGES.lightning : MESSAGES.smoke);
     c.playSeq(refOf(s.boss!), SEQ.roar);
-    c.soundAt(CENTRE, SOUND.roar, 15);
+    synth(c, SOUND.roar);
+    if (s.special === 'lightning') synth(c, SOUND.lightning);
     s.log.push({ tick: c.now, what: s.special });
     const g = ++gen;
     if (s.special === 'lightning') lightning(c, g);
@@ -292,7 +334,10 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
 
   const lightning = (c: EncounterContext, g: number): void => {
     const w = c.now;
-    at(w + LIGHTNING.start, (cc) => cc.playSeq(refOf(s.boss!), SEQ.beamStart), g);
+    at(w + LIGHTNING.start, (cc) => {
+      cc.playSeq(refOf(s.boss!), SEQ.beamStart);
+      synth(cc, SOUND.charge);
+    }, g);
     at(w + LIGHTNING.beam - 1, (cc) => void (s.aim = cc.world.player.tile), g);
     at(w + LIGHTNING.beam, () => {
       s.beamDir = dirOf(s.aim ?? ctx.world.player.tile) - BEAM_BEHIND;
@@ -313,6 +358,7 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     const tiles = beamTiles(s.beamDir);
     c.playSeq(refOf(boss), SEQ.beamLoop);
     c.spotAnim(refOf(boss), SPOT.beam, 0);
+    synth(c, SOUND.beam);
     for (const q of tiles) if (onFloor(q.x, q.y)) c.mapAnim(q, SPOT.beamTile, 0, 2 * cheb(q, CENTRE));
     const p = c.world.player.tile;
     // It holds one tick after a hit, then moves on (REC 5/5; a second hit on the hold tick UNVERIFIED: none).
@@ -342,7 +388,7 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     const p = c.world.player.tile;
     for (const sp of s.sparks.filter((x) => x.land === c.now)) {
       c.mapAnim(sp.tile, SPOT.sparkLand, 0);
-      c.soundAt(sp.tile, SOUND.spark, 3);
+      area(c, sp.tile, SOUND.spark);
       if (!c.world.player.dead && same(sp.tile, p)) typeless(c, 'Lightning spark', SPARK_HIT, c.now);
     }
     s.sparks = s.sparks.filter((x) => x.land > c.now);
@@ -352,11 +398,15 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
 
   const smoke = (c: EncounterContext, g: number): void => {
     const w = c.now;
-    at(w + SMOKE.start, (cc) => cc.playSeq(refOf(s.boss!), SEQ.spitStart), g);
+    at(w + SMOKE.start, (cc) => {
+      cc.playSeq(refOf(s.boss!), SEQ.spitStart);
+      synth(cc, SOUND.spit);
+    }, g);
     for (let i = 0; i < SMOKE.throws; i++) {
       at(w + SMOKE.throwFrom + i, (cc) => {
         const q = cc.world.player.tile;
         if (i < SMOKE.throws - 1) cc.playSeq(refOf(s.boss!), SEQ.spitLoop);
+        synth(cc, SOUND.throw);
         cc.projectileToTile({ spotAnimId: SPOT.thrown, source: refOf(s.boss!), sourceTile: CENTRE, targetTile: q, startCycle: 0, endCycle: THROWN.end, startHeight: THROWN.startHeight, endHeight: THROWN.endHeight, slope: THROWN.slope, progress: THROWN.progress });
         s.thrown.push({ tile: q, land: cc.now + THROWN.land });
       }, g);
@@ -364,6 +414,7 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     at(w + SMOKE.explode, (cc) => {
       cc.playSeq(refOf(s.boss!), SEQ.explode);
       cc.spotAnim(refOf(s.boss!), SPOT.explode, 0);
+      synth(cc, SOUND.smokeCharge);
     }, g);
     at(w + SMOKE.blast, (cc) => blast(cc), g);
     at(w + SMOKE.next, (cc) => endSpecial(cc, cc.now), g);
@@ -373,13 +424,16 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     const p = c.world.player.tile;
     for (const th of s.thrown.filter((x) => x.land === c.now)) {
       c.mapAnim(th.tile, SPOT.thrownLand, 0);
-      c.soundAt(th.tile, SOUND.rockA, 5);
-      c.soundAt(th.tile, SOUND.rockB, 5);
+      area(c, th.tile, SOUND.rockA);
+      area(c, th.tile, SOUND.rockB);
       if (!s.rubble.has(key(th.tile))) {
         s.rubble.set(key(th.tile), th.tile);
         c.addLoc({ id: RUBBLE.id, tile: th.tile, shape: RUBBLE.shape, rotation: 0 });
       }
-      if (!c.world.player.dead && same(th.tile, p)) typeless(c, 'Thrown debris', ROCK_HIT, c.now);
+      if (!c.world.player.dead && same(th.tile, p)) {
+        typeless(c, 'Thrown debris', ROCK_HIT, c.now);
+        synth(c, SOUND.rockHit);
+      }
     }
     s.thrown = s.thrown.filter((x) => x.land > c.now);
   };
@@ -391,6 +445,7 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     const boss = s.boss!;
     c.playSeq(refOf(boss), SEQ.specialEnd);
     c.spotAnim(refOf(boss), SPOT.blastEnd, 0);
+    synth(c, SOUND.blast);
     for (const q of floorTiles()) if (!shadowed(q) && !s.rubble.has(key(q))) c.mapAnim(q, SPOT.blastTile, 0, 3 * cheb(q, CENTRE));
     const p = c.world.player.tile;
     if (!c.world.player.dead && !shadowed(p)) typeless(c, 'The Leviathan smoke blast', smokeHit(mode), c.now);
@@ -409,7 +464,9 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     s.enrageAt = c.now;
     s.needsBarrage = false;
     s.sparks = [];
-    roar(c, ROCK_LAND);
+    roar(c, true);
+    // The enrage roar sends its synth twice [REC N t217, t1015].
+    synth(c, SOUND.roar);
     s.enrageMsg = c.now + ENRAGE_MSG[mode];
     s.nextOrb = c.now + ENRAGE_FIRST_ORB;
     const g = gen;
@@ -432,7 +489,7 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     const v = ENRAGE_VOLLEY[mode];
     if (c.now === s.nextOrb) s.nextOrb = c.now + attackSlot(c, v);
     const since = c.now - s.enrageMsg;
-    if (s.enrageMsg >= 0 && since >= ENRAGE_FALL.first && (since - ENRAGE_FALL.first) % ENRAGE_FALL.every === 0) fall(c, c.now + ENRAGE_ROCK_LAND);
+    if (s.enrageMsg >= 0 && since >= ENRAGE_FALL.first && (since - ENRAGE_FALL.first) % ENRAGE_FALL.every === 0) fall(c);
     const pf = s.pathfinder;
     if (pf && since >= PATHFINDER_MOVE) {
       // Clockwise round the corners, a tile a tick.
@@ -454,6 +511,7 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     if (c.now < s.tornadoRest) return;
     if (same(tn.tile, p)) {
       c.spotAnim(refOf(tn), SPOT.tornado, 0);
+      area(c, p, SOUND.tornado);
       typeless(c, 'Tornado', TORNADO_HIT, c.now);
       s.tornadoRest = c.now + TORNADO.rest;
       s.log.push({ tick: c.now, what: 'tornadoHit' });
@@ -479,12 +537,18 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
     s.thrown = [];
     s.needsBarrage = false;
     c.playSeq(refOf(npc), SEQ.death);
+    area(c, CENTRE, SOUND.death);
     for (const n of [s.pathfinder, s.tornado]) if (n) c.despawnNpc(n);
     s.pathfinder = null;
     s.tornado = null;
-    // The rubble goes with the kill (W).
-    for (const q of s.rubble.values()) c.removeLoc(q, RUBBLE.shape);
-    s.rubble.clear();
+    // The rubble goes 7 ticks after the kill (W; REC timing).
+    at(c.now + RUBBLE_CLEAR_AFTER_DEATH, (cc) => {
+      for (const q of s.rubble.values()) {
+        cc.removeLoc(q, RUBBLE.shape);
+        cc.mapAnim(q, SPOT.rubbleWipe, 0);
+      }
+      s.rubble.clear();
+    }, -1);
     at(c.now + DESPAWN_AFTER_DEATH, (cc) => {
       cc.despawnNpc(npc);
       s.boss = null;
@@ -504,6 +568,7 @@ export function createFight(ctx: EncounterContext): LeviathanInstance {
       return hit.damage;
     },
     onHit(npc, _damage, _before, c, source) {
+      if (source.kind === 'player') area(c, CENTRE, SOUND.hurt);
       if (npc.hp <= 0) return;
       if (source.kind === 'player' && s.phase === 'stunned' && behind(c.world.player.tile)) weakSpot(c);
       if (mode === 'Awakened' && npc.hp <= hpOf(mode) * TORNADO.share) spawnTornado(c);

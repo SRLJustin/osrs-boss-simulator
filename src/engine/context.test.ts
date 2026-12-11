@@ -64,6 +64,17 @@ describe('EncounterContext', () => {
     expect(s.engine.snapshot().bossBar?.extra).toBeUndefined();
   });
 
+  it('setScreenDarkness rides on the snapshot while above 0, clamped to 255', () => {
+    const s = setup();
+    expect('screenDarkness' in s.engine.snapshot()).toBe(false);
+    s.ctx().setScreenDarkness(300);
+    s.engine.runTick([]);
+    expect(s.engine.snapshot().screenDarkness).toBe(255);
+    s.ctx().setScreenDarkness(0);
+    s.engine.runTick([]);
+    expect('screenDarkness' in s.engine.snapshot()).toBe(false);
+  });
+
   it('queueHitIf drops the hit when cancelIf is true at prayerTick', () => {
     const s = setup();
     let cancel = false;

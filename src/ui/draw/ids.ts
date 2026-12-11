@@ -105,7 +105,12 @@ export const COMBAT_STYLE_ICONS: Readonly<Record<string, { readonly icons: reado
   return t;
 })();
 
-/** Overhead prayer icons: headicons_prayer frames 0-5, checked by eye on cache 2746. */
+/**
+ * Overhead prayer icons: headicons_prayer frames 0-5, checked by eye on cache 2746; the combined npc icons 6-9
+ * (ranged + magic, ranged + melee, magic + melee, all three) checked by eye on the 2026-12-10 live cache. The
+ * curses are the frames Nex's npc defs name (op 102: 11282 wrath 10, 11280 soul split 11, 11281 deflect melee 15),
+ * checked by eye on the DEFAULT_CACHE_ID sheet.
+ */
 export const HEADICONS_PRAYER = 440;
 export const OVERHEAD_FRAME: Readonly<Record<OverheadIcon, number>> = {
   melee: 0,
@@ -114,6 +119,13 @@ export const OVERHEAD_FRAME: Readonly<Record<OverheadIcon, number>> = {
   retribution: 3,
   smite: 4,
   redemption: 5,
+  ranged_magic: 6,
+  ranged_melee: 7,
+  magic_melee: 8,
+  ranged_magic_melee: 9,
+  wrath: 10,
+  soul_split: 11,
+  deflect_melee: 15,
 };
 
 /**
@@ -127,6 +139,9 @@ export const HITMARK: Readonly<Record<HitsplatKind, number>> = {
   poison: 1360,
   venom: 1632,
   heal: 1629,
+  // The background sprites of hitsplat configs 74 (burn) and 67 (bleed) on cache 2746; not checked by eye.
+  burn: 4767,
+  bleed: 4564,
 };
 export const HITMARK_OTHER: Readonly<Partial<Record<HitsplatKind, number>>> = { block: 1630, damage: 1631 };
 

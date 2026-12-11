@@ -4,16 +4,18 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, OverheadIcon, Tile } from '../../shared';
 import {
-  ARENA, ATTACKS_PER_STYLE, ATTACK_SPEED, BOSS_TILE, DEATH, DISABLE_CHANCE, DISABLE_MESSAGE, FIRST_ATTACK, FIRST_PATTERN_AFTER, FIRST_WARN_TICKS,
-  FLIGHT, FLOOR_DAMAGE, FLOOR_SHAPE, HIT_TICKS, LOC, MAX_HIT, PATTERNS, PLANE, PLAYER_START, PRAYED_MAX_HIT, PROTECTIONS, SEQ, SIZE, SOUND, SPECIAL_GAP,
-  SPOT, STOMP_MAX, SWITCH_AFTER, TORNADO_CORNER, TORNADO_COUNT, TORNADO_DAMAGE, TORNADO_LIFE, TORNADO_SPAWN_DELAY, WARN_TICKS, armourTier, flightEnd,
-  floorPhase, landTicks, npcSpawn, tornadoSpawn, type Protection,
+  ARENA, ARENA_SIZE, ATTACKS_PER_STYLE, ATTACK_SPEED, BOSS_TILE, DEATH, DISABLE_CHANCE, DISABLE_MESSAGE, FIRST_ATTACK, FIRST_PATTERN_AFTER, FIRST_SPECIAL,
+  FIRST_WARN_TICKS, FLIGHT, FLOOR_DAMAGE, FLOOR_SHAPE, FLOOR_SOUND, HIT_TICKS, LAND_SOUND, LOC, MAX_HIT, NPC, PATTERNS, PLANE, PLAYER_START,
+  PRAYED_MAX_HIT, PROTECTIONS, SEQ, SIZE, SOUND, SPECIAL_GAP, SPOT, STOMP_LAND, STOMP_MAX, STOMP_MESSAGE, SWITCH_AFTER, TORNADO_CORNER, TORNADO_COUNT,
+  TORNADO_DAMAGE, TORNADO_LAND, TORNADO_LIFE, TORNADO_SPAWN_DELAY, WARN_TICKS, armourTier, flightEnd, floorPhase, landTicks, npcSpawn, tornadoSpawn,
+  type Protection,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 const T = (x: number, y: number): Tile => ({ x, y, plane: PLANE });
 const centre = (): Tile => T(BOSS_TILE.x + (SIZE >> 1), BOSS_TILE.y + (SIZE >> 1));
+const roomCentre = T(ARENA.x0 + (ARENA_SIZE >> 1), ARENA.y0 + (ARENA_SIZE >> 1));
 
 /** Option: his protection prayer at the start ('Random' = seeded pick). */
 export const PROTECTION_OPTION = 'hunProtection';
@@ -80,7 +82,7 @@ export function createFight(ctx: EncounterContext): HunllefInstance {
 
   const s: HunllefState = {
     phase: 'fight', boss, protection: initial, offHits: 0, attackStyle: 'ranged', inRun: 0, attacks: 0,
-    nextSpecial: SPECIAL_GAP.min + rng.int(SPECIAL_GAP.max - SPECIAL_GAP.min), nextAttack: ctx.now + FIRST_ATTACK,
+    nextSpecial: FIRST_SPECIAL, nextAttack: ctx.now + FIRST_ATTACK,
     nextPattern: ctx.now + FIRST_ATTACK + FIRST_PATTERN_AFTER, pattern: null, patterns: 0, tornadoes: [], deathTick: -1, log: [],
   };
   const schedule: { tick: number; run: (c: EncounterContext) => void }[] = [];
@@ -117,6 +119,7 @@ export function createFight(ctx: EncounterContext): HunllefInstance {
       startCycle: FLIGHT.start, endCycle: end, startHeight: FLIGHT.startHeight, endHeight: FLIGHT.endHeight, slope: FLIGHT.slope, progress: FLIGHT.progress,
     });
     sounds(c, disable ? SOUND.disable : style === 'magic' ? SOUND.magic : SOUND.ranged);
+    if (style === 'magic') c.sound(disable ? LAND_SOUND.disable : LAND_SOUND.magic, end);
     c.queueHit({
       source: refOf(s.boss), target: PLAYER, style, maxHit: MAX_HIT[k]!, prayed: { minHit: 0, maxHit: PRAYED_MAX_HIT[k]! }, prayerTick: land, applyTick: land,
       accuracy: 'roll', blockedByPrayer: true, capped: true, label: disable ? 'Corrupted Hunllef prayer disable' : `Corrupted Hunllef ${style}`,
@@ -139,10 +142,13 @@ export function createFight(ctx: EncounterContext): HunllefInstance {
   const spawnTornadoes = (c: EncounterContext): void => {
     if (!alive()) return;
     const n = TORNADO_COUNT[phaseNow()]!;
+    // One per quarter of the room, near its corner (data.ts TORNADO_CORNER).
+    const quarters = [0, 1, 2, 3];
     for (let i = 0; i < n; i++) {
+      const q = quarters.splice(rng.int(quarters.length - 1), 1)[0]!;
       const dx = rng.int(TORNADO_CORNER);
       const dy = rng.int(TORNADO_CORNER);
-      const tile = T(rng.int(1) === 0 ? ARENA.x0 + dx : ARENA.x1 - dx, rng.int(1) === 0 ? ARENA.y0 + dy : ARENA.y1 - dy);
+      const tile = T(q & 1 ? ARENA.x1 - dx : ARENA.x0 + dx, q & 2 ? ARENA.y1 - dy : ARENA.y0 + dy);
       s.tornadoes.push({ npc: c.spawnNpc(tornadoSpawn(tile)), spawned: c.now });
     }
     s.log.push({ tick: c.now, what: 'tornadoes', n });
@@ -158,7 +164,9 @@ export function createFight(ctx: EncounterContext): HunllefInstance {
 
   const stomp = (c: EncounterContext): void => {
     c.playSeq(refOf(s.boss), SEQ.stomp);
-    const land = c.now + 1;
+    sounds(c, SOUND.stomp);
+    c.message(STOMP_MESSAGE);
+    const land = c.now + STOMP_LAND;
     c.queueHit({
       source: refOf(s.boss), target: PLAYER, style: 'typeless', minHit: 0, maxHit: STOMP_MAX, prayerTick: land, applyTick: land, accuracy: 'always',
       blockedByPrayer: false, capped: true, label: 'Corrupted Hunllef stomp',
@@ -204,8 +212,9 @@ export function createFight(ctx: EncounterContext): HunllefInstance {
       if (to.x !== n.tile.x || to.y !== n.tile.y) c.moveNpc(n, to, 'walk');
       if (to.x === p.x && to.y === p.y && !c.world.player.dead) {
         const [lo, hi] = TORNADO_DAMAGE[tier(c)]!;
+        const land = c.now + TORNADO_LAND;
         c.queueHit({
-          source: refOf(s.boss), target: PLAYER, style: 'typeless', minHit: lo, maxHit: hi, prayerTick: c.now, applyTick: c.now, accuracy: 'always',
+          source: refOf(s.boss), target: PLAYER, style: 'typeless', minHit: lo, maxHit: hi, prayerTick: land, applyTick: land, accuracy: 'always',
           blockedByPrayer: false, capped: true, label: 'Corrupted Hunllef tornado',
         });
         c.spotAnim(PLAYER, SPOT.tornadoImpact, 0);
@@ -226,9 +235,11 @@ export function createFight(ctx: EncounterContext): HunllefInstance {
   const floorTick = (c: EncounterContext): void => {
     let p = s.pattern;
     if (p && p.clearAt === null && c.now === p.hitAt) {
-      p.clearAt = c.now + HIT_TICKS[phaseNow()]!;
       floorLocs(c, p, LOC.hit);
+      c.soundAt(roomCentre, FLOOR_SOUND.id, FLOOR_SOUND.range);
     }
+    // The orange length follows the stage of every tick (data.ts HIT_TICKS).
+    if (p && c.now >= p.hitAt) p.clearAt = p.hitAt + HIT_TICKS[phaseNow()]!;
     if (p && p.clearAt !== null && c.now >= p.clearAt) {
       clearFloor(c);
       p = null;
@@ -243,9 +254,11 @@ export function createFight(ctx: EncounterContext): HunllefInstance {
       p = { tiles: shape.map(([x, y]) => T(ARENA.x0 + x, ARENA.y0 + y)), start: c.now, hitAt: c.now + warn, clearAt: null };
       s.pattern = p;
       floorLocs(c, p, LOC.warning);
+      c.soundAt(roomCentre, FLOOR_SOUND.id, FLOOR_SOUND.range);
       s.log.push({ tick: c.now, what: 'pattern', n: stage });
     }
-    if (p && p.clearAt !== null && c.now >= p.hitAt && !c.world.player.dead) {
+    // From the tick after it turns orange, on the tile the player starts the tick on (npcs act first).
+    if (p && p.clearAt !== null && c.now > p.hitAt && !c.world.player.dead) {
       const pl = c.world.player.tile;
       if (p.tiles.some((t) => t.x === pl.x && t.y === pl.y)) {
         c.queueHit({
@@ -266,7 +279,10 @@ export function createFight(ctx: EncounterContext): HunllefInstance {
         e.run(c);
       }
       if (s.phase === 'dying') {
-        if (c.now === s.deathTick + DEATH.second) c.playSeq(refOf(n), SEQ.death2);
+        if (c.now === s.deathTick + DEATH.second) {
+          c.transformNpc(n, { npcId: NPC.death });
+          c.playSeq(refOf(n), SEQ.death2);
+        }
         return;
       }
       if (c.world.player.dead) return;
@@ -292,6 +308,7 @@ export function createFight(ctx: EncounterContext): HunllefInstance {
       s.tornadoes = [];
       schedule.length = 0;
       c.playSeq(refOf(s.boss), SEQ.death);
+      sounds(c, SOUND.death);
       s.log.push({ tick: c.now, what: 'death' });
     },
   };

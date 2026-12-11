@@ -1,10 +1,11 @@
 // Scurrius, the Rat King, Varrock Sewers (docs/bosses/scurrius.md). Every id, tile, stat and timing with its
 // source: C = the cache (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim defs, region 13210 collision), W = the OSRS
 // wiki ("Scurrius" oldid 15409706, "Scurrius/Strategies" 15418461, "Giant rat (Scurrius)" 15418462), R = the
-// recording replays/bosses/OSRS-Scurrius.bin (one private kill by a player on a main-game world, rev 239),
-// R2 = replays/gameplay audits/OSRS-Scurrius-Manual.bin (a longer session of stomps and hits), O = a second-hand
-// log of four more solo kills (rev 243) and a write-up of main-game captures: not one of our
-// recordings, so a figure only O carries stays second-hand (docs/bosses/scurrius.md 9). UNVERIFIED = no source settles it.
+// recording replays/bosses/OSRS-Scurrius.bin (ten solo kills on a main-game world, rev 239, transcript ticks;
+// kill one is t38-109), R2 = replays/gameplay audits/OSRS-Scurrius-Manual.bin (thirteen solo kills), R+R2 = counts
+// over those 23 kills, O = a second-hand log of four more solo kills (rev 243) and a write-up of main-game captures:
+// not one of our recordings, so a figure only O carries stays second-hand (docs/bosses/scurrius.md 9).
+// UNVERIFIED = no source settles it.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 
@@ -65,10 +66,17 @@ export const AREA_SOUND = {
 
 // ---- the room ----
 
-/** Every rubble tile and rat lands on this floor (O); the cache walkable floor is x 27-42, y 4-19 (C collision). */
+/** The lair floor (O); the cache walkable floor is x 27-42, y 4-19 (C collision), the way in at x 26. */
 export const FLOOR = { x0: 26, x1: 42, y0: 4, y1: 19 } as const;
 export const onFloor = (p: { readonly x: number; readonly y: number }): boolean =>
   p.x >= BASE.x + FLOOR.x0 && p.x <= BASE.x + FLOOR.x1 && p.y >= BASE.y + FLOOR.y0 && p.y <= BASE.y + FLOOR.y1;
+/** Rubble falls on x 27-42, y 4-19 (R+R2: 1562 scattered tiles over 129 stomps, none at x 26). */
+export const RUBBLE_AREA = { x0: 27, x1: 42, y0: 4, y1: 19 } as const;
+/**
+ * A rat's south-west tile: x 26-42, y 4-19, never in x 33-37, y 9-14 round the middle (R+R2: 234 rats, 0 there).
+ * Its 2x2 body may reach x 43 / y 20 where the floor is open.
+ */
+export const RAT_AREA = { x0: 26, x1: 42, y0: 4, y1: 19, hole: { x0: 33, x1: 37, y0: 9, y1: 14 } } as const;
 
 /** He appears here facing south (R: coord 3301,9867 spawn angle south, every kill). South-west tile of his body. */
 export const BOSS_START = t(37, 11);
@@ -102,8 +110,8 @@ export interface LairStats {
   /** W infobox max hits: solo 13 / 8 / 7, public 13 / 14 / 13. */
   readonly maxHit: { readonly melee: number; readonly magic: number; readonly ranged: number };
   /**
-   * Rubble min-max. W: 15-22 solo, 15-24 public. R2 shows 14 (t181) and 15 (t388), so the floor is below the wiki's:
-   * 12 is UNVERIFIED (the lowest the port's reference notes record).
+   * Rubble min-max. W: 15-22 solo, 15-24 public. R2 shows 14 (t181), 15 (t388) and 19 (t2278), so the solo floor is
+   * 14, below the wiki's (a lower floor is UNVERIFIED: O notes a 12). Public keeps W's 15-24 (no public landing recorded).
    */
   readonly rubble: readonly [number, number];
 }
@@ -122,7 +130,7 @@ export const STATS: Readonly<Record<Lair, LairStats>> = {
     npcId: NPC.solo, name: 'Scurrius', combatLevel: 200,
     combat: { hitpoints: 500, attack: 300, strength: 100, defence: 60, ranged: 50, magic: 50, ...bonuses },
     maxHit: { melee: 13, magic: 8, ranged: 7 },
-    rubble: [12, 22],
+    rubble: [14, 22],
   },
   // The public defence bonuses are the solo ones: the wiki's advanced data lists the same values for both (UNVERIFIED
   // for a difference it does not show).
@@ -130,7 +138,7 @@ export const STATS: Readonly<Record<Lair, LairStats>> = {
     npcId: NPC.public, name: 'Scurrius', combatLevel: 250,
     combat: { hitpoints: 1500, attack: 300, strength: 100, defence: 100, ranged: 100, magic: 100, ...bonuses },
     maxHit: { melee: 13, magic: 14, ranged: 13 },
-    rubble: [12, 24],
+    rubble: [15, 24],
   },
 };
 
@@ -146,41 +154,59 @@ export const RAT_PRAYED = { minHit: 0, maxHit: 1 } as const;
 
 // ---- timings (ticks unless noted) ----
 
-/** O: he attacks 4 ticks after he appears (2 of 2 kills). R shows 6 (appears t38, first stomp t44) with the player 5 tiles off: UNVERIFIED which. */
+/** R+R2: he attacks 4 ticks after he appears in 15 of 23 kills (R 9 of 10; the rest 5-8). */
 export const FIRST_ATTACK = 4;
 /** W, R (stomps t44, 48, 56; melee t52, 60), R2: every attack 4 ticks apart beside the player and in the middle. */
 export const ATTACK_SPEED = 4;
-/** O: turns at a pile 5, 6 or 7 ticks apart in 3, 9 and 6 of 18 turns (R: 70 -> 75 -> 81 is 5, 6). */
-export const FEEDING_SPEEDS: readonly (readonly [number, number])[] = [[5, 3], [6, 9], [7, 6]];
+type Weights<T> = readonly (readonly [T, number])[];
+/**
+ * R+R2, ticks from a heal to the next heal at a pile: 5 / 6 / 7 in 21 / 28 / 30 after a fur ball or bolt, 9 / 10 in
+ * 5 / 8 after a stomp or rat call ('heavy').
+ */
+export const FEED_GAPS: { readonly shot: Weights<number>; readonly heavy: Weights<number> } = {
+  shot: [[5, 21], [6, 28], [7, 30]], heavy: [[9, 5], [10, 8]],
+};
+/** R+R2, ticks from the last heal to getting up: 3 / 4 in 11 / 13 after a shot, 6 / 7 in 3 / 10 after a stomp or call. */
+export const RISE_GAPS: { readonly shot: Weights<number>; readonly heavy: Weights<number> } = {
+  shot: [[3, 11], [4, 13]], heavy: [[6, 3], [7, 10]],
+};
+/** R+R2: a turn's attack comes the tick after its heal in 106 of 129 turns, on the same tick in 23. */
+export const ATTACK_AFTER_HEAL: Weights<number> = [[1, 106], [0, 23]];
 export const FEED_THRESHOLD = 0.8; // W
 export const ENRAGE_THRESHOLD = 0.3; // W
-/** O: the pile round's heals, 3 to 5 (3, 3, 3, 4, 5 recorded). */
-export const FEED_HEALS: readonly [number, number] = [3, 5];
-/** O: 10 in 12 of 22 heals, 5 in the rest (W: 5 or 10 per player). Weights. */
-export const HEAL_WEIGHTS: readonly (readonly [number, number])[] = [[10, 12], [5, 10]];
-/** O: 3-5 swipes between rounds (3, 3, 4, 4 recorded; W). */
-export const SWIPES_BETWEEN: readonly [number, number] = [3, 5];
-/** O: a round ends with a stomp of its own in 3 of 6. */
-export const LAST_TURN_STOMP: readonly [number, number] = [1, 2];
-/** O: back to the same pile in 1 round of 3. */
-export const SAME_PILE: readonly [number, number] = [1, 3];
-/** O: he steps two tiles off the pile, a tick after he gets up (5 after a last stomp). */
-export const STEP_OFF = { tiles: 2, ticks: 1, afterStomp: 5 } as const;
-/** O: about two ticks after the last swipe he runs back to a pile. */
+/** R+R2: heals in a full visit 3 / 4 / 5 in 15 / 8 / 9; a heal that leaves him at 30% or less is the last (5 visits). */
+export const FEED_HEALS: Weights<number> = [[3, 15], [4, 8], [5, 9]];
+/** R+R2: 10 in 66 of 129 heals, 5 in 63 (W: 5 or 10 per player). */
+export const HEAL_WEIGHTS: Weights<number> = [[10, 66], [5, 63]];
+/** R+R2: swipes between visits 2 / 3 / 4 in 2 / 8 / 5 rounds, none more. */
+export const SWIPES_BETWEEN: Weights<number> = [[2, 2], [3, 8], [4, 5]];
+/** R+R2: getting up with nothing / a stomp / a rat call in 24 / 8 / 5 of 37 visits. */
+export const RISE_ACTION: Weights<'none' | 'stomp' | 'summon'> = [['none', 24], ['stomp', 8], ['summon', 5]];
+/** R+R2: the next pile is the one he left in 3 of 14 visits (O: 1 of 3). */
+export const SAME_PILE: readonly [number, number] = [3, 14];
+/** R+R2: he steps two tiles off the pile 1 tick after he gets up, 5 after a stomp or call (37 of 37). */
+export const STEP_OFF = { tiles: 2, ticks: 1, afterAction: 5 } as const;
+/** R+R2: 1-4 ticks after the last swipe (2 or 3 in 11 of 15) he runs back to a pile. */
 export const BACK_TO_EATING = 2;
-/** O: his first turn at a pile or in the middle comes 2 ticks after he arrives. */
+/** R+R2: his first heal at a pile comes 2 ticks after he parks (28 of 37, else 1); R, R2: the first attack in the middle 2 after he arrives. */
 export const FIRST_TURN = 2;
+/** R+R2: +1 hp, no splat, every 20 ticks on spawn + 20k + 1 (97 of 97). */
+export const REGEN = { every: 20, phase: 1 } as const;
 /** UNVERIFIED (the port's own choice): out of reach with no step for an attack cycle, he stomps. */
 export const STUCK_TICKS = ATTACK_SPEED;
 /** UNVERIFIED: a walk that gets nowhere this long is given up. */
 export const WALK_STALL_LIMIT = 10;
-/** R: the death seq plays at t104 and he is removed at t109. */
+/** R: the death seq plays at t104 and he is removed at t109 (5 ticks in 27 of 27 kills of all three recordings). */
 export const DEATH_TICKS = 5;
 
-/** O: his shares. Beside the player in phase one: swipe 7, stomp 3 (out of reach he stomps); eating 4/4/2/1; enraged 2/2/3/1. */
-export const PHASE_ONE: readonly (readonly [string, number])[] = [['melee', 7], ['stomp', 3]];
-export const EATING: readonly (readonly [string, number])[] = [['magic', 4], ['ranged', 4], ['stomp', 2], ['summon', 1]];
-export const ENRAGED: readonly (readonly [string, number])[] = [['magic', 2], ['ranged', 2], ['stomp', 3], ['summon', 1]];
+/**
+ * R+R2 attack counts. Phase one beside the player: 85 swipes, 35 stomps (out of reach 5 of 5 stomps). At a pile, turns
+ * with no rat alive: magic 41, ranged 34, stomp 10, rat call 11. In the middle: magic 39, ranged 33, stomp 68; the call
+ * stays O's 1 in 8 (R+R2: 4 of 18 slots with no rat alive, too few to settle).
+ */
+export const PHASE_ONE: Weights<string> = [['melee', 85], ['stomp', 35]];
+export const EATING: Weights<string> = [['magic', 41], ['ranged', 34], ['stomp', 10], ['summon', 11]];
+export const ENRAGED: Weights<string> = [['magic', 39], ['ranged', 33], ['stomp', 68], ['summon', 20]];
 
 /** R (hits land on the cast tick, melee splat t52 / t60) and R: ranged cast t91 -> splat t95, magic t95 -> t99. */
 export const BOLT_TICKS = 4;
@@ -189,11 +215,17 @@ export const PROJECTILE = { start: 30, end: 120, slope: 40, progress: 0, startHe
 /** O: the impact and splash graphics are drawn 100 up on the player. */
 export const IMPACT_HEIGHT = 100;
 
-/** Rubble: twelve tiles per stomp (O: 12 in 18 of 25 stomps, fewer where they overlapped), one under the player. */
+/**
+ * Rubble: twelve draws per stomp, one under the player; a draw on a tile already taken is lost (R+R2: 12 tiles in
+ * 84 of 129 stomps, 9-11 in most of the rest).
+ */
 export const RUBBLE = { tiles: 12, lands: 9, delayCycles: 60 } as const;
 
-/** W: six rats a call, at most twelve calls. O: the shortest gap between calls 41 ticks; they come 2 ticks into the call. */
-export const RATS = { perWave: 6, waves: 12, cooldown: 41, spawnAfter: 2, firstBite: 2, deathTicks: 12 } as const;
+/**
+ * W: six rats a call, at most twelve calls. O: the shortest gap between calls 41 ticks (R+R2: one repeat call, 43);
+ * they come 2 ticks into the call. R+R2: a dead rat is removed 4 ticks after its death seq (234 of 234).
+ */
+export const RATS = { perWave: 6, waves: 12, cooldown: 41, spawnAfter: 2, firstBite: 2, deathTicks: 4 } as const;
 
 export function bossSpawn(lair: Lair, tile: Tile = BOSS_START): NpcSpawn {
   const s = STATS[lair];

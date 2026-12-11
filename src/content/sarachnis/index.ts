@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { NPC, REGION, SEQ, SOUND, SPOT, START_MODES } from './data';
+import { BOLT_GFX, NPC, REGION, SEQ, SOUND, SPOT, START_MODES, WEB_LOC } from './data';
 import { createFight, SPAWNS_OPTION, START_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -50,7 +50,7 @@ export const sarachnisEncounter: Encounter = {
     name: 'Sarachnis',
     subtitle: 'Forthos Dungeon',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Sarachnis',
-    tags: ['Boss', 'Slayer', 'Unfinished'],
+    tags: ['Boss', 'Slayer'],
     lobbyNpcId: NPC.sarachnis,
     showcase: { seqs: [SEQ.melee, SEQ.ranged] },
     options: OPTIONS,
@@ -66,8 +66,9 @@ export const sarachnisEncounter: Encounter = {
   assets: () => ({
     npcs: [NPC.sarachnis, NPC.meleeSpawn, NPC.mageSpawn],
     seqs: Object.values(SEQ),
-    spotAnims: Object.values(SPOT),
+    spotAnims: [...Object.values(SPOT), BOLT_GFX.impact, BOLT_GFX.splash],
     sounds: Object.values(SOUND),
+    locs: [WEB_LOC.id],
     regions: [REGION],
   }),
   create: (ctx) => createFight(ctx),

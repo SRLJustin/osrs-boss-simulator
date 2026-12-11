@@ -10,7 +10,7 @@ import { loadout, pk } from '../../engine/enginetest';
 import {
   BOSS_TILE, DESPAWN_AFTER_DEATH, FIREWALL_LOC, FIREWALL_TILES, MAX_HIT, NPC, PLAYER_START, POOL_LAND_DAMAGE, POOL_MAX, RISE_TO_FIRST_TURN,
   RISE_TO_STAND, ROOM, SEQ, SOUL_DRAIN, SOUL_FIRST, SOUL_GAP, SOUL_RISE_DY, SOUL_STOP_DY, SPECTRAL, SPOT, TRIPLE, WAKE_DELAY, chebyshev,
-  flameEnd, flightTicks, magicEnd, rangedEnd, shotSource,
+  POOL_OUT, POOL_REPLAYS, facing, flameEnd, flightTicks, fromFootprint, heads, magicEnd, rangedEnd, shotSource,
 } from './data';
 import type { CerberusInstance } from './fight';
 import { cerberusEncounter } from '.';
@@ -66,9 +66,16 @@ describe('Cerberus: rise (R t20 rise, t23 standing form and flames, t26 first sh
     expect(r.engine.world.player.tile).toEqual(PLAYER_START);
     expect(boss(r).spawn.npcId).toBe(NPC.sitting);
     expect(boss(r).spawn.attackable).toBe(false);
+    const index = boss(r).index;
+    expect(WAKE).toBe(3);
     runN(r, WAKE);
     expect(logTicks(r, 'rise')).toEqual([WAKE]);
     runN(r, RISE_TO_STAND);
+    // R t23: a transformation of the same npc, its rise seq cleared.
+    expect(boss(r).index).toBe(index);
+    expect(r.engine.world.npcs.filter((n) => n.spawn.name === 'Cerberus').length).toBe(1);
+    expect(r.engine.snapshot().actors.find((a) => a.key === `n${index}`)!.actionSeq).toBeNull();
+    expect(boss(r).spawn.attackable).toBe(true);
     expect(boss(r).spawn.npcId).toBe(NPC.boss);
     expect(boss(r).tile).toEqual(BOSS_TILE);
     expect(boss(r).maxHp).toBe(600);
@@ -118,9 +125,10 @@ describe('Cerberus: her attacks', () => {
     expect([rangedEnd(4), flightTicks(rangedEnd(4))]).toEqual([150, 5]);
     expect(magicEnd(1)).toBe(90);
     expect(rangedEnd(6)).toBe(210);
-    // R t26: magic from (1305,1314) at the player on (1301,1312) with her at (1301,1314).
-    expect(shotSource(T(1301, 1314), T(1301, 1312), true)).toEqual(T(1305, 1314));
-    expect(shotSource(T(1301, 1314), T(1300, 1312), false)).toEqual(T(1301, 1314));
+    // R t26: magic from (1305,1314) with her at (1301,1314), facing the player's t24 tile (1302,1313); t29 ranged
+    // from (1301,1316) facing the t27 tile (1300,1312), south-west.
+    expect(shotSource(T(1301, 1314), T(1302, 1313), true)).toEqual(T(1305, 1314));
+    expect(shotSource(T(1301, 1314), T(1300, 1312), false)).toEqual(T(1301, 1316));
     const r = start();
     const rs = runN(r, 20);
     const launch = logTicks(r, 'magic')[0]!;
@@ -154,11 +162,54 @@ describe('Cerberus: her attacks', () => {
     expect(Math.max(...hits(rs).filter((h) => h.label.startsWith('Cerberus')).map((h) => h.damage))).toBeGreaterThan(15);
   });
 
-  it('cannot attack a player under her', () => {
+  it('a player under her: she steps one tile aside each tick and her turn waits until he is out (R t24, -3 t68-t71)', () => {
     const r = start();
     toFirstTurn(r, T(BOSS_TILE.x + 2, BOSS_TILE.y + 2));
-    runN(r, 30);
-    expect(r.s().turn).toBe(0);
+    const under = (p: Tile, b: Tile) => p.x >= b.x && p.x < b.x + 5 && p.y >= b.y && p.y < b.y + 5;
+    let held = 0;
+    for (let i = 0; i < 12; i++) {
+      const from = boss(r).tile;
+      const was = under(r.engine.world.player.tile, from);
+      const turn = r.s().turn;
+      tick(r);
+      if (!was) break;
+      held++;
+      expect(r.s().turn).toBe(turn);
+      expect(chebyshev(boss(r).tile, from)).toBe(1);
+      expect(boss(r).tile.x === from.x || boss(r).tile.y === from.y).toBe(true);
+    }
+    expect(held).toBeGreaterThanOrEqual(3);
+    runN(r, 8);
+    expect(r.s().turn).toBeGreaterThan(0);
+  });
+
+  it('her heads: [ranged, middle, magic] by the 8-way direction to the player (R shots of all three recordings)', () => {
+    const b = T(1302, 1314);
+    // Facing S (R t148: magic (1306,1314), ranged (1302,1314)), SW (R t44), SE (R t903 / t915, flame t953 from (3,1)).
+    expect(heads(b, T(1303, 1310))).toEqual([T(1302, 1314), T(1304, 1314), T(1306, 1314)]);
+    expect(heads(T(1301, 1314), T(1300, 1310))).toEqual([T(1301, 1316), T(1302, 1315), T(1303, 1314)]);
+    expect(heads(b, T(1307, 1312))).toEqual([T(1304, 1314), T(1305, 1315), T(1306, 1316)]);
+    // East (-2 t175 / t213), west (-3 t40 / t43), north (-2 t163 / t166: magic on the east head).
+    expect(heads(T(1366, 1251), T(1371, 1253))).toEqual([T(1370, 1251), T(1370, 1253), T(1370, 1255)]);
+    expect(heads(T(1367, 1250), T(1366, 1251))).toEqual([T(1367, 1254), T(1367, 1252), T(1367, 1250)]);
+    expect(heads(T(1366, 1250), T(1368, 1255))).toEqual([T(1366, 1254), T(1368, 1254), T(1370, 1254)]);
+    expect(facing(b, T(1304, 1316))).toBe('S');
+  });
+
+  it('heads face the player tile of her previous tick (R t139: still south-west after he stepped south)', () => {
+    const r = start();
+    toFirstTurn(r, T(1300, 1310));
+    while (!logTicks(r, 'magic').length) tick(r);
+    // Move him far east for one tick: the next shot still leaves the south-west-facing heads.
+    const turn = r.s().nextTurn;
+    while (r.engine.world.tick < turn - 1) tick(r);
+    r.ctx().placePlayer(T(1310, 1310));
+    const rs = tick(r);
+    const shots = r.engine.snapshot().projectiles.filter((p) => p.spotAnimId === SPOT.magicShot || p.spotAnimId === SPOT.rangedShot);
+    expect(rs.tick).toBe(turn);
+    const last = shots.at(-1)!;
+    expect(heads(BOSS_TILE, T(1300, 1310))).toContainEqual(last.sourceTile);
+    expect(heads(BOSS_TILE, T(1310, 1310))).not.toContainEqual(last.sourceTile);
   });
 });
 
@@ -264,6 +315,20 @@ describe('Cerberus: summoned souls (R 9 howls)', () => {
     }
   });
 
+  it('a magic soul attacking on her shot tick takes the player spotanim slot: her impact is not sent (R t82, t501, t947: 6 of 6)', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const { r } = souls(seed);
+      const magic = r.s().souls.find((x) => x.style === 'magic')!;
+      // Her next turn falls on the magic soul's attack tick.
+      r.s().nextTurn = magic.attackTick;
+      r.s().forced = 'ranged';
+      while (r.engine.world.tick < magic.attackTick) tick(r);
+      const spots = r.engine.snapshot().actors.find((a) => a.kind === 'player')!.spotAnims.filter((s) => s.startCycle > magic.attackTick * 30);
+      expect(logTicks(r, 'ranged')).toContain(magic.attackTick);
+      expect(spots.map((s) => s.spotAnimId)).toEqual([SPOT.soulMagicHit]);
+    }
+  });
+
   it('not prayed: 30 damage when it lands (22 with an elysian spirit shield)', () => {
     const { r } = souls();
     const rs = runN(r, 30);
@@ -298,21 +363,41 @@ describe('Cerberus: lava pools (R 9 sprays)', () => {
     return { r, t: logTicks(r, 'lava')[0]! };
   }
 
-  it('three pools: one on the player, two within 4 tiles in the room; each lands end / 30 ticks on (end 30 a tile)', () => {
-    const { r, t } = spray();
-    const pools = r.s().pools;
-    expect(pools.length).toBe(3);
-    const p = pools[0]!.tile;
-    for (const q of pools.slice(1)) {
-      expect(chebyshev(q.tile, p)).toBeLessThanOrEqual(4);
-      expect(q.tile.x >= ROOM.x0 && q.tile.x <= ROOM.x1 && q.tile.y >= ROOM.y0 && q.tile.y <= ROOM.y1).toBe(true);
+  it('three pools: one on the player, two 2-3 tiles off in the room; each lands end / 30 ticks on, 30 a tile from her footprint', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const { r, t } = spray(seed);
+      const pools = r.s().pools;
+      expect(pools.length).toBe(3);
+      const p = pools[0]!.tile;
+      for (const q of pools.slice(1)) {
+        expect([2, 3]).toContain(chebyshev(q.tile, p));
+        expect(q.tile.x >= ROOM.x0 && q.tile.x <= ROOM.x1 && q.tile.y >= ROOM.y0 && q.tile.y <= ROOM.y1).toBe(true);
+      }
+      for (const q of pools) expect(q.land - t).toBe(flightTicks(flameEnd(fromFootprint(BOSS_TILE, q.tile))));
     }
-    for (const q of pools) expect(q.land - t).toBeGreaterThanOrEqual(0);
-    expect(flameEnd(3)).toBe(90);
-    expect(flightTicks(flameEnd(3))).toBe(3);
+    // R t507: a pool on her own SW tile lands at once; t953 (1307,1314) one tile east of her lands in 1.
+    expect(flameEnd(fromFootprint(T(1302, 1314), T(1302, 1314)))).toBe(0);
+    expect(flameEnd(fromFootprint(T(1302, 1314), T(1307, 1314)))).toBe(30);
+    expect(flameEnd(fromFootprint(T(1302, 1314), T(1307, 1309)))).toBe(150);
   });
 
-  it('standing still on the targeted tile: 10 as it lands, then up to 15 every 2 ticks; stepping off stops it', () => {
+  it('the pool anim again on landing, +3 and every 2 to +13, the flame on +14 as it goes out (R 27 of 27)', () => {
+    const { r } = spray();
+    const mine = r.s().pools[0]!;
+    const ticks: [number, number][] = [];
+    const seen = new Set(r.engine.snapshot().mapAnims.map((m) => m.id));
+    while (r.engine.world.tick < mine.land + POOL_OUT + 1) {
+      tick(r);
+      for (const m of r.engine.snapshot().mapAnims) {
+        if (seen.has(m.id)) continue;
+        seen.add(m.id);
+        if (m.tile.x === mine.tile.x && m.tile.y === mine.tile.y) ticks.push([r.engine.world.tick - mine.land, m.spotAnimId]);
+      }
+    }
+    expect(ticks).toEqual([...POOL_REPLAYS.map((k) => [k, SPOT.pool]), [POOL_OUT, SPOT.flame]]);
+  });
+
+  it('standing still on the targeted tile: 10 as it lands, then 15 every 2 ticks (W); stepping off stops it', () => {
     const { r } = spray(1, T(1304, 1309));
     const mine = r.s().pools[0]!;
     const rs = runN(r, mine.land - r.engine.world.tick + 6);
@@ -321,7 +406,7 @@ describe('Cerberus: lava pools (R 9 sprays)', () => {
     expect(lava[0]!.damage).toBe(POOL_LAND_DAMAGE);
     const later = lava.slice(1);
     expect(later.map((h) => h.tick)).toEqual([mine.land + 2, mine.land + 4, mine.land + 6]);
-    for (const h of later) expect(h.damage).toBeLessThanOrEqual(POOL_MAX);
+    for (const h of later) expect(h.damage).toBe(POOL_MAX);
     // Off the pool: nothing more.
     const away = T(mine.tile.x <= 1306 ? mine.tile.x + 6 : mine.tile.x - 6, mine.tile.y);
     const free = r.s().pools.every((q) => q.tile.x !== away.x || q.tile.y !== away.y);

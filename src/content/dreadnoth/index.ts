@@ -1,7 +1,7 @@
 // Dreadnoth the Jellied, The Fractured Archive (docs/bosses/dreadnoth.md). The content module's export: dreadnothEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { DAMAGE_TILE, JELLY_SEQ, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
+import { DAMAGE_TILE, JELLY_SEQ, NPC, PLANE, REGION, SEQ, SOUND, SPOT, SYNTH } from './data';
 import { ENRAGE_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -48,7 +48,7 @@ export const dreadnothEncounter: Encounter = {
     name: 'Dreadnoth the Jellied',
     subtitle: 'The Fractured Archive',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Dreadnoth_the_Jellied',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.boss,
     showcase: { seqs: [SEQ.melee, SEQ.slam, SEQ.hop] },
     options: [
@@ -69,7 +69,7 @@ export const dreadnothEncounter: Encounter = {
     seqs: [...Object.values(SEQ), ...Object.values(JELLY_SEQ)],
     spotAnims: Object.values(SPOT),
     locs: [DAMAGE_TILE],
-    sounds: [SOUND.slam[0], SOUND.tile[0], SOUND.bloodThrow[0]],
+    sounds: [SOUND.slam[0], SOUND.tile[0], SOUND.bloodThrow[0], ...Object.values(SYNTH)],
     regions: [REGION],
   }),
   create: (ctx) => createFight(ctx),

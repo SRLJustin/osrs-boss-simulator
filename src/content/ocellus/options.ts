@@ -22,7 +22,7 @@ export const OPTION_DEFS: readonly EncounterOptionDef[] = [
   { kind: 'choice', id: 'p4Style', section: 'mechanics', label: 'P4 attack style', choices: ['Random', 'Melee', 'Magic', 'Ranged'], default: 'Random' },
   { kind: 'toggle', id: 'p4Rifts', section: 'mechanics', label: 'P4 Void Rifts', help: 'Detonate on you 30 ticks after they spawn unless killed.', default: true },
   { kind: 'toggle', id: 'p4Void', section: 'mechanics', label: 'P4 void floor damage', help: 'The void floor hurts each tick you stand on it (amount is our guess).', default: true },
-  { kind: 'toggle', id: 'p4Deflect', section: 'mechanics', label: 'P4 deflects', help: 'Melee deflected while he floats, ranged and magic while the void is around him.', default: true },
+  { kind: 'toggle', id: 'p4Deflect', section: 'mechanics', label: 'P4 deflects', help: 'Deflect Melee while he floats until his first quadrant attack, Deflect Missiles while the void is around him: the damage hits you instead.', default: true },
 ];
 
 /** Option id the phase chooser sets (info.variants); not a setup option. */

@@ -8,7 +8,8 @@ import {
   FILL_HP, FINAL_HP, FIRE_SPELLS, FIRST_ATTACK, FIRST_SPEED, FLOOR, FRAGMENTS_PER_PILE, FRAGMENT_DAMAGE, FRAGMENT_TICKS, HALVES, KING_SIZE,
   LARVA_DEATH_TICKS, LARVA_EAST_X, LARVA_FLIGHT_TICKS, LARVA_HP, LARVA_LEECH_START, LARVA_SPAWN_Y, LARVA_WEST_X, LOC, LOC_SHAPE,
   MELEE_HP, MESSAGES, NEAR_X, NEAR_Y, PILES_PER_HALF, PILE_FROM_Y, PILE_MAX, PILE_TICKS, PLAYER_START, POISON_CONTACT, POISON_INTERVAL,
-  PUNISH_BONUS, ROAR_WINDOW, ROTATION, SCREECH_DAMAGE, SCREECH_HURTS, SEQ, SLAM_BILES, SLAM_MAX, SLAM_PRAYED_MAX, SLAM_SPEED, SLAM_TICKS,
+  PUNISH_BONUS, ROAR_WINDOW, ROTATION, ROTATION_WEIGHTS, SCREECH_DAMAGE, SCREECH_HURTS, SEQ, SLAM_BILES, SLAM_HOLD, SLAM_MAX, SLAM_PRAYED_MAX,
+  SLAM_REACH, SLAM_SPEED, SLAM_TICKS,
   SLOW_SCREECH_HP, SOUND, SPIT_MAX, SPIT_POISON, SPIT_TICKS, SPOT, STANDARD_BOWS, STICKY_DAMAGE, THROW_TICK, kingCombat, kingSpawn,
   larvaSpawn, local, onFloor, tile, type Version,
 } from './data';
@@ -32,7 +33,7 @@ export function readOptions(o: EncounterOptions): MaggotOptions {
 
 export type Floor = 'poison' | 'sticky' | 'carrion';
 export type Phase = 'distant' | 'melee' | 'dead';
-export type Movement = 'far' | 'near' | 'hold' | 'ascend';
+export type Movement = 'far' | 'near' | 'ascend';
 
 export interface Larva {
   readonly npc: NpcState;
@@ -113,12 +114,21 @@ export function createFight(ctx: EncounterContext): MaggotKingInstance {
   const alive = (): boolean => s.phase !== 'dead' && !!s.boss && !s.boss.dead;
   const pos = (c: EncounterContext): [number, number] => local(c.world.player.tile);
   const bossMid = (b: NpcState): number => local(b.tile)[0] + (KING_SIZE >> 1);
+  /** 4..7 attacks, weighted as recorded (data.ts ROTATION_WEIGHTS). */
+  const rotationLength = (c: EncounterContext): number => {
+    let roll = rng(c).int(ROTATION_WEIGHTS.reduce((a, b) => a + b, 0) - 1);
+    for (let i = 0; i < ROTATION_WEIGHTS.length; i++) {
+      if (roll < ROTATION_WEIGHTS[i]!) return ROTATION.min + i;
+      roll -= ROTATION_WEIGHTS[i]!;
+    }
+    return ROTATION.max;
+  };
   const log = (c: EncounterContext, what: string, n?: number): void => void s.log.push({ tick: c.now, what, ...(n !== undefined ? { n } : {}) });
 
   ctx.placePlayer(PLAYER_START);
   s.boss = ctx.spawnNpc(kingSpawn());
   ctx.faceAngle(s.boss, 0, true);
-  s.attacksLeft = ROTATION.min + ctx.world.rng.int(ROTATION.max - ROTATION.min);
+  s.attacksLeft = rotationLength(ctx);
 
   /** A hit on the player that is not prayed or rolled: exact range, damage taken at the tick it is read. */
   const flat = (c: EncounterContext, label: string, range: readonly [number, number], splat: 'damage' | 'poison' = 'damage', source: ActorRef = s.boss ? refOf(s.boss) : NO_SOURCE): void => {
@@ -211,17 +221,17 @@ export function createFight(ctx: EncounterContext): MaggotKingInstance {
 
   // ---- his movement ----
 
+  /** The player stands in his slam's three columns. */
+  const covered = (boss: NpcState, c: EncounterContext): boolean => Math.abs(pos(c)[0] - bossMid(boss)) <= SLAM_REACH;
+
   const moveBoss = (boss: NpcState, c: EncounterContext): void => {
     const p = pos(c);
     const [x, y] = local(boss.tile);
-    // After a slam he walks his middle back over the player's column, unless the player stands under him and has hit
-    // him since the slam began (O: 85 slams, he never moved between them; W: the punish "drags" him). UNVERIFIED.
-    if (s.movement === 'hold' && s.phase === 'melee' && s.slam && s.slam.landsAt <= c.now) {
-      const under = Math.abs(p[0] - bossMid(boss)) <= KING_SIZE >> 1;
-      const hit = s.lastHitAt !== null && s.lastHitAt >= s.slam.landsAt - SLAM_TICKS;
-      if (!under || !hit) s.movement = 'near';
+    // Between slams he holds still, then steps only while the player is off his three columns (R: 110 slams).
+    if (s.movement === 'near' && s.slam) {
+      if (c.now - (s.slam.landsAt - SLAM_TICKS) <= SLAM_HOLD) return;
+      if (covered(boss, c)) return;
     }
-    if (s.movement === 'hold') return;
     let target: [number, number];
     if (s.movement === 'near') target = [clamp(p[0] - (KING_SIZE >> 1), NEAR_X), NEAR_Y];
     else if (s.movement === 'ascend') target = [clamp(x, FAR_X), FAR_Y];
@@ -255,13 +265,15 @@ export function createFight(ctx: EncounterContext): MaggotKingInstance {
       source: refOf(boss), target: PLAYER, style: style === 'range' ? 'ranged' : 'magic', maxHit: SPIT_MAX, prayerTick: c.now + SPIT_TICKS,
       applyTick: c.now + SPIT_TICKS, accuracy: 'roll', blockedByPrayer: true, capped: true, label: style === 'range' ? 'Maggot King ranged' : 'Maggot King magic',
     });
-    const [x, y] = local(p.tile);
     c.soundAt(p.tile, style === 'range' ? SOUND.spitRange : SOUND.spitMagic, 1, 60);
+    c.spotAnim(PLAYER, SPOT.spitImpact, 0, 60);
+    // R t109, t1576: poisoned on the cast tick, through Protect from Missiles.
+    if (style === 'range') poisonPlayer(c, SPIT_POISON);
     log(c, style === 'range' ? 'spitRange' : 'spitMagic');
+    // The splash centres on the tile the player stands on as it lands (R: 171 of 171), not the one it was aimed at.
     at(c.now + SPIT_TICKS, (cc) => {
-      splash(cc, x, y, style === 'range' ? 'poison' : 'sticky', spot);
-      // W: the ranged spit poisons starting at 8; O: through Protect from Missiles too (UNVERIFIED).
-      if (style === 'range') poisonPlayer(cc, SPIT_POISON);
+      const [x, y] = pos(cc);
+      if (onFloor(x, y)) splash(cc, x, y, style === 'range' ? 'poison' : 'sticky', spot);
     });
   };
 
@@ -279,15 +291,16 @@ export function createFight(ctx: EncounterContext): MaggotKingInstance {
       });
     }
     at(c.now + BILE_TICKS, (cc) => {
-      for (const [tx, ty] of tiles) lay(cc, tx, ty, kind);
-      cc.soundAt(tile(x, y), SOUND.lands, 2, 3 + ((x + 2 * y) % 3));
+      for (const [tx, ty] of tiles) {
+        lay(cc, tx, ty, kind);
+        cc.soundAt(tile(tx, ty), SOUND.lands, 2, 3 + ((tx + 2 * ty) % 3));
+      }
     });
   };
 
   // ---- head slam ----
 
   const headSlam = (c: EncounterContext, boss: NpcState): void => {
-    if (s.movement === 'near') s.movement = 'hold';
     const mid = bossMid(boss);
     const tiles: [number, number][] = [];
     for (let x = mid - 1; x <= mid + 1; x++) for (let y = FLOOR.minY; y <= FLOOR.maxY; y++) if (onFloor(x, y)) tiles.push([x, y]);
@@ -344,7 +357,7 @@ export function createFight(ctx: EncounterContext): MaggotKingInstance {
     s.screechAt = c.now;
     s.phase = next;
     s.speed = next === 'melee' ? SLAM_SPEED : DISTANT_SPEED;
-    s.attacksLeft = randInt(c, ROTATION.min, ROTATION.max);
+    s.attacksLeft = rotationLength(c);
     s.nextAt = c.now + (hp >= SLOW_SCREECH_HP ? AFTER_SCREECH.high : AFTER_SCREECH.low);
     s.slam = null;
     if (wasMelee) s.movement = 'near';
@@ -518,26 +531,35 @@ export function createFight(ctx: EncounterContext): MaggotKingInstance {
 
   // ---- his turn ----
 
-  const turn = (boss: NpcState, c: EncounterContext): void => {
+  /** His attack this tick; true for a slam. A slam waits until the player is in its columns (he steps meanwhile). */
+  const turn = (boss: NpcState, c: EncounterContext): boolean => {
     const p = c.world.player;
-    if (!alive() || p.dead || c.now < s.nextAt) return;
+    if (!alive() || p.dead || c.now < s.nextAt) return false;
     if (s.attacksLeft <= 0) {
       screech(c, boss);
-      return;
+      return false;
     }
-    s.attacksLeft--;
     if (s.phase === 'melee') {
+      if (local(boss.tile)[1] !== NEAR_Y || !covered(boss, c)) return false;
+      s.attacksLeft--;
       headSlam(c, boss);
       s.nextAt = c.now + SLAM_SPEED;
-      return;
+      return true;
     }
+    s.attacksLeft--;
     spit(c, boss);
     s.nextAt = c.now + s.speed;
+    return false;
   };
 
   const bossController: NpcController = {
     tick(boss, c) {
       if (!alive()) return;
+      // Near he slams or steps, never both in one tick (R: a late slam comes the tick after his last step).
+      if (s.phase === 'melee') {
+        if (!turn(boss, c)) moveBoss(boss, c);
+        return;
+      }
       moveBoss(boss, c);
       turn(boss, c);
     },
@@ -573,7 +595,8 @@ export function createFight(ctx: EncounterContext): MaggotKingInstance {
       c.spotAnim(refOf(npc), SPOT.death, 0, 0);
       for (const l of living()) killLarva(l, c);
       log(c, 'death');
-      at(c.now + 1, (cc) => clearFloor(cc));
+      // R: the floor goes with the death seq (4 of 6 kills; the other 2 a tick or two before it).
+      clearFloor(c);
       at(c.now + DEATH_TICKS, (cc) => {
         cc.despawnNpc(npc);
         s.finished = true;
@@ -658,6 +681,11 @@ export function createFight(ctx: EncounterContext): MaggotKingInstance {
       if (label === 'Maggot King screech') {
         c.message(MESSAGES.screech);
         c.drainPrayer(Math.floor(damage / 2));
+      }
+      // R t1142, t2466: a slam that hits wears an immune player's poison immunity (the message); else it poisons.
+      if (label === 'Maggot King slam' && damage > 0) {
+        if (opts.poisonImmune) c.message(MESSAGES.poisonErodes);
+        else poisonPlayer(c, SPIT_POISON);
       }
     },
   };

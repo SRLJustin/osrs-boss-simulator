@@ -107,6 +107,12 @@ export function createSidePanel(env: HudEnv, settingsHooks: SettingsTabHooks = {
   const tick = (): number => env.snapshot()?.tick ?? 0;
   const raw = (): PlayerHud => env.snapshot()!.hud;
   const contentShown = (): boolean => tabs.open;
+  /** Inventory Use: picks the item for a target click (a spell picked before is dropped). */
+  const useItem = (obj: number) => (slot: number): void => {
+    if (!env.useTarget) return;
+    env.useTarget.selected = { slot, obj };
+    if (env.spellTarget) env.spellTarget.selected = null;
+  };
   const drag = createItemDrag(() => {
     const a = env.settings.get().plugins.antiDrag;
     return a.on ? a : { delayMs: DEFAULT_DRAG_DELAY_MS, requireShift: false, ctrlDragsNow: true };
@@ -131,7 +137,7 @@ export function createSidePanel(env: HudEnv, settingsHooks: SettingsTabHooks = {
       case 'inventory': {
         const slot = inventorySlotAt(c, x, y);
         const stack = slot >= 0 ? h.inventory[slot] : null;
-        return stack ? buildInventoryMenu(slot, stack, d, undefined, h.runePouch) : [];
+        return stack ? buildInventoryMenu(slot, stack, d, useItem(stack.id), h.runePouch) : [];
       }
       case 'equipment': {
         const slot = EQUIP_SLOTS.find((s) => inside(dollRect(c, s), x, y));
@@ -207,10 +213,15 @@ export function createSidePanel(env: HudEnv, settingsHooks: SettingsTabHooks = {
       if (slot < 0 || !hud()?.inventory[slot]) return false;
       drag.start(slot, p.x, p.y, p.t, p.shift);
       dragAt = { x: p.x, y: p.y };
-      // Act on press (engine.md 12 rule 2); a drag that follows still swaps.
+      // Act on press (engine.md 12 rule 2); a drag that follows still swaps. With an item picked by Use a click
+      // drops the selection (item on item is not modelled).
       const stack = hud()!.inventory[slot]!;
-      const top = buildInventoryMenu(slot, stack, env.menuDeps, undefined, hud()!.runePouch)[0];
-      if (top && top.option !== 'Use') top.select(p.t);
+      if (env.useTarget?.selected) {
+        env.useTarget.selected = null;
+        return true;
+      }
+      const top = buildInventoryMenu(slot, stack, env.menuDeps, useItem(stack.id), hud()!.runePouch)[0];
+      top?.select(p.t);
       return true;
     },
     move(x, y, now, ctrl) {
@@ -310,12 +321,30 @@ function drawItem(ctx: CanvasRenderingContext2D, env: HudEnv, id: number, qty: n
 }
 
 function drawInventory(ctx: CanvasRenderingContext2D, env: HudEnv, hud: PlayerHud, c: Rect, draggingSlot: number): void {
+  const picked = env.useTarget?.selected ?? null;
   hud.inventory.forEach((stack, slot) => {
     if (!stack || slot === draggingSlot) return;
     const r = inventorySlotRect(c, slot);
     const stackable = env.assets.obj(stack.id)?.stackable ?? stack.qty > 1;
+    if (picked?.slot === slot && picked.obj === stack.id) drawOutline(ctx, env, stack.id, stack.qty, r.x, r.y);
     drawItem(ctx, env, stack.id, stack.qty, r.x, r.y, stackable);
   });
+}
+
+/** The item picked by Use: a 1 px white outline round its icon, as the client draws it. */
+function drawOutline(ctx: CanvasRenderingContext2D, env: HudEnv, id: number, qty: number, x: number, y: number): void {
+  const icon = env.renderer.itemIcon(id, qty);
+  if (!icon || typeof document === 'undefined') return;
+  const tmp = document.createElement('canvas');
+  tmp.width = icon.width;
+  tmp.height = icon.height;
+  const t = tmp.getContext('2d');
+  if (!t) return;
+  t.drawImage(icon, 0, 0);
+  t.globalCompositeOperation = 'source-in';
+  t.fillStyle = '#ffffff';
+  t.fillRect(0, 0, tmp.width, tmp.height);
+  for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) ctx.drawImage(tmp, x + dx, y + dy);
 }
 
 function drawEquipment(ctx: CanvasRenderingContext2D, env: HudEnv, hud: PlayerHud, c: Rect): void {

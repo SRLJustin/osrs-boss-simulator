@@ -1,10 +1,11 @@
 // Eating and drinking (docs/engine.md 9; wiki Food, Combo_eating 15368024, Saradomin_brew 15322175).
 // Food: 3-tick eat delay, +3 to a running attack timer. Combo food (karambwan): ignores the food delay set by
 // a normal food this tick, sets its own, +2 to a running attack timer. Potions: own 3-tick delay, no attack
-// delay. Effects apply on the tick the click is processed. Timed potions (overload, prayer enhance) go on
-// acting from `tickTimed`, once per tick.
+// delay. Effects apply on the tick the click is processed. Timed potions (overload, prayer enhance, stamina,
+// the surge cooldown) go on acting from `tickTimed`, once per tick.
 
 import type { ConsumableDef, Skill, TimedPotion } from '../shared';
+import { MAX_RUN_ENERGY } from './energy';
 import { anglerfishHeal } from './items/facts';
 
 export const FOOD_DELAY = 3;
@@ -20,6 +21,12 @@ export const OVERLOAD_HIT_TICKS: readonly number[] = [3, 5, 7, 9, 11];
 export const OVERLOAD_STATS = ['attack', 'strength', 'defence', 'ranged', 'magic'] as const;
 /** Prayer enhance: floor(level / 2 + 31) points, one every floor(500 / points) ticks [WIKI Prayer_enhance_(+) 15267305, a developer quote; the recording's rate varbit reads 6 at 86]. */
 export const ENHANCE_DURATION = 500;
+/** Stamina: 70% less run energy drain for 2 minutes; a new dose starts it over [WIKI Stamina_potion 15397662]. */
+export const STAMINA_DURATION = 200;
+/** Surge potion: one dose every five minutes [WIKI Surge_potion 15328559]. */
+export const SURGE_COOLDOWN = 500;
+/** Full special attack energy in the engine's units (specEnergy 0..1000). */
+const FULL_SPEC = 1000;
 
 /** A timed potion that is running; `prepot` ones were drunk before the fight: their first hits are skipped. */
 export interface ActiveTimed {
@@ -31,6 +38,8 @@ export interface ActiveTimed {
 export interface Consumer {
   skills: { [K in Skill]: { base: number; current: number } };
   prayerPoints: number;
+  runEnergy: number;
+  specEnergy: number;
   attackTimer: number;
   foodTimer: number;
   potionTimer: number;
@@ -78,9 +87,14 @@ export function consume(p: Consumer, def: ConsumableDef, tick = 0): string | nul
       if (s.current < s.base) s.current = Math.min(s.base, s.current + amount);
     }
   }
+  if (def.restoreEnergy) p.runEnergy = Math.min(MAX_RUN_ENERGY, p.runEnergy + (MAX_RUN_ENERGY * def.restoreEnergy) / 100);
+  if (def.restoreSpec) p.specEnergy = Math.min(FULL_SPEC, p.specEnergy + (FULL_SPEC * def.restoreSpec) / 100);
   if (def.timed) startTimed(p, def.timed, tick, false);
   return null;
 }
+
+/** Whether a stamina effect is running (the engine cuts run drain by 70% while it is). */
+export const staminaActive = (p: Pick<Consumer, 'timed'>): boolean => p.timed.some((t) => t.potion.kind === 'stamina');
 
 /** A potion's own damage: hitpoints drop but never below 1. */
 function hurt(p: Consumer, amount: number): void {
@@ -124,6 +138,8 @@ export function tickTimed(p: Consumer, tick: number): void {
       }
       if (n > 0 && n % OVERLOAD_BOOST_EVERY === 0) overloadBoost(p, t.potion);
       if (!t.prepot && OVERLOAD_HIT_TICKS.includes(n)) hurt(p, OVERLOAD_HIT);
+    } else if (t.potion.kind === 'stamina' || t.potion.kind === 'surge') {
+      if (n >= (t.potion.kind === 'stamina' ? STAMINA_DURATION : SURGE_COOLDOWN)) continue;
     } else {
       const { points, every } = enhanceRhythm(p.skills.prayer.base);
       if (n > points * every) continue;
@@ -142,11 +158,12 @@ export function tickTimed(p: Consumer, tick: number): void {
 export function prepot(p: Pick<Consumer, 'skills' | 'timed'>, inventory: readonly ({ readonly id: number } | null)[], consumable: (id: number) => ConsumableDef | undefined): void {
   for (const it of inventory) {
     const def = it ? consumable(it.id) : undefined;
-    if (!def || def.kind !== 'potion' || (!def.boosts?.length && !def.timed)) continue;
+    const boostTimer = def?.timed?.kind === 'overload' || def?.timed?.kind === 'prayer_enhance';
+    if (!def || def.kind !== 'potion' || (!def.boosts?.length && !boostTimer)) continue;
     if (def.boosts?.some((b) => b.flat < 0 || b.percent < 0)) continue;
     if (def.refusedWhile && p.timed.some((t) => t.potion.kind === def.refusedWhile)) continue;
     for (const b of def.boosts ?? []) applyBoost(p.skills[b.skill], b.flat, b.percent);
-    if (def.timed) startTimed(p, def.timed, 0, true);
+    if (def.timed && boostTimer) startTimed(p, def.timed, 0, true);
   }
 }
 

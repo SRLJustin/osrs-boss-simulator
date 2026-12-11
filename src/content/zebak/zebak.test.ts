@@ -6,8 +6,8 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  BITE, BASE_X, BASE_Y, BLOOD, FLOOR, JUG_OP, PLAYER_START, ROAR, WAVES, WAVE_COLUMNS, autoMaxHit, bossHitpoints, landingTicks, local, readSettings,
-  roarWindup, spitTiming,
+  BITE, BASE_X, BASE_Y, BLOOD, FIRST_ATTACK, FLOOR, JUG_OP, JUG_SLIDE, PLAYER_START, ROAR, WAVES, WAVE_COLUMNS, autoMaxHit, bossHitpoints, landingTicks, local,
+  readSettings, roarWindup, spitTiming,
 } from './data';
 import { createFight, type ZebakInstance } from './fight';
 import { zebakEncounter } from '.';
@@ -84,8 +84,20 @@ describe('rules', () => {
   });
 
   it('pins the roar windup and the throw landings seen in the recordings', () => {
-    expect([roarWindup(6, false), roarWindup(5, false), roarWindup(6, true)]).toEqual([31, 29, 26]);
+    // From his attack slot; the recordings count from the animation a tick later (33 / 31 / 29, second roars 5 less).
+    expect([roarWindup(7, false), roarWindup(6, false), roarWindup(5, false), roarWindup(6, true)]).toEqual([34, 32, 30, 27]);
+    expect(landingTicks(0)).toEqual({ rock: 6, jug: 7, acid: 7 });
     expect(landingTicks(2)).toEqual({ rock: 6, jug: 7, acid: 7 });
+  });
+
+  it('pins the spit flight of each speed and when the enraged animation is used', () => {
+    expect(spitTiming(0)).toMatchObject({ release: 60, split: 120, arrival: 210, impact: 8, enragedAnim: false });
+    expect(spitTiming(2, true)).toMatchObject({ release: 30, split: 120, arrival: 210, impact: 8, enragedAnim: true });
+    expect(spitTiming(4)).toMatchObject({ release: 60, split: 90, arrival: 150, impact: 6, enragedAnim: false });
+    expect(spitTiming(4, true)).toMatchObject({ release: 30, split: 90, arrival: 150, impact: 6, enragedAnim: true });
+    // Path 0 and 1 enrage to a 4-tick attack and keep the normal animation (TOA-LEFT/RIGHT).
+    expect(spitTiming(0, true).enragedAnim).toBe(false);
+    expect([0, 2, 4].map((p) => spitTiming(p).slopes)).toEqual([[30, 127], [30, 127], [30, 127]]);
   });
 });
 
@@ -93,6 +105,7 @@ describe('start', () => {
   it('places the player and spawns the head and the tail on the recorded tiles', () => {
     const r = start();
     expect(r.engine.world.player.tile).toEqual(PLAYER_START);
+    expect(PLAYER_START).toEqual(local(37, 32));
     expect(r.inst.boss.tile).toEqual(local(14, 28));
     expect(r.inst.boss.maxHp).toBe(580);
     expect(r.inst.tail.tile).toEqual(local(5, 27));
@@ -101,11 +114,12 @@ describe('start', () => {
 });
 
 describe('auto attacks', () => {
-  it('spits first on tick 4 and lands 8 ticks later, then every 7', () => {
+  it('spits first 10 ticks after the start and lands 8 ticks later, then every 7', () => {
     const r = start({ invincible: false });
-    const rs = run(r, 40);
+    const rs = run(r, 50);
     const spits = spitsOf(rs);
-    expect(spits[0]).toBe(4);
+    expect(spits[0]).toBe(FIRST_ATTACK);
+    expect(FIRST_ATTACK).toBe(10);
     expect(spits.slice(1, 4).map((t, i) => t - spits[i]!)).toEqual([7, 7, 7]);
     expect(spitTiming(0).impact).toBe(8);
     expect(hits(rs).slice(0, 3).map((h) => h.tick)).toEqual(spits.slice(0, 3).map((t) => t + 8));
@@ -118,22 +132,60 @@ describe('auto attacks', () => {
     }
   });
 
-  it('lands the piece 5 ticks after the spit at path 4', () => {
+  it('lands the piece 6 ticks after the spit at path 4: the pot bursts at 90 cycles, the piece arrives at 150', () => {
     const r = start({ path: '4' });
-    const rs = run(r, 20);
+    const rs: TickReport[] = [];
+    let pots: readonly { spotAnimId: number; startCycle: number; endCycle: number }[] = [];
+    for (let i = 0; i < 20; i++) {
+      rs.push(tick(r));
+      if (i === FIRST_ATTACK - 1) pots = r.engine.snapshot().projectiles.filter((p) => p.spotAnimId === 2176 || p.spotAnimId === 2178);
+    }
     const first = spitsOf(rs)[0]!;
-    expect(first).toBe(4);
-    expect(hits(rs)[0]!.tick).toBe(first + spitTiming(4).impact);
-    expect(first + spitTiming(4).impact).toBe(9);
+    expect(first).toBe(FIRST_ATTACK);
+    expect(hits(rs)[0]!.tick).toBe(first + 6);
+    expect(pots.length).toBe(1);
+    expect(pots[0]!.endCycle - pots[0]!.startCycle).toBe(90 - 60);
+  });
+
+  it('reads the protection prayer the tick before the hitsplat', () => {
+    // Prayer on the tick before the splat blocks it; on only from the splat tick does not (65 recorded flicks).
+    for (const [onTick, blocked] of [[FIRST_ATTACK + 7, true], [FIRST_ATTACK + 8, false]] as const) {
+      const r = start({ invincible: true }, 5);
+      const before = run(r, onTick - 1);
+      const magic = before.some((t) => t.events.some((e) => e.kind === 'attack' && e.style === 'magic'));
+      const rs = [tick(r, [{ kind: 'prayer', prayer: magic ? 'protect_from_magic' : 'protect_from_missiles', t: 0, frameId: 0 }]), ...run(r, 3)];
+      const first = hits(rs).find((h) => h.hit.label === 'Zebak magic' || h.hit.label === 'Zebak ranged')!;
+      expect(first.tick).toBe(FIRST_ATTACK + 8);
+      expect(first.hit.prayed !== null).toBe(blocked);
+    }
+  });
+
+  it('sends the impact graphic on the player with the spit, timed to the arrival', () => {
+    const r = start({ invincible: true });
+    run(r, FIRST_ATTACK);
+    const me = r.engine.snapshot().actors.find((a) => a.kind === 'player')!;
+    const impact = me.spotAnims.find((s) => s.spotAnimId === 1103 || s.spotAnimId === 131);
+    expect(impact).toBeDefined();
+    expect(impact!.height).toBe(90);
+  });
+
+  it('keeps his style or changes it about a third of the time', () => {
+    const r = start({ invincible: true, path: '4' }, 11);
+    const rs = run(r, 1600);
+    const styles = rs.flatMap((t) => t.events.filter((e) => e.kind === 'attack' && (e.style === 'ranged' || e.style === 'magic')).map((e) => (e as { style: string }).style));
+    const switches = styles.slice(1).filter((s, i) => s !== styles[i]).length / (styles.length - 1);
+    expect(styles.length).toBeGreaterThan(200);
+    expect(switches).toBeGreaterThan(0.25);
+    expect(switches).toBeLessThan(0.42);
   });
 
   it('bites when the player stands on the row beside him, one tick after', () => {
     const r = start();
     moveTo(r, { x: BASE_X + BITE.x, y: BASE_Y + BITE.y0 + 3, plane: 0 });
-    const rs = run(r, 12);
+    const rs = run(r, 16);
     const attack = rs.flatMap((t) => t.events.filter((e) => e.kind === 'attack' && e.style === 'melee').map(() => t.tick));
-    expect(attack[0]).toBe(4);
-    expect(hits(rs, 'Zebak melee')[0]!.tick).toBe(5);
+    expect(attack[0]).toBe(FIRST_ATTACK);
+    expect(hits(rs, 'Zebak melee')[0]!.tick).toBe(FIRST_ATTACK + 1);
   });
 
   it('enrages below a quarter: 4-tick attacks, no more specials', () => {
@@ -198,6 +250,47 @@ describe('specials', () => {
     expect(hits(rs, 'Great Roar')[0]!.hit.damage).toBe(50);
     expect(r.inst.state.active).toBeNull();
     expect(r.inst.state.rocks.length).toBe(0);
+  });
+
+  it('keeps attacking through the roar windup and holds from the tick before the roar until 11 after it', () => {
+    for (const [path, period] of [['0', 7], ['2', 6], ['4', 5]] as const) {
+      const { r, rs: lead } = special('roar', { path });
+      const t0 = r.inst.state.active!.start;
+      const windup = roarWindup(period, false);
+      const rs = [...lead, ...until(r, () => r.engine.world.tick > t0 + windup + 20, 90)];
+      const after = spitsOf(rs).filter((t) => t > t0).map((t) => t - t0);
+      // [REC] 11, 11 + p, ... while below the roar; then the roar + 11.
+      const during = after.filter((t) => t < windup);
+      expect(during[0]).toBe(ROAR.firstAttack);
+      expect(during.slice(1).map((t, i) => t - during[i]!).every((d) => d === period)).toBe(true);
+      expect(during[during.length - 1]!).toBeLessThan(windup - 1);
+      expect(after.find((t) => t >= windup)).toBe(windup + ROAR.resume);
+    }
+  });
+
+  it('crumbles the boulders 9 ticks after the roar and clears them on the 12th', () => {
+    const { r } = special('roar', { path: '2' });
+    const t0 = r.inst.state.active!.start;
+    const windup = roarWindup(6, false);
+    until(r, () => r.engine.world.tick >= t0 + windup + ROAR.crumble, 80);
+    const rocks = r.inst.state.rocks;
+    expect(rocks.length).toBeGreaterThan(0);
+    const snap = r.engine.snapshot();
+    expect(snap.actors.filter((a) => a.npcId === 11737).every((a) => a.actionSeq?.seqId === 7717)).toBe(true);
+    until(r, () => r.engine.world.tick >= t0 + windup + ROAR.over, 10);
+    expect(r.inst.state.rocks.length).toBe(0);
+  });
+
+  it('attacks 16 ticks into the waves, and the third crest sets his next attack to tick 33 at any speed', () => {
+    for (const [path, period] of [['0', 7], ['2', 6], ['4', 5]] as const) {
+      const { r, rs: lead } = special('waves', { path });
+      const t0 = r.inst.state.active!.start;
+      const rs = [...lead, ...until(r, () => r.engine.world.tick > t0 + 45, 60)];
+      const after = spitsOf(rs).filter((t) => t > t0).map((t) => t - t0);
+      // [REC] p7: 16, 23, 33, 40; p6: 16, 22, 28, 33, 39; p5: 16, 21, 26, 33, 38 (one more than from the animation).
+      const expected = { 7: [16, 23, 33, 40], 6: [16, 22, 28, 33, 39], 5: [16, 21, 26, 33, 38, 43] }[period];
+      expect(after.slice(0, expected.length)).toEqual(expected);
+    }
   });
 
   it('shelters a player standing within 3 tiles east of a boulder', () => {
@@ -282,7 +375,7 @@ describe('specials', () => {
     for (const k of near) expect(r.inst.state.acid.has(k)).toBe(false);
   });
 
-  it('pushes a jug away from the player up to 6 tiles, one a tick', () => {
+  it('pushes a jug away from the player up to 8 tiles, one a tick', () => {
     const { r } = special('roar');
     until(r, () => r.inst.state.jugs.length > 0, 20);
     const jug = r.inst.state.jugs.find((j) => j.npc.tile.x - BASE_X >= 26 && j.npc.tile.x - BASE_X <= 28 && j.npc.tile.y - BASE_Y >= 26 && j.npc.tile.y - BASE_Y <= 30)!;
@@ -296,8 +389,9 @@ describe('specials', () => {
       moved.push(jug.npc.tile.x - from.x);
     }
     // The hit lands a tick or two after the click (the weapon's delay); from then on it is a tile a tick.
-    expect(moved.slice(moved.indexOf(1), moved.indexOf(1) + 6)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(Math.max(...moved)).toBe(6);
+    expect(JUG_SLIDE).toBe(8);
+    expect(moved.slice(moved.indexOf(1), moved.indexOf(1) + 8)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(Math.max(...moved)).toBe(8);
   });
 });
 
@@ -329,12 +423,20 @@ describe('hazards', () => {
 });
 
 describe('blood magic', () => {
-  it('casts clouds with his 6th attack, 3 ticks after it', () => {
+  it('casts a barrage with his 6th attack: graphic 3 ticks after it, hitsplat the tick after that', () => {
     const r = start({ invincible: true, blood: true });
-    const rs = until(r, () => r.inst.state.clouds.length > 0, 120);
-    // The 6th attack is on tick 4 + 5 x 7 = 39; the spell lands 3 ticks later.
-    expect(rs[rs.length - 1]!.tick).toBe(4 + 5 * 7 + BLOOD.delay);
-    expect(spitsOf(rs).length).toBe(6);
+    const rs = run(r, 60);
+    const barrages = hits(rs, 'Blood Barrage');
+    // The 6th attack is on tick 10 + 5 x 7 = 45 [REC LVL2-1 t240, TOA-LEFT t2019: 6th attack slot].
+    expect(barrages[0]!.tick).toBe(FIRST_ATTACK + 5 * 7 + BLOOD.delay + BLOOD.splatDelay);
+    expect(r.inst.state.clouds.length).toBe(0);
+  });
+
+  it('casts barrage, barrage, then clouds', () => {
+    const r = start({ invincible: true, blood: true });
+    const rs = until(r, () => r.inst.state.clouds.length > 0, 260);
+    expect(r.inst.state.clouds.length).toBe(1);
+    expect(hits(rs, 'Blood Barrage').length).toBe(2);
   });
 
   it('follows with barrages that heal him twice their damage, three times with Arterial Spray', () => {
@@ -364,7 +466,7 @@ describe('blood magic', () => {
 
   it('summons three clouds with Blood Thinners and they lose 2 hitpoints a tick from their 4th', () => {
     const r = start({ invincible: true, blood: true, clouds: true });
-    until(r, () => r.inst.state.clouds.length > 0, 90);
+    until(r, () => r.inst.state.clouds.length > 0, 260);
     expect(r.inst.state.clouds.length).toBe(3);
     const cloud = r.inst.state.clouds[0]!;
     expect(cloud.npc.maxHp).toBe(30);

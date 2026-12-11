@@ -24,7 +24,7 @@ Code: `src/content/xarpus/` (`data.ts` holds every number below).
 | seq (loc) | 8065 exhume loop, 8068 pool loop, each 1 tick after the loc appears | |
 | loc | 32743 exhume, 32744 pool (both shape 22, interact 0) | |
 | spot | 1550 heal orb, 1549 exhume end, 1555 spit / splatter / retaliation, 1556 splash, 1551-1554 pool end by rotation, 1557 guano | |
-| sound | 3230 exhume, 3995 exhume end, 3231 orb, 4005 new pool, 3944 splash on a pool, 4007 screech, 3549 death | |
+| sound | 3230 exhume, 3995 exhume end, 3231 orb, 3956 heal, 4005 new pool, 3944 splash on a pool, 4007 screech, 604 retaliation, 2285 guano, 3549 death | area ranges 7 (3230, 3995, 3231, 4005, 3944), 12 (3956), 15 (4007), 8 (604), 4 (2285), 10 (3549) [REC `replays/bosses/tob/OSRS-TOB-1.bin`, `replays/community/bosses/tob/OSRS-ToB-{1163,3299}-*.bin`] |
 | varbit | 6447 HUD type (2 in P1, 1 from P2, 0 after), 6448 HUD permille, 6449 max (1000) | |
 Combat level 960 normal, 1160 hard, 331 entry. Levels per the cache def: normal def 250 / magic 220 / ranged 100,
 hard def 200, entry def 100 / magic 80 / ranged 50; attack and strength 1.
@@ -69,12 +69,15 @@ P2-start hp.
 - Orb: from the exhume tile to the centre, start 0, end 10 x Chebyshev distance [REC 841/841], heights 0 -> 270,
   slope 50.
 - Heal lands at fire + floor(end / 30) + 1 [REC 652/652 normal, 151/151 hard, 38/38 entry]; heals == orbs.
+- Each fire sends sound 3231 at the exhume, each heal 3956 at the centre (TOB-1: 42 orbs, 42 heals, 42 of each).
+  Their sub-tick delays vary (3231 0-5 cycles, 3956 0-10); the sim sends both undelayed.
 - No attacks on players in P1.
 
 ### 2.4 Hard mode opening
 On the start tick he spits onto the outer two rings of the floor except the six entrance tiles: 98 pools at
-start + 3 [REC 9/9]. They are pools for the whole fight. The flight time of these spits is UNVERIFIED (the sim
-lands them in 3 ticks).
+start + 3 [REC 9/9]. They are pools for the whole fight. Every opening spit flies start 30, end 90 whatever the
+distance, heights 400 -> 0, and sends no splatter (`replays/bosses/tob/OSRS-TOB-HM.bin` t1691: 114 spits onto the
+98 tiles, x 3163..3177, landing t1694).
 
 ## 3. Phase 2 - poison spits
 ### 3.0 Start at phase 2 (the sim's default) and the melee walk
@@ -120,12 +123,16 @@ It leaves a pool unless one is there (then splash only). The first hit gives "Yo
 - Poison after the first hit: a small hit every 30 ticks; its damage is UNVERIFIED (sim 3, entry 2).
 
 ### 3.5 Guano
-Standing under him draws pairs of spot 1557 at your tile, about one pair a tick; damage seen 2 (entry, 3 of 7
+Standing under him draws pairs of projectile 1557 from the centre at you, about one pair a tick: start 0 end 20
+heights 160 -> 96, and start 10 end 30 heights 150 -> 96, slope 0, with sound 2285 at your tile (2 loops, delay 20,
+range 4) (`replays/community/bosses/tob/OSRS-ToB-1163-rev237-LeaguesVI.bin`, 2 pairs). Damage seen 2 (entry, 3 of 7
 pairs). The sim rolls 0-3 (entry 0-2) per pair, UNVERIFIED.
 
 ### 3.6 Pool rotation
 Loc rotation = quadrant round the centre: 0 SE, 1 SW, 2 NW, 3 NE (east x >= 3170, north y > 4387) [REC 1,247/1,247].
-At death the pools play 1551 + rotation spread over death + 3..+6.
+At death the pools play 1551 + rotation spread over death + 3..+6. The tick does not follow the rotation (each
+rotation's ends fall on every one of those ticks in TOB-1, TOB-HM and hmt kev); the sim's one-tick-per-rotation
+spread is UNVERIFIED.
 
 ## 4. Phase 3 - screech and stare
 ### 4.1 Trigger
@@ -146,6 +153,10 @@ land and splatter; no more spits.
   the red "staring in your direction" message, spit 1555 at the player (end d <= 3: 25, 4: 30, 5: 60, 6: 90, 7: 120)
   [REC 43/43 normal, 15/15 hard, 1/1 entry]. Hit at seq + floor(end / 30) + 1. Typeless: prayers do not block it.
   Damage seen normal 37-72, hard 28-74; entry UNVERIFIED (sim 25-40).
+- The seq, the spit's start and sound 604 (centre, range 8) share one delay: 1 cycle at d 4, 2 at d 5-7; spit
+  heights 350 -> 80, angle 16, progress 32; splash 1556 on the player at height 80 on the cast tick; the hit is a
+  poison splat (`replays/community/bosses/tob/OSRS-ToB-3299-rev234-GridMaster.bin` 12/12, e.g. t1815: d 4, hit 51
+  at t1817). d <= 3 delay UNVERIFIED (sim 1).
 - Attacks from the other quadrants are never answered; standing in the stare without attacking is safe.
 
 ### 4.4 Hard mode
@@ -179,7 +190,8 @@ virtual:
 
 ## 10. Tests
 `src/content/xarpus/xarpus.test.ts` pins: the start on the entrance row; S and M; exhume count, first offset,
-interval and P2 offset per mode and party; orb window +3..+10 and the heal tick; standing on an exhume; the 98 HM
+interval and P2 offset per mode and party; orb window +3..+10, the heal tick and the orb / heal sounds; standing
+on an exhume; the retaliation's delay, heights, sound and splash; the guano pair and its sound; the 98 HM
 pools at +3; first spit +9 and every 4 with the pick on spit - 1; landing and splatter flight times; duo
 alternation and splatters onto your pick-time tile; the pool hit at +2; the screech slot and stares every 8;
 retaliation on the attack tick and its hit; no retaliation from the opposite quadrant; the death ticks; a scripted duo kill against the recorded offsets; and "Start at phase 2" (tick 0 P2, recorded hp, the

@@ -8,7 +8,7 @@ import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  ARANEA, ATTACK_TICKS, BALL_LAND, BOSS_HP, BOSS_TILE, CLEAVE_DAMAGE, EGG_HP, EGG_TILES, ENRAGED_ATTACK_TICKS, FIRST_ATTACK, FIRST_HATCH, HATCH_TICKS, NPC, PATTERNS, PLAYER_START,
+  ARANEA, ATTACK_TICKS, BALL_LAND, BOSS_HP, BOSS_TILE, CLEAVE_DAMAGE, CLEAVE_HIT, ENRAGED_HATCH_TICKS, POOL_TICKS, EGG_HP, EGG_TILES, ENRAGED_ATTACK_TICKS, FIRST_ATTACK, FIRST_HATCH, HATCH_TICKS, NPC, PATTERNS, PLAYER_START,
   POOL_DAMAGE, PRAYED, SPECIAL_EVERY,
 } from './data';
 import type { AraxxorInstance } from './fight';
@@ -261,6 +261,15 @@ describe('Araxxor', () => {
       }
     }
     expect(drained).toBe(true);
+
+    // Auto is magic (R+ 41 of 41 attacks from range were magic).
+    const auto = start();
+    const labels = new Set<string>();
+    for (let i = 0; i < 14; i++) {
+      auto.ctx().placePlayer(PLAYER_START);
+      for (const h of hitsOn(tick(auto))) labels.add(h.label);
+    }
+    expect([...labels].filter((l) => l.startsWith('Araxxor'))).toEqual(['Araxxor magic']);
   });
 
   it('a Ruptura walks to the player and blows up, hurting by distance and in proportion to its hitpoints (W)', () => {
@@ -290,6 +299,7 @@ describe('Araxxor', () => {
     const cleaved: { tick: number; dmg: number }[] = [];
     for (let i = 0; i < 40; i++) {
       r.ctx().placePlayer(BESIDE);
+      r.ctx().healPlayer(99, false); // a hit is capped at the hitpoints left
       const rep = tick(r);
       if (t0 < 0) t0 = rep.tick;
       for (const h of hitsOn(rep, 'Araxxor cleave')) cleaved.push({ tick: rep.tick, dmg: h.damage });
@@ -304,11 +314,11 @@ describe('Araxxor', () => {
       expect(c.dmg).toBeGreaterThanOrEqual(CLEAVE_DAMAGE[0]);
       expect(c.dmg).toBeLessThanOrEqual(CLEAVE_DAMAGE[1]);
     }
-    expect(cleaved[0]!.tick).toBe(swings[0]! + 1);
+    expect(cleaved[0]!.tick).toBe(swings[0]! + CLEAVE_HIT);
     expect(r.s().pools.size).toBeGreaterThan(0);
   });
 
-  it('the cleave misses a player who has left its line, and Protect from Melee leaves a third of it', () => {
+  it('the cleave misses a player who has left its line, and Protect from Melee leaves 12 to 19 (R+ prayed cleaves)', () => {
     const r = start({ quickPrayersOn: true }, { quickPrayers: ['protect_from_melee'] });
     standAt(r, BESIDE);
     r.ctx().setNpcHp(r.engine.world.npc(r.boss.index)!, 200);
@@ -325,17 +335,93 @@ describe('Araxxor', () => {
     standAt(away, BESIDE);
     away.ctx().setNpcHp(away.engine.world.npc(away.boss.index)!, 200);
     let hurt = 0;
-    let swung = false;
+    let off = 0;
     for (let i = 0; i < 40; i++) {
-      if (!swung) away.ctx().placePlayer(BESIDE);
+      if (off === 0) away.ctx().placePlayer(BESIDE);
+      else off--;
       const rep = tick(away);
       hurt += hitsOn(rep, 'Araxxor cleave').length;
-      swung = away.s().log.some((l) => l.what === 'cleave' && l.tick === rep.tick);
-      if (swung) away.ctx().placePlayer(T(3638, 9812));
+      if (away.s().log.some((l) => l.what === 'cleave' && l.tick === rep.tick)) {
+        // Off the line through the tick after the swing.
+        away.ctx().placePlayer(T(3638, 9812));
+        off = 2;
+      }
     }
     expect(away.s().log.filter((l) => l.what === 'cleave').length).toBeGreaterThan(3);
     expect(seen).toBeGreaterThan(0);
     expect(hurt).toBe(0);
+  });
+
+  it('the cleave hits whoever ends the tick after the swing in its line, a step then still dodges it (R+ 52 of 57)', () => {
+    const run = (leaveAfter: number): number => {
+      const r = start();
+      standAt(r, BESIDE);
+      r.ctx().setNpcHp(r.engine.world.npc(r.boss.index)!, 200);
+      let swing = -1;
+      let hurt = 0;
+      for (let i = 0; i < 20; i++) {
+        if (swing < 0) r.ctx().placePlayer(BESIDE);
+        else if (r.engine.world.tick === swing + leaveAfter) r.ctx().placePlayer(T(3638, 9812));
+        const rep = tick(r);
+        hurt += hitsOn(rep, 'Araxxor cleave').filter((h) => rep.tick === swing + CLEAVE_HIT).length;
+        if (swing < 0 && r.s().log.some((l) => l.what === 'cleave')) swing = rep.tick;
+        if (swing >= 0 && rep.tick >= swing + CLEAVE_HIT) break;
+      }
+      expect(swing).toBeGreaterThan(0);
+      return hurt;
+    };
+    // Still in the line at the end of the tick after the swing: hit 2 ticks on.
+    expect(run(2)).toBe(1);
+    // Out of it by then, though still in it as that tick began: missed.
+    expect(run(1)).toBe(0);
+  });
+
+  it('the spray lands within 3 of the player and never under him (R+ 336 of 336 blobs)', () => {
+    for (const seed of [1, 2, 3]) {
+      const r = start({}, {}, seed);
+      standAt(r, BESIDE);
+      let at: Tile | null = null;
+      for (let i = 0; i < 60 && !at; i++) {
+        const p = r.engine.world.player.tile;
+        tick(r);
+        if (ticksOf(r, 'special').length > 0) at = p;
+      }
+      for (let i = 0; i < 8; i++) tick(r);
+      const pools = [...r.s().pools.values()];
+      expect(pools.length).toBeGreaterThan(4);
+      const b = r.engine.world.npc(r.boss.index)!.tile;
+      for (const p of pools) {
+        expect(Math.max(Math.abs(p.x - at!.x), Math.abs(p.y - at!.y))).toBeLessThanOrEqual(3);
+        const under = p.x >= b.x && p.x < b.x + 7 && p.y >= b.y && p.y < b.y + 7;
+        expect(under).toBe(false);
+      }
+    }
+  });
+
+  it('a pool goes 199 ticks after it landed (R+ 88 of 96)', () => {
+    const r = start();
+    standAt(r, BESIDE);
+    const landed = until(r, 60, () => r.s().pools.size > 0);
+    const first = [...r.s().pools.keys()][0]!;
+    let gone = -1;
+    for (let i = 0; i < POOL_TICKS + 5 && gone < 0; i++) {
+      r.ctx().placePlayer(BESIDE);
+      r.ctx().healPlayer(99, false);
+      const rep = tick(r);
+      if (!r.s().pools.has(first)) gone = rep.tick;
+    }
+    // A later spray can refresh it; this seed's first pools are not hit again.
+    expect(gone - landed).toBe(POOL_TICKS);
+  });
+
+  it('the enrage cuts a hatch wait longer than 38 ticks to 38 (R+ 3280: enrage 2 ticks after a hatch, the next 40 after it)', () => {
+    const r = start();
+    standAt(r, BESIDE);
+    until(r, 40, () => r.s().eggs.some((e) => e.state === 'hatched'));
+    tick(r);
+    r.ctx().setNpcHp(r.engine.world.npc(r.boss.index)!, 200);
+    const enraged = until(r, 5, () => r.s().enraged);
+    expect(r.s().nextHatch).toBe(enraged + ENRAGED_HATCH_TICKS);
   });
 
   it('runs to a kill with a preset: araxytes and eggs go with him, the acid clears and a corpse stands (R 1093: corpse 5 ticks on)', () => {

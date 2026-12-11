@@ -11,7 +11,7 @@ import {
   MAX_HIT, MITIGATED_BY, MITIGATION, MSG, PARTS, PHASE_SPECIAL, PLAYER_START, POOL_SHAPE, POWERS, POWER_MESSAGE, PRAYED_SHARE,
   RAIN, RANDOM_AREA, REGROW_TICKS, RISE, RISES, ROTATION, ROTATION_LAST, SIGN_IDLE, SIPHON, SIPHON_MSG, SLOT, SOUND, SOURCE,
   SPHERE, SPHERE_CHANCE, SPHERE_FLIGHTS, SPOT, SPOT_HEIGHT, START_HEIGHT, STYLE_SWITCH, SWAP, SWAP_MSG, AROUND, EXIT,
-  LAUNCH_SOUND_DELAY, cheb, dyingSpawn, fireSpawn, fireSpreadSlope,
+  LAUNCH_SOUND_DELAY, SOUND_RANGE, cheb, dyingSpawn, fireSpawn, fireSpreadSlope,
   inChamber, partSpawn, splatDelay, zoneRange, type ClawSpecial, type Facing, type Part, type Power, type Side,
 } from './data';
 
@@ -200,7 +200,8 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     s.firstAction = c.now + (rise === 0 ? FIRST_ACTION.first : FIRST_ACTION.later);
     resetPhase();
     log(c, `rise ${rise} ${side} ${s.power ?? 'all'}`);
-    if (rise > 0 && s.power) c.message(POWER_MESSAGE[s.power]);
+    // First rise too (official CM3 and solo, 3/3); the claw phase has no power and no line.
+    if (s.power) c.message(POWER_MESSAGE[s.power]);
     placeLoc(c, 'head', LOC.head.spawning);
     placeLoc(c, 'left', LOC.left.spawning);
     placeLoc(c, 'right', LOC.right.spawning);
@@ -367,7 +368,8 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     const kinds = ['magic', 'ranged', 'melee'] as const;
     const kind = kinds[pickInt(2)]!;
     const sp = SPHERE[kind];
-    const flight = SPHERE_FLIGHTS[pickInt(1)]!;
+    // Solo: one sphere a cast, always the first target's 180 flight (120 is a second target's).
+    const flight = SPHERE_FLIGHTS[0];
     log(c, `sphere ${kind}`);
     c.projectile({ spotAnimId: sp.spot, source: NO_ACTOR, sourceTile: sourceTile(), target: PLAYER, startCycle: AUTO_PROJ.start, endCycle: flight.end, startHeight: lift(), endHeight: AUTO_PROJ.endHeight, slope: AUTO_PROJ.slope, progress: AUTO_PROJ.progress });
     launchSound(c, SOUND.ranged);
@@ -390,7 +392,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     const k = keyOf(tile);
     const until = c.now + ACID_POOL.last[pickInt(1)]!;
     c.addLoc({ id: LOC.acidPool, tile, shape: POOL_SHAPE, rotation: 0 });
-    c.soundAt(tile, SOUND.pool, 10);
+    c.soundAt(tile, SOUND.pool, SOUND_RANGE.pool);
     s.pools.set(k, { tile, from: c.now, until });
   };
 
@@ -480,6 +482,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
       at(land + DEEP_BURN.every * (DEEP_BURN.times - 1), (cc) => cc.message(BURN_MSG.off));
     },
     fallingCrystals(c) {
+      launchSound(c, SOUND.cry);
       c.message(FALLING_MSG.cry);
       c.message(FALLING_MSG.target);
       const first = 1 + pickInt(1);
@@ -494,7 +497,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
           s.falling.push({ tile: target, at: landAt });
           at(landAt, (c3) => {
             c3.mapAnim(target, SPOT.fallingShatter, SPOT_HEIGHT.fallingShatter);
-            c3.soundAt(target, SOUND.shatter, 10);
+            c3.soundAt(target, SOUND.shatter, SOUND_RANGE.fallingShatter);
             s.falling = s.falling.filter((f) => !(f.at === landAt && same(f.tile, target)));
             if (same(c3.world.player.tile, target) && !c3.world.player.dead) {
               c3.message(FALLING_MSG.hit);
@@ -514,12 +517,13 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
         const end = BOMB.endBase + BOMB.perTile * cheb(from, p);
         const land = c.now + Math.ceil(end / 30);
         c.projectileToTile({ spotAnimId: SPOT.crystalRock, source: NO_ACTOR, sourceTile: from, targetTile: p, startCycle: AUTO_PROJ.start, endCycle: end, startHeight: lift(), endHeight: 0, slope: AUTO_PROJ.slope, progress: AUTO_PROJ.progress });
+        c.soundAt(p, SOUND.bombTick, SOUND_RANGE.bomb, end);
         s.bombs.push({ tile: p, land, at: explode });
         at(land, (cc) => cc.addLoc({ id: LOC.bomb, tile: p, shape: 10, rotation: 0 }));
         at(explode, (cc) => {
           cc.removeLoc(p, 10);
           cc.mapAnim(p, SPOT.bombExplode, SPOT_HEIGHT.bombExplode);
-          cc.soundAt(p, SOUND.explode, 10);
+          cc.soundAt(p, SOUND.explode, SOUND_RANGE.bomb);
           s.bombs = s.bombs.filter((b) => !(b.at === explode && same(b.tile, p)));
           const d = cheb(cc.world.player.tile, p);
           if (d <= BOMB.radius && !cc.world.player.dead) {
@@ -619,7 +623,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
       at(large + 1, (cc) => {
         cc.removeLoc(p, 10);
         cc.mapAnim(p, SPOT.burstShatter, 0);
-        cc.soundAt(p, SOUND.shatter, 10);
+        cc.soundAt(p, SOUND.shatter, SOUND_RANGE.burstShatter);
         s.bursts = s.bursts.filter((b) => !(b.large === large && same(b.tile, p)));
       });
     },
@@ -644,7 +648,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
             const now = j === 0 ? tiles.slice(0, bolt.first) : [tiles[bolt.first + j - 1]!];
             for (const t of now) {
               cc.mapAnim(t, SPOT.lightning, 0);
-              cc.soundAt(t, SOUND.lightning, 10);
+              cc.soundAt(t, SOUND.lightning, SOUND_RANGE.lightning);
               if (same(cc.world.player.tile, t) && !cc.world.player.dead) electrocute(cc);
             }
             if (j === ticks - 1) s.bolts = s.bolts.filter((b) => b !== bolt);
@@ -726,7 +730,7 @@ export function createFight(ctx: EncounterContext): EncounterInstance & { readon
     s.rain.push({ tile, at: land });
     at(land, (cc) => {
       cc.mapAnim(tile, SPOT.rainExplode, SPOT_HEIGHT.rainExplode);
-      cc.soundAt(tile, SOUND.explode, 10);
+      cc.soundAt(tile, SOUND.explode, SOUND_RANGE.rainExplode);
       s.rain = s.rain.filter((r) => !(r.at === land && same(r.tile, tile)));
       const pl = cc.world.player;
       if (pl.dead) return;

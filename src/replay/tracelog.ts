@@ -63,6 +63,10 @@ function packetEntry(p: InputPacket, ctx: TickContext): LogEntry | null {
       return { kind: 'action', text: `${p.op === 2 ? 'Attack' : `Op ${p.op} on`} ${ctx.npcName(p.index)}` };
     case 'cast':
       return { kind: 'action', text: `Cast spell ${p.spell} on ${ctx.npcName(p.index)}` };
+    case 'oploc':
+      return { kind: 'action', text: `Op ${p.op} on loc ${p.id} at ${p.x},${p.y}` };
+    case 'useonnpc':
+      return { kind: 'action', text: `Item ${p.obj} on ${ctx.npcName(p.index)}` };
     case 'spell':
       return { kind: 'action', text: `Cast spell ${p.spell}` };
     case 'spec':

@@ -6,7 +6,7 @@ import type { CombatEvent, Encounter, EncounterContext, EncounterOptions, InputP
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
-import { ATTACK_SPEED, BLAST, BOSS_TILE, COMBAT, ENRAGE_HP, NPC, PLAYER_START, REGION, ROOM, SMITE, SWEEP } from './data';
+import { ATTACK_SPEED, BLAST, BOSS_TILE, COMBAT, ENRAGE_HP, NPC, PLAYER_START, REGION, ROOM, SMITE, SPOT, SWEEP } from './data';
 import { SPECIAL_OPTION, type MadAngelInstance } from './fight';
 import { madAngelEncounter } from '.';
 
@@ -89,16 +89,62 @@ describe('Mad Angel', () => {
   describe('blast', () => {
     const toBall = (r: Run) => until(r, () => !!r.s().special?.ball, 60);
 
-    it('lands its ball 5 ticks after leaving and explodes over the nave when nobody stands on it', () => {
+    it('lands its ball 6 ticks after the throw and explodes over the nave when nobody stands on it (R t314 -> t320)', () => {
       const r = start(only('blast'));
       standNear(r);
       toBall(r);
       const sp = r.s().special!;
-      expect(sp.ball!.landsAt - sp.startedAt).toBe(BLAST.releaseTicks + BLAST.flightTicks);
-      const reps = until(r, () => r.s().log.some((l) => l.what === 'explosion'), 20);
+      expect(sp.ball!.landsAt - sp.startedAt).toBe(BLAST.flightTicks);
+      const ball = sp.ball!.tile;
+      const seen = new Set(r.engine.snapshot().mapAnims.map((m) => m.id));
+      let boomSnap: ReturnType<typeof r.engine.snapshot> | null = null;
+      const reps: TickReport[] = [];
+      for (let i = 0; i < 20 && !boomSnap; i++) {
+        r.ctx().placePlayer(T(ball.x === ROOM.x0 ? ball.x + 1 : ball.x - 1, ball.y));
+        reps.push(tick(r));
+        if (r.s().log.some((l) => l.what === 'explosion')) boomSnap = r.engine.snapshot();
+      }
       const boom = reps.flatMap((rep) => hits(rep, 'Mad Angel explosion'));
       expect(boom).toHaveLength(1);
       expect(boom[0]!.damage).toBeLessThanOrEqual(BLAST.explosion.max);
+      // 102 floor tiles, 2 cycles per tile of manhattan distance from the ball (R t188).
+      const fx = boomSnap!.mapAnims.filter((m) => m.spotAnimId === SPOT.explosion && !seen.has(m.id));
+      expect(fx).toHaveLength(102);
+      for (const m of fx) expect(m.startCycle - boomSnap!.cycleBase).toBe(2 * (Math.abs(m.tile.x - ball.x) + Math.abs(m.tile.y - ball.y)));
+      expect(fx.some((m) => m.tile.y === 2210)).toBe(true);
+    });
+
+    it('keeps her 6-tick grid: enraged, the last bounce 15 ticks after the throw, her next special 18 after (R t237 -> t252 -> t255)', () => {
+      const r = start();
+      standNear(r);
+      until(r, () => r.s().phase === 'fighting', 10);
+      r.s().enraged = true;
+      r.inst().practice!('blast', r.ctx());
+      let guard = 0;
+      while (r.s().special?.name !== 'blast' && guard++ < 20) tick(r);
+      const t0 = r.s().special!.startedAt;
+      for (let i = 0; i < 30 && r.engine.world.tick < t0 + 18; i++) {
+        // On the ball's tile as it lands, else beside her so every turn is in reach.
+        const ball = r.s().special?.ball;
+        if (ball && ball.landsAt === r.engine.world.tick + 1) r.ctx().placePlayer(ball.tile);
+        else standNear(r);
+        tick(r);
+        r.ctx().healPlayer(99, false);
+      }
+      const after = r.s().log.filter((l) => l.tick > t0);
+      expect(after.filter((l) => l.what === 'bounce').map((l) => l.tick - t0)).toEqual([5, 10, 15]);
+      expect(after.find((l) => l.what === 'sweep' || l.what === 'smite')!.tick - t0).toBe(18);
+    });
+
+    it('takes no step for the 6 ticks after a throw', () => {
+      const r = start(only('blast'));
+      standNear(r);
+      toBall(r);
+      const t0 = r.s().special!.startedAt;
+      const from = { ...r.engine.world.npc(r.boss.index)!.tile };
+      r.ctx().placePlayer(T(BOSS_TILE.x + 7, BOSS_TILE.y + 1));
+      while (r.engine.world.tick < t0 + 5) tick(r);
+      expect(r.engine.world.npc(r.boss.index)!.tile).toEqual(from);
     });
 
     it('bounces back to her for 18-22 when the player stands on its tile, three times, then the blast is over', () => {
@@ -114,8 +160,8 @@ describe('Mad Angel', () => {
       }
       for (const l of r.s().log) if (l.what === 'bounce') bounces.push(l.tick);
       expect(bounces).toHaveLength(3);
-      // rethrown the tick after a landing, flying 5 ticks: landing to landing is 1 + 5
-      expect(bounces[1]! - bounces[0]!).toBe(BLAST.rethrowTicks + BLAST.flightTicks);
+      // rethrown on the landing tick: landing to landing is the flight (R t320 -> t326)
+      expect(bounces[1]! - bounces[0]!).toBe(BLAST.flightTicks);
       for (let i = 0; i < 6; i++) tick(r);
       expect(r.s().log.some((l) => l.what === 'explosion')).toBe(false);
       expect(r.s().special).toBeNull();
@@ -147,7 +193,29 @@ describe('Mad Angel', () => {
       expect(r.s().nextAt).toBeGreaterThanOrEqual(sp.startedAt + SWEEP.cleaves * SWEEP.everyTicks);
     });
 
-    it('hits a player in the swept half through his tile, and spares one on the far side or under her', () => {
+    it('paints her half of the nave out from her centre, 2 cycles a ring, and hits a player under her on it (R t149, t155)', () => {
+      const r = start(only('sweep'), 3);
+      standNear(r);
+      r.inst().practice!('sweep', r.ctx());
+      until(r, () => r.s().special?.name === 'sweep', 20);
+      const sp = r.s().special!;
+      const b = r.engine.world.npc(r.boss.index)!;
+      const cb = { x: b.tile.x + 1, y: b.tile.y + 1 };
+      // The player on her centre tile: always in the swept half.
+      r.ctx().placePlayer(T(cb.x, cb.y));
+      const seen = new Set(r.engine.snapshot().mapAnims.map((m) => m.id));
+      let rep: TickReport | null = null;
+      while (r.engine.world.tick < sp.startedAt + SWEEP.everyTicks) rep = tick(r);
+      const snap = r.engine.snapshot();
+      const fx = snap.mapAnims.filter((m) => m.spotAnimId === SPOT.cleave && !seen.has(m.id));
+      const centre = fx.find((m) => m.tile.x === cb.x && m.tile.y === cb.y);
+      expect(centre && centre.startCycle - snap.cycleBase).toBe(0);
+      for (const m of fx) expect(m.startCycle - snap.cycleBase).toBe(2 * Math.max(Math.abs(m.tile.x - cb.x), Math.abs(m.tile.y - cb.y)));
+      expect(fx.length).toBeGreaterThan(40);
+      expect(hits(rep!, 'Mad Angel sweep')).toHaveLength(1);
+    });
+
+    it('hits a player in the swept half through his tile, and spares one on the far side', () => {
       const r = start(only('sweep'), 3);
       standNear(r);
       const reps: TickReport[] = [];
@@ -230,7 +298,7 @@ describe('Mad Angel', () => {
       expect(r.s().log.some((l) => l.what === 'perfect')).toBe(true);
     });
 
-    it('Protect from Magic on since before the strike takes a quarter (7-8)', () => {
+    it('Protect from Magic on for two ticks or more before the strike takes half (14-16, R t261 15)', () => {
       const r = start(only('smite'));
       standNear(r);
       const at = toStrike(r);
@@ -240,9 +308,23 @@ describe('Mad Angel', () => {
       expect(rep.tick).toBe(at);
       const h = hits(rep, 'Mad Angel smite');
       expect(h).toHaveLength(1);
-      expect(h[0]!.damage).toBeGreaterThanOrEqual(0);
-      expect(h[0]!.damage).toBeLessThanOrEqual(SMITE.damage.prayedMax);
+      expect(h[0]!.damage).toBeGreaterThanOrEqual(SMITE.prayedEarly.min);
+      expect(h[0]!.damage).toBeLessThanOrEqual(SMITE.prayedEarly.max);
       expect(r.s().log.some((l) => l.what === 'perfect')).toBe(false);
+    });
+
+    it('Protect from Magic switched on the tick before the strike takes a quarter (7-8, R t230 on, t231 7)', () => {
+      const r = start(only('smite'));
+      standNear(r);
+      const at = toStrike(r);
+      until(r, () => r.engine.world.tick === at - 2);
+      tick(r, [pk.pray('protect_from_magic')]);
+      const rep = tick(r);
+      expect(rep.tick).toBe(at);
+      const h = hits(rep, 'Mad Angel smite');
+      expect(h).toHaveLength(1);
+      expect(h[0]!.damage).toBeGreaterThanOrEqual(SMITE.prayedLate.min);
+      expect(h[0]!.damage).toBeLessThanOrEqual(SMITE.prayedLate.max);
     });
 
     it('enraged: three strikes 6, 10 and 12 ticks after the smite', () => {
@@ -258,13 +340,47 @@ describe('Mad Angel', () => {
     });
   });
 
-  it('enrages when a hit takes her to 350 or less: "...!", then a special 4 ticks on (R t179 -> t183), specials back to back', () => {
+  it('does not enrage at 348 (R2 t1053, R4 t671)', () => {
+    const r = start();
+    standNear(r);
+    until(r, () => r.s().phase === 'fighting', 10);
+    r.ctx().setNpcHp(r.engine.world.npc(r.boss.index)!, ENRAGE_HP + 1);
+    for (let i = 0; i < 40; i++) {
+      tick(r);
+      r.ctx().healPlayer(99, false);
+      r.ctx().setNpcHp(r.engine.world.npc(r.boss.index)!, ENRAGE_HP + 1);
+    }
+    expect(r.s().enraged).toBe(false);
+  });
+
+  it('keeps one run of rounds through the enrage', () => {
+    const r = start({}, 11);
+    standNear(r);
+    until(r, () => r.s().log.some((l) => l.what === 'sweep' || l.what === 'smite' || l.what === 'blast'), 80);
+    const before = [...r.s().round];
+    expect(before).toHaveLength(2);
+    r.ctx().setNpcHp(r.engine.world.npc(r.boss.index)!, ENRAGE_HP);
+    until(r, () => r.s().enraged, 80);
+    expect(r.s().round).toEqual(before);
+  });
+
+  it('her prayer check on a swing is the swing tick: Protect from Melee put on after it does not cut the hit', () => {
+    const r = start({ invincible: false });
+    standNear(r);
+    const first = r.s().nextAt;
+    until(r, () => r.engine.world.tick === first);
+    const reps = [tick(r, [pk.pray('protect_from_melee')]), tick(r)];
+    expect(reps[1]!.tick).toBe(first + 2);
+    const h = hits(reps[1]!, 'Mad Angel melee');
+    expect(h).toHaveLength(1);
+    expect(h[0]!.prayed).toBeNull();
+  });
+
+  it('enrages at her turn once at 347 or less: "...!", then a special 4 ticks on (R t179 -> t183), specials back to back', () => {
     const r = start();
     standNear(r);
     until(r, () => r.s().phase === 'fighting', 10);
     r.ctx().damageNpc(r.engine.world.npc(r.boss.index)!, r.engine.world.npc(r.boss.index)!.hp - ENRAGE_HP, { kind: 'player', pid: 0 });
-    tick(r);
-    expect(r.s().enragePending || r.s().enraged).toBe(true);
     let saidAt = -1;
     for (let i = 0; i < 80 && saidAt < 0; i++) {
       tick(r);

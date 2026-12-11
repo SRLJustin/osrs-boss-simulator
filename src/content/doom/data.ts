@@ -1,7 +1,7 @@
 // Doom of Mokhaiotl numbers (docs/bosses/doom.md). Source tags: [W] wiki (Doom_of_Mokhaiotl and its Strategies,
 // oldid 15414508), [R] recordings replays/community/bosses/OSRS-Doom-1164-rev237-LeaguesVI and
-// OSRS-Doom-1168-rev237-LeaguesVI (both read tick by tick, delves 1-8), [C] cache. A value none of them confirms is
-// marked UNVERIFIED.
+// OSRS-Doom-1168-rev237-LeaguesVI plus replays/bosses/OSRS-Doom, OSRS-Doom-2 and OSRS-Doom-3 (82 floors, delves 1-11,
+// read tick by tick), [C] cache. A value none of them confirms is marked UNVERIFIED.
 
 import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
 
@@ -44,8 +44,10 @@ export const SPOT = {
   holyWater: 192, holyWaterShadow: 1446, holyWaterSplash: 68,
   shieldBreak: 3375, fallingRock: 2529, rockCrumble: 2699,
   eye: 3416, eyeLinger: 3415, burrowGlow: 3414, burrowMove: 3371, burrowAttack: 3373,
-  burrowOrbTrail: { ranged: 2487, melee: 2488, magic: 2489 },
 } as const;
+
+/** The player's seq as a rock shoves them off its tile [R: 1114 with the exact move, every recorded shove]. */
+export const PLAYER_SHOVE_SEQ = 1114;
 
 /** Server sounds [R: counted in OSRS-Doom-1168; the rest of his sounds ride on his seqs]. */
 export const SOUND = {
@@ -55,9 +57,12 @@ export const SOUND = {
   shieldBreak: [{ id: 10303, delay: 0 }, { id: 10301, delay: 45 }, { id: 10372, delay: 160 }],
 } as const;
 
-/** Regions [R: boss spawn tiles (1309,9571), (3421,6435), (3549,6435)]. Local tile = world tile - region origin. */
+/**
+ * Regions [R: boss spawn tiles (1309,9571) at delve 1, (3421,6435) at 2-5, (3549,6435) from 6, 82 of 82 recorded
+ * floors]. Local tile = world tile - region origin.
+ */
 export const REGIONS = { first: 5269, mid: 13668, deep: 14180 } as const;
-export const regionFor = (delve: number): number => (delve <= 1 ? REGIONS.first : delve <= 4 ? REGIONS.mid : REGIONS.deep);
+export const regionFor = (delve: number): number => (delve <= 1 ? REGIONS.first : delve <= 5 ? REGIONS.mid : REGIONS.deep);
 export const regionBase = (region: number): { x: number; y: number } => ({ x: (region >> 8) * 64, y: (region & 255) * 64 });
 
 /** Local tiles of the room [R: the recorded player and boss tiles; floor rows from the cache collision]. */
@@ -69,8 +74,8 @@ export const PLAYER_START = { first: { x: 31, y: 23 }, deeper: { x: 31, y: 30 } 
 
 /**
  * Volatile earth tiles. While he stands where he surfaced only the first 32 are used; once a burrow has moved him
- * all come in, never within 3 tiles of his centre. UNVERIFIED: the list is an outside measurement; the 17-23
- * earths per spawn in 1164 and 1168 sit inside it (not re-checked tile by tile).
+ * all come in, never within 3 tiles of his centre [R: every earth of 119 casts, local tiles: the 32 in 35 casts with
+ * him at his start, all 47 in the 84 after a burrow, no other tile].
  */
 export const EARTH_POOL: readonly (readonly [number, number])[] = [
   [21, 47], [22, 29], [22, 34], [22, 45], [23, 40], [24, 37], [25, 32], [25, 43], [25, 47], [26, 28],
@@ -94,7 +99,7 @@ const ORB_END = [205, 205, 175, 175, 145, 145, 145, 145];
 const ROCK_PIECES = [8, 12, 15, 18, 20, 22, 25, 27];
 const SHOCKWAVES = [1, 1, 2, 2, 3, 3, 4, 5]; // [W]
 const TRAMPLE = [10, 10, 10, 10, 10, 20, 30, 40]; // [W]
-const ZOOM_SPEED = [4, 4, 4, 4, 4, 4, 6, 8]; // UNVERIFIED: tiles a tick of the burrowed zoom, from an outside measurement.
+const ZOOM_SPEED = [4, 4, 4, 4, 4, 4, 6, 8]; // [R: the burrowed zoom's longest step a tick, 4 / 4 / 6 / 8 at delves 5-8 over 504 steps]
 
 export interface DelveRules {
   readonly delve: number;
@@ -119,7 +124,7 @@ export interface DelveRules {
   readonly larvaChance: number;
   readonly larvaePair: boolean;
   readonly giantLarvae: boolean;
-  readonly larvaReachCap: number;
+  readonly shieldLarvaGap: readonly [number, number];
   readonly acid: boolean;
   readonly acidExtraBlobs: number;
   readonly shield: boolean;
@@ -163,13 +168,14 @@ export function delveRules(delve: number): DelveRules {
     shockwaves: SHOCKWAVES[i]!,
     // The earthen shield steps every 2 ticks at delves 1-2 ("half speed"), then every tick [W].
     earthStepTicks: d >= 3 ? 1 : 2,
-    // One attack in three drops a larva at delve 1, one in six deeper. UNVERIFIED: 1164 / 1168 show larvae at about that rate, not counted.
-    larvaChance: d === 1 ? 0.3 : 0.15,
-    // Two of one colour at delves 5-7, one giant (2x2, 4 hp) from 8 outside the shield [W].
+    // Outside the shield larvae drop only on an attack's tick [R: 282 of 282 drops]: 55 of 182 attacks at delve 1, 40 of
+    // 200 at 2, 45 of 276 at 3, 41 of 262 at 4, 29 of 166 at 5, 25 of 130 at 6, 18 of 133 at 7, 14 of 102 at 8.
+    larvaChance: d === 1 ? 0.3 : d === 2 ? 0.2 : 0.15,
+    // Two of one colour at delves 5-7, one giant (2x2, 4 hp) from 8 outside the shield [W] [R: drop sizes].
     larvaePair: d >= 5 && d <= 7,
     giantLarvae: d >= 8,
-    // The most a larva reaching him deals: 12 (20 from delve 8). UNVERIFIED: the wiki gives no cap.
-    larvaReachCap: d >= 8 ? 20 : 12,
+    // Ticks between the shield's larvae: 7-9 at delves 3-4, 5-7 at 5-6, 4-6 from 7 [R: 138 / 207 / 216 gaps].
+    shieldLarvaGap: d <= 4 ? [7, 9] : d <= 6 ? [5, 7] : [4, 6],
     acid: d >= 3,
     acidExtraBlobs: d >= 8 ? 3 : d >= 4 ? 2 : 1,
     shield: d >= 3,
@@ -260,30 +266,83 @@ export function minionSpawn(npcId: number, name: string, size: number, hp: numbe
 export const FIRST_ATTACK = 6;
 /**
  * Tongue beside him: up to 40, halved by Protect from Melee [W]; he acts again attack speed - 2 ticks later
- * [R: 4, 4, 3, 3, 3 at delves 1-6; delves 7-8 (2 ticks) UNVERIFIED].
+ * [R: 4 / 4 / 3 / 3 / 3 / 3 / 2 / 2 at delves 1-8 in 7 / 8 / 21 / 15 / 5 / 5 / 1 / 22 swings].
  */
 export const TONGUE_MAX = 40;
 export const tongueTicks = (rules: DelveRules): number => rules.attackSpeed - 2;
-/** Orb chance of a rock throw by the orbs thrown since the last one. UNVERIFIED: an outside measurement (delves 1-2 / 3+). */
-export const rockChance = (delve: number): readonly number[] => (delve <= 2 ? [0, 0.5, 0.83, 1] : [0, 0.3, 0.71, 1]);
-/** Throw chance at a delve's start and after a shield or burrow. UNVERIFIED. */
-export const FRESH_ROCK_CHANCE = 0.3;
-/** Melee charge after a throw: chance, ticks after the throw, ticks to the beam [R: charge seq to fire 19-21 under the shield; 13 plain UNVERIFIED]. */
-export const CHARGE = { chance: 0.5, delay: 2, ticks: 13 } as const;
-/** Attacks taken before the volatile earth turn on delves 1-4. UNVERIFIED: an outside measurement counted 11. */
+/**
+ * Chance of a rock throw by the orbs thrown since the last one [R: delves 1-2 throws 5 of 118 / 60 of 132 / 50 of 66 /
+ * 16 of 16 after 0 / 1 / 2 / 3 orbs; delves 3+ 8 of 278 / 136 of 348 / 134 of 175 / 33 of 33].
+ */
+export const rockChance = (delve: number): readonly number[] => (delve <= 2 ? [0.04, 0.45, 0.76, 1] : [0.03, 0.39, 0.77, 1]);
+/** Throw chance at a delve's start and after a shield or burrow, before his first orb [R: 11 of 44 at delves 1-2, 106 of 285 deeper]. */
+export const freshRockChance = (delve: number): number => (delve <= 2 ? 0.25 : 0.37);
+/**
+ * Melee charge after a throw: chance, ticks after the throw, ticks to the beam [R: charge 2 ticks after 221 of 504 throws
+ * outside the volatile earth, none of 55 inside it; the one plain charge left alone fired 13 ticks after its seq,
+ * OSRS-Doom-3 t15954 -> t15967].
+ */
+export const CHARGE = { chance: 0.44, delay: 2, ticks: 13 } as const;
+/** Attacks before the volatile earth turn on delves 1-4 [R: 11 in 30 of 30 casts, delves 1-4]. */
 export const TURNS_BEFORE_SHOCKWAVE = 11;
-export const ROCK_MAX = 21;
+/** A rock or its debris landing on the player [W: up to 21] [R: 12-21 over 20 hits, never lower]. */
+export const ROCK_DAMAGE = [12, 21] as const;
 export const LARVA_BLAST_MAX = 21;
-export const SHOCKWAVE_DAMAGE = [26, 42] as const; // [W] 30-42; [R] 26-35 seen
-export const ACID_DAMAGE = [3, 7] as const; // [W] up to 7
-export const HOLY_WATER = { drops: 7, hp: 4 } as const;
+export const SHOCKWAVE_DAMAGE = [26, 42] as const; // [W] 30-42; [R] 26-40 over 17 hits
+/** Car slam on a player no rock shelters, 6 ticks after its seq [R: 25-42 over 16 hits, delves 6-11]. */
+export const CAR_SLAM_DAMAGE = [25, 42] as const;
+/** Volatile earths a cast [R: 18-29 at delves 1-4 over 30 casts; fewer deeper, where rocks take their tiles]. */
+export const EARTH_COUNT = [18, 29] as const;
+/**
+ * Acid underfoot: a venom hit and it envenoms a player who is not immune [W Strategies: acid blood] [R: 65 venom
+ * splats of 3-7 in OSRS-Doom, -2 and -3].
+ */
+export const ACID_DAMAGE = [3, 7] as const;
+/**
+ * Holy water after a punish kill: 4 hitpoints and 3 prayer points a drop, 25% special attack at once as the drops
+ * leave [R: OSRS-Doom-3 t733, t4622, t12298: heal splats of 4, prayer +3 a tick less the drain, spec +250 that tick].
+ */
+export const HOLY_WATER = { drops: 7, hp: 4, prayer: 3, spec: 250 } as const;
+/** Melee punish bonus: a fifth of the worn Strength bonus, floored [W: "two bonus hits of 23" with a crystal halberd] [R: 320 bonus splats of 23 in OSRS-Doom-3, crystal halberd over ranged gear]. */
+export const PUNISH_STRENGTH_SHARE = 5;
 
-export const SHIELD = { points: 500, chargeTicks: 17, storeCap: 50, storePerLarva: 3, larvaBlast: 100, endAttackChance: 0.5 } as const;
-export const LARVA = { healBase: 9, stepTicks: 2, lostTicks: 30 } as const;
+/**
+ * The beam's projectiles as [spot, start cycle, end cycle], flat at height 100 from his centre [R: 29 of 29 fired
+ * standing (seq 12411) send the five; both fired burrowed (no seq) the three, OSRS-Doom-1164 t3442, OSRS-Doom-1168 t1332].
+ */
+export const BEAM_SEGMENTS = {
+  standing: [[3409, 0, 25], [3410, 1, 26], [3410, 1, 27], [3410, 1, 28], [3411, 2, 29]],
+  burrowed: [[3409, 0, 25], [3410, 1, 28], [3411, 2, 31]],
+} as const;
+
+/**
+ * The demonic shield. It goes a tick after its beam fires at delves 3-4 (17 of 17) and the burrow's break comes 2
+ * ticks after it from delve 5 (32 of 32); at delves 3-4 he attacks on the tick it goes (53 of 53) [R].
+ */
+export const SHIELD = { points: 500, chargeTicks: 17, storeCap: 50, storePerLarva: 3, larvaBlast: 100, endAfterFire: 1, breakAfterFire: 2 } as const;
+/**
+ * A larva reaching him: the charge goes up by 1 (a giant's by 3), he heals healBase (a giant's three times it) plus the
+ * new charge and the player takes the charge, no cap [R: 255 small absorbs heal 9 + charge, hit = charge, charge up to
+ * 15 at delve 5; 10 giants heal 27 + charge, e.g. 45 and 18 at charge 18].
+ */
+export const LARVA = { healBase: 9, giantCharge: 3, stepTicks: 2, lostTicks: 30, pairSide: 57 / 79 } as const;
 export const SHOCKWAVE = { charge: 15, loop: 17, slam: 19, lands: 21, between: 2 } as const;
 
-export const DEMONBANE_WEAPONS: ReadonlySet<number> = new Set([2402, 6746, 19675, 29589, 29577, 29591, 33184, 31113]);
+/**
+ * Demonbane weapons and their accuracy and damage factors on a demon [W Demonbane weapons oldid 15404771, Scorching
+ * bow, Burning claws]: Silverlight and Darklight 60% damage, Arclight and Emberlight 70% both, Scorching bow 30%,
+ * Burning claws 5%.
+ */
+export const DEMONBANE_WEAPONS: ReadonlyMap<number, { readonly accuracy: number; readonly damage: number }> = new Map([
+  [2402, { accuracy: 1, damage: 1.6 }], [6746, { accuracy: 1, damage: 1.6 }],
+  [19675, { accuracy: 1.7, damage: 1.7 }], [29589, { accuracy: 1.7, damage: 1.7 }],
+  [29591, { accuracy: 1.3, damage: 1.3 }], [29577, { accuracy: 1.05, damage: 1.05 }],
+]);
+/** The demonbane spells; their own 20% accuracy is the engine's, doubled to 40% with a purging staff [W Purging staff]. */
 export const DEMONBANE_SPELLS: ReadonlySet<number> = new Set([20398, 20399, 20400]);
+export const PURGING_STAFFS: ReadonlySet<number> = new Set([29594, 33184]);
+/** Not demonbane, but it takes a larva in one hit with no attack delay like one [W Strategies: larvae]. */
+export const EYE_OF_AYAK = 31113;
 
 /** Ticks from his death to the end of the fight: the despawn seq 12422 lasts 210 cycles [C]. */
 export const DESPAWN_TICKS = 7;

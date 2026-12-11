@@ -1,13 +1,13 @@
 // Scurrius (docs/bosses/scurrius.md): phase one walks in on the player and swipes or stomps; at 80% he runs to a food
-// pile and eats in rounds, attacking from it; at 30% he runs to the middle and stays. Stomps bring rubble down 9 ticks
+// pile and eats in rounds, attacking from it; off the pile at 30% he runs to the middle and stays. Stomps bring rubble down 9 ticks
 // later, he calls six giant rats, and a hit of the player's kills a rat.
 
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  ATTACK_SPEED, BACK_TO_EATING, BOLT_TICKS, CENTRE, DEATH_TICKS, ENRAGED, ENRAGE_THRESHOLD, EATING, FEED_HEALS, FEED_THRESHOLD, FEEDING_SPEEDS,
-  FIRST_ATTACK, FIRST_TURN, FLOOR, HEAL_WEIGHTS, IMPACT_HEIGHT, LAST_TURN_STOMP, NPC, PHASE_ONE, PILES, PLAYER_START, PROJECTILE,
-  RAT_MAX_HIT, RAT_PRAYED, RATS, RUBBLE, SAME_PILE, SEQ, SIZE, SOUND, AREA_SOUND, SPOT, STATS, STEP_OFF, STUCK_TICKS, SWIPES_BETWEEN, WALK_STALL_LIMIT,
-  BASE, bossSpawn, lairOf, onFloor, ratSpawn, type Lair, type Pile,
+  ATTACK_AFTER_HEAL, ATTACK_SPEED, BACK_TO_EATING, BOLT_TICKS, CENTRE, DEATH_TICKS, ENRAGED, ENRAGE_THRESHOLD, EATING, FEED_GAPS, FEED_HEALS,
+  FEED_THRESHOLD, FIRST_ATTACK, FIRST_TURN, HEAL_WEIGHTS, IMPACT_HEIGHT, NPC, PHASE_ONE, PILES, PLAYER_START, PROJECTILE,
+  RAT_AREA, RAT_MAX_HIT, RAT_PRAYED, RATS, REGEN, RISE_ACTION, RISE_GAPS, RUBBLE, RUBBLE_AREA, SAME_PILE, SEQ, SIZE, SOUND, AREA_SOUND, SPOT, STATS,
+  STEP_OFF, STUCK_TICKS, SWIPES_BETWEEN, WALK_STALL_LIMIT, BASE, bossSpawn, lairOf, onFloor, ratSpawn, type Lair, type Pile,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -33,7 +33,9 @@ export interface ScurriusState {
   nextAt: number;
   walk: Walk | null;
   spot: Pile | null;
-  feeding: { heals: number; of: number } | null;
+  /** `rise`: the next turn at the pile is getting up. */
+  feeding: { heals: number; of: number; rise: boolean } | null;
+  readonly spawnTick: number;
   swingsLeft: number;
   stall: { at: Tile; since: number } | null;
   ratWaves: number;
@@ -55,7 +57,7 @@ export function createFight(ctx: EncounterContext): ScurriusInstance {
   const stats = STATS[lair];
   const s: ScurriusState = {
     lair, boss: null, phase: 'one', nextAt: ctx.now + FIRST_ATTACK, walk: null, spot: null, feeding: null, swingsLeft: 0, stall: null,
-    ratWaves: 0, lastCallAt: -Infinity, locked: true, rubble: [], tasks: [], deathTick: -1, log: [], ratCount: 0,
+    ratWaves: 0, lastCallAt: -Infinity, locked: true, rubble: [], tasks: [], deathTick: -1, log: [], ratCount: 0, spawnTick: ctx.now,
   };
   ctx.placePlayer(PLAYER_START);
   const boss = ctx.spawnNpc(bossSpawn(lair));
@@ -112,7 +114,7 @@ export function createFight(ctx: EncounterContext): ScurriusInstance {
       if (s.phase !== 'toPile') return;
       s.phase = 'feeding';
       s.spot = spot;
-      s.feeding = { heals: 0, of: rnd(cc, FEED_HEALS[0], FEED_HEALS[1]) };
+      s.feeding = { heals: 0, of: weighted(cc, FEED_HEALS), rise: false };
       s.nextAt = cc.now + FIRST_TURN;
       lock(cc, arrived, spot.face);
     });
@@ -131,13 +133,13 @@ export function createFight(ctx: EncounterContext): ScurriusInstance {
     });
   }
 
-  /** He gets up from the pile; a tick later (5 after a last stomp) he walks two tiles off it, any way but towards it. */
-  function finishFeeding(stomped: boolean, c: EncounterContext): void {
+  /** He gets up from the pile; a tick later (5 after a stomp or call) he walks two tiles off it, any way but towards it. */
+  function finishFeeding(acted: boolean, c: EncounterContext): void {
     s.feeding = null;
     s.phase = 'rising';
-    s.swingsLeft = rnd(c, SWIPES_BETWEEN[0], SWIPES_BETWEEN[1]);
+    s.swingsLeft = weighted(c, SWIPES_BETWEEN);
     s.stall = null;
-    later(c, stomped ? STEP_OFF.afterStomp : STEP_OFF.ticks, (cc) => {
+    later(c, acted ? STEP_OFF.afterAction : STEP_OFF.ticks, (cc) => {
       if (s.phase !== 'rising' || !alive()) return;
       const n = s.boss!;
       const pile = s.spot!.pile;
@@ -159,13 +161,16 @@ export function createFight(ctx: EncounterContext): ScurriusInstance {
     });
   }
 
-  /** Called every tick before the npcs: the phase his hitpoints call for. */
+  /**
+   * Called every tick before the npcs: the phase his hitpoints call for. 30% is read off the pile only: on his way to a
+   * pile or at it he eats on, and a heal that leaves him at 30% or less ends the visit (R t468-483, t1117-1131).
+   */
   function advancePhase(c: EncounterContext): void {
     if (!alive()) return;
     const n = s.boss!;
     const ratio = n.hp / n.maxHp;
     if (ratio <= ENRAGE_THRESHOLD) {
-      if (s.phase !== 'enraged' && s.phase !== 'toCentre') enrage(n, c);
+      if (s.phase === 'one' || s.phase === 'between') enrage(n, c);
     } else if (s.phase === 'enraged') goEat(n, c); // W: healed above 30%, he goes back to eating
     else if (s.phase === 'one' && ratio <= FEED_THRESHOLD) goEat(n, c);
   }
@@ -228,18 +233,24 @@ export function createFight(ctx: EncounterContext): ScurriusInstance {
     if (magic) c.spotAnim(bossRef, feeding ? SPOT.feedingMagicCast : SPOT.magicCast, 0);
   }
 
-  /** Rubble on twelve tiles: one under the player, the rest anywhere on the floor. */
+  /** Rubble from twelve draws: one under the player, the rest on open floor tiles; a draw on a taken tile is lost. */
   function stomp(c: EncounterContext, n: NpcState, feeding: boolean): void {
     const p = c.world.player.tile;
     // O: in the middle a stomp turns him to the player's tile and he keeps that facing until the next.
     if (s.phase === 'enraged') lock(c, n, p);
     const tiles: Tile[] = [{ ...p }];
     const taken = new Set([key(p)]);
-    for (let attempt = 0; tiles.length < RUBBLE.tiles && attempt < RUBBLE.tiles * 4; attempt++) {
-      const q: Tile = { x: BASE.x + rnd(c, FLOOR.x0, FLOOR.x1), y: BASE.y + rnd(c, FLOOR.y0, FLOOR.y1), plane: p.plane };
-      if (taken.has(key(q)) || !free(c, q, 1)) continue;
-      taken.add(key(q));
-      tiles.push(q);
+    for (let draw = 1; draw < RUBBLE.tiles; draw++) {
+      // A blocked tile is drawn again (UNVERIFIED: inferred from the counts); a taken one is not.
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const q: Tile = { x: BASE.x + rnd(c, RUBBLE_AREA.x0, RUBBLE_AREA.x1), y: BASE.y + rnd(c, RUBBLE_AREA.y0, RUBBLE_AREA.y1), plane: p.plane };
+        if (!free(c, q, 1)) continue;
+        if (!taken.has(key(q))) {
+          taken.add(key(q));
+          tiles.push(q);
+        }
+        break;
+      }
     }
     c.playSeq(bossRef, feeding ? SEQ.feedingStomp : SEQ.stomp);
     for (const q of tiles) {
@@ -271,12 +282,15 @@ export function createFight(ctx: EncounterContext): ScurriusInstance {
     });
   }
 
-  /** Six rats, each on a floor tile of its own with room for its 2x2 body. */
+  /** Six rats, each on open tiles of its own with room for its 2x2 body, none round the middle. */
   function spawnWave(c: EncounterContext): void {
     const taken = new Set<string>();
+    const h = RAT_AREA.hole;
     for (let r = 0; r < RATS.perWave; r++) {
       for (let attempt = 0; attempt < 40; attempt++) {
-        const q: Tile = { x: BASE.x + rnd(c, FLOOR.x0, FLOOR.x1 - SIZE.rat + 1), y: BASE.y + rnd(c, FLOOR.y0, FLOOR.y1 - SIZE.rat + 1), plane: 0 };
+        const lx = rnd(c, RAT_AREA.x0, RAT_AREA.x1), ly = rnd(c, RAT_AREA.y0, RAT_AREA.y1);
+        if (lx >= h.x0 && lx <= h.x1 && ly >= h.y0 && ly <= h.y1) continue;
+        const q: Tile = { x: BASE.x + lx, y: BASE.y + ly, plane: 0 };
         const body = [0, 1, 2, 3].map((i) => `${q.x + (i % 2)},${q.y + Math.floor(i / 2)}`);
         if (body.some((k) => taken.has(k)) || !free(c, q, SIZE.rat)) continue;
         body.forEach((k) => taken.add(k));
@@ -291,16 +305,37 @@ export function createFight(ctx: EncounterContext): ScurriusInstance {
 
   // ---- his turn ----
 
-  function feedingTurn(c: EncounterContext, n: NpcState): Action | null {
+  const act = (c: EncounterContext, n: NpcState, action: Action, feeding: boolean): void => {
+    log(c, action);
+    if (action === 'melee') swipe(c);
+    else if (action === 'stomp') stomp(c, n, feeding);
+    else if (action === 'summon') summon(c, feeding);
+    else cast(c, n, action, feeding);
+  };
+
+  /** A turn at the pile: a heal and its attack (mostly a tick later), or getting up once the heals are done. */
+  function feedingTurn(c: EncounterContext, n: NpcState): void {
     const f = s.feeding!;
-    if (f.heals >= f.of) {
-      const stomped = chance(c, LAST_TURN_STOMP);
-      finishFeeding(stomped, c);
-      return stomped ? 'stomp' : null;
+    if (f.rise) {
+      const a = weighted(c, RISE_ACTION, (v) => v !== 'summon' || canSummon(c, 'summon'));
+      log(c, 'rise');
+      finishFeeding(a !== 'none', c);
+      s.nextAt = c.now + (a === 'none' ? 0 : ATTACK_SPEED);
+      if (a !== 'none') act(c, n, a, true);
+      return;
     }
     f.heals++;
     c.heal(n, weighted(c, HEAL_WEIGHTS), true);
-    return weighted(c, EATING, (a) => canSummon(c, a as Action)) as Action;
+    log(c, 'heal');
+    const action = weighted(c, EATING, (a) => canSummon(c, a as Action)) as Action;
+    const heavy = action === 'stomp' || action === 'summon';
+    f.rise = f.heals >= f.of || n.hp / n.maxHp <= ENRAGE_THRESHOLD;
+    s.nextAt = c.now + weighted(c, (f.rise ? RISE_GAPS : FEED_GAPS)[heavy ? 'heavy' : 'shot']);
+    const delay = weighted(c, ATTACK_AFTER_HEAL);
+    if (delay === 0) act(c, n, action, true);
+    else later(c, delay, (cc) => {
+      if (s.phase === 'feeding' && alive()) act(cc, s.boss!, action, true);
+    });
   }
 
   function turn(n: NpcState, c: EncounterContext): void {
@@ -312,19 +347,17 @@ export function createFight(ctx: EncounterContext): ScurriusInstance {
       else if (!s.stall || !same(s.stall.at, n.tile)) s.stall = { at: { ...n.tile }, since: c.now };
     }
     if (c.now < s.nextAt || p.dead) return;
-    const feeding = s.phase === 'feeding';
+    if (s.phase === 'feeding') {
+      feedingTurn(c, n);
+      return;
+    }
     let action: Action | null = null;
     if (s.phase === 'one') action = reach ? (weighted(c, PHASE_ONE) as Action) : 'stomp';
     else if (s.phase === 'between') action = reach ? 'melee' : s.stall && c.now - s.stall.since >= STUCK_TICKS ? 'stomp' : null;
-    else if (feeding) action = feedingTurn(c, n);
     else if (s.phase === 'enraged') action = weighted(c, ENRAGED, (a) => canSummon(c, a as Action)) as Action;
     if (action === null) return;
-    log(c, action);
-    if (action === 'melee') swipe(c);
-    else if (action === 'stomp') stomp(c, n, feeding);
-    else if (action === 'summon') summon(c, feeding);
-    else cast(c, n, action, feeding);
-    s.nextAt = c.now + (feeding ? weighted(c, FEEDING_SPEEDS) : ATTACK_SPEED);
+    act(c, n, action, false);
+    s.nextAt = c.now + ATTACK_SPEED;
     if (s.phase === 'between' && --s.swingsLeft <= 0) {
       later(c, BACK_TO_EATING, (cc) => {
         if (s.phase === 'between' && alive()) goEat(s.boss!, cc);
@@ -400,6 +433,8 @@ export function createFight(ctx: EncounterContext): ScurriusInstance {
       for (const t of s.tasks.filter((x) => x.tick <= c.now)) t.fn(c);
       s.tasks = s.tasks.filter((x) => x.tick > c.now);
       s.rubble = s.rubble.filter((r) => r.lands > c.now);
+      const b = s.boss;
+      if (b && alive() && c.now > s.spawnTick && (c.now - s.spawnTick) % REGEN.every === REGEN.phase && b.hp < b.maxHp) c.heal(b, 1, false);
       advancePhase(c);
     },
     controller: (n) => (n.index === boss.index ? bossController : n.spawn.npcId === NPC.rat ? ratController : undefined),

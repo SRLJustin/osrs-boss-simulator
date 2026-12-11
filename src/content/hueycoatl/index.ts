@@ -2,7 +2,7 @@
 // export: hueycoatlEncounter, a solo fight.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { AREA_SOUND, LOC, NPC, REGION, SEQ, SOUND, SPOT, WAVE_SPOT, IMPACT_OFFSET } from './data';
+import { AREA_SOUND, HURT_SOUND, LOC, NPC, RAIN_SOUND, REGION, SEQ, SOUND, SPOT, WAVE_SPOT, IMPACT_OFFSET } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -47,7 +47,7 @@ export const hueycoatlEncounter: Encounter = {
     name: 'The Hueycoatl',
     subtitle: 'The Darkfrost - Varlamore',
     wikiUrl: 'https://oldschool.runescape.wiki/w/The_Hueycoatl',
-    tags: ['Boss', 'Varlamore', 'Unfinished'],
+    tags: ['Boss', 'Varlamore', 'Available'],
     lobbyNpcId: NPC.head,
     showcase: { seqs: [SEQ.attackRanged, SEQ.attackMagic, SEQ.attackMelee, SEQ.screech] },
     options: [...SETUP_OPTIONS],
@@ -67,7 +67,10 @@ export const hueycoatlEncounter: Encounter = {
     npcs: Object.values(NPC),
     seqs: Object.values(SEQ),
     spotAnims: [...Object.values(SPOT), ...WAVES],
-    sounds: [...Object.values(SOUND), ...AREA_SOUND.lightningCast.map(([id]) => id), AREA_SOUND.lightningStrike, AREA_SOUND.slam, AREA_SOUND.rumble],
+    sounds: [
+      ...Object.values(SOUND), ...Object.values(RAIN_SOUND.launch), ...Object.values(RAIN_SOUND.land), HURT_SOUND.part, HURT_SOUND.head,
+      ...AREA_SOUND.lightningCast.map(([id]) => id), AREA_SOUND.lightningStrike, AREA_SOUND.slam, AREA_SOUND.rumble,
+    ],
     regions: [REGION],
     locs: Object.values(LOC),
   }),

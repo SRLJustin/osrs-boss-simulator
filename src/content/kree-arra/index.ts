@@ -55,7 +55,7 @@ export const kreeArraEncounter: Encounter = {
     name: "Kree'arra",
     subtitle: "Armadyl's Eyrie",
     wikiUrl: "https://oldschool.runescape.wiki/w/Kree'arra",
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss'],
     lobbyNpcId: NPC.kree,
     showcase: { seqs: [KREE_SEQ.attack, KREE_SEQ.claw] },
     options: OPTIONS,

@@ -32,7 +32,7 @@ import { createCanvasTarget, createSceneTarget } from './target';
 import { acquireContext } from './context';
 import { SceneGrid, rayTile } from './terrain';
 import { CameraFollow } from './follow';
-import { Motion, PLAYER_TURN, type MoveSeqs, type MoverInfo } from './motion';
+import { forcedPoint, Motion, ownMoveSeq, PLAYER_TURN, type MoveSeqs, type MoverInfo } from './motion';
 import { VERTEX_BYTES, VertexWriter } from './vertices';
 
 const SOFTWARE_RE = /swiftshader|llvmpipe|software|basic render/i;
@@ -74,7 +74,7 @@ export type SimRenderer = Renderer & {
    * Screen convex hull of the actor's posed model on the last frame (RuneLite getConvexHull), CSS px; null
    * until a frame after the first ask (hulls are kept only for actors asked for).
    */
-  actorHull(key: ActorKey): readonly ScreenPoint[] | null;
+  actorHull(key: ActorKey, visible?: boolean): readonly ScreenPoint[] | null;
   /** A tile's centre `height` local units above its ground (Perspective.localToCanvas with a z offset); null off screen. */
   projectAbove(tile: Tile, height: number): ScreenPoint | null;
   /**
@@ -362,6 +362,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
   const follow = new CameraFollow();
   /** Hulls of the actors asked for (actorHull), rebuilt each frame. */
   const hulls = new Map<ActorKey, readonly ScreenPoint[] | null>();
+  /** Actors whose hull is asked for over drawn faces only (actorHull's `visible`). */
+  const visibleHulls = new Set<ActorKey>();
   /** Plane of the local player on the last frame (picking on plane-1 arenas). */
   let lastPlane = 0;
   const poses = new Map<LitModel, [Pose, Pose]>();
@@ -561,7 +563,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       const points = new Map<ActorKey, [number, number, number]>();
       for (const a of snap.actors) {
         const mv = motion.get(a.key);
-        const [x, z] = mv ? [mv.x, mv.y] : actorPoint(a, snap, frame.alpha);
+        const [x, z] = forcedPoint(a, frame.cycle, bx0, by0) ?? (mv ? [mv.x, mv.y] : actorPoint(a, snap, frame.alpha));
         points.set(a.key, [x, groundAt(x, z, a.tile.plane), z]);
       }
       const local = snap.actors.find((a) => a.key === snap.localPlayer);
@@ -595,7 +597,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         let top = -2 * TILE_UNITS;
         if (m) {
           const seqs = moveSeqs(a, def);
-          const base = mv && isMoveSeq(a.baseSeq, seqs) && mv.seq !== -1 ? mv.seq : a.baseSeq;
+          // ownMoveSeq: after transformNpc the mover can hold the old form's seq until its next cycle.
+          const base = mv && isMoveSeq(a.baseSeq, seqs) && ownMoveSeq(mv.seq, seqs) ? mv.seq : a.baseSeq;
           const pose = posed(m, a.actionSeq, base, frame.cycle, base !== seqs.stand, a.dead);
           const at: Placement = {
             x: p[0], y: p[1], z: p[2], orientation, pitch: 0,
@@ -607,10 +610,12 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
           owners.push(a.key);
           const e = emitter.emit(m, pose, at, view, opaque, alpha, pick, owners.length - 1);
           top = e.topY;
-          if (hulls.has(a.key)) hulls.set(a.key, emitter.hull());
+          if (hulls.has(a.key)) hulls.set(a.key, emitter.hull(visibleHulls.has(a.key)));
         }
         for (const s of a.spotAnims) {
-          queueSpot(instances, s.spotAnimId, s.startCycle, frame.cycle, p[0], p[1] - s.height, p[2], 0, 0, false, a.scale);
+          // A looping spotanim (endCycle) repeats its seq until it ends.
+          if (s.endCycle !== undefined && frame.cycle >= s.endCycle) continue;
+          queueSpot(instances, s.spotAnimId, s.startCycle, frame.cycle, p[0], p[1] - s.height, p[2], 0, 0, s.endCycle !== undefined, a.scale);
         }
         const ground = projectPoint(view, p[0], p[1], p[2]);
         const head = projectPoint(view, p[0], p[1] + top, p[2]);
@@ -653,7 +658,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       for (const ma of snap.mapAnims) {
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
         const x = (ma.tile.x - bx) * TILE_UNITS + 64, z = (ma.tile.y - by) * TILE_UNITS + 64;
-        queueSpot(instances, ma.spotAnimId, ma.startCycle, frame.cycle, x, groundAt(x, z, ma.tile.plane) - ma.height, z, 0, 0, false, ma.scale);
+        if (ma.endCycle !== undefined && frame.cycle >= ma.endCycle) continue;
+        queueSpot(instances, ma.spotAnimId, ma.startCycle, frame.cycle, x, groundAt(x, z, ma.tile.plane) - ma.height, z, 0, 0, ma.endCycle !== undefined, ma.scale);
       }
 
       for (const pr of snap.projectiles) {
@@ -692,7 +698,9 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       return { frameId, anchors, cpuMs: performance.now() - t0 };
     },
 
-    actorHull(key: ActorKey) {
+    actorHull(key: ActorKey, visible = false) {
+      if (visible) visibleHulls.add(key);
+      else visibleHulls.delete(key);
       const h = hulls.get(key);
       if (h === undefined) hulls.set(key, null);
       return h ?? null;

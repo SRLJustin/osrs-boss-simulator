@@ -3,7 +3,7 @@
 import type { Assets, InputSink, Renderer, SettingsStore, SideTab, WeaponStyle, WorldSnapshot } from '../../shared';
 import type { SpriteCache } from '../draw/sprites';
 import type { TextRenderer } from '../draw/text';
-import type { MenuDeps } from '../menu/entries';
+import type { MenuDeps, UseTarget } from '../menu/entries';
 import type { Rect } from '../menu/contextMenu';
 import type { HudLayout } from './layout';
 import type { HudPredictor } from './predict';
@@ -35,6 +35,8 @@ export interface HudEnv {
   mouse?(): { readonly x: number; readonly y: number } | null;
   /** Spell picked in the spellbook, waiting for a target click (client state); absent = never. */
   readonly spellTarget?: { selected: number | null };
+  /** Inventory item picked with Use, waiting for a target click (client state); absent = never. */
+  readonly useTarget?: UseTarget;
 }
 
 /** Vector stand-in for the stone interface look (used until sprites load, and for plain boxes). */

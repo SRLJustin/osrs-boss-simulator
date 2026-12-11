@@ -7,7 +7,7 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  ACID_NEXT_ATTACK, ACID_SHOTS, BOSS_TILE, PLAYER_START, SPAWN_DISTANCE, chebyshev, edgeDistance, headTile, shotEnd, shotTicks,
+  ACID_NEXT_ATTACK, ACID_SHOTS, BOSS_TILE, PLAYER_START, SPAWN_DISTANCE, centreDistance, chebyshev, edgeDistance, headTile, shotEnd, shotTicks,
 } from './data';
 import { type VorkathInstance } from './fight';
 import { vorkathEncounter } from '.';
@@ -96,9 +96,11 @@ describe('Vorkath', () => {
     }
   });
 
-  it('shoots with the recorded flight: 70 + 5 a tile, splat 2 ticks on at 80-85 and 3 at 90 (R)', () => {
-    expect([2, 3].map((d) => shotEnd(d))).toEqual([80, 85]);
+  it('shoots with the recorded flight: 60 + 5 a tile from her middle, splat 2 ticks on at 80-85 and 3 at 90 (R)', () => {
+    expect([4, 5].map((d) => shotEnd(d))).toEqual([80, 85]);
     expect([80, 85, 90, 95].map(shotTicks)).toEqual([2, 2, 3, 3]);
+    // R t17587: a player at (2266,4071), diagonal from her middle (2272,4065), got an end of 90.
+    expect(shotEnd(centreDistance(BOSS_TILE, T(2266, 4071)))).toBe(90);
     // Her head is two tiles from her middle toward the player (R: 1,043 of 1,181 shots, breaths and bombs).
     expect(headTile(BOSS_TILE, T(2272, 4054))).toEqual(T(2272, 4063));
     expect(headTile(BOSS_TILE, T(2273, 4069))).toEqual(T(2272, 4067));
@@ -191,6 +193,51 @@ describe('Vorkath', () => {
     expect(checked).toBe(2);
   });
 
+  it('reads the protect prayer on her attack tick, not as the shot lands (R: shots hit through a prayer raised in flight, a prayer dropped in flight still blocks)', () => {
+    const PRAY = { ranged: 'protect_from_missiles', magic: 'protect_from_magic' } as const;
+    const run = (prayAtCast: boolean) => {
+      const r = start({}, 7);
+      r.ctx().placePlayer(NEAR);
+      const dmg: number[] = [];
+      const pl = r.engine.world.player as unknown as { prayerPoints: number; prayers: Set<string> };
+      for (let i = 0; i < 600; i++) {
+        pl.prayerPoints = 99;
+        // Both protections up through her attack tick (set directly), or none.
+        if (prayAtCast) for (const p of Object.values(PRAY)) pl.prayers.add(p);
+        const rep = tick(r);
+        const last = r.s().log.at(-1);
+        if (!last || last.tick !== rep.tick || (last.what !== 'ranged' && last.what !== 'magic')) continue;
+        // In flight: dropped, or raised the tick after the cast.
+        pl.prayers.clear();
+        const flight = [tick(r, prayAtCast ? [] : [pk.pray(PRAY[last.what])]), tick(r), tick(r)];
+        for (const rp of flight) for (const h of hits(rp, `Vorkath ${last.what}`)) dmg.push(h.damage);
+        pl.prayers.clear();
+      }
+      return dmg;
+    };
+    const blocked = run(true);
+    expect(blocked.length).toBeGreaterThan(10);
+    expect(Math.max(...blocked)).toBe(0);
+    const through = run(false);
+    expect(through.length).toBeGreaterThan(10);
+    expect(Math.max(...through)).toBeGreaterThan(0);
+  });
+
+  it('the corrupting breath says the prayers are disabled when one was on (R t5100)', () => {
+    const r = start({}, 3);
+    r.ctx().placePlayer(NEAR);
+    tick(r, [pk.pray('protect_from_magic')]);
+    let seen = false;
+    for (let i = 0; i < 700 && !seen; i++) {
+      const rep = tick(r);
+      if (hits(rep, 'Corrupting dragonfire').length) {
+        seen = r.engine.snapshot().chat.some((l) => l.text === '<col=ff3045>Your prayers have been disabled!</col>');
+        expect(seen).toBe(true);
+      }
+    }
+    expect(seen).toBe(true);
+  });
+
   it('the bomb leaves a tick after she rears up and lands 4 ticks on: all of it under the player, half beside, nothing further (R t seq, +1 flight, +5 splat)', () => {
     for (const [dx, expectation] of [[0, 'full'], [1, 'half'], [2, 'none']] as const) {
       const r = start({}, 5);
@@ -270,7 +317,7 @@ describe('Vorkath', () => {
     const r = start();
     const ice = special(r, 'spawn');
     const p = r.engine.world.player.tile;
-    const ticks = shotTicks(shotEnd(chebyshev(headTile(BOSS_TILE, p), p)));
+    const ticks = shotTicks(shotEnd(centreDistance(BOSS_TILE, p)));
     expect(ticks).toBe(2);
     expect(r.s().phase).toBe('spawn');
     let spawnAt = -1;
@@ -353,7 +400,10 @@ describe('Vorkath', () => {
     expect(dmg).toBe(60);
     expect(full.s().phase).toBe('active');
     expect(full.s().spawn).toBeNull();
-    expect(full.s().nextAt).toBe(boom + 1);
+    // R 8 of 8: the explosion seq on the tick of the step beside the player, the hit and her next attack a tick on.
+    const ex = full.s().log.find((l) => l.what === 'explode')!.tick;
+    expect(boom).toBe(ex + 1);
+    expect(full.s().nextAt).toBe(ex + 1 + 5);
 
     const hurt = start();
     special(hurt, 'spawn');

@@ -9,7 +9,7 @@ import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
 import {
-  AUTO_PROJ, CHAMBER, CHEST, CLAW_SEQ, EXIT, FALL, FALLING, FIRE_WALL, FIRST_ACTION, FIRST_RISE, HEAD_SEQ, LOC, MSG, NPC, PARTS,
+  AUTO_PROJ, BOMB, SOUND_RANGE, SPHERE_FLIGHTS, CHAMBER, CHEST, CLAW_SEQ, EXIT, FALL, FALLING, FIRE_WALL, FIRST_ACTION, FIRST_RISE, HEAD_SEQ, LOC, MSG, NPC, PARTS,
   POWER_MESSAGE, RAIN, RISE, RISES, SIPHON, SOUND, SOURCE, SPOT, SPOT_HEIGHT, START_HEIGHT, SWAP_MSG, cheb, fireSpreadSlope, splatDelay,
   zoneRange,
 } from './data';
@@ -185,6 +185,15 @@ describe('claws', () => {
   });
 });
 
+describe('power message', () => {
+  it('names the power on the first rise tick too (replays/bosses/cox/OSRS-COX-Solo.bin t1580)', () => {
+    const f = start({ ...PLAIN, firstPower: 'Crystal' });
+    f.run(FIRST_RISE);
+    expect(f.s.riseTick).toBe(FIRST_RISE);
+    expect(f.engine.snapshot().chat.map((c) => c.text)).toContain(POWER_MESSAGE.crystal);
+  });
+});
+
 describe('full fight', () => {
   it('three rises, the last with the heal sign, the final stand and the chest', () => {
     const f = start({ ...PLAIN, invincible: true });
@@ -261,14 +270,14 @@ describe('recorded looks and timings', () => {
   type Seen = { tick: number; p: ProjectileView };
   /** Runs until pred, collecting every projectile, mapanim and sound with the tick it first showed. */
   const collect = (f: ReturnType<typeof start>, ticks: number) => {
-    const proj: Seen[] = [], maps: { tick: number; m: MapAnimView }[] = [], sounds: { tick: number; id: number; at: number }[] = [];
+    const proj: Seen[] = [], maps: { tick: number; m: MapAnimView }[] = [], sounds: { tick: number; id: number; at: number; range?: number; tile: Tile | null }[] = [];
     const ids = new Set<number>();
     for (let i = 0; i < ticks; i++) {
       f.run(1);
       const snap = f.engine.snapshot();
       for (const p of snap.projectiles) if (!ids.has(p.id)) { ids.add(p.id); proj.push({ tick: snap.tick, p }); }
       for (const m of snap.mapAnims) if (m.startCycle >= snap.cycleBase) maps.push({ tick: snap.tick, m });
-      for (const s of snap.sounds) sounds.push({ tick: snap.tick, id: s.soundId, at: s.startCycle - snap.cycleBase });
+      for (const s of snap.sounds) sounds.push({ tick: snap.tick, id: s.soundId, at: s.startCycle - snap.cycleBase, range: s.range, tile: s.tile });
     }
     return { proj, maps, sounds };
   };
@@ -334,6 +343,65 @@ describe('recorded looks and timings', () => {
       expect(cheb(p.sourceTile, p.targetTile)).toBe(1);
     }
     expect(r.maps.filter((m) => m.m.spotAnimId === SPOT.fallingShatter).every((m) => m.m.height === SPOT_HEIGHT.fallingShatter)).toBe(true);
+    // replays/bosses/cox/OSRS-COX-CM.bin t4512..4535: shatter sound 3821 range 3 on each landing (22/22).
+    const shatters = r.sounds.filter((s) => s.id === SOUND.shatter && drops.some((d) => d.tick + FALLING.land === s.tick && s.tile !== null && cheb(d.p.targetTile, s.tile) === 0));
+    expect(shatters.length).toBe(FALLING.drops);
+    expect(shatters.every((s) => s.range === SOUND_RANGE.fallingShatter && s.range === 3)).toBe(true);
+  });
+
+  it('cries with sound 324 12 cycles into the falling-crystal cast (CM t4512, 22/22)', () => {
+    const f = start({ ...PLAIN, phaseSpecials: true, firstPower: 'Crystal', invincible: true });
+    f.place(FRONT);
+    f.until(() => f.s.stage === 'fight');
+    let cast = -1;
+    const cries: { tick: number; at: number }[] = [];
+    for (let i = 0; i < 40 && cast < 0; i++) {
+      f.inst.practice!('phaseSpecial', f.ctx);
+      for (let j = 0; j < 12 && cast < 0; j++) {
+        f.run(1);
+        const snap = f.engine.snapshot();
+        for (const s of snap.sounds) if (s.soundId === SOUND.cry) cries.push({ tick: snap.tick, at: s.startCycle - snap.cycleBase });
+        if (ticksOf(f.s, 'fallingCrystals').length) cast = ticksOf(f.s, 'fallingCrystals')[0]!;
+      }
+    }
+    expect(cast).toBeGreaterThan(0);
+    expect(cries).toEqual([{ tick: cast, at: 12 }]);
+  });
+
+  it('crystal bombs: tick sound 3120 at each bomb tile delayed to its landing, range 10 (87/87)', () => {
+    const f = start({ ...PLAIN, phaseSpecials: true, firstPower: 'Crystal', invincible: true });
+    f.place(FRONT);
+    f.until(() => f.s.stage === 'fight');
+    let ticks: { tick: number; at: number; range?: number; tile: Tile | null }[] = [];
+    let bombs: { tile: Tile }[] = [];
+    for (let i = 0; i < 40 && !bombs.length; i++) {
+      f.inst.practice!('phaseSpecial', f.ctx);
+      for (let j = 0; j < 12 && !bombs.length; j++) {
+        f.run(1);
+        const snap = f.engine.snapshot();
+        ticks = ticks.concat(snap.sounds.filter((s) => s.soundId === SOUND.bombTick).map((s) => ({ tick: snap.tick, at: s.startCycle - snap.cycleBase, range: s.range, tile: s.tile })));
+        if (ticksOf(f.s, 'crystalBombs').length) bombs = [...f.s.bombs];
+      }
+    }
+    const cast = ticksOf(f.s, 'crystalBombs')[0]!;
+    expect(bombs.length).toBeGreaterThan(0);
+    expect(ticks.map((s) => s.tile)).toEqual(bombs.map((b) => b.tile));
+    for (const s of ticks) {
+      expect(s.tick).toBe(cast);
+      expect(s.range).toBe(SOUND_RANGE.bomb);
+      expect(s.at).toBe(BOMB.endBase + BOMB.perTile * cheb(SOURCE.W.F, s.tile!));
+    }
+  });
+
+  it('a solo sphere always flies 180 (impact +6): 120 is only a second target\'s', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const f = start({ ...PLAIN, spheres: true, invincible: true }, seed);
+      f.place(FRONT);
+      f.until(() => f.s.stage === 'fight');
+      const r = collect(f, 400);
+      const spheres = r.proj.filter((x) => [SPOT.sphereMagic, SPOT.sphereRanged, SPOT.sphereMelee].includes(x.p.spotAnimId as never));
+      for (const { p } of spheres) expect(p.endCycle - p.startCycle + AUTO_PROJ.start).toBe(SPHERE_FLIGHTS[0].end);
+    }
   });
 
   it('fire wall: walls block on T+1 or T+2 with the leap, fires 2 later, gone 9 after the walls; the spread arcs by distance', () => {

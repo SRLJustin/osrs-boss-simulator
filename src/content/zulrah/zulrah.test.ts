@@ -7,7 +7,8 @@ import { createCollisionMap, createEngine, createItemTables } from '../../engine
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
-  CAP_REROLL, CLOUD_TICKS, DAMAGE_CAP, FORM_NPC, MAX_HIT, NPC, PLAYER_START, REGIONS, ROTATIONS, SNAKELING_LIFE, SPOT_TILE, TAIL, ZULRAH_COMBAT, mouthTile, type Phase,
+  CAP_REROLL, CLOUD_TICKS, DAMAGE_CAP, FORM_NPC, MAX_HIT, NPC, PLAYER_START, REGIONS, ROTATIONS, SNAKELING_FIRST_ATTACK, SNAKELING_LIFE, SNAKELING_MAGIC_RANGE,
+  SNAKELING_MAX_HIT, SOUND, SPOT_TILE, TAIL, TAIL_NEXT, TAIL_SAFE, ZULRAH_COMBAT, mouthTile, type Phase,
 } from './data';
 import { planPhase, type ZulrahInstance } from './fight';
 import { zulrahEncounter } from '.';
@@ -110,7 +111,7 @@ describe('Zulrah', () => {
     expect(r.s().clouds).toEqual([]);
   });
 
-  it('plan timings match the recording (shots every 3 from +3, rise +6 after a shot, +7 after a spit, +12 after a tail)', () => {
+  it('plan timings match the recording (shots every 3 from +3, rise +6 after a shot, +7 after a spit, +12 / +11 after a left / right tail)', () => {
     // Rotation 3 phase 2: five shots then three eggs; surfaced t69, next surfacing t100 (R).
     const p3 = planPhase(ROTATIONS[2]![1]!, 0, false, rng(0));
     expect(p3.plan.map((p) => p.tick)).toEqual([3, 6, 9, 12, 15, 18, 21, 24]);
@@ -123,17 +124,20 @@ describe('Zulrah', () => {
     const p4 = planPhase(ROTATIONS[3]![1]!, 0, false, rng(0));
     expect(p4.plan.map((p) => p.tick)).toEqual([3, 6, 9, 12, 16, 19, 22, 25, 28, 31]);
     expect(p4.rise).toBe(37);
-    // Rotation 4 phase 5: two tails 7 ticks apart, a spit 8 after them; R t1257 -> t1285.
-    const p5 = planPhase(ROTATIONS[3]![4]!, 0, false, rng(0));
+    // Rotation 4 phase 5: two right tails 7 apart, a volley 8 after them; R t1257 -> t1285 (t1260 / t1267 right, volley t1275).
+    const p5 = planPhase(ROTATIONS[3]![4]!, 0, false, rng(1));
     expect(p5.plan.map((p) => p.tick)).toEqual([3, 10, 18, 21]);
     expect(p5.rise).toBe(28);
-    // Rotation 3 phase 3: six spits then two tails 4 and 8 later; R t100 -> t142.
-    const p3c = planPhase(ROTATIONS[2]![2]!, 0, false, rng(1));
+    // The same with two left tails: 8 apart, the volley 9 after (R t1488: left t1498, volley t1507).
+    expect(planPhase(ROTATIONS[3]![4]!, 0, false, rng(0)).plan.map((p) => p.tick)).toEqual([3, 11, 20, 23]);
+    // Rotation 3 phase 3: six spits then two left tails 4 and 8 later; R t100 -> t142.
+    const p3c = planPhase(ROTATIONS[2]![2]!, 0, false, rng(0));
     expect(p3c.plan.map((p) => p.tick)).toEqual([3, 6, 9, 12, 15, 18, 22, 30]);
+    expect(p3c.plan.slice(-2).map((p) => p.side)).toEqual(['left', 'left']);
     expect(p3c.rise).toBe(42);
-    // The magma phase alone: tails 7 or 8 apart, surfacing 22 or 23 after (R t346 -> t368, t1060 -> t1083).
-    expect(planPhase(ROTATIONS[0]![1]!, 0, false, rng(0)).rise).toBe(22);
-    expect(planPhase(ROTATIONS[0]![1]!, 0, false, rng(1)).rise).toBe(23);
+    // The magma phase alone: right / right surfaces 21 after (R t267 -> t288), left / left 23 (R t1060 -> t1083).
+    expect(planPhase(ROTATIONS[0]![1]!, 0, false, rng(1)).rise).toBe(21);
+    expect(planPhase(ROTATIONS[0]![1]!, 0, false, rng(0)).rise).toBe(23);
   });
 
   it('every rotation has the wiki shape, phase by phase', () => {
@@ -189,14 +193,15 @@ describe('Zulrah', () => {
     expect(magic).toBeLessThan(0.85);
   });
 
-  it('tail swing: 20-30 typeless 5 ticks after it starts on the 3x3 around where you stood, and a stun', () => {
+  it('tail swing: 20-30 typeless 6 ticks after it starts on the tile you stood on, and a stun', () => {
     const r = start({ rotation: '1: Crimson A' });
     const t0 = jumpTo(r, 1);
     expect(zulrah(r)!.spawn.npcId).toBe(NPC.magma);
     const rs = run(r, 12);
     const swings = r.s().log.filter((e) => e.what === 'tail').map((e) => e.tick - t0);
     expect(swings[0]).toBe(3);
-    expect([7, 8]).toContain(swings[1]! - swings[0]!);
+    const side = r.s().plan[0]!.side!;
+    expect(swings[1]! - swings[0]!).toBe(TAIL_NEXT[side]);
     const hits = hitsOn(rs, 'Zulrah tail');
     expect(hits.length).toBeGreaterThanOrEqual(1);
     expect(hits[0]!.tick).toBe(t0 + 3 + TAIL.windup);
@@ -205,14 +210,24 @@ describe('Zulrah', () => {
     expect(hits[0]!.prayed).toBeNull();
   });
 
-  it('tail swing missed by stepping two tiles away', () => {
+  it('tail swing missed by one step off the tile, even on the fifth tick (R t270: moved t275, no hit)', () => {
     const r = start({ rotation: '1: Crimson A' });
     const t0 = jumpTo(r, 1);
     run(r, 3 + 1);
     expect(r.s().log.some((e) => e.what === 'tail' && e.tick === t0 + 3)).toBe(true);
-    r.ctx().placePlayer(T(PLAYER_START.x + 2, PLAYER_START.y));
-    const rs = run(r, 6);
+    run(r, 4);
+    r.ctx().placePlayer(T(PLAYER_START.x + 1, PLAYER_START.y));
+    const rs = run(r, 3);
     expect(hitsOn(rs, 'Zulrah tail')).toEqual([]);
+  });
+
+  it('the tail never hits the safespots beside the pillars (R: 10 swings stood on them)', () => {
+    for (const safe of TAIL_SAFE) {
+      const r = start({ rotation: '1: Crimson A' });
+      jumpTo(r, 1);
+      r.ctx().placePlayer(safe);
+      expect(hitsOn(run(r, 25), 'Zulrah tail')).toEqual([]);
+    }
   });
 
   it('eggs hatch snakelings 4 ticks later; the last one waits until 3 ticks after he surfaces (R t87 -> t91, t93 -> t103)', () => {
@@ -232,16 +247,40 @@ describe('Zulrah', () => {
     expect(r.engine.world.npcs.filter((n) => [NPC.snakelingMelee, NPC.snakelingMagic].includes(n.spawn.npcId as never))).toEqual([]);
   });
 
-  it('a snakeling walks to you, hits up to 15 and is gone after 67 ticks', () => {
+  it('a snakeling walks to you, hits up to 15 (magic 13), dies 50 ticks after it hatched and is gone 2 later (R 13 of 13)', () => {
     const r = start();
     jumpTo(r, 1);
     const rs = run(r, 45);
     const hits = hitsOn(rs).filter((h) => h.label.startsWith('Snakeling'));
     expect(hits.length).toBeGreaterThan(0);
-    for (const h of hits) expect(h.damage).toBeLessThanOrEqual(15);
+    for (const h of hits) expect(h.damage).toBeLessThanOrEqual(h.label === 'Snakeling magic' ? SNAKELING_MAX_HIT.magic : SNAKELING_MAX_HIT.melee);
     const sn = r.s().snakelings[0]!;
-    run(r, SNAKELING_LIFE + 2);
+    while (r.engine.world.tick < sn.spawnTick + SNAKELING_LIFE - 1) tick(r);
+    expect(r.engine.world.npc(sn.index)).toBeDefined();
+    const died = tick(r);
+    expect(died.tick).toBe(sn.spawnTick + SNAKELING_LIFE);
+    run(r, 1);
+    expect(r.engine.world.npc(sn.index)).toBeDefined();
+    run(r, 1);
     expect(r.engine.world.npc(sn.index)).toBeUndefined();
+  });
+
+  it('a snakeling first attacks 3 ticks after it hatches; magic ones from up to 3 tiles (R)', () => {
+    expect(SNAKELING_FIRST_ATTACK).toBe(3);
+    expect(SNAKELING_MAGIC_RANGE).toBe(3);
+  });
+
+  it('a landing cloud sounds 1930 on its middle tile; the surfacing splash plays where he dived (R)', () => {
+    const r = start();
+    run(r, 14);
+    const cloud = r.s().clouds[0]!;
+    const land = r.engine.snapshot().sounds.find((x) => x.soundId === SOUND.cloudLand[0])!;
+    expect(land.range).toBe(4);
+    expect(land.tile).toMatchObject({ x: cloud.tile.x + 1, y: cloud.tile.y + 1 });
+    run(r, 12);
+    tick(r);
+    const splash = r.engine.snapshot().sounds.find((x) => x.soundId === SOUND.emerge[0])!;
+    expect(splash.tile).toMatchObject(SPOT_TILE.center);
   });
 
   it('every hit over 50 on him lands as 45-50 (W)', () => {

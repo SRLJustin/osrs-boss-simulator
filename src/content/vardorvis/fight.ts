@@ -4,11 +4,11 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, NpcController, NpcState, Tile } from '../../shared';
 import {
-  AFTER_STRANGLE, AREA_SOUND, ATTACK_SPEED, AXE_EVERY, AXE_FIRST_HIT_STEP, AXE_LAUNCH, AXE_PATH, AWAKENED_FIRST_DASH, BAS, BLEED, BOSS_TILE, DASH_CHANCE, DASH_GAP, STRANGLE_MIN_SETS,
-  DEATH_TICKS, ENRAGE_SHARE, ESCAPE_AFTER, FIRST_ATTACK_DELAY, HEAD_CHANCE, HEAD_DISABLE_TICKS, HEAD_DRAIN, HEAD_LAND, HEAD_LIFE,
-  HEAD_PROJ, MELEE_HIT_DELAY, MESSAGES, NPC, PAIR_SHARE, PLAYER_START, RING_DELAY, RING_SHAPE, SEQ, SIZE, SOUND, SPECIAL_SHARE,
-  SPIKE_ERUPT, SPIKES, SPOT, STATS, STRANGLE_CHANCE, STRANGLE_NEXT_SET, SPORES_OPEN, TENDRILS, THIRD_DART_DELAYS, axeCount,
-  bossSpawn, dashCount, inRoom, meleeMax, modeOf, prayedMelee, propSpawn, ringLocs, type Mode,
+  AFTER_STRANGLE, AREA_SOUND, ATTACK_SPEED, AXE_EVERY, AXE_FIRST_HIT_STEP, AXE_LAUNCH, AXE_PATH, BAS, BLEED, BOSS_TILE, DASH_FIRST, DASH_GAP, STRANGLE_MIN_SETS,
+  DEATH_TICKS, ENRAGE_SHARE, ESCAPE_AFTER, FIRST_ATTACK_DELAY, HEAD_CHANCE, HEAD_DISABLE_TICKS, HEAD_DRAIN, HEAD_IMPACT, HEAD_LAND, HEAD_LIFE,
+  HEAD_MIN_GAP, HEAD_MIN_PLAYER, HEAD_PROJ, HEAD_ZONE, MELEE_HIT_DELAY, MESSAGES, NPC, PAIR_SHARE, PLAYER_START, RING_DELAY, RING_SHAPE, SEQ, SIZE, SOUND, SPECIAL_SHARE,
+  SPIKE_ERUPT, SPIKES, SPOT, STATS, STRANGLE_CHANCE, STRANGLE_NEXT_SET, STRANGLE_SHARE, SPORES_OPEN, TENDRILS, THIRD_DART_DELAYS, axeCount,
+  bossSpawn, dashCount, inRoom, meleeMax, modeOf, prayedMelee, propSpawn, ringDelay, ringLocs, ringSpot, type Mode,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -59,7 +59,13 @@ export interface VardorvisState {
   axes: Axe[];
   heads: Head[];
   spikes: Spike[];
-  bleed: { left: number; next: number } | null;
+  /** The axe hit tick and the ticks its splats land on. */
+  bleed: { hit: number; due: number[] } | null;
+  /** Melees since the last gaze (Infinity: none yet); awakened pairs once he has been below half. */
+  meleesSinceGaze: number;
+  pairs: boolean;
+  /** A slot that is a plain melee (the one after a quick escape). */
+  plainAt: number;
   deathTick: number;
   log: { tick: number; what: string; tile?: Tile; n?: number }[];
 }
@@ -79,7 +85,7 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
   const s: VardorvisState = {
     phase: 'idle', boss: null, startTick: -1, nextAttack: Infinity, nextSet: Infinity, enraged: false, strangleQueued: false,
     setsSinceStrangle: STRANGLE_MIN_SETS, dartReady: 0, strangle: null, darts: 0, dartIndex: 0, dartAxis: 'ns', dartSign: 1, tendrils: [], axes: [], heads: [], spikes: [], bleed: null,
-    deathTick: -1, log: [],
+    meleesSinceGaze: Infinity, pairs: false, plainAt: -1, deathTick: -1, log: [],
   };
   const schedule: { tick: number; run: (c: EncounterContext) => void }[] = [];
   const at = (tick: number, run: (c: EncounterContext) => void): void => void schedule.push({ tick, run });
@@ -93,6 +99,14 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
 
   const hpShare = (): number => (s.boss ? s.boss.hp / st.hp : 1);
   const specialsOn = (): boolean => hpShare() < SPECIAL_SHARE;
+
+  const meleeHit = (c: EncounterContext): void => {
+    const max = meleeMax(mode, s.boss!.hp);
+    c.queueHit({
+      source: refOf(s.boss!), target: PLAYER, style: 'melee', meleeType: 'slash', maxHit: max, prayed: { minHit: 0, maxHit: prayedMelee(max) },
+      prayerTick: c.now, applyTick: c.now + MELEE_HIT_DELAY, accuracy: 'roll', blockedByPrayer: true, capped: false, label: 'Vardorvis melee',
+    });
+  };
 
   const typeless = (c: EncounterContext, label: string, range: readonly [number, number], applyTick: number): void => {
     const spec: HitSpec = {
@@ -108,7 +122,7 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
     s.phase = 'fight';
     s.startTick = c.now;
     s.nextAttack = c.now + FIRST_ATTACK_DELAY;
-    s.dartReady = mode === 'Awakened' ? c.now + AWAKENED_FIRST_DASH : 0;
+    s.dartReady = c.now + DASH_FIRST[mode];
     s.nextSet = s.nextAttack + (mode === 'Awakened' ? AXE_EVERY.fast : AXE_EVERY.calm);
     c.setTarget(s.boss!, PLAYER);
     c.face(s.boss!, PLAYER);
@@ -117,8 +131,10 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
       for (const r of ringLocs()) {
         cc.addLoc({ id: r.id, tile: r.tile, shape: RING_SHAPE, rotation: 0 });
         cc.setBlocked(r.tile, true);
-        cc.mapAnim(r.tile, SPOT.ringShort, 0, 40);
+        cc.mapAnim(r.tile, ringSpot(r.id), 0, ringDelay(r.tile));
       }
+      cc.sound(SOUND.ringRise);
+      cc.sound(SOUND.ringRise2);
     });
   };
 
@@ -167,10 +183,11 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
       if (!a.hit && prev >= AXE_FIRST_HIT_STEP[mode] && prev < AXE_PATH.length && inBox(p, axeTile(a.lane, AXE_PATH[prev]!), SIZE.axe) && !c.world.player.dead) {
         a.hit = true;
         const half = Math.floor(st.axeMax / 2);
+        // The awakened launch hit starts no bleed (W-awakened).
         c.queueHit({
           source: refOf(a.npc), target: PLAYER, style: 'melee', meleeType: 'slash', minHit: half, maxHit: st.axeMax,
           prayed: { minHit: Math.floor(half / 2), maxHit: half }, prayerTick: c.now, applyTick: c.now, accuracy: 'always',
-          blockedByPrayer: true, capped: false, label: prev === 0 ? 'Vardorvis axe (rising)' : 'Vardorvis axe',
+          blockedByPrayer: true, capped: false, label: prev === 0 && mode === 'Awakened' ? 'Vardorvis axe (rising)' : 'Vardorvis axe',
         });
         s.log.push({ tick: c.now, what: 'axeHit', tile: p });
       }
@@ -187,14 +204,20 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
 
   // ---- bleed ----
 
+  // The player's tile at the last tick start (the engine resets prevTile before onTickStart).
+  let lastTile: Tile | null = null;
   const bleedTick = (c: EncounterContext): void => {
+    const pl = c.world.player;
+    const was = lastTile;
+    lastTile = pl.tile;
     const b = s.bleed;
-    if (!b || c.now < b.next || c.world.player.dead) return;
-    typeless(c, 'Bleed', [st.bleed, st.bleed], c.now);
-    b.left--;
-    const moved = c.world.player.tile.x !== c.world.player.prevTile.x || c.world.player.tile.y !== c.world.player.prevTile.y;
-    b.next = c.now + (moved ? 1 : BLEED.every);
-    if (b.left <= 0) s.bleed = null;
+    if (!b || pl.dead) return;
+    // A run last tick (2 tiles) adds a splat 2 ticks after it.
+    const ran = !!was && Math.max(Math.abs(pl.tile.x - was.x), Math.abs(pl.tile.y - was.y)) === 2;
+    const extra = c.now - 1 + BLEED.afterRun;
+    if (ran && c.now - 1 >= b.hit && extra <= b.hit + BLEED.last && !b.due.includes(extra)) b.due.push(extra);
+    if (b.due.includes(c.now)) typeless(c, 'Bleed', [st.bleed, st.bleed], c.now);
+    if (c.now >= b.hit + BLEED.last) s.bleed = null;
   };
 
   // ---- darting spikes (vardorvis.md 5) ----
@@ -254,12 +277,13 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
   const headTile = (c: EncounterContext): Tile => {
     const p = c.world.player.tile;
     const boss = s.boss!;
-    const ok: Tile[] = [];
-    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
-      const q = T(p.x + dx, p.y + dy);
-      if (Math.max(Math.abs(dx), Math.abs(dy)) >= 1 && inRoom(q) && !inBox(q, boss.tile, SIZE.boss)) ok.push(q);
-    }
-    return ok.length ? ok[rng(c).int(ok.length - 1)]! : p;
+    const fits = (q: Tile): boolean => Math.max(Math.abs(q.x - p.x), Math.abs(q.y - p.y)) >= HEAD_MIN_PLAYER && inRoom(q) && !inBox(q, boss.tile, SIZE.boss);
+    const zone: Tile[] = [];
+    for (let y = HEAD_ZONE.y0; y <= HEAD_ZONE.y1; y++) for (let x = HEAD_ZONE.x0; x <= HEAD_ZONE.x1; x++) if (fits(T(x, y))) zone.push(T(x, y));
+    if (zone.length) return zone[rng(c).int(zone.length - 1)]!;
+    const near: Tile[] = [];
+    for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) if (fits(T(p.x + dx, p.y + dy))) near.push(T(p.x + dx, p.y + dy));
+    return near.length ? near[rng(c).int(near.length - 1)]! : p;
   };
 
   const gaze = (c: EncounterContext, style: 'ranged' | 'magic'): void => {
@@ -273,6 +297,7 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
       startCycle: HEAD_PROJ.start, endCycle: HEAD_PROJ.end, startHeight: HEAD_PROJ.startHeight, endHeight: HEAD_PROJ.endHeight,
       slope: HEAD_PROJ.slope, progress: HEAD_PROJ.progress,
     });
+    c.spotAnim(PLAYER, style === 'magic' ? SPOT.impactMagic : SPOT.impactRanged, HEAD_IMPACT.height, HEAD_IMPACT.delay);
     c.sound(SOUND.head);
     const head: Head = { npc, style, rise: c.now, land: c.now + HEAD_LAND };
     s.heads.push(head);
@@ -299,11 +324,14 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
   };
 
   const maybeGaze = (c: EncounterContext): void => {
-    if (!specialsOn() || rng(c).next() >= (s.enraged ? HEAD_CHANCE.enraged : HEAD_CHANCE.calm)) return;
+    s.meleesSinceGaze++;
+    if (!specialsOn() || s.meleesSinceGaze < HEAD_MIN_GAP || rng(c).next() >= (s.enraged ? HEAD_CHANCE.enraged : HEAD_CHANCE.calm)) return;
+    s.meleesSinceGaze = 0;
     c.message(MESSAGES.gaze);
     const first: 'ranged' | 'magic' = mode === 'Normal' || rng(c).int(1) === 0 ? 'ranged' : 'magic';
     gaze(c, first);
-    if (mode === 'Awakened' && hpShare() < PAIR_SHARE) at(c.now + 1, (cc) => gaze(cc, first === 'ranged' ? 'magic' : 'ranged'));
+    if (mode === 'Awakened' && hpShare() < PAIR_SHARE) s.pairs = true;
+    if (s.pairs) at(c.now + 1, (cc) => gaze(cc, first === 'ranged' ? 'magic' : 'ranged'));
   };
 
   // ---- strangle (vardorvis.md 7) ----
@@ -317,9 +345,13 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
     s.strangleQueued = false;
     c.playSeq(refOf(boss), SEQ.entangleStart);
     c.sound(SOUND.entangle);
+    // The cast slot still swings: a melee splat next tick with no melee anim.
+    if (c.world.inMeleeRange({ ...boss.tile, size: SIZE.boss }, { ...c.world.player.tile, size: 1 })) meleeHit(c);
     s.log.push({ tick: c.now, what: 'strangle' });
-    s.nextAttack = mode === 'Awakened' ? c.now + AFTER_STRANGLE.awakened : end <= c.now + AFTER_STRANGLE.quick - 1 ? c.now + AFTER_STRANGLE.quick : c.now + AFTER_STRANGLE.slow;
-    s.nextSet = c.now + STRANGLE_NEXT_SET;
+    const quick = end <= c.now + AFTER_STRANGLE.quick - 1;
+    s.nextAttack = mode === 'Awakened' ? c.now + AFTER_STRANGLE.awakened : quick ? c.now + AFTER_STRANGLE.quick : c.now + AFTER_STRANGLE.slow;
+    if (mode === 'Normal' && quick) s.plainAt = s.nextAttack;
+    s.nextSet = end + STRANGLE_NEXT_SET;
     at(open, (cc) => {
       if (!alive()) return;
       cc.message(MESSAGES.entangle);
@@ -349,28 +381,32 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
     const p = c.world.player.tile;
     if (!s.enraged && hpShare() < ENRAGE_SHARE) s.enraged = true;
     if (s.strangleQueued) return strangle(c);
-    if (c.now >= s.dartReady && (mode === 'Awakened' || rng(c).next() < DASH_CHANCE)) {
-      s.dartReady = c.now + DASH_GAP[mode];
+    const plain = c.now === s.plainAt;
+    if (!plain && c.now >= s.dartReady) {
       s.darts = dashCount(mode, boss.hp);
+      s.dartReady = mode === 'Awakened' ? c.now + DASH_GAP.Awakened : Infinity;
       s.dartIndex = 0;
       s.dartAxis = rng(c).int(1) === 0 ? 'ns' : 'ew';
       s.dartSign = rng(c).int(1) === 0 ? 1 : -1;
-      dartTo(c, s.dartSign);
-      s.darts--;
-      s.nextAttack = c.now + 1;
+      dart(c, s.dartSign);
       return;
     }
     if (!c.world.inMeleeRange({ ...boss.tile, size: SIZE.boss }, { ...p, size: 1 })) return;
     c.playSeq(refOf(boss), SEQ.melee);
     c.face(boss, PLAYER);
-    const max = meleeMax(mode, boss.hp);
-    c.queueHit({
-      source: refOf(boss), target: PLAYER, style: 'melee', meleeType: 'slash', maxHit: max, prayed: { minHit: 0, maxHit: prayedMelee(max) },
-      prayerTick: c.now, applyTick: c.now + MELEE_HIT_DELAY, accuracy: 'roll', blockedByPrayer: true, capped: false, label: 'Vardorvis melee',
-    });
+    meleeHit(c);
     s.log.push({ tick: c.now, what: 'melee' });
     s.nextAttack = c.now + ATTACK_SPEED;
-    maybeGaze(c);
+    if (plain) s.meleesSinceGaze++;
+    else maybeGaze(c);
+  };
+
+  /** One dart; after a normal dash's last, the next is due DASH_GAP later. */
+  const dart = (c: EncounterContext, side: number): void => {
+    dartTo(c, side);
+    s.darts--;
+    s.nextAttack = c.now + 1;
+    if (s.darts === 0 && mode === 'Normal') s.dartReady = c.now + DASH_GAP.Normal;
   };
 
   const bossController: NpcController = {
@@ -378,9 +414,7 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
       if (!alive() || c.world.player.dead) return;
       if (s.strangle) return;
       if (s.darts > 0 && c.now >= s.nextAttack) {
-        dartTo(c, s.dartIndex % 2 === 1 ? -s.dartSign : s.dartSign);
-        s.darts--;
-        s.nextAttack = c.now + 1;
+        dart(c, s.dartIndex % 2 === 1 ? -s.dartSign : s.dartSign);
         return;
       }
       const p = c.world.player.tile;
@@ -416,6 +450,7 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
           cc.removeLoc(r.tile, RING_SHAPE);
           cc.setBlocked(r.tile, false);
         }
+        cc.sound(SOUND.ringDrop);
         s.phase = 'dead';
       });
     },
@@ -437,7 +472,7 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
       bleedTick(c);
       if (!alive() || c.world.player.dead) return;
       if (c.now >= s.nextSet && !s.strangle) {
-        if (specialsOn() && !s.strangleQueued && s.setsSinceStrangle >= STRANGLE_MIN_SETS && rng(c).next() < STRANGLE_CHANCE) {
+        if (hpShare() < STRANGLE_SHARE && !s.strangleQueued && s.setsSinceStrangle >= STRANGLE_MIN_SETS && rng(c).next() < STRANGLE_CHANCE) {
           s.setsSinceStrangle = 0;
           s.strangleQueued = true;
           s.nextSet = Infinity;
@@ -465,8 +500,10 @@ export function createFight(ctx: EncounterContext): VardorvisInstance {
     onPlayerHit(damage, label, c) {
       if (damage >= 2 && s.boss && !s.boss.dead && (label === 'Vardorvis melee' || label === 'Vardorvis spikes')) c.heal(s.boss, Math.floor(damage / 2), true);
       if (damage > 0 && label === 'Vardorvis axe' && !s.bleed) {
-        s.bleed = { left: BLEED.splats, next: c.now + BLEED.first };
+        s.bleed = { hit: c.now, due: BLEED.base.map((d) => c.now + d) };
         c.message(MESSAGES.bleed);
+        c.sound(SOUND.bleed);
+        c.sound(SOUND.bleed2);
       }
     },
   };

@@ -1,14 +1,15 @@
 // Ezekiel's fight (docs/bosses/ezekiel.md): two cleaves, then the Star Explosion with three or four Animated Swords
-// to line up on him and dodge, and at 35% the last phase: the middle 3x3 and three bolts of lightning every 11 ticks.
+// to line up on him and dodge, and under 34% the last phase: the middle 3x3 and three bolts of lightning every 11 ticks.
 
 import type { ActorRef, EncounterContext, EncounterInstance, InputPacket, NpcController, NpcState, Tile } from '../../shared';
 import {
-  AFTER_SPECIAL, AFTER_STUN, ATTACK_SPEED, BASE_LEVELS, BLEED_DAMAGE, BLEED_MAYBE, BLEED_TICKS, BLOCK_AT, BOLTS, BOLT_CYCLES, BURST_EVERY, BURST_ORDERS,
-  CHARGED_SWORD_DAMAGE, CLEAVES_BEFORE_SPECIAL, CLEAVE_CYCLES, CLEAVE_MAX, CLEAVE_PRAYED_MAX, DEATH_TICKS, DODGE_REACH, DODGE_SEQ, ENRAGE_AT, FALLEN_AT,
-  FALLEN_SEQ, FIRST_BURST, FIRST_CLEAVE, FIXTURES_GONE, FLOOR_STRIKE_CYCLES, GREETING, HEAL_SHARE, LAST_PHASE_BELOW, LAST_PHASE_WAIT, LEVEL_CAP, LINES, MAGIC_HIT_CYCLES,
-  MAGIC_IMPACT, MAGIC_MAX, MAGIC_TAKEN, MIDDLE, NPC, PLATFORM, PLAYER_START, ROOM_EDGE, ROW_SHARE, SEQ, SIDES, SIZE, SOUND, SPECIAL_TICKS, SPOT,
-  STAR_CYCLES, STAR_DAMAGE, STAR_HITS, STAR_REACH, STRENGTHEN, STRENGTHEN_LEVELS, STRIKE_AT, STUN_TICKS, SWORD_DAMAGE, SWORD_FLIGHT, SWORD_FOURS, SWORD_GONE, SWORD_HP,
-  SWORD_ROWS, SWORD_STRIKE, VEE_AT, VEE_PARTS, VEE_SEQ, WIND_ON_SWORD, WIND_SPELLS, bossSpawn, fixtureSpawn, room, starRingCycles, swordSpawn, toRoom,
+  AFTER_SPECIAL, AFTER_STUN, AFTER_STUN_CHARGED, ATTACK_SPEED, BASE_LEVELS, BLEED_DAMAGE, BLEED_MAYBE, BLEED_TICKS, BLOCK_AT, BOLTS, BOLT_CYCLES, BURST_EVERY,
+  BURST_ORDERS, BURST_SPOT_CYCLES, CHARGED_SWORD_CAP, CLEAVES_BEFORE_SPECIAL, CLEAVE_CYCLES, CLEAVE_MAX, CLEAVE_PRAYED_MAX, DEATH_TICKS, DODGE_REACH, DODGE_SEQ,
+  ENRAGE_AT, FALLEN_AT, FALLEN_SEQ, FIRST_BURST, FIRST_CLEAVE, FIXTURES_GONE, FLOOR_STRIKE_CYCLES, GREETING, HEAL_SHARE, LEVEL_CAP, LINES,
+  MAGIC_HIT_CYCLES, MAGIC_IMPACT, MAGIC_MAX, MAGIC_TAKEN, MIDDLE, NPC, PLATFORM, PLAYER_START, ROOM_EDGE, ROWS_FROM_PERCENT, SEQ, SIDES, SIZE, SOUND,
+  SPECIAL_TICKS, SPOT, STAR_CYCLES, STAR_DAMAGE, STAR_HITS, STAR_REACH, STRENGTHEN, STRENGTHEN_LEVELS, STRIKE_AT, STUN_TICKS, STUN_TICKS_CHARGED, SWORD_DAMAGE,
+  SWORD_FLIGHT, SWORD_FOURS, SWORD_FULL, SWORD_GONE, SWORD_HP, SWORD_ROWS, SWORD_STRIKE, VEE_AT, VEE_PARTS, VEE_SEQ, WIND_ON_SWORD, WIND_SPELLS, bossSpawn,
+  fixtureSpawn, lastPhaseHp, onStar, room, starRingCycles, swordSpawn, toRoom, underLastPhase,
   type Side, type VeePart,
 } from './data';
 
@@ -68,6 +69,9 @@ export interface EzekielState {
   star: { tiles: XY[]; hits: number[] } | null;
   swords: Sword[];
   swordSet: { left: number; size: number; struck: boolean } | null;
+  /** Rows of three are in the draw once his hp has been at or under ROWS_FROM_PERCENT; then rows and fours take turns. */
+  rowsOn: boolean;
+  lastWasRow: boolean;
   /** His side in the last phase. */
   side: Side | null;
   lastPhaseAt: number | null;
@@ -102,7 +106,8 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
 
   const s: EzekielState = {
     phase: 'waiting', next: 'cleave', cleavesLeft: CLEAVES_BEFORE_SPECIAL, nextAt: Infinity, lastAttackAt: null, specialUntil: -1, stunnedUntil: -1,
-    strengthenUntil: -1, levels: { ...BASE_LEVELS }, star: null, swords: [], swordSet: null, side: null, lastPhaseAt: null, burst: null, middleClosed: false,
+    strengthenUntil: -1, levels: { ...BASE_LEVELS }, star: null, swords: [], swordSet: null, rowsOn: false, lastWasRow: false, side: null, lastPhaseAt: null,
+    burst: null, middleClosed: false,
     dodges: [], startTick: -1, deathTick: -1, log: [],
   };
   let tasks: Task[] = [];
@@ -162,8 +167,8 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
     s.startTick = now;
     s.nextAt = now + FIRST_CLEAVE;
     later(now, GREETING, () => s.phase === 'fighting' && ctx.say(boss, pick(LINES.greeting)));
-    // Practice: a point under 35%, the last phase follows as after any hit below it.
-    if (startLast) ctx.setNpcHp(boss, Math.ceil(boss.maxHp * LAST_PHASE_BELOW) - 1);
+    // Practice: a point under 34%, the last phase follows as after any hit below it.
+    if (startLast) ctx.setNpcHp(boss, lastPhaseHp(boss.maxHp));
   }
 
   const mayWalk = (now: number): boolean => s.phase === 'fighting' && now >= s.specialUntil && now >= s.stunnedUntil && now >= s.strengthenUntil;
@@ -187,7 +192,8 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
     ctx.playSeq(bossRef, SEQ.cleave);
     for (const t of tiles) ctx.mapAnim(t, SPOT.cleave, 0, between(CLEAVE_CYCLES.min, CLEAVE_CYCLES.max));
     const p = ctx.world.player.tile;
-    if (!tiles.some((t) => t.x === p.x && t.y === p.y)) return;
+    // A player under him is hit too (A: 9 of 9, P t4545 / t4817 / t5049).
+    if (!tiles.some((t) => t.x === p.x && t.y === p.y) && !under(toRoom(n.tile), SIZE.boss, toRoom(p))) return;
     ctx.queueHit({
       source: bossRef, target: PLAYER, style: 'melee', meleeType: 'slash', maxHit: cleaveMax(), prayed: { minHit: 0, maxHit: CLEAVE_PRAYED_MAX },
       prayerTick: now, applyTick: now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Ezekiel cleave',
@@ -195,7 +201,9 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
   }
 
   /** W: "If he cannot cleave the tank, he uses a powerful magic attack that targets all players". */
-  function magic(now: number): void {
+  function magic(now: number, from: XY): void {
+    const [id, range, delay] = SOUND.magic;
+    ctx.soundAt(room(...centre(from)), id, range, delay);
     ctx.playSeq(bossRef, SEQ.magic);
     ctx.spotAnim(bossRef, SPOT.magic, 0);
     ctx.spotAnim(PLAYER, SPOT.magicHit, 0, MAGIC_HIT_CYCLES);
@@ -211,8 +219,7 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
     const out: XY[] = [];
     for (let dx = -STAR_REACH; dx <= STAR_REACH; dx++) for (let dy = -STAR_REACH; dy <= STAR_REACH; dy++) {
       const t: XY = [cx + dx, cy + dy];
-      if (Math.abs(dx) + Math.abs(dy) > STAR_REACH || under(toRoom(n.tile), SIZE.boss, t) || !onPlatform(t)) continue;
-      out.push(t);
+      if (onStar(dx, dy) && onPlatform(t)) out.push(t);
     }
     return out;
   }
@@ -246,7 +253,9 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
       });
     }
     // All of a set come at once; three fly one a tick after the other, in their row's order (F, 19 rows).
-    const config = rng() < ROW_SHARE ? pick(SWORD_ROWS) : pick(SWORD_FOURS);
+    const row = s.rowsOn && !s.lastWasRow;
+    s.lastWasRow = row;
+    const config = row ? pick(SWORD_ROWS) : pick(SWORD_FOURS);
     s.swordSet = { left: config.length, size: config.length, struck: false };
     config.forEach((pos, i) => summonSword(pos, now, SWORD_FLIGHT + (config.length === 3 ? i : 0)));
   }
@@ -277,13 +286,16 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
       ctx.soundAt(room(...centre(toRoom(b.tile))), pick(SOUND.swordFly), 10);
     }
     const flying = s.swords.filter((o) => o.fliesAt === now);
-    // One hit a tick, however many fly through the player (F, 5 of 5).
+    // One hit a tick, however many fly through the player (F, 5 of 5; P 22 of 22); a four's lane hits harder than a row's sword.
     const p = playerXY();
     if (hitAt !== now && inLane(sword.lane, p)) {
       hitAt = now;
-      const range = charge > 0 ? CHARGED_SWORD_DAMAGE : SWORD_DAMAGE;
+      const range = s.swordSet?.size === 4 ? SWORD_DAMAGE.four : SWORD_DAMAGE.row;
+      const over = flying.filter((o) => inLane(o.lane, p)).map((o) => SWORD_HP - (live(o.npc)?.hp ?? SWORD_HP));
+      const extra = Math.max(charge, ...over);
+      const roll = Math.min(CHARGED_SWORD_CAP, between(range.min, range.max) + extra);
       ctx.queueHitIf({
-        source: ref(actor), target: PLAYER, style: 'typeless', minHit: range.min, maxHit: range.max, prayerTick: now, applyTick: now,
+        source: ref(actor), target: PLAYER, style: 'typeless', minHit: roll, maxHit: roll, prayerTick: now, applyTick: now,
         accuracy: 'always', blockedByPrayer: false, capped: true, label: 'Animated Sword',
       }, () => {
         if (dodge((t) => flying.some((o) => inLane(o.lane, t)))) return true;
@@ -332,15 +344,18 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
     const set = s.swordSet;
     if (!set || set.struck) return;
     set.struck = true;
+    // A four with a fully charged sword through him stuns him longer (A: 9 of 9); its charge is read before this tick's hits.
+    const full = set.size === 4 && s.swords.some((o) => o.fliesAt === now && footprintInLane(o.lane, toRoom(b.tile)) && SWORD_HP - (live(o.npc)?.hp ?? SWORD_HP) >= SWORD_FULL);
+    const stun = full ? STUN_TICKS_CHARGED : STUN_TICKS;
     ctx.say(b, LINES.stunned);
     for (const [id, range, delay] of SOUND.stunned) ctx.soundAt(room(...centre(toRoom(b.tile))), id, range, delay);
     later(now, 1, () => { for (const [id, range, delay] of SOUND.struck) ctx.soundAt(room(...centre(toRoom(b.tile))), id, range, delay); });
     ctx.playSeq(bossRef, SEQ.stunned);
-    s.stunnedUntil = now + STUN_TICKS;
-    later(now, STUN_TICKS, () => s.phase === 'fighting' && ctx.playSeq(bossRef, SEQ.recover));
+    s.stunnedUntil = now + stun;
+    later(now, stun, () => s.phase === 'fighting' && ctx.playSeq(bossRef, SEQ.recover));
     s.next = 'cleave';
     s.cleavesLeft = CLEAVES_BEFORE_SPECIAL;
-    s.nextAt = now + AFTER_STUN;
+    s.nextAt = now + (full ? AFTER_STUN_CHARGED : AFTER_STUN);
     note('stunned');
   }
 
@@ -352,6 +367,7 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
       if (s.phase !== 'fighting') return;
       ctx.say(boss, LINES.strengthen);
       ctx.playSeq(bossRef, SEQ.strengthen);
+      for (const id of SPOT.heal) ctx.spotAnim(bossRef, id, 0);
     });
     later(now, STRENGTHEN.heal, () => {
       const b = live(boss);
@@ -421,6 +437,11 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
   function closeMiddle(): void {
     for (let x = PLATFORM.low; x <= PLATFORM.high; x++) for (let y = PLATFORM.low; y <= PLATFORM.high; y++) if (!inMiddle([x, y])) ctx.setBlocked(room(x, y), true);
     s.middleClosed = true;
+    const b = live(boss);
+    if (!b || b.dead) return;
+    ctx.spotAnim(bossRef, SPOT.finaleLoop, 0);
+    const [id, range, delay] = SOUND.close;
+    ctx.soundAt(room(...centre(toRoom(b.tile))), id, range, delay);
   }
   function openMiddle(): void {
     if (!s.middleClosed) return;
@@ -489,6 +510,7 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
       });
     });
     ctx.soundAt(room(...centre(toRoom(b.tile))), SOUND.burst, 15, 225);
+    ctx.spotAnim(bossRef, SPOT.burst, 0, BURST_SPOT_CYCLES);
     later(now, BURST_EVERY, () => lightning(serial));
     note('burst');
   }
@@ -506,16 +528,27 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
     if (n.dead) return;
     const p = c.world.player;
     if (s.phase === 'waiting') begin(now);
-    if (s.phase === 'fighting' && n.hp < n.maxHp * LAST_PHASE_BELOW) {
-      s.lastPhaseAt ??= now + between(LAST_PHASE_WAIT.min, LAST_PHASE_WAIT.max);
-      if (now >= s.lastPhaseAt) beginLastPhase(n, now);
-    } else if (s.phase === 'fighting') s.lastPhaseAt = null;
+    // A: rows join the draw once he has been at or under 80% (floored percent).
+    if (!s.rowsOn && Math.floor((n.hp * 100) / n.maxHp) <= ROWS_FROM_PERCENT) s.rowsOn = true;
+    // A: once he is under 34% (a special's still ticks first); n.hp here holds last tick's hits, so this is the tick after.
+    if (s.phase === 'fighting' && underLastPhase(n.hp, n.maxHp) && now >= s.specialUntil) {
+      s.lastPhaseAt = now;
+      beginLastPhase(n, now);
+    }
     if (s.phase !== 'fighting' || p.dead) return;
-    const me = { ...n.tile, size: SIZE.boss };
-    const adjacent = c.world.distance(me, { ...p.tile, size: 1 }) === 1;
+    // In reach: beside him or under him (P t4817 / t5049: a player under him is cleaved, he does not step).
+    const adjacent = (): boolean => c.world.distance({ ...n.tile, size: SIZE.boss }, { ...p.tile, size: 1 }) <= 1;
     if (now < s.nextAt) {
-      if (mayWalk(now) && !adjacent) c.stepToward(n, p.tile);
+      if (mayWalk(now) && !adjacent()) c.stepToward(n, p.tile);
       return;
+    }
+    // P t4538-t4539: out of reach on his beat he steps; a step into reach cleaves from the new tile that tick, else the
+    // magic attack comes the tick after the beat (he steps then too).
+    const from = toRoom(n.tile);
+    if (s.next !== 'special' && !adjacent()) {
+      if (!mayWalk(now)) return;
+      c.stepToward(n, p.tile);
+      if (!adjacent() && now === s.nextAt) return;
     }
     s.lastAttackAt = now;
     if (s.next === 'special') {
@@ -530,11 +563,11 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
     if (s.next === 'cleave' && s.cleavesLeft === 0) s.next = 'special';
     s.nextAt = s.next === 'swords' && s.cleavesLeft === 0 ? Infinity : now + ATTACK_SPEED;
     faceTo(n, p.tile);
-    if (adjacent) {
+    if (adjacent()) {
       cleave(n, now);
       note('cleave');
     } else {
-      magic(now);
+      magic(now, from);
       note('magic');
     }
   }
@@ -601,7 +634,7 @@ export function createFight(ctx: EncounterContext): EzekielInstance {
         c.placePlayer(PLAYER_START);
       } else if (id === 'last') {
         if (s.phase === 'waiting') begin(c.now);
-        if (s.phase === 'fighting') c.setNpcHp(b, Math.ceil(b.maxHp * LAST_PHASE_BELOW) - 1);
+        if (s.phase === 'fighting') c.setNpcHp(b, lastPhaseHp(b.maxHp));
       } else if (id === 'special') {
         if (s.phase === 'fighting' && s.swords.length === 0 && s.next !== 'swords') {
           s.next = 'special';

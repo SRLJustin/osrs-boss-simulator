@@ -141,14 +141,16 @@ export function tierByName(family: AmmoFamily, name: string): number {
 /**
  * Heal per bite, single-bite foods only [WIKI Food 15373716; RL ItemStatChanges food(n)]. Karambwan is combo
  * food (attack delay 2, eaten in the same tick as other food) [WIKI Cooked_karambwan 15364632].
- * Anglerfish is formula food: see anglerfishHeal.
+ * Anglerfish is formula food: see anglerfishHeal. Gauntlet fish: paddlefish 20, crystal / corrupted paddlefish 16
+ * and combo food like karambwan [WIKI Paddlefish 15352020, Crystal_paddlefish 15190373, Corrupted_paddlefish 15190372].
  */
 export const FOOD_HEALS: { readonly [name: string]: number } = {
   Shrimps: 3, Anchovies: 1, Sardine: 4, Herring: 5, Mackerel: 6, Trout: 7, Cod: 7, Pike: 8, Salmon: 9, Tuna: 10,
   Lobster: 12, Bass: 13, Swordfish: 14, Monkfish: 16, Shark: 20, 'Sea turtle': 21, 'Manta ray': 22, 'Dark crab': 22,
   'Tuna potato': 22, 'Potato with cheese': 16, 'Potato with butter': 14, 'Cooked karambwan': 18,
+  Paddlefish: 20, 'Crystal paddlefish': 16, 'Corrupted paddlefish': 16,
 };
-export const COMBO_FOOD: ReadonlySet<string> = new Set(['Cooked karambwan']);
+export const COMBO_FOOD: ReadonlySet<string> = new Set(['Cooked karambwan', 'Crystal paddlefish', 'Corrupted paddlefish']);
 
 /**
  * Anglerfish heal at Hitpoints level x: floor(x/10) + 2 floor(x/25) + 5 floor(x/93) + 2; it may heal above the
@@ -165,6 +167,9 @@ export interface PotionFact {
   readonly boosts?: ConsumableDef['boosts'];
   readonly restorePrayer?: ConsumableDef['restorePrayer'];
   readonly restoreStats?: ConsumableDef['restoreStats'];
+  readonly restoreEnergy?: number;
+  readonly restoreSpec?: number;
+  readonly cure?: ConsumableDef['cure'];
   /** Divine: costs 10 hitpoints on drink, boost held for 500 ticks [WIKI Divine_potion 15203520]. */
   readonly divine?: boolean;
   /** Short ui description ("+5+15% Att/Str/Def"). */
@@ -203,7 +208,11 @@ export const POTIONS: { readonly [base: string]: PotionFact } = {
   'Super restore': { restorePrayer: { flat: 8, percent: 25 }, restoreStats: { flat: 8, percent: 25 }, label: 'Restores 8+25%' },
   'Restore potion': { restoreStats: { flat: 10, percent: 30 }, label: 'Restores stats 10+30%' },
   'Prayer potion': { restorePrayer: { flat: 7, percent: 25 }, label: 'Prayer 7+25%' },
-  'Sanfew serum': { restorePrayer: { flat: 4, percent: 30 }, restoreStats: { flat: 4, percent: 30 }, label: 'Restores 4+30%' },
+  // Cures poison and turns venom into poison; 6 minutes of poison immunity [WIKI Sanfew_serum, Poison "Curing poison"].
+  'Sanfew serum': {
+    restorePrayer: { flat: 4, percent: 30 }, restoreStats: { flat: 4, percent: 30 }, cure: { venom: false, poisonImmunity: 600 },
+    label: 'Restores 4+30%, cures poison',
+  },
 };
 
 /** "Divine X potion" = X with the divine rule [WIKI Divine_potion 15203520]; the name maps to its base potion. */

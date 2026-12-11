@@ -1,31 +1,37 @@
-// Burrowing, from delve 5 (docs/bosses/doom.md 9). Ticks are counted from the shield breaking (t0):
+// Burrowing, from delve 5 (docs/bosses/doom.md 10). Ticks are counted from the shield breaking (t0) [R: 123 burrows]:
 //
 // - t0: he plays 12420 with 3375, and rocks fall: their shadows (2529, 20 cycles on) on 28 tiles at delve 5, 23 at 6-7,
 //   16 at 8 [R: 26-29 / 22-23 / 15-16 shadows], never on the ring around his centre. They stand at t6.
 // - t5: he burrows (14709). Burrowed, every hit restarts a 20-tick charge that fires the beam if it runs out [W: "any
-//   attack will reset the charge"; the 20 ticks UNVERIFIED]; no acid comes from him.
-// - an eye (3416, 3415) marks where his centre will stop: from his centre, the compass direction of the player's tile
-//   (one of eight), as far as the player is plus four, short of the floor's edge. Eyes at t8 and t22 at delve 5, t8,
-//   t23, t36 deeper (t24, t37 at delve 6). UNVERIFIED: eye ticks and the four tiles past the player ([W] says four).
-// - 3 ticks after the eye he zooms there, breaking every rock under him (2699) and trampling a player in the way [W:
-//   10, 20, 30, 40 at delves 5-8]; one left under him is pushed out [W].
-// - from delve 6 he throws an orb as he sets off, and one more 2 ticks later half the time. UNVERIFIED: counts.
-// - from delve 6, 9 ticks after each eye, the car slam (slam, below, has how rocks stop it) [W].
-// - he surfaces 9 ticks after the last eye, where he is; 5 ticks later he attacks, 6 ticks later volatile earth comes up.
-//   UNVERIFIED: both offsets.
+//   attack will reset the charge"] [R: charge bar 600 cycles]; no acid comes from him.
+// - t8: an eye (3416, 3415) marks where his centre will stop: from his centre, the compass direction of the player's
+//   tile (one of eight), as far as the player is plus four, short of the floor's edge.
+// - 3 ticks after the eye he zooms there, one step a tick (at most 4) of up to 4 / 6 / 8 tiles, breaking every rock
+//   under him (2699) and trampling a player in the way [W: 10, 20, 30, 40 at delves 5-8]; one left under him is
+//   pushed out [W].
+// - delve 5: the next eye 9 ticks after his last step; he surfaces 5 ticks after the last zoom's last step.
+// - from delve 6: an orb on every even tick from the zoom's start to the car slam, which comes the tick after his last
+//   step (seq 12419 and 3373, 120 cycles on); it lands 6 ticks later and breaks the rocks a tick after that (slam,
+//   below, has how rocks stop it). The next eye comes 10 ticks after the slam; he surfaces 6 ticks after the last.
+//   [R: eyes at t8 / t22 at delve 5, t8 / t24 / t40 at 6, t8 / t23 / t38 at 7-8; slam seq 5-6 ticks after the eye]
+// - surfaced, he attacks 5 ticks later and volatile earth comes up 6 ticks later [R: 74 of 74 first attacks].
 
-import { BOSS_SIZE, FLOOR, SEQ, SOUND, SPOT } from './data';
+import { BOSS_SIZE, CAR_SLAM_DAMAGE, FLOOR, SEQ, SOUND, SPOT } from './data';
 import { PLAYER, NO_SOURCE, cheb, key, tileOf, type Pt, type Room } from './room';
 
 const BREAK_AT = 5;
 const ROCKS_STAND_AT = 6;
+const FIRST_EYE = 8;
 const ZOOM_DELAY = 3;
-const SLAM_AFTER_EYE = 9;
-const SURFACE_AFTER_EYE = 9;
+const MAX_STEPS = 4;
+const SLAM_LANDS = 6;
+const EYE_AFTER_SLAM = 10;
+const EYE_AFTER_STEP = 9;
+const SURFACE_AFTER_SLAM = 6;
+const SURFACE_AFTER_STEP = 5;
 const CHARGE_TICKS = 20;
-/** UNVERIFIED: a rock under his centre in 57 of 135 burrows (an outside measurement). */
-const CENTRE_ROCK_CHANCE = 57 / 135;
-const eyeTicks = (delve: number): readonly number[] => (delve === 5 ? [8, 22] : delve === 6 ? [8, 24, 37] : [8, 23, 36]);
+/** A falling rock under his centre [R: 73 of 139 recorded burrows]. */
+const CENTRE_ROCK_CHANCE = 73 / 139;
 /** The eight compass directions, east first, anticlockwise. */
 const COMPASS: readonly Pt[] = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 const half = BOSS_SIZE >> 1;
@@ -60,13 +66,16 @@ export function lineTiles(from: Pt, to: Pt): Pt[] {
 interface Zoom {
   to: Pt;
   setsOff: number;
-  arrivedAt: number | null;
+  steps: number;
+  /** Tick of his last step, null while he zooms. */
+  lastStep: number | null;
+  /** Tick of the car slam's seq (delve 6+), null before. */
+  slamAt: number | null;
   trampled: boolean;
-  orbs: number[];
 }
 
 export class Burrow {
-  private active: { burrowed: boolean; zoom: Zoom | null; chargeFrom: number } | null = null;
+  private active: { burrowed: boolean; zoom: Zoom | null; chargeFrom: number; zooms: number } | null = null;
 
   constructor(private readonly r: Room) {}
 
@@ -95,7 +104,7 @@ export class Burrow {
   /** The demonic shield has broken (or fired): the rocks fall, he burrows. */
   start(): void {
     const { r } = this;
-    this.active = { burrowed: false, zoom: null, chargeFrom: -1 };
+    this.active = { burrowed: false, zoom: null, chargeFrom: -1, zooms: 0 };
     r.setForm('doom');
     r.bossSeq(SEQ.shieldBreak);
     r.bossSpot(SPOT.shieldBreak);
@@ -104,12 +113,13 @@ export class Burrow {
     for (const t of tiles) r.c.mapAnim(tileOf(t), SPOT.fallingRock, 0, 20);
     r.later(ROCKS_STAND_AT, () => tiles.forEach((t) => r.rocks.place(t)));
     r.later(BREAK_AT, () => this.burrow());
-    const eyes = eyeTicks(r.rules.delve).slice(0, r.rules.zooms);
-    for (const at of eyes) {
-      r.later(at, () => this.eye());
-      if (r.rules.carSlams) r.later(at + SLAM_AFTER_EYE, () => this.slam());
-    }
-    r.later(eyes[eyes.length - 1]! + SURFACE_AFTER_EYE, () => this.surface());
+    r.later(FIRST_EYE, () => this.eye());
+  }
+
+  /** Runs `fn` on `tick`: now if it is this tick. */
+  private at(tick: number, fn: () => void): void {
+    if (tick <= this.r.now) fn();
+    else this.r.later(tick - this.r.now, fn);
   }
 
   private fallingRockTiles(): Pt[] {
@@ -134,16 +144,17 @@ export class Burrow {
     r.setForm('burrowed');
   }
 
-  /** His turn while burrowed: the zoom's step, the glow, the charge, and the orbs of a zoom. */
+  /** His turn while burrowed: the zoom's orb and step, the glow, the charge. */
   turn(): void {
     const { r } = this;
     const active = this.active;
     if (!active?.burrowed) return;
-    this.move();
     const zoom = active.zoom;
-    if (zoom && r.now === zoom.arrivedAt) this.pushOut();
-    const orb = zoom ? zoom.orbs.indexOf(r.now) : -1;
-    if (orb >= 0) this.throwOrb(orb > 0);
+    // From delve 6 an orb on every even tick from the zoom's start to the slam, from where he is before the step. The
+    // parity is the game clock's, not the floor's: one parity per recording (53 of 59, 68 of 75, 159 of 181, 45 of 47)
+    // and both against each floor's start [R], so the engine tick's serves.
+    if (zoom && r.rules.carSlams && r.now >= zoom.setsOff && (zoom.slamAt === null || r.now <= zoom.slamAt) && r.now % 2 === 0) this.throwOrb();
+    this.move();
     if (r.now >= active.chargeFrom + CHARGE_TICKS) {
       active.chargeFrom = r.now;
       r.fireBeam();
@@ -159,10 +170,26 @@ export class Burrow {
     const to = this.destination(from, r.playerPt());
     r.c.mapAnim(tileOf(to), SPOT.eye, 0);
     r.c.mapAnim(tileOf(to), SPOT.eyeLinger, 0, 60);
-    const setsOff = r.now + ZOOM_DELAY;
-    const moves = key(to) !== key(from);
-    const orbs = r.rules.carSlams ? [...(moves ? [setsOff] : []), ...(r.chance(0.5) ? [setsOff + 2] : [])] : [];
-    this.active!.zoom = { to: cornerOf(to), setsOff, arrivedAt: moves ? null : setsOff, trampled: false, orbs };
+    this.active!.zoom = { to: cornerOf(to), setsOff: r.now + ZOOM_DELAY, steps: 0, lastStep: null, slamAt: null, trampled: false };
+  }
+
+  /** The zoom is over: from delve 6 the car slam the tick after his last step, then the next eye or he surfaces. */
+  private zoomed(zoom: Zoom, lastStep: number): void {
+    const { r } = this;
+    const active = this.active!;
+    zoom.lastStep = lastStep;
+    active.zooms++;
+    this.pushOut();
+    const last = active.zooms >= r.rules.zooms;
+    if (r.rules.carSlams) {
+      const slamAt = lastStep + 1;
+      zoom.slamAt = slamAt;
+      this.at(slamAt, () => this.slamSeq());
+      this.at(slamAt + SLAM_LANDS, () => this.slam());
+      this.at(last ? slamAt + SURFACE_AFTER_SLAM : slamAt + EYE_AFTER_SLAM, () => (last ? this.surface() : this.eye()));
+    } else {
+      this.at(last ? lastStep + SURFACE_AFTER_STEP : lastStep + EYE_AFTER_STEP, () => (last ? this.surface() : this.eye()));
+    }
   }
 
   private destination(centre: Pt, player: Pt): Pt {
@@ -190,14 +217,19 @@ export class Burrow {
     const { r } = this;
     const boss = r.boss();
     const zoom = this.active?.zoom;
-    if (!boss || !zoom || zoom.arrivedAt !== null || r.now < zoom.setsOff) return;
+    if (!boss || !zoom || zoom.lastStep !== null || r.now < zoom.setsOff) return;
     const path: Pt[] = [];
     let at: Pt = [boss.tile.x, boss.tile.y];
+    // Already there: the zoom ends before it starts.
+    if (key(at) === key(zoom.to)) {
+      this.zoomed(zoom, r.now - 1);
+      return;
+    }
     for (let step = 0; step < r.rules.zoomSpeed && key(at) !== key(zoom.to); step++) {
       at = [at[0] + Math.sign(zoom.to[0] - at[0]), at[1] + Math.sign(zoom.to[1] - at[1])];
       path.push(at);
     }
-    if (key(at) === key(zoom.to)) zoom.arrivedAt = r.now;
+    zoom.steps++;
     const player = r.playerPt();
     const crumbled = new Set<string>();
     for (const corner of path) {
@@ -214,6 +246,7 @@ export class Burrow {
     r.bossSeq(SEQ.burrowMove);
     r.bossSpot(SPOT.burrowMove);
     r.c.moveNpc(boss, tileOf(at), 'run');
+    if (key(at) === key(zoom.to) || zoom.steps >= MAX_STEPS) this.zoomed(zoom, r.now);
   }
 
   /** A player he stops on is shoved out of the way [W]. */
@@ -235,30 +268,30 @@ export class Burrow {
     if (aside.length > 0) r.c.placePlayer(tileOf(aside[0]!));
   }
 
-  private throwOrb(attacking: boolean): void {
+  /** An orb out of the ground, arcing like his standing ones [R: cycles 0-90, heights 387 -> 100, angle 30, progress 147]. */
+  private throwOrb(): void {
     const { r } = this;
     if (r.c.world.player.dead) return;
     const style = r.rules.orbStyles[r.int(0, r.rules.orbStyles.length - 1)]!;
     const end = 90;
     r.rollOrb(style, end / 30);
     r.orbImpact(style, end / 30, false);
-    const flight = (spot: number): void =>
-      r.c.projectile({
-        spotAnimId: spot, source: NO_SOURCE, sourceTile: tileOf(r.centre()), target: PLAYER,
-        startCycle: 0, endCycle: end, startHeight: 100, endHeight: 100, slope: 0, progress: 0,
-      });
-    flight(SPOT.orb[style]);
-    flight(SPOT.burrowOrbTrail[style]);
-    if (attacking) {
-      r.bossSeq(SEQ.burrowAttack);
-      r.bossSpot(SPOT.burrowAttack, 120);
-    }
+    r.c.projectile({
+      spotAnimId: SPOT.orb[style], source: NO_SOURCE, sourceTile: tileOf(r.centre()), target: PLAYER,
+      startCycle: 0, endCycle: end, startHeight: 387, endHeight: 100, slope: 30, progress: 147,
+    });
+  }
+
+  private slamSeq(): void {
+    if (!this.r.boss() || !this.burrowed) return;
+    this.r.bossSeq(SEQ.burrowAttack, 120);
+    this.r.bossSpot(SPOT.burrowAttack, 120);
   }
 
   /**
-   * The car slam (delve 6+). A rock under his centre takes it alone ("rockblock", wiki). Otherwise every rock within 15
-   * tiles that no other rock shelters crumbles, and the player is hit unless a rock stands between them and his centre
-   * [W]. The damage is UNVERIFIED (never seen: the recorder kept a rock between them every time): the shockwave's.
+   * The car slam lands (delve 6+). A rock under his centre takes it alone ("rockblock", wiki). Otherwise the player is
+   * hit for 25-42 unless a rock stands between them and his centre, and a tick later every rock within 15 tiles that
+   * no other rock shelters crumbles [W] [R].
    */
   private slam(): void {
     const { r } = this;
@@ -274,8 +307,8 @@ export class Burrow {
     r.floorSlam(centre, 15);
     // Which rocks go is settled before any does: a rock that crumbles still shelters the ones behind it.
     const crumbling = standing.filter((t) => cheb(t, centre) <= 15 && !shelters(t));
-    for (const t of crumbling) r.rocks.crumble(t);
-    if (!sheltered && !r.c.world.player.dead) r.hurtPlayer('Car slam', 26, 42);
+    r.later(1, () => crumbling.forEach((t) => r.rocks.crumble(t)));
+    if (!sheltered && !r.c.world.player.dead) r.hurtPlayer('Car slam', CAR_SLAM_DAMAGE[0], CAR_SLAM_DAMAGE[1]);
   }
 
   /** He comes up where he is. */

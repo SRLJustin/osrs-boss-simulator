@@ -310,6 +310,11 @@ shapes); .
   strength [WIKI Xeric's_aid 15385394], the (-) and (+) strengths on their wiki pages; REC replays/bosses/cox/OSRS-COX-Solo.bin: a (+)
   gave Hitpoints +19, Defence to 123, offence 120 to 104) and the revitalisation (+) (11 + 30%; Prayer 0 to 40 at
   99 in the same recording) are instant effects.
+- Stamina potion: +20% run energy and a 200-tick stamina effect (10.), a new dose starts it over [WIKI
+  Stamina_potion 15397662]; the Egniol potion also restores Prayer floor(level / 4) + 7 and 40% run energy with
+  the same effect [WIKI Egniol_potion 15214950]. Surge potion: +25% special attack energy, refused for 500 ticks
+  after a dose (the refusal line is not printed) and never pre-potted [WIKI Surge_potion 15328559]. Extended
+  anti-venom+ only uses a dose: the player is never poisoned or venomed in the sim.
 
 ## 10. Run energy [WIKI Run_energy 15359614]
 
@@ -456,6 +461,153 @@ Notes on the loop:
 - Jad magic prayer-read tick; Zuk, Sol Heredit and Ocellus per-attack {anim, roll, prayer, splat} tables.
 - Combo eat in a recording (none indexed yet).
 - Magic defence mix for players and the hitsplat display duration from the cache.
+
+## 16. Npc form changes, Attack ops, forced movement, hit results, headicons
+
+Encounter API (`src/shared/encounter.ts`; tests `src/engine/encounterapi.test.ts`, `src/render/forcemove.test.ts`):
+
+- `ctx.transformNpc(npc, fields)` changes an npc's form (`NpcTransform`: npc id, name, level, size, stand / walk
+  seqs, combat, flags) and keeps the npc: index, hp and max hp, drained Defence and Attack, poison, freeze, the
+  player's interaction and the hits in flight on it all stay. Its action seq is dropped, because a seq of the old
+  form's skeleton tears the new model; play the new form's seq after the call. The renderer draws the new def from
+  that tick and never poses a movement seq of the old form (`ownMoveSeq` in `src/render/motion.ts`). Use it in place
+  of despawn + spawn, which loses the hits in flight and the interaction.
+- `ctx.setNpcAttackable(npc, attackable)` gives or takes the Attack op at runtime (`NpcSpawn.attackable`): taking it
+  ends the player's attack on that npc and refuses new attack clicks ("npc cannot be attacked"); hits already in
+  flight still land. Whether the game lets a swing already started finish is UNVERIFIED.
+- `ctx.forceMoveNpc(npc, tile, delayCycles, durationCycles)` is the game's exact move: the npc's tile is `tile` at
+  once (collision, distance and the next tick's AI see the end tile); the snapshot carries `ActorView.forceMove`
+  (start tile, start and end cycle) until the end cycle and the renderer draws the footprint on a straight line
+  between them (`forcedPoint`), standing at the start tile until the start cycle. Facing and seqs are the
+  encounter's (play the hop seq yourself).
+- Hit results on the player: `HitSpec.onRoll(roll)` is called at prayerTick right after the prayer read and the roll,
+  and `EncounterInstance.onPlayerHit(damage, label, ctx, hit)` at applyTick, for every npc hit including prayed and
+  0 ones (not for one a `queueHitIf` dropped). `accuracy` is 'hit' or 'miss' for a rolled hit ('always' reads
+  'hit'), 'none' when a protection prayer blocked it and no roll was made; no extra rng is drawn, so replays are
+  unchanged. A gfx the game sends at the cast (impact or splash) goes in `onRoll` with the flight as its delay
+  when prayerTick is the cast tick.
+- `ctx.setNpcOverhead` also takes the combined headicons `'ranged_magic'`, `'ranged_melee'`, `'magic_melee'` and
+  `'ranged_magic_melee'` (headicons_prayer sprite 440 frames 6-9, checked by eye on the live cache 2026-12-10); the
+  Kalphite Queen's grounded form shows `'ranged_magic'`. Display only, as before. The curses `'wrath'`,
+  `'soul_split'` and `'deflect_melee'` are frames 10, 11 and 15 of the same sprite (the headicon Nex's npc defs
+  11282 / 11280 / 11281 carry, cache op 102).
+
+## 17. Player status effects from an encounter
+
+Encounter API (`src/shared/encounter.ts`; tests `src/engine/playereffects.test.ts`). State lives in the optional
+`PlayerState.effects` (and `overheadText`), unset until first used, so fights that never call these hash as before.
+Procs run in the player phase after movement (`tickEffects`), with the effect's own hitsplat, no roll, no prayer and
+no `onPlayerHit`; Invincible applies.
+
+- `ctx.setPlayerSkill(skill, level)`: current level of Attack, Strength, Defence, Ranged, Magic or Agility (drain,
+  restore or a boost), at least 0; it returns 1 toward the base every 100 ticks with the natural restore.
+- `ctx.poisonPlayer(damage)`: severity 5 x damage, a proc 30 ticks on and every 30 after, damage
+  floor((severity + 4) / 5), one severity less a proc; a weaker poison than the running one does nothing [W Poison
+  "Mechanics"]. `ctx.venomPlayer()`: 6 at 30 ticks, +2 a proc, at most 20; it replaces poison [W Venom]. A worn
+  serpentine, tanzanite or magma helm keeps both off.
+- Cures are potion rows (`ConsumableDef.cure`, `src/engine/items/potions.ts`, Sanfew serum in `facts.ts`): an
+  antipoison turns venom into poison starting at the venom's next damage (no immunity), else cures poison and runs
+  its immunity; the anti-venoms cure both. A dose never shortens a running immunity.
+- `ctx.burnPlayer(stacks, ticks = 40)`: at most 5 stacks, a hit of the stacks held every 4 ticks from 4 ticks after
+  the first [W Burn]; burn hitsplat (config 74). Fights with their own burn rules (Xarth) can instead queue hits
+  with `HitSpec.splat: 'burn'`.
+- `ctx.bleedPlayer(damage, every, ticks = 14)`: a hit next tick and every `every` after, and on every tick the player
+  runs, over the next `ticks`; this schedule gives all three wiki totals [W Bleed], its first tick is UNVERIFIED.
+  Bleed hitsplat (config 67).
+- `ctx.drainRunEnergy(amount)` (100 = 1%), run off at 0; `ctx.setPlayerRun(running, lockUntil?)` sets run and
+  refuses the toggle and ctrl-click runs through `lockUntil` (refusal "run is locked", no chat line).
+- `ctx.modifyPlayer({ attackSpeedDelta })` adds ticks to every attack and cast delay (at least 1);
+  `ctx.delayPlayerAttack(ticks)` adds to the running attack delay once.
+- `ctx.sayPlayer(text)`: forced chat; 5 ticks overhead and a public chat line, as the game client does for the
+  local player.
+- `ctx.restorePrayer(points)` (capped at the Prayer level), `ctx.restoreSpecEnergy(amount)` (10 = 1%).
+- `ctx.playerBonuses()`: worn bonuses now; `IncomingHit.maxHit`: a player attack's max hit when it fired.
+
+## 18. Player movement and attack control from an encounter
+
+Encounter API (`src/shared/encounter.ts`, types in `src/shared/engine.ts`; tests `src/engine/playercontrol.test.ts`).
+New state is optional and unset until used (`PlayerState.lock`, the player's `forceMove`), so old replays hash the
+same; with none of these hooks set no extra rng is drawn.
+
+- `ctx.forceMovePlayer(tile, delayCycles, durationCycles, { seq?, lockUntil? })`: the player's exact move, as
+  `forceMoveNpc` (tile at once, `ActorView.forceMove` drawn by `forcedPoint` until the end cycle); the route and the
+  attack end, `seq` plays at delayCycles. Through `lockUntil` (default: the tick the slide ends in) walk, attack and
+  cast clicks are refused ("forced movement") and the player does not attack. How long the game locks the player
+  per mechanic is UNVERIFIED: pass `lockUntil` from the recording.
+- `ctx.walkPlayer(tile, untilTick, run?)`: forced walking - a route to `tile` walked (or run) under the same lock
+  through `untilTick`; a route left after it goes on at that pace.
+- `NpcController.refuseAttack(npc, attack, ctx)`: asked every tick the player is set to attack the npc, before any
+  step toward it (where the flying rule is read); a string refuses with that chat line ('' = silent) and ends the
+  attack. `PlayerAttackInfo` = style, melee type, weapon id, weapon category, spell id, special armed.
+- `NpcController.modifyPlayerAttack(npc, attack, ctx)` is asked as the attack fires, before its rolls (and before
+  `boostNextPlayerHit` is spent): `accuracy` multiplies the attack roll, `alwaysHit` passes every accuracy roll with
+  no draw, `maxHit` makes a hit its max (single-roll attacks and spells; multi-hit specials roll as usual),
+  `alsoHit` (on the attack's target only) lists more npcs the swing or cast hits, each one roll against its own
+  Defence at the attack's max and delay, with its own controller's accuracy / alwaysHit / maxHit.
+- `EncounterInstance.onPlayerAttack(target, ctx, spell, launch)`: `launch` = style, max hit, the damage rolled on the
+  target (all its splats), hit / miss and the landing tick, on the attack tick; `IncomingHit.accuracy` carries hit
+  / miss to `modifyIncoming` (a spell or powered staff miss splashes and never reaches it).
+- `EncounterInstance.afterPlayer(ctx)`: every tick after the player phase (clicks, attack, movement, timers), so
+  `world.player.tile` is the tile the player ended the tick on. A hit queued there with prayerTick = now is read
+  on the next tick: queue from now + 1.
+- `ctx.takeWorn(slot, 'inventory' | 'away')` takes a worn item off: into the first free inventory slot (null when
+  the inventory is full, as the wiki's Chaos Elemental and Chaos Fanatic disarms [W Chaos_Fanatic]) or away,
+  returned for `ctx.giveWorn(item, slot)`, which wears it in an empty slot (a two-handed weapon also needs the
+  shield slot empty) or else puts it in a free inventory slot ('worn' / 'inventory' / null). With no weapon the
+  player fights unarmed.
+
+## 19. Npcs, locs and items from an encounter
+
+Encounter API (`src/shared/encounter.ts`, types in `src/shared/engine.ts` / `scene.ts` / `input.ts`; tests
+`src/engine/npcworld.test.ts`, menus in `src/ui/menu/entries.test.ts`). New state is optional and unset until used
+(`NpcInternal.venomDamage`, the player's `approach`, `ActorSpotAnim.endCycle`), so old replays hash the same and
+no extra rng is drawn.
+
+- Npc poison and venom: `ctx.poisonNpc(npc, damage)` (severity 5 x damage, a proc 30 ticks on, one severity less
+  each [W Poison 15421204]) and `ctx.venomNpc(npc)` (6, +2 a proc every 30 ticks, at most 20, venom splat
+  [W Venom 15403615]); one timer for both, a poison never downgrades venom (24 April 2024 update). A venom-immune npc
+  (`NPC_STATS` `immuneVenom`: infobox "100% resistance" or "Converts to poison") is poisoned at severity 26 instead
+  unless it is poison immune [W Poison, note "venom converts to poison"]. Encounters read `NpcState.poisonSeverity`
+  / `venomDamage` (a core slowed while poisoned). No weapon envenoms yet (the blowpipe / serpentine helm rolls are
+  not modelled).
+- `NpcCombat.flatArmour`: taken off every successful player melee / ranged splat at landing, negative adds, never
+  below 0; magic, poison and fixed damage ignore it [W Flat_armour 15428520]. The encounter sets it (the
+  `NPC_STATS` row holds the wiki value; `withNpcStats` does not fill it in). Secondary effects still read the
+  rolled damage.
+- `ctx.setNpcDefence(npc, level)` (a form change's reset: `spawn.combat.defence`; drain floors apply to drains
+  only), `ctx.setNpcMaxHp(npc, maxHp)` (a form with its own pool; hp kept up to it), `ctx.damageNpc(..., { splat:
+  false })` (hp, onHit and death with no hitsplat). A per-npc damage immunity is `modifyIncoming` returning 0
+  (poison procs go through it; `damageNpc` does not).
+- `HitSpec.defenceStyle` (magical ranged: the attack roll on `style`, the player's defence roll on this style),
+  `prayedAccuracy` (the attack roll times this under the matching prayer, with `prayed`), `wrongPrayer` (damage
+  times this, floored, while another protection prayer is on; the Nightmare's 1.2 [W The_Nightmare 15429050]),
+  `hideMiss` (a missed roll draws no splat; the hit event and `onPlayerHit` still come), `splatDelay` (the splat
+  starts that many cycles into the landing tick; hp drops at applyTick).
+- Looping spotanims: `ctx.spotAnim(actor, id, height, delay, loopCycles)` / `ctx.mapAnim(tile, ..., loopCycles)`
+  loop the spotanim's seq until start + loopCycles (`endCycle`, drawn by the renderer's loop path);
+  `ctx.stopSpotAnim(actorOrTile, id)` ends them now.
+- Clickable locs: `ctx.setLocClickable({ id, tile, rotation? }, true)` lists the loc in `WorldSnapshot.opLocs`
+  (footprint from the loc def, sizes swapped on an odd rotation; no def = 1x1). The world menu shows its def ops
+  (loc colour cyan) when the tile under the cursor is in the footprint - the client picks locs by model, the sim
+  by tile. A choice sends `oploc`; the player paths to a tile sharing a side with the footprint (no wall between;
+  wall-shape reach is not modelled) and on arrival `EncounterInstance.onLocOp(loc, op, ctx)` runs once.
+- Npc ops: with `NpcController.onOp` set, an op other than the def's Attack op (else op 2) walks into melee reach
+  and calls it once on arrival (also on an npc with no Attack op); without it every op attacks as before.
+  `NpcController.onItemUse(npc, { slot, id }, ctx)`: inventory Use, then the npc ("Use X -> Y", the item outlined in
+  white) sends `useonnpc`; on arrival the hook runs, else "Nothing interesting happens.". Items on locs, players
+  or other items are not modelled; a click on the inventory drops the selection.
+- `ctx.giveItem(objId, qty)` (stacks when the obj def is stackable; false and nothing given without room) and
+  `ctx.takeItem(objId, qty)` (returns how many). An item with no item row is fine in the inventory: the encounter
+  handles its ops (`onPacket` on `inv`) and lists it in `assets().objs` for its name and icon.
+- `ctx.setScreenDarkness(level)`: black over the 3D view, opacity 0 (none) .. 255, under health bars, splats and
+  headicons. The snapshot carries it as `screenDarkness` only while above 0; it lives outside `World`, so replay
+  hashes do not see it. The ui eases toward it 1 per 20 ms, as the game's darkness layer steps its transparency
+  (clientscript 5312, one unit per run).
+- Not added: ground items (the fight renderer draws no objs), camera shake (no hook in the fight renderer), custom
+  hitsplat kinds (the hitsplat sprites cover damage, block, heal, poison, venom, burn,
+  bleed only), demonbane weapon bonuses (no demonbane weapon is modelled), attacking a loc (stand an attackable
+  npc on it, as the Great Olm does), per-npc special attack drain rules (`modifyPlayerAttack` sees the spec and
+  `setNpcDefence` sets the result).
 
 RuneLite files read for this spec (credit in THIRD-PARTY-NOTICES.md when the maths is used):
 `runelite-api/src/main/java/net/runelite/api/coords/WorldArea.java` (canTravelInDirection,

@@ -6,7 +6,8 @@
 //          _berserker 15299774)
 //   CACHE  the game cache (npc stats and ids, seq and spotanim ids, region 7216 collision)
 //   REC    our recordings of real wave runs, checked by tick: replays/_transcripts/poh/
-//          community_bosses_OSRS-Colosseum-1232-rev238-LeaguesVI.txt (waves 1-3) and ...-1239-rev238-... (waves 1-11)
+//          community_bosses_OSRS-Colosseum-1232-rev238-LeaguesVI.txt (waves 1-3) and ...-1239-rev238-... (waves 1-11);
+//          "REC all" = counted over all 59 Colosseum transcripts there (451 wave starts)
 //   UNVERIFIED  no source above says it: a guess, or a number from a third-party table / observation that neither the
 //          wiki nor our recordings confirmed
 
@@ -48,34 +49,34 @@ export const WAVE_START_DELAY = 5;
 export const FIRST_ATTACK_DELAY = 3;
 /** Reinforcements arrive 66 ticks after the monsters were placed (REC 1239 waves 2 and 3: jaguar +66 both; WIKI: after 40 seconds). */
 export const REINFORCEMENT_DELAY = 66;
-/** Ticks from a dead monster's kill until it is gone: the manticore and minotaur 4, the rest 3 (UNVERIFIED: third-party observation). */
+/** Ticks from the death seq until the npc is gone (REC all: 3 for the warband, shaman, jaguar, javelin in 2331 of 2331; 4 for the manticore 291, shockwave 100, minotaur 14). */
 export const DEATH_TICKS: Record<Kind, number> = {
-  shaman: 3, jaguar: 3, javelin: 3, manticore: 4, shockwave: 3, minotaur: 4, berserker: 3, archer: 3, seer: 3,
+  shaman: 3, jaguar: 3, javelin: 3, manticore: 4, shockwave: 4, minotaur: 4, berserker: 3, archer: 3, seer: 3,
 };
 /** Ticks from "Wave N completed!" until Minimus appears (REC 1232: line tick 48, Minimus tick 51; waves 2 and 3 the same). */
 export const INTERMISSION_DELAY = 3;
-/** A warbander walks two ticks after it appeared (UNVERIFIED: third-party observation; REC 1232 shows them walking on S+3). */
+/** A warbander first steps two ticks after it appeared, every other monster one (REC all: 1494 of 1497 warbanders S+2; 1253 of 1260 others S+1). */
 export const WARBAND_WALK_AFTER = 2;
 
 // ---- spawns ----
 
-/** Where a wave's monsters can be placed, their south-west tile in map-square coordinates (REC 1232 / 1239: every monster seen stood on one, e.g. (1827, 3109) = [35, 37] and (1836, 3104) = [44, 32]; the list itself is a third-party table, UNVERIFIED as complete). */
+/** Where a wave's monsters can be placed, their south-west tile in map-square coordinates (REC all: 1144 of the 1171 non-warband adds on a wave's first tick stand on one of these twelve, no other tile more than 3 times). */
 export const SPAWN_POINTS: readonly (readonly [number, number])[] = [
   [19, 32], [25, 34], [19, 37], [29, 37], [35, 37], [33, 42], [29, 31], [35, 31], [32, 27], [40, 35], [44, 37], [44, 32],
 ];
-/** A spawn point within this many tiles of the player (Chebyshev) is not used (UNVERIFIED, third-party table). */
+/** A spawn point within this many tiles of the player (Chebyshev) is not used (REC all: 1 of 1171 such spawns at 4 tiles, none nearer). */
 export const SPAWN_EXCLUSION = 4;
-/** The warband archer is placed on a random tile of this 7x7 square; seer +2,0; berserker +1,+1 (REC 1232 wave 1: archer (1825, 3106), seer (1827, 3106), berserker (1826, 3107)). */
+/** The warband archer is placed on a random tile of this 7x7 square; seer +2,0; berserker +1,+1 (REC all: 322 of 322 waves with one of each; archer x 28-34, y 33-39). */
 export const WARBAND_SQUARE = { minX: 28, minY: 33, size: 7 } as const;
 export const WARBAND_OFFSETS: Record<'archer' | 'seer' | 'berserker', readonly [number, number]> = { archer: [0, 0], seer: [2, 0], berserker: [1, 1] };
-/** Quartet's fourth warbander: one south-east of the archer (UNVERIFIED, inferred). */
+/** Quartet's fourth warbander: one south-east of the archer, whatever its role (REC all: 129 of 129 waves with a doubled role). */
 export const QUARTET_OFFSET = [1, -1] as const;
 /**
- * Reinforcement row: the north gate (y 48) when the player stands at y >= 33 (third-party rule, WIKI: the nearer gate), else
- * the south one (REC 1239 waves 2-3: a lone jaguar at (1825, 3092) and (1823, 3092) = y 20, x 33 and 31); the north row's
- * first x is 32 or 33 (third-party observation, UNVERIFIED).
+ * Reinforcement row: the north gate (y 48) when the player stands at y >= 34 the tick before, else the south one (y 20); each
+ * monster on its own x of 31-33, shuffled (REC all: 102 batches at S+66, player y <= 33 always south and >= 34 always north;
+ * a lone jaguar or minotaur stood on each of the three x).
  */
-export const REINFORCEMENT_ROW = { north: 48, south: 20, northFromPlayerY: 33, northStartX: [32, 33], southStartX: [31, 33] } as const;
+export const REINFORCEMENT_ROW = { north: 48, south: 20, northFromPlayerY: 34, xs: [31, 32, 33] } as const;
 
 // ---- waves (WIKI Strategies) ----
 
@@ -182,36 +183,63 @@ export function monsterSpawn(kind: Kind, tile: Tile): NpcSpawn {
 
 // ---- attacks ----
 
-/** Serpent shaman: 28 max (WIKI main page and monster page; the strategy page says 27), reach 10; the hit lands 3 ticks after the cast, 4 from 9 tiles (the delay and projectile cycles UNVERIFIED, third-party observation; first cast S+3 then every 5 is REC 1232). */
-export const SHAMAN = { maxHit: 28, delay: (steps: number): number => (steps >= 9 ? 4 : 3), projectile: { start: 67, perTile: 4, least: 13, slope: 14, startHeight: 172, endHeight: 146 }, cast: { height: 92 }, impact: { height: 124 } } as const;
-/** Jaguar warrior: three slash hits of up to 47, each with its own rolls, all on the attack tick (WIKI; the tick is UNVERIFIED). */
+/**
+ * Serpent shaman: 28 max (WIKI main page and monster page; the strategy page says 27), reach 10; first cast S+3 then every 5
+ * (REC 1232). Flight 67 -> max(80, 67 + 4 x tiles) (REC all: 1907 of 1907), hit 3 ticks after the cast, 4 from 9 tiles
+ * (REC all: splats at +3 / +4). Impact graphic and synth 8339 (delayed by the flight) only on an accurate roll (REC all: both on
+ * 1171 casts, neither on 726 whose splat read 0 in 608).
+ */
+export const SHAMAN = { maxHit: 28, delay: (steps: number): number => (steps >= 9 ? 4 : 3), projectile: { start: 67, perTile: 4, least: 13, slope: 14, startHeight: 172, endHeight: 146 }, cast: { height: 92 }, impact: { height: 124 }, sound: 8339 } as const;
+/** Jaguar warrior: three slash hits of up to 47, each with its own rolls (WIKI), all on the attack tick (REC all: three splats on the seq tick in 112 of 147). */
 export const JAGUAR = { maxHit: 47, hits: 3 } as const;
 /** Javelin colossus (WIKI): 48 max ranged; every fifth attack a javelin lands on the player's tile, ignoring prayer. */
 export const JAVELIN = {
-  maxHit: 48, delay: 3, every: 5, projectile: { start: 58, end: 90, slope: 16, startHeight: 200, endHeight: 138 },
-  /** Landing 6 ticks after the throw; launch / fall / blast graphics at 60 / 120 / 180 cycles (the 60 cycle launch graphic REC 1232 ticks 83 and 130; the rest and the 6-tick landing UNVERIFIED, third-party observation). */
-  landTicks: 6, cycles: { launch: 60, fall: 120, blast: 180 },
-  /** Damage of the high javelin: UNVERIFIED (recorded only that a player one tile off took nothing). */
-  highMin: 0, highMax: 40,
+  /** Spearhead 58 -> 90 (REC all: 2695 of 2695), splat 3 ticks after the throw (REC all: 2665 of 2695); synth 8348 delayed 90 (REC all: 1139). */
+  maxHit: 48, delay: 3, every: 5, projectile: { start: 58, end: 90, slope: 16, startHeight: 200, endHeight: 138 }, sound: 8348, soundDelay: 90,
+  /**
+   * The high throw (seq at T): launch graphic delayed 60 on the colossus (REC 1232 ticks 83 and 130); the target tile is the
+   * player's at the end of T+1 (REC all: 444 of 448); shadow and falling javelin there at T+3, delayed 30, with synth 8356
+   * (REC all: 438 / 398 of 416); the blast and the hit at T+6 (REC all: 433).
+   */
+  aimTicks: 2, markTicks: 3, markDelay: 30, landTicks: 6, cycles: { launch: 60 }, landSound: 8356,
+  /** Damage of the high javelin: 15 up (REC all: 102 of 104 on-tile landings took 15-45, Relentless included), 40 max (WIKI); a player off the tile takes nothing (REC all). */
+  highMin: 15, highMax: 40,
 } as const;
-/** Manticore: orbs ranged / magic (either order) then melee; 36 / 31 / 31 max (WIKI); charge 10 ticks, orbs leave 1 tick apart, land 1 tick later, prayer read as they leave (UNVERIFIED, third-party observation; the charge timing is REC 1239). */
+/**
+ * Manticore: orbs ranged / magic (either order) then melee; 36 / 31 / 31 max (WIKI). Charge seq 4 ticks after a throw, the
+ * next throw 6 later (REC 1239 / all: 640 clean charges); orbs leave 1 tick apart (0 -> 30, REC all 2262), splat 1 tick later
+ * (REC all: +1 / +2 / +3), prayer read as they leave. Mantimayhem's extra projectile per orb starts at cycle 5 (REC all: 1125
+ * of them). Synth 8382 on the throw tick (REC all: 758 of 758), 599 with the death seq (REC all: 284 of 291).
+ */
 export const MANTICORE = {
   max: { ranged: 36, magic: 31, melee: 31 } as Record<Style, number>, charge: 10, delay: 1, copyRange: 15, heldBack: 5,
-  flight: { cycles: 30, slope: 127, endHeight: 50 }, heights: [300, 400, 500] as const, impactHeight: 100,
+  flight: { cycles: 30, slope: 127, endHeight: 50, extraStart: 5 }, heights: [300, 400, 500] as const, impactHeight: 100, sound: 8382, deathSound: 599,
   /** The charge animation starts 6 ticks before the first orb leaves (REC 1239 wave 4: spawn tick 335, charge seq 10868 tick 342). */
   chargeClipLeft: 6,
   orders: [['ranged', 'magic', 'melee'], ['magic', 'ranged', 'melee']] as readonly (readonly Style[])[],
   anyOrders: [['ranged', 'magic', 'melee'], ['magic', 'ranged', 'melee'], ['ranged', 'melee', 'magic'], ['magic', 'melee', 'ranged'], ['melee', 'ranged', 'magic'], ['melee', 'magic', 'ranged']] as readonly (readonly Style[])[],
 } as const;
-/** Shockwave colossus (WIKI): 56 max magic; the hit lands floor((2 x steps + 4) / 7) + 2 ticks after the clap (UNVERIFIED: third-party observation at 3-5 steps, a third-party table beyond). */
-export const SHOCKWAVE = { maxHit: 56, delay: (steps: number): number => Math.floor((2 * steps + 4) / 7) + 2, projectile: { start: 50, base: 26, perTile: 8, startHeight: 158, endHeight: 100, slope: 0 }, impactHeight: 64 } as const;
-/** Minotaur (WIKI): 74 max crush, the hit lands a tick after the swing and the prayer is read then; heals a monster below 75% hp whose centre is within 7 tiles and in sight while the player is not in melee reach. */
-export const MINOTAUR = { maxHit: 74, delay: 1, healBelow: 0.75, healRange: 7, healHeight: 128 } as const;
-/** Warband: attack ticks after the spawn berserker 3, seer 4, archer 5, then every 6, hits landing 1 tick later (UNVERIFIED, third-party observation); max 29 / 12 / 14 and attack speed 6 (WIKI). */
+/**
+ * Shockwave colossus (WIKI): 56 max magic. Flight 50 -> 76 + 8 x the Chebyshev distance from its centre tile to the player
+ * (REC all: 753 of 753), the hit floor(end / 30) ticks after the clap (REC all: the splat peaks there for every flight).
+ * Synth 5774 delayed by the flight on every clap; the impact graphic only on an accurate roll (REC all: 593 with, 160 without, 134 of those splats 0).
+ */
+export const SHOCKWAVE = {
+  maxHit: 56, end: (centreDistance: number): number => 76 + 8 * centreDistance, delay: (centreDistance: number): number => Math.floor((76 + 8 * centreDistance) / 30),
+  projectile: { start: 50, startHeight: 158, endHeight: 100, slope: 0 }, impactHeight: 64, sound: 5774,
+} as const;
+/**
+ * Minotaur (WIKI): 74 max crush, the hit lands a tick after the swing (REC all: 63 of 64) and the prayer is read then (WIKI;
+ * REC all: 4 swings prayed only on the next tick took 0, 1 took 24 - unsettled). Heals a monster below 75% hp whose centre is
+ * within 7 tiles and in sight while the player is not in melee reach; the heal graphic sits at height 64 on the shaman, 128 on
+ * the colossi (REC all: 4 / 23; the jaguar's UNVERIFIED), the heal splat on the seq tick (REC all: 28 of 28).
+ */
+export const MINOTAUR = { maxHit: 74, delay: 1, healBelow: 0.75, healRange: 7, healHeight: (size: number): number => (size === 1 ? 64 : 128) } as const;
+/** Warband: attack ticks after the spawn berserker 3, seer 4, archer 5, then every 6, a Quartet extra on its role's (REC all: 2716 of 2716 attack seqs), hits landing 1 tick later (REC all: 827 of 887 berserker swings); max 29 / 12 / 14 and attack speed 6 (WIKI). The seer's synth 7961 on every cast (REC all: 964). */
 export const WARBAND = {
-  first: { berserker: 3, seer: 4, archer: 5, quartet: 3 } as Record<string, number>, every: 6, delay: 1,
+  first: { berserker: 3, seer: 4, archer: 5 } as Record<string, number>, every: 6, delay: 1, seerSound: 7961,
   max: { berserker: 29, seer: 12, archer: 14 } as Record<string, number>,
-  /** Slot beside the player: berserker north, archer west, seer east, the fourth south (UNVERIFIED, third-party observation). */
+  /** Slot beside the player: berserker north, archer west, seer east, the fourth south; south is every role's fallback (REC all: 2706 of 2716 attacks from the own side or south). */
   slot: { berserker: [0, 1], archer: [-1, 0], seer: [1, 0], quartet: [0, -1] } as Record<string, readonly [number, number]>,
   fallback: [0, -1] as readonly [number, number],
   flight: { archer: { start: 10, end: 30, slope: 15, startHeight: 163, endHeight: 146 }, seer: { start: 10, end: 30, slope: 16, startHeight: 172, endHeight: 124 } },
@@ -229,7 +257,7 @@ export const SPOT = {
   arrow: 9,
   fireblast: 130,
   fireblastImpact: 131,
-  /** Volatility explosions by monster family (UNVERIFIED: third-party observation of 14 deaths). */
+  /** Volatility explosions by monster family, on the tick the dead monster is gone (REC all: 2713 human at death + 3 in 114, 2721 manticore + 4 in 54, 2722 colossus + 3 / + 4). */
   explosion: { human: 2713, manticore: 2721, colossus: 2722, minotaur: 2723 },
   /** Per-tile fire of the blast (the same mapanim Sol's blast uses). */
   explosionTile: 131,

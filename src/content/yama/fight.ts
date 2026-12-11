@@ -4,8 +4,9 @@
 
 import type { ActorRef, CombatStyle, EncounterContext, EncounterInstance, EncounterOptions, HitSpec, InputPacket, NpcController, NpcState, Prayer, Tile } from '../../shared';
 import {
-  BREATH, CONSUMABLES, CONTRACTS, DAMAGE, FLARE_HP, FLARE_PAIRS, GLYPHS_A, GLYPHS_B, JUDGE, JUDGE_CENTRE, JUDGE_LAND, LOC, LOC_SHAPE, MESSAGES,
-  PLAYER_START, SAY, SEQ, SOUND, SPELL_BOTTOM, SPELL_COLUMNS, SPOT, STONES, STREAK_ROWS, STREAK_WAIT, STYLE_OF, TIMING, FLOOR_ROWS, YAMA_TILE,
+  BREATH, CONSUMABLES, CONTRACTS, DAMAGE, FLARE_CYCLE, FLARE_HP, FLARE_PAIRS, GLYPHS_A, GLYPHS_B, JUDGE, JUDGE_CENTRE, JUDGE_LAND, LOC, LOC_ROTATION,
+  LOC_SHAPE, MESSAGES, PLAYER_START, RETURN_X, RETURN_Y, SAY, SEQ, SOUND, SPELL_BOTTOM, SPELL_COLUMNS, SPOT, STONES, STREAK_ROWS, STREAK_WAIT, STYLE_OF,
+  TIMING, FLOOR_ROWS, YAMA_TILE,
   crashShadows, crashSides, flareSpawn, floorTiles, judgeSpawn, meteorSpawn, onFloor, other, p3Slot, rulesOf, spellSpawn, thresholds,
   waveHalfTicks, yamaCombat, yamaSpawn, type Contract, type ContractRules, type CrashLine, type Element,
 } from './data';
@@ -17,7 +18,10 @@ const key = (p: Tile): string => `${p.x},${p.y}`;
 const same = (a: Tile, b: Tile): boolean => a.x === b.x && a.y === b.y;
 const cheb = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const PROTECT: readonly Prayer[] = ['protect_from_magic', 'protect_from_missiles', 'protect_from_melee'];
-/** Divine Severance's first flares after the phase start [REC] (file 252 t2362 kill: P1 7, 27; P2 10, 30; P3 20, 40, 60). */
+/**
+ * Divine Severance's first flares after the phase start [REC] (file 252 t2362 kill: P1 7, 27; P2 10, 30; P3 20, 40, 60).
+ * The official contract recording's clock sits elsewhere (P1 +11), so the offset is per fight UNVERIFIED.
+ */
 const FLARE_EVERY_FIRST = { p1: 7, p2: 10, p3: 20 } as const;
 
 export interface YamaOptions {
@@ -45,7 +49,7 @@ export interface Streak { readonly y: number; readonly dir: 1 | -1; readonly x0:
 export interface Crash { readonly centre: Tile; readonly tiles: readonly Tile[]; readonly fire: number; readonly check: number }
 export interface Shot { readonly style: CombatStyle; readonly tick: number }
 export interface Bomb { readonly tile: Tile; readonly land: number }
-export interface Spell { readonly npc: NpcState }
+export interface Spell { readonly npc: NpcState; readonly spawn: number }
 
 /** Everything the tests read. */
 export interface YamaState {
@@ -57,6 +61,14 @@ export interface YamaState {
   slotBase: number;
   slot: number;
   nextSlot: number;
+  /** Standard attacks left before the next special; a contract's 20-tick flare restarts it (yama.md 7). */
+  stdsLeft: number;
+  /** The shadow special this phase's flare snap replaces (1st..3rd), and the shadow specials seen [W]. */
+  flareShadow: number;
+  shadowSeen: number;
+  /** FLARE_PAIRS index phase 1 takes; phase 2 the other [REC]. */
+  flarePair: number;
+  flareCursor: number;
   /** The element of P1's first special; set A of the glyphs holds it. */
   firstSpec: Element;
   nextSpec: Element;
@@ -99,7 +111,8 @@ export function createFight(ctx: EncounterContext): YamaInstance {
   const pick = <T,>(xs: readonly T[]): T => xs[rng().int(xs.length - 1)]!;
   const first: Element = rng().int(1) === 0 ? 'fire' : 'shadow';
   const s: YamaState = {
-    phase: 'p1', yama: null, maxHp: r.hitpoints, phaseStart: 0, slotBase: 0, slot: 0, nextSlot: -1, firstSpec: first, nextSpec: first,
+    phase: 'p1', yama: null, maxHp: r.hitpoints, phaseStart: 0, slotBase: 0, slot: 0, nextSlot: -1, stdsLeft: 1, flareShadow: 1, shadowSeen: 0,
+    flarePair: rng().int(1), flareCursor: 0, firstSpec: first, nextSpec: first,
     autoElement: other(first), specs: 0, flaresDone: false, portalFlag: false, chase: r.alwaysMelee, glyphs: [], immune: { fire: -1, shadow: -1 },
     specInFlight: null, flares: [], waves: [], streaks: [], crashes: [], shots: [], judge: null, judgeLand: -1, judgeAttacks: 0, judgeProtect: 'melee',
     bombs: [], spells: [], meteor: null, breath: BREATH.max, wonTick: -1, log: [],
@@ -130,10 +143,10 @@ export function createFight(ctx: EncounterContext): YamaInstance {
 
   const placeGlyphs = (c: EncounterContext): void => {
     s.glyphs = [...GLYPHS_A.map((tile) => ({ tile, element: s.firstSpec, used: false, respawn: -1 })), ...GLYPHS_B.map((tile) => ({ tile, element: other(s.firstSpec), used: false, respawn: -1 }))];
-    for (const g of s.glyphs) c.addLoc({ id: g.element === 'fire' ? LOC.fire : LOC.shadow, tile: g.tile, shape: LOC_SHAPE, rotation: 0 });
+    for (const g of s.glyphs) c.addLoc({ id: g.element === 'fire' ? LOC.fire : LOC.shadow, tile: g.tile, shape: LOC_SHAPE, rotation: LOC_ROTATION });
   };
   const fadeGlyphs = (c: EncounterContext): void => {
-    for (const g of s.glyphs) c.addLoc({ id: LOC.used, tile: g.tile, shape: LOC_SHAPE, rotation: 0 });
+    for (const g of s.glyphs) c.addLoc({ id: LOC.used, tile: g.tile, shape: LOC_SHAPE, rotation: LOC_ROTATION });
     s.glyphs = [];
   };
   const glyphTick = (c: EncounterContext): void => {
@@ -142,14 +155,14 @@ export function createFight(ctx: EncounterContext): YamaInstance {
       if (g.used && r.cycle === 3 && g.respawn >= 0 && c.now >= g.respawn) {
         // Contracts: "glyphs respawn faster" [W]; 20 ticks UNVERIFIED.
         g.used = false;
-        c.addLoc({ id: g.element === 'fire' ? LOC.fire : LOC.shadow, tile: g.tile, shape: LOC_SHAPE, rotation: 0 });
+        c.addLoc({ id: g.element === 'fire' ? LOC.fire : LOC.shadow, tile: g.tile, shape: LOC_SHAPE, rotation: LOC_ROTATION });
       }
       if (g.used || p.x !== g.tile.x + 1 || p.y !== g.tile.y + 1) continue;
       g.used = true;
       g.respawn = c.now + 20;
       s.immune[g.element] = c.now + r.glyphImmunity;
-      c.addLoc({ id: g.element === 'fire' ? LOC.fireFade : LOC.shadowFade, tile: g.tile, shape: LOC_SHAPE, rotation: 0 });
-      at(c.now + 1, (cc) => cc.addLoc({ id: LOC.used, tile: g.tile, shape: LOC_SHAPE, rotation: 0 }));
+      c.addLoc({ id: g.element === 'fire' ? LOC.fireFade : LOC.shadowFade, tile: g.tile, shape: LOC_SHAPE, rotation: LOC_ROTATION });
+      at(c.now + 1, (cc) => cc.addLoc({ id: LOC.used, tile: g.tile, shape: LOC_SHAPE, rotation: LOC_ROTATION }));
       c.spotAnim(PLAYER, g.element === 'fire' ? SPOT.fireImmune : SPOT.shadowImmune, 0);
       c.message(MESSAGES.absorb(g.element));
       const d = s.yama ? c.world.distance({ ...s.yama.tile, size: 5 }, { ...g.tile, size: 3 }) : 9;
@@ -172,7 +185,7 @@ export function createFight(ctx: EncounterContext): YamaInstance {
     c.playSeq(yamaRef(), SEQ.cast, 30);
     c.spotAnim(yamaRef(), style === 'ranged' ? SPOT.rangedCast : SPOT.magicCast, 0, 30);
     c.spotAnim(PLAYER, style === 'ranged' ? SPOT.rangedOnPlayer : SPOT.magicOnPlayer, 0);
-    const prayedMax = r.prayerSevered ? 0 : p3() ? Math.max(DAMAGE.autoPrayedP3, Math.floor(max * r.pierce)) : Math.floor(max * r.pierce);
+    const prayedMax = r.prayerSevered ? 0 : p3() ? Math.max(DAMAGE.autoPrayedP3, r.prayedMax) : r.prayedMax;
     const spec: HitSpec = {
       source: yamaRef(), target: PLAYER, style, maxHit: max, minHit: wretchedMin(max), prayed: prayedMax > 0 ? { minHit: 0, maxHit: prayedMax } : undefined,
       prayerTick: hit, applyTick: hit, accuracy: 'roll', blockedByPrayer: prayedMax === 0, capped: false, label: `Yama ${style}`,
@@ -189,15 +202,15 @@ export function createFight(ctx: EncounterContext): YamaInstance {
     const hit = c.now + TIMING.meleeHit;
     c.playSeq(yamaRef(), SEQ.melee);
     c.face(s.yama!, PLAYER);
-    const prayedMax = r.prayerSevered ? 0 : Math.max(p3() ? DAMAGE.meleePrayedP3 : DAMAGE.meleePrayed, Math.floor(max * r.pierce));
+    const prayedMax = r.prayerSevered ? 0 : Math.max(p3() ? DAMAGE.meleePrayedP3 : DAMAGE.meleePrayed, r.prayedMax);
     c.queueHit({
       source: yamaRef(), target: PLAYER, style: 'melee', meleeType: 'slash', maxHit: max, minHit: wretchedMin(max), prayed: prayedMax > 0 ? { minHit: 0, maxHit: prayedMax } : undefined,
       prayerTick: hit, applyTick: hit, accuracy: 'roll', blockedByPrayer: prayedMax === 0, capped: false, label: 'Yama melee',
     });
     s.shots.push({ style: 'melee', tick: hit });
     log(c, 'melee');
-    // P3: a melee summons a flare [W] [REC] (MEL and a flare on the same tick).
-    if (p3()) summonFlares(c, 1, false);
+    // P3: a melee summons a shadow flare [W] [REC] (MEL and a shadow flare on the same tick, 80 t4293 / 4335 / 4377).
+    if (p3()) meleeFlare(c);
   };
 
   const special = (c: EncounterContext, e: Element): void => {
@@ -211,10 +224,13 @@ export function createFight(ctx: EncounterContext): YamaInstance {
     c.projectile({ spotAnimId: e === 'fire' ? SPOT.fireSpecProj : SPOT.shadowSpecProj, source: yamaRef(), sourceTile: { ...s.yama!.tile, x: s.yama!.tile.x + 2, y: s.yama!.tile.y + 2 }, target: PLAYER, startCycle: 65, endCycle: 30 * (land - c.now), startHeight: 2000, endHeight: 0, slope: 60, progress: 100 });
     c.message(e === 'fire' ? MESSAGES.fireSpec : MESSAGES.shadowSpec);
     s.specInFlight = { element: e, land };
+    // The fire impact rides the cast with delay 180 [REC] (80 t4038); the shadow one is sent as it lands (t4613).
+    if (e === 'fire') c.spotAnim(PLAYER, SPOT.fireSpecImpact, 0, 30 * (land - c.now));
     at(land, (cc) => {
       s.specInFlight = null;
+      // Sent absorbed or not [REC] (80 t4613, t4946, t5391, t5863: all four absorbed).
+      if (e === 'shadow') cc.spotAnim(PLAYER, SPOT.shadowSpecImpact, 0);
       if (immuneTo(e, land)) return cc.message(MESSAGES.absorbs(e));
-      if (e === 'fire') cc.spotAnim(PLAYER, SPOT.fireSpecImpact, 0);
       typeless(cc, e === 'fire' ? 'Yama fire special' : 'Yama shadow special', contract ? DAMAGE.specialContract : DAMAGE.special, land);
     });
     log(c, `special ${e}`);
@@ -236,6 +252,7 @@ export function createFight(ctx: EncounterContext): YamaInstance {
         cc.spotAnim(refOf(npc), SPOT.meteorFall, 0);
         s.meteor = { npc, centre, hit };
       });
+      at(c.now + 5, (cc) => inFight() && cc.message(MESSAGES.noRun));
       at(hit, (cc) => {
         s.specInFlight = null;
         const m = s.meteor;
@@ -248,7 +265,9 @@ export function createFight(ctx: EncounterContext): YamaInstance {
         typeless(cc, 'Yama meteor', max, hit, d <= 1 ? max : 0);
         at(hit + 1, (c2) => {
           c2.message(MESSAGES.alight);
-          for (let i = 0; i < DAMAGE.burnHits; i++) at(hit + 1 + i * DAMAGE.burnEvery, (c3) => typeless(c3, 'Burn', 1, c3.now, 1));
+          // The first burn lands now (an at() for this tick made inside one would never run).
+          typeless(c2, 'Burn', 1, c2.now, 1);
+          for (let i = 1; i < DAMAGE.burnHits; i++) at(hit + 1 + i * DAMAGE.burnEvery, (c3) => typeless(c3, 'Burn', 1, c3.now, 1));
         });
       });
       at(c.now + TIMING.meteorGone, (cc) => {
@@ -262,7 +281,12 @@ export function createFight(ctx: EncounterContext): YamaInstance {
     c.spotAnim(yamaRef(), SPOT.stompCast, 0);
     const hit = c.now + TIMING.stompHit;
     s.specInFlight = { element: e, land: hit };
-    at(c.now + 2, (cc) => cc.message(MESSAGES.shadowStomp));
+    at(c.now + 2, (cc) => {
+      cc.message(MESSAGES.shadowStomp);
+      const y = s.yama;
+      if (!y) return;
+      cc.projectile({ spotAnimId: SPOT.stompProj, source: refOf(y), sourceTile: { ...y.tile, x: y.tile.x + 2, y: y.tile.y + 2 }, target: PLAYER, startCycle: 0, endCycle: 90, startHeight: 10, endHeight: 10, slope: 127, progress: 150 });
+    });
     at(hit, (cc) => {
       s.specInFlight = null;
       if (immuneTo('shadow', hit)) return cc.message(MESSAGES.absorbs('shadow'));
@@ -277,25 +301,54 @@ export function createFight(ctx: EncounterContext): YamaInstance {
 
   // ---- void flares (yama.md 5) ----
 
+  const addFlare = (c: EncounterContext, tile: Tile, element: Element, hp: number, fuse: number): void => {
+    const npc = c.spawnNpc(flareSpawn(tile, Math.min(FLARE_HP, hp)));
+    c.playSeq(refOf(npc), SEQ.flareSpawn);
+    s.flares.push({ npc, element, maxHp: FLARE_HP, explode: c.now + fuse });
+  };
+  const freeTile = (tl: Tile): boolean => !s.flares.some((f) => !f.npc.dead && same(f.npc.tile, tl));
+
+  /** P1 / P2 snap: this phase's pair (one of each element), or all four with two at half health (yama.md 5). */
   const summonFlares = (c: EncounterContext, count: number, cast: boolean): void => {
     if (cast) c.playSeq(yamaRef(), SEQ.cast);
-    const pairs = count >= 4 ? [...FLARE_PAIRS] : [pick(FLARE_PAIRS)];
-    const tiles = pairs.flatMap((p) => [...p]).filter((tl) => !s.flares.some((f) => !f.npc.dead && same(f.npc.tile, tl)));
-    const half = (i: number): boolean => p3() ? true : count >= 4 && i >= 2;
+    const pair = s.phase === 'p1' ? s.flarePair : 1 - s.flarePair;
+    const pairs = count >= 4 ? [FLARE_PAIRS[pair]!, FLARE_PAIRS[1 - pair]!] : [FLARE_PAIRS[pair]!];
+    const tiles = pairs.flatMap((p) => [...p]).filter(freeTile);
     const spawn = (cc: EncounterContext): void => {
       if (!inFight()) return;
       tiles.slice(0, count).forEach((tile, i) => {
-        const full = r.flareHp ?? FLARE_HP;
-        const hp = r.flareHp ?? (half(i) ? Math.floor(FLARE_HP / 2) : FLARE_HP);
-        const npc = cc.spawnNpc(flareSpawn(tile, Math.min(full, hp)));
-        cc.playSeq(refOf(npc), SEQ.flareSpawn);
-        const fuse = p3() ? TIMING.flareFuseP3 : TIMING.flareFuse;
-        s.flares.push({ npc, element: i % 2 === 0 ? 'fire' : 'shadow', maxHp: FLARE_HP, explode: cc.now + fuse });
+        const hp = r.flareHp ?? (count >= 4 && i >= 2 ? Math.floor(FLARE_HP / 2) : FLARE_HP);
+        addFlare(cc, tile, i % 2 === 0 ? 'fire' : 'shadow', hp, TIMING.flareFuse);
       });
       log(cc, `flares ${count}`);
     };
     if (cast) at(c.now + TIMING.flareAfterCast, spawn);
     else spawn(c);
+  };
+
+  /** P3 pair: half health, one element for both, fuse 25 [REC] (80 t4335 pair, 6 of 6 pairs one element). */
+  const p3Flares = (c: EncounterContext, count: number): void => {
+    const element: Element = rng().int(1) === 0 ? 'fire' : 'shadow';
+    const tiles = [...FLARE_PAIRS[s.flareCursor % 2]!, ...FLARE_PAIRS[(s.flareCursor + 1) % 2]!].filter(freeTile);
+    s.flareCursor++;
+    for (const tile of tiles.slice(0, count)) addFlare(c, tile, element, Math.floor(FLARE_HP / 2), TIMING.flareFuseP3Pair);
+    log(c, `flares ${count}`);
+  };
+  /** P3 melee: one shadow flare at half health, fuse 17 [REC] (28 of 28 shadow, 80 t4335 -> t4352). */
+  const meleeFlare = (c: EncounterContext): void => {
+    const tile = FLARE_CYCLE.find(freeTile);
+    if (!tile) return;
+    addFlare(c, tile, 'shadow', Math.floor(FLARE_HP / 2), TIMING.flareFuseP3Melee);
+    log(c, 'flares 1');
+  };
+  /** A contract's 20-tick flare: one, no cast, round the four tiles [REC] (official contract recording t108-308). */
+  const everyFlare = (c: EncounterContext): void => {
+    if (!inFight()) return;
+    const tile = FLARE_CYCLE[s.flareCursor++ % FLARE_CYCLE.length]!;
+    if (freeTile(tile)) addFlare(c, tile, rng().int(1) === 0 ? 'fire' : 'shadow', r.flareHp ?? FLARE_HP, TIMING.flareFuseEvery);
+    // It restarts the count of standard attacks before the next special [REC] (t108 flare -> autos t112, t119, special t126).
+    if (!p3()) s.stdsLeft = r.cycle - 1;
+    log(c, 'flares 1');
   };
 
   const flareTick = (c: EncounterContext): void => {
@@ -305,15 +358,15 @@ export function createFight(ctx: EncounterContext): YamaInstance {
       c.playSeq(ref, SEQ.flareExplode);
       c.spotAnim(ref, f.element === 'fire' ? SPOT.flareFireBlast : SPOT.flareShadowBlast, 0);
       c.spotAnim(PLAYER, f.element === 'fire' ? SPOT.flareFireOnPlayer : SPOT.flareShadowOnPlayer, 0, 30);
-      const share = f.npc.hp / f.maxHp;
-      const full = p3() ? DAMAGE.flareP3 : DAMAGE.flare;
-      const dmg = Math.max(1, Math.round(full * share * (p3() ? 2 : 1)));
+      const left = f.npc.hp;
+      const base = Math.floor(left * DAMAGE.flareShare);
+      // Yama heals the flare's health left on the blast tick, the hit lands a tick later [REC] (80 t4098 heal 42, t4099
+      // hit 14); the matching glyph blocks both [W].
+      if (!immuneTo(f.element, c.now + 1) && s.yama && !s.yama.dead && inFight() && left > 0) c.heal(s.yama, left, true);
       at(c.now + 1, (cc) => {
         if (immuneTo(f.element, cc.now)) return cc.message(MESSAGES.absorbs(f.element));
         if (r.flareLethal) typeless(cc, 'Void flare', 150, cc.now, 150);
-        else typeless(cc, 'Void flare', dmg, cc.now, Math.max(0, dmg - 2));
-        // The heal scales with the flare's health [W]; equal to its damage UNVERIFIED.
-        if (s.yama && !s.yama.dead && inFight()) cc.heal(s.yama, dmg, true);
+        else typeless(cc, 'Void flare', base + DAMAGE.flareRoll, cc.now, base);
       });
       at(c.now + 2, (cc) => {
         if (!f.npc.dead) cc.despawnNpc(f.npc);
@@ -347,10 +400,10 @@ export function createFight(ctx: EncounterContext): YamaInstance {
   };
 
   const streaks = (c: EncounterContext): void => {
-    const rows = [...FLOOR_ROWS].sort(() => rng().next() - 0.5).slice(0, STREAK_ROWS).map(([y, runs]) => ({ y, a: runs[0]![0], b: runs[runs.length - 1]![1] })).sort((a, b) => a.y - b.y);
-    const west = rng().int(1) === 0;
-    rows.forEach((row, i) => {
-      const dir: 1 | -1 = (i % 2 === 0) === west ? 1 : -1;
+    const n = STREAK_ROWS[0] + rng().int(STREAK_ROWS[1] - STREAK_ROWS[0]);
+    const rows = [...FLOOR_ROWS].sort(() => rng().next() - 0.5).slice(0, n).map(([y, runs]) => ({ y, a: runs[0]![0], b: runs[runs.length - 1]![1] })).sort((a, b) => a.y - b.y);
+    rows.forEach((row) => {
+      const dir: 1 | -1 = rng().int(1) === 0 ? 1 : -1;
       const x0 = dir === 1 ? row.a - 1 : row.b + 1;
       s.streaks.push({ y: row.y, dir, x0, spawn: c.now, head: x0, covered: [x0] });
     });
@@ -398,10 +451,17 @@ export function createFight(ctx: EncounterContext): YamaInstance {
         const check = fire + TIMING.crashShadow;
         s.crashes.push({ centre, tiles, fire, check });
         at(check, (c2) => {
-          s.crashes = s.crashes.filter((x) => x.check !== check || !same(x.centre, centre));
           for (const d of shadows) c2.mapAnim({ ...centre, x: centre.x + d.dx, y: centre.y + d.dy }, SPOT.crashShadow, 0, d.delay);
+        });
+        // Decided by the tile at the end of the converge tick, splat the tick after [REC] (22 of 26 still on a shadow
+        // tile then hit at + 1; 1 of 32 who stepped off during that tick; files 80, 664, 321, 252).
+        at(check + 1, (c2) => {
+          s.crashes = s.crashes.filter((x) => x.check !== check || !same(x.centre, centre));
+          if (!inFight()) return;
           const p = c2.world.player.tile;
           if (tiles.some((tl) => same(tl, p))) {
+            // A Glyph of Shadow absorbs it (252 t5072, Acquisition).
+            if (immuneTo('shadow', c2.now)) return c2.message(MESSAGES.absorbs('shadow'));
             typeless(c2, 'Shadow crash', contract ? DAMAGE.crashContract : DAMAGE.crash, c2.now);
             injure(c2);
           }
@@ -411,22 +471,26 @@ export function createFight(ctx: EncounterContext): YamaInstance {
     log(c, `crash ${sets}`);
   };
 
-  /** The hazard before a P1 / P2 special: the special's element [REC] (yama.md 4). */
-  const hazard = (c: EncounterContext, e: Element, slotTick: number): void => {
+  /**
+   * The hazard before a P1 / P2 special, the special's element, sent two slots ahead [REC] (yama.md 4.4): one wave, P2
+   * two (and contracts one phase ahead: two in P1, three in P2, sides alternating), or one streak set.
+   */
+  const hazard = (c: EncounterContext, e: Element, specTick: number): void => {
+    const sp = speed();
     if (e === 'shadow') {
-      const firstWave = rng().int(1) === 0 ? 3265 : 3266;
-      at(slotTick - 2, (cc) => inFight() && wave(cc, firstWave));
-      if (s.phase === 'p2' || contract === 'Forfeit Breath' || contract === 'Familiar Acquisition') at(slotTick + 2, (cc) => inFight() && wave(cc, firstWave === 3265 ? 3266 : 3265));
+      const ahead = contract === 'Forfeit Breath' || contract === 'Familiar Acquisition' ? 1 : 0;
+      const waves = (s.phase === 'p2' ? 2 : 1) + ahead;
+      const leads = [sp + TIMING.waveLead, sp + TIMING.secondWaveLead, sp + TIMING.thirdWaveLead].slice(0, waves);
+      const firstWave = rng().int(1) === 0 ? SPOT.waveSw : SPOT.waveSe;
+      leads.forEach((lead, i) => at(specTick - lead, (cc) => inFight() && wave(cc, i % 2 === 0 ? firstWave : firstWave === SPOT.waveSw ? SPOT.waveSe : SPOT.waveSw)));
     } else {
-      at(slotTick - 1, (cc) => inFight() && streaks(cc));
-      if (s.phase === 'p2') at(slotTick + 13, (cc) => inFight() && streaks(cc));
+      at(specTick - sp - TIMING.streakLead, (cc) => inFight() && streaks(cc));
     }
   };
 
   // ---- the attack slot (yama.md 2) ----
 
   const slotTick = (k: number): number => s.slotBase + k * speed();
-  const isSpecSlot = (k: number): boolean => k >= 1 && (k - 1) % r.cycle === 0;
 
   const doSlot = (c: EncounterContext): void => {
     const yama = s.yama!;
@@ -436,21 +500,24 @@ export function createFight(ctx: EncounterContext): YamaInstance {
       const thr = s.phase === 'p1' ? thr1 : thr2;
       if (s.portalFlag) return portal(c);
       if (yama.hp <= thr * s.maxHp) s.portalFlag = true;
-      if (isSpecSlot(k)) {
+      if (s.stdsLeft === 0) {
+        s.stdsLeft = r.cycle - 1;
         const e = s.nextSpec;
-        const flareTurn = e === 'shadow' && s.specs >= 1 && !s.flaresDone && r.flareEvery === 0 && rng().int(1) === 0;
+        // The snap takes the 1st or 2nd shadow special (2nd or 3rd when the phase opened with shadow) [W].
+        const flareTurn = e === 'shadow' && ++s.shadowSeen === s.flareShadow && r.flareEvery === 0;
         if (flareTurn) {
           s.flaresDone = true;
           s.nextSpec = other(e);
           summonFlares(c, r.flares, true);
         } else special(c, e);
-        // The hazard before the next special.
-        const nk = k + r.cycle;
-        hazard(c, s.nextSpec, slotTick(nk));
-        return;
+      } else {
+        s.stdsLeft--;
+        if (inReach(c)) melee(c);
+        else auto(c, s.autoElement);
       }
-      if (inReach(c)) return melee(c);
-      return auto(c, s.autoElement);
+      // Two slots before the next special, its hazard.
+      if (s.stdsLeft === 1) hazard(c, s.nextSpec, c.now + 2 * speed());
+      return;
     }
     // Phase 3 [REC] (yama.md 2.4).
     const sl = p3Slot(k, !!contract);
@@ -458,7 +525,7 @@ export function createFight(ctx: EncounterContext): YamaInstance {
       wave(c, 3265);
       wave(c, 3266);
     }
-    if (sl.flares) summonFlares(c, contract === 'Acquisition' || contract === 'Bloodied Blows' ? 4 : 2, false);
+    if (sl.flares) p3Flares(c, contract === 'Acquisition' || contract === 'Bloodied Blows' ? 4 : 2);
     const sets = contract === 'Acquisition' ? 5 : 3;
     if (inReach(c)) return melee(c);
     if (sl.crash === 'replace') return crash(c, sets, true);
@@ -474,6 +541,9 @@ export function createFight(ctx: EncounterContext): YamaInstance {
     s.phaseStart = land;
     s.slot = 0;
     s.specs = 0;
+    s.stdsLeft = 1;
+    s.shadowSeen = 0;
+    s.flareShadow = (s.firstSpec === 'shadow' ? 2 : 1) + rng().int(1);
     s.flaresDone = false;
     s.portalFlag = false;
     s.chase = r.alwaysMelee;
@@ -490,8 +560,8 @@ export function createFight(ctx: EncounterContext): YamaInstance {
     }
     if (phase !== 'p3') at(land + (phase === 'p1' ? TIMING.glyphsAfterSummon : TIMING.glyphsAfterLand), (cc) => placeGlyphs(cc));
     if (r.flareEvery > 0) {
-      const first = FLARE_EVERY_FIRST[phase] - TIMING.flareAfterCast;
-      for (let k = 0; k < 40; k++) at(land + first + k * r.flareEvery, (cc) => s.phase === phase && summonFlares(cc, 2, true));
+      const first = FLARE_EVERY_FIRST[phase];
+      for (let k = 0; k < 40; k++) at(land + first + k * r.flareEvery, (cc) => s.phase === phase && everyFlare(cc));
     }
     log(c, `start ${phase}`);
   };
@@ -549,7 +619,7 @@ export function createFight(ctx: EncounterContext): YamaInstance {
     c.boostNextPlayerHit(c.now + 1);
     // Fire spells fall a tile a tick (visual: the hops pass between them, yama.md 6).
     for (const sp of [...s.spells]) {
-      if (sp.npc.dead) continue;
+      if (sp.npc.dead || c.now - sp.spawn < JUDGE.spellWait) continue;
       if (sp.npc.tile.y <= SPELL_BOTTOM) {
         c.despawnNpc(sp.npc);
         s.spells = s.spells.filter((x) => x !== sp);
@@ -564,7 +634,7 @@ export function createFight(ctx: EncounterContext): YamaInstance {
     const hopping = c.now - 1 < s.judgeLand + STONES[STONES.length - 2]!.at;
     if (hopping && !contract) {
       const cols = [...SPELL_COLUMNS].sort(() => rng().next() - 0.5).slice(0, 2);
-      for (const x of cols) s.spells.push({ npc: c.spawnNpc(spellSpawn(x)) });
+      for (const x of cols) s.spells.push({ npc: c.spawnNpc(spellSpawn(x)), spawn: c.now });
     } else {
       const p = c.world.player.tile;
       const targets = contract ? [p, c.world.player.prevTile] : [p];
@@ -580,7 +650,9 @@ export function createFight(ctx: EncounterContext): YamaInstance {
         });
       }
     }
-    if ((JUDGE.shakeOn as readonly number[]).includes(n)) typeless(c, 'Cavern shake', JUDGE.shake[1], c.now, JUDGE.shake[0]);
+    if ((JUDGE.shakeOn as readonly number[]).includes(n)) {
+      at(c.now + JUDGE.shakeAfter, (cc) => s.judge && !s.judge.dead && typeless(cc, 'Cavern shake', JUDGE.shake[1], cc.now, JUDGE.shake[0]));
+    }
   };
 
   const judgeDeath = (c: EncounterContext, j: NpcState): void => {
@@ -596,7 +668,7 @@ export function createFight(ctx: EncounterContext): YamaInstance {
       if (s.yama) cc.moveNpc(s.yama, YAMA_TILE, 'teleport');
     });
     at(c.now + JUDGE.returnAfter, (cc) => {
-      cc.placePlayer(PLAYER_START);
+      cc.placePlayer({ x: RETURN_X[0] + rng().int(RETURN_X[1] - RETURN_X[0]), y: RETURN_Y[0] + rng().int(RETURN_Y[1] - RETURN_Y[0]), plane: 0 });
       cc.playSeq(PLAYER, SEQ.playerLand);
       cc.spotAnim(PLAYER, SPOT.landPlayer, 0);
       startArena(cc, next, cc.now);

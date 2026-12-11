@@ -55,11 +55,16 @@ export class DynamicEmitter {
   private readonly sorter = new FaceSorter();
   private readonly texUv = new Int32Array(6);
   private lastVertices = 0;
+  /** 1 for each vertex of the last emitted model that a drawn face uses (not hidden, not fully transparent). */
+  private seen = new Uint8Array(0);
 
-  /** Screen convex hull of the last emitted model's vertices in front of the camera (CSS px). */
-  hull(): ScreenPoint[] {
-    const sd = this.sd;
-    return convexHull(this.sx, this.sy, this.lastVertices, (i) => sd[i]! >= NEAR);
+  /**
+   * Screen convex hull of the last emitted model's vertices in front of the camera (CSS px); `visible` keeps only
+   * the vertices of faces that are drawn (a hidden shield or shell does not widen it).
+   */
+  hull(visible = false): ScreenPoint[] {
+    const sd = this.sd, seen = this.seen;
+    return convexHull(this.sx, this.sy, this.lastVertices, (i) => sd[i]! >= NEAR && (!visible || seen[i] === 1));
   }
 
   private ensure(v: number, f: number): void {
@@ -83,6 +88,8 @@ export class DynamicEmitter {
   ): Emitted {
     this.ensure(m.vertexCount, m.faceCount);
     this.lastVertices = m.vertexCount;
+    if (this.seen.length < m.vertexCount) this.seen = new Uint8Array(m.vertexCount);
+    const seen = this.seen.fill(0, 0, m.vertexCount);
     const { wx, wy, wz, sx, sy, sd } = this;
     const os = sin11(at.orientation), oc = cos11(at.orientation);
     const ps = sin11(at.pitch), pc = cos11(at.pitch);
@@ -147,6 +154,7 @@ export class DynamicEmitter {
       depth[f] = -1;
       if (m.color3[f] === -2) continue;
       const a = m.fa[f]!, b = m.fb[f]!, c = m.fc[f]!;
+      if (!pose.alphas || pose.alphas[f]! < 254) seen[a] = seen[b] = seen[c] = 1;
       // Tested before culling: the client tests back faces too (draw0).
       if (pick && !boundsOnly && sd[a]! >= NEAR && sd[b]! >= NEAR && sd[c]! >= NEAR) {
         pick.face(owner, sx[a]!, sy[a]!, sx[b]!, sy[b]!, sx[c]!, sy[c]!, (sd[a]! + sd[b]! + sd[c]!) / 3);

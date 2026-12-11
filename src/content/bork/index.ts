@@ -2,7 +2,7 @@
 // borkEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { NPC, OIL_LOC, REGION, SEQ, SOUND, SPOT } from './data';
+import { NAPALM_VOICES, NPC, OIL_LOC, REGION, SEQ, SHOT_SYNTH, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -42,7 +42,7 @@ export const borkEncounter: Encounter = {
     name: 'Bork and the Smorks',
     subtitle: 'The Fractured Archive - second boss',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Bork',
-    tags: ['Boss', 'Raid', 'Unfinished'],
+    tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.bork,
     showcase: { seqs: [SEQ.gong, SEQ.stompIn, SEQ.stomp, SEQ.stun] },
     options: [...SETUP_OPTIONS],
@@ -60,7 +60,7 @@ export const borkEncounter: Encounter = {
     npcs: Object.values(NPC),
     seqs: Object.values(SEQ),
     spotAnims: Object.values(SPOT).flatMap((v) => (Array.isArray(v) ? v : [v])),
-    sounds: Object.values(SOUND).map(([id]) => id),
+    sounds: [...Object.values(SOUND).map(([id]) => id), ...NAPALM_VOICES, ...Object.values(SHOT_SYNTH)],
     regions: [REGION],
     locs: [OIL_LOC],
   }),

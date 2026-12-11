@@ -1,6 +1,6 @@
 // Alchemical Hydra, Karuulm Slayer Dungeon (docs/bosses/hydra.md). Every id, tile, stat and timing with its source:
-// R = our recording replays/bosses/OSRS-AlchemicalHydra.bin (rev 240, one full kill plus the first two forms of a
-// second), C = the cache (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim / loc defs, region 5536 collision),
+// R = our recording replays/bosses/OSRS-AlchemicalHydra.bin (rev 240, three full kills: t10-269, t311-566,
+// t608-842), C = the cache (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim / loc defs, region 5536 collision),
 // W = the OSRS wiki ("Alchemical Hydra", "Alchemical Hydra/Strategies"). UNVERIFIED = neither the wiki nor our
 // recording shows it: the number comes from a second capture set (150+ kills) that was not re-read here, or is a guess.
 
@@ -64,8 +64,12 @@ export const VENTS = { red: t(1371, 10263), green: t(1371, 10272), blue: t(1362,
 export type Colour = keyof typeof VENTS;
 export const VENT_SHAPE = 10;
 
-/** Sounds (R sound_area ids, ranges and delays seen on every one). */
-export const SOUND = { switch: 4106, roar: 4076, geyser: 4078, death: 4080, poison: 4135, landing: 3944, shock: 3887, fire: 4099, tracking: 4133 } as const;
+/** Sounds (R sound_area ids, ranges and delays seen on every one). magicHit / rangedHit: one per basic attack on the player's tile, range 1, delay = flight end (R 51 / 52 of them). */
+export const SOUND = {
+  switch: 4106, roar: 4076, geyser: 4078, death: 4080, poison: 4135, landing: 3944, shock: 3887, fire: 4099, tracking: 4133, magicHit: 4083, rangedHit: 4120,
+} as const;
+/** The player's seq when a fire throws them off its tile (R t541 / t757 agilityarena_player_spikedback, with "Yowch!"). */
+export const PLAYER_SHOVE_SEQ = 1114;
 
 export const MESSAGES = {
   weakened: "The chemicals neutralise the Alchemical Hydra's defences!",
@@ -75,7 +79,7 @@ export const MESSAGES = {
   changingForm: 'You cannot attack the Alchemical Hydra as it changes form!',
   stunned: 'The Alchemical Hydra temporarily stuns you.',
   paralysed: '<col=ff0000>The electricity temporarily paralyzes you!</col>',
-  // UNVERIFIED: not in our recording (the fire special was not scorched there); the wording is the game's as the second capture set recorded it.
+  // R t541 / t757 scorched, burn messages +5 / +10 / +15 / +20, cleared +25.
   scorched: 'The fire scorches you leaving a lingering burn...',
   burning: 'You continue to suffer from the burn.',
   cleared: 'The burn clears up.',
@@ -87,9 +91,14 @@ export const ROAR = 'Roaaaaaaaaaaar!';
 export const HITPOINTS = 1100;
 /** Hitpoints it leaves each phase at: 75%, 50%, 25% of 1100 (W Fight overview; R: head falls at 825 / 550 / 275). */
 export const PHASE_BELOW = [825, 550, 275, 0] as const;
-/** Ticks from a head falling to the next form (R: the id changes 2 ticks after the fall in the second kill, t381 -> t383, t464 -> t466, t508 -> t510; electric 1 is from the second capture set, UNVERIFIED). */
+/**
+ * Ticks from the sim's head fall to the next form. R, 3 of 3 kills: the head falls with the crossing hit's splat and the
+ * next form comes 3 / 2 / 3 ticks after it (t97 -> 100, t132 -> 134, t196 -> 199; t378 -> 381, t463 -> 465, t505 -> 508;
+ * t648 -> 651, t715 -> 717, t783 -> 786). The sim starts the change on the tick after the hit (no hook after the
+ * player's hits), so 2 / 1 / 2 here puts the new form on the recorded tick.
+ */
 export const CHANGE_TICKS = [2, 1, 2] as const;
-/** First attack of a new form, ticks after it spawns (UNVERIFIED for 6 / 4: R t134 spawn -> t141 attack is 7, so the exact value is not settled). */
+/** First attack of a new form, ticks after it spawns (R: t100 -> 106, t381 -> 387, t651 -> 657; t465 -> 471, t717 -> 723; t199 -> 203, t508 -> 512, t786 -> 790). */
 export const AFTER_SPAWN = [6, 6, 6, 4] as const;
 
 /** W: wiki stats; defence per style from the infobox (stab 75, slash 150, crush 150, magic 150, ranged 45), +45 ranged and magic attack. */
@@ -108,12 +117,17 @@ export const COMBAT: NpcCombat = {
 
 export const ATTACK_TICKS = 6; // W, R
 export const ENRAGED_ATTACK_TICKS = 4; // W, R (t203 -> t207 ...)
-export const FIRST_ATTACK = 1; // UNVERIFIED: the second capture set has it attack the tick the player comes in
+export const FIRST_ATTACK = 1; // R: a respawn with the player inside attacks the next tick (t311 -> 312, t608 -> 609)
 export const STYLE_EVERY = 3; // W, R: three basic attacks a style, the count carried over a phase change (R t141 / t147 ranged after t130)
-export const SWAY_AFTER = 3; // R: the heads sway 3 ticks after the third attack of a style (t32 -> t35)
+export const SWAY_AFTER = 3; // R: the heads sway 3 ticks after the third attack of a style (t32 -> t35); the sound plays even when a falling head cuts the seq (t648)
 export const SPECIAL_AT = 4; // W, R: a phase's fourth attack is its special (t38) ...
-export const SPECIAL_EVERY = 10; // ... then every tenth (UNVERIFIED: no run in R got past the second special of a phase)
-/** It attacks from up to this many tiles off its footprint and walks while the player is further than CLOSE_IN (UNVERIFIED, second capture set). */
+export const SPECIAL_EVERY = 10; // ... then every tenth (R t215 -> t255 enraged; t405 then nine basics to t459, the change at t463 took the tenth)
+/** The enraged form's first attack is magic, whatever came last (R t203 after magic t190, t512, t790: 3 of 3). */
+export const ENRAGED_FIRST: 'magic' = 'magic';
+/**
+ * It walks while the player is more than CLOSE_IN tiles off its footprint (R, 3 kills: at 2-4 tiles off it stayed
+ * 477 of 479 ticks, at 5+ it walked 86 of 98). It attacks from up to REACH tiles (UNVERIFIED, second capture set).
+ */
 export const REACH = 10;
 export const CLOSE_IN = 4;
 
@@ -133,7 +147,9 @@ export const SHIELD_SHARE = 0.25;
 
 /**
  * Basic attack flight (R t20: start 30, end 85 for 9 tiles; heads at 120 / 140 high to 64, progress 64 / 0). End = 40 + 5 a
- * tile from the SW tile, the hit lands floor(end / 30) ticks later (R t20 -> splats t22), at least 1.
+ * tile from the SW tile, the hit lands floor(end / 30) ticks later (R: 102 of 103 attacks), at least 1. The protection
+ * prayer is read on the attack tick, not as it lands (R: 99 of 102 splats follow the prayer of the attack tick; 56 switch
+ * mid-flight, e.g. t20 off at the cast -> 15 lands at t22 under the prayer).
  */
 export const FLIGHT = { start: 30, base: 40, perTile: 5, startHeights: [120, 140], endHeight: 64, progress: [64, 0] } as const;
 export const flightEnd = (tiles: number): number => FLIGHT.base + FLIGHT.perTile * tiles;
@@ -154,10 +170,10 @@ export const OCTANTS = ['E', 'NE', 'N', 'NW', 'W', 'SW', 'S', 'SE'] as const;
 
 // ---- vents ----
 
-/** R: the vents erupt together every 8 ticks (t26, 34, 42 ...), loc_anim hydra_geyser, off 5 ticks later (UNVERIFIED), sound 4078 delay 38 range 10. */
+/** R: the vents erupt together every 8 ticks (t26, 34, 42 ...), loc_anim hydra_geyser, off 5 ticks later (t31, 39 ...), sound 4078 delay 38 range 10. */
 export const VENT_EVERY = 8;
 export const VENT_ON_TICKS = 5;
-/** Ticks after an eruption that a vent under its footprint counts (UNVERIFIED, second set: 934 of 934). R t26 -> message t44 fits 2 ticks only with a later eruption. */
+/** Ticks after an eruption that a vent under its footprint counts (R: all 27 neutralise / empower messages come 2 ticks after one, t42 -> t44 ...). */
 export const VENT_COUNTS_AFTER = 2;
 /** The vent that weakens each phase: red for green, green for blue, blue for red (W; R t44 / t100 / t148 weakened). */
 export const WEAKENED_BY: readonly (Colour | null)[] = ['red', 'green', 'blue', null];
@@ -167,21 +183,26 @@ export const SHIELD_PHASE = [true, true, true, false] as const;
 
 export const POISON = {
   blobs: 5,
-  /** One blob while the fire phase's fires still stand (UNVERIFIED: second set, 94 of 98). */
+  /**
+   * One blob while the fire phase's fires still stand (UNVERIFIED: second set, 94 of 98). R has 4 enraged throws: t215
+   * one and t255 five fit it, t524 five (grid up) and t802 one (the grid's last tick) do not.
+   */
   blobsWhileFire: 1,
   /** The other blobs land on random floor tiles this far from the player (UNVERIFIED: recorded offsets run 1-7, mostly 3). */
   spread: 4,
-  /** R t38: start 30, end 100-140 (60 + 10 a tile), 160 high to 124. */
-  flight: { start: 30, base: 60, perTile: 10, startHeight: 160, endHeight: 124 },
-  /** Ticks from the throw to the landing (R: the pool's landing graphic comes 3 ticks after; UNVERIFIED exact), and until the pool shows. */
-  landTicks: 3,
+  /**
+   * R: start 30, end 60 + 10 a tile from the launching head (27 of 27), 124 high at the end; 160 high at the start in the
+   * serpentine form (t38, t330, t627), 140 enraged (t215, t255, t524, t802).
+   */
+  flight: { start: 30, base: 60, perTile: 10, startHeight: 160, startHeightEnraged: 140, endHeight: 124 },
+  /** A blob lands floor(end / 30) ticks after the throw (R: 27 of 27 landing graphics, end 70 -> +2 ... 140 -> +4); the pool shows a tick later. */
   poolShowsAfter: 1,
   /** A pool hurts on each of these ticks (UNVERIFIED, second set: 13). */
   poolTicks: 13,
-  /** R: pool hits 3-7 (poison splat, 25 hits); the second set has 2-7. */
+  /** UNVERIFIED (second set: 2-7). R has no hit from standing in a pool: its 25 poison splats are the player's poison. */
   poolDamage: [2, 7],
-  splashMaxHit: 7, // W: the blob's 3x3 splash
-  /** Player poison severity from the aimed blob and the others (W: 6 and 4 damage). */
+  splashMaxHit: 7, // W: the blob's 3x3 splash (R t217: 7 poison splat as it lands on the player, "You have been poisoned!")
+  /** Player poison severity from the aimed blob and the others (W: 6 and 4 damage; R t248: 6 every 30 ticks, one less every 5 hits). */
   poisonAimed: 30,
   poisonNear: 20,
 } as const;
@@ -197,12 +218,12 @@ export const LIGHTNING = {
   spreadAfter: 3, // R t124 -> t127
   /** R t127: the n-th current flies from cycle 15 + 30n to 30 + 30n, 255 high to the floor. */
   travel: (n: number) => ({ start: 15 + 30 * n, end: 30 + 30 * n, startHeight: 255, endHeight: 0 }),
-  /** A current shows on its tile this many ticks (UNVERIFIED: second set, 12; W: "the lightning doesn't despawn"). */
+  /** A current shows on its tile this many ticks (R t678: each of the four shows 12 ticks, t679-690 ... t682-693). */
   lifetime: 12,
-  damage: [8, 17], // UNVERIFIED (W: up to 22)
-  /** Ticks the player cannot move after a hit (R t417 and t419 messages; UNVERIFIED exact, second set: first move 3 ticks later). */
+  damage: [8, 22], // W: up to 22 (R t417 18, t419 10); the 8 floor is UNVERIFIED
+  /** Ticks the player cannot move from a hit (R t419: move clicks on t419-421 refused, first step t422). */
   bindTicks: 3,
-  /** Each current starts on a random tile of its quadrant's 3x3 block (UNVERIFIED: second set, 152 spreads). */
+  /** Each current starts on a random tile of its quadrant's 3x3 block, in random order (R t127 / t408 / t678: 12 of 12 inside). */
   blocks: [
     { x0: 1360, x1: 1362, y0: 10261, y1: 10263 },
     { x0: 1360, x1: 1362, y0: 10272, y1: 10274 },
@@ -215,24 +236,43 @@ export const LIGHTNING = {
 
 export const FIRE = {
   walkTicksMax: 15, // UNVERIFIED guess: a walk that cannot end breathes where it stands
-  stunAfter: 1, // R t164 stun message, a tick after it is solid (UNVERIFIED exact)
-  stunTicks: 7, // UNVERIFIED (W: the player can still attack)
-  breathEvery: 3,
-  nextAttackAfter: 12, // UNVERIFIED (W: "roughly seven ticks")
-  blockerTicks: 56, // UNVERIFIED
+  stunAfter: 1, // R t164 / t495 / t747 stun message, a tick after it is solid (t163 / t494 / t746)
+  stunTicks: 7, // R t164: move clicks t166-170 refused, first step t171 (W: the player can still attack)
+  breathEvery: 3, // R t166 / 169 / 172 after t163 (3 of 3 kills)
+  nextAttackAfter: 12, // R t172 tracking -> t184 attack (W: "roughly seven ticks")
+  blockerTicks: 56, // R: the 36 blocking locs turn non-blocking 56 ticks on (t163 -> 219, t746 -> 802)
+  /** Straight walls, 4 wide and 8 long (R t166 north, t169 west): the first row 45 cycles, 5 more a row. */
   wall: { width: 4, length: 8, first: 45, perTile: 5 },
+  /** Diagonal bands out of a corner (R t497 / t749 north-west, t500 / t752 south-west, the same tiles in both kills): 8 steps of 5 tiles. */
+  band: { length: 8, first: 45, perStep: 5 },
   /** R t166: the fire flies from (+1, +4) of its footprint, start 30, end 45, 140 high to the floor. */
   travel: { from: [1, 4], start: 30, end: 45, startHeight: 140, endHeight: 0 },
-  trackTicks: 11, // UNVERIFIED
-  /** The tracking fire takes two steps a tick while the player is more than 2 tiles off (UNVERIFIED guess; W: "faster the further away"). */
-  trackFast: 2,
+  /** The tracking fire runs this tick and the next (R t172-173, t503-504) ... */
+  trackTicks: 1,
+  /** ... and chases for 12 ticks after a fire of the special scorches the player (R t757 scorch -> fires t758-769). */
+  chaseTicks: 12,
+  /** The tracking fire takes two steps a tick while it is more than 1 tile from the player (R t755 two steps at 2 tiles, t760-764). */
+  trackFast: 1,
   trackFire: (step: number) => 60 + 15 * step,
-  /** C: hydraboss_fire's sequence lasts 1300 cycles; a fire burns as long as it shows. */
+  /** Beside a side it starts on the side's fourth tile (R t503 / t755 (1363, 10268) for a player west); diagonal: off the corner (R t172). */
+  trackSide: 3,
+  /** C: hydraboss_fire's sequence lasts 1300 cycles; a fire burns as long as it shows (R t504 fire still burns at t541). */
   fireLastsCycles: 1300,
-  scorch: [9, 17], // UNVERIFIED (W: up to 25)
-  burn: { damage: 5, hits: 5, every: 5 }, // W
-  /** Clockwise first, then counter-clockwise (UNVERIFIED, second set: 83 of 83 from the north-east and north-west). */
-  sides: { NW: ['N', 'W'], NE: ['E', 'N'], SE: ['S', 'E'], SW: ['W', 'S'] } as Record<string, readonly [string, string]>,
+  /** A fire burns floor(delay / 30) ticks after it is thrown (R t755 fire of delay 75 scorches at t757). */
+  activeAfter: (delayCycles: number) => Math.max(1, Math.floor(delayCycles / 30)),
+  scorch: [9, 25], // W: up to 25 (R t541 14, t757 20); the 9 floor is UNVERIFIED
+  /** W, R t541 / t757: five hits of 5, 5 ticks apart; each message a tick before its hit (+5 ... +20, cleared +25, hits +6 ... +26). */
+  burn: { damage: 5, hits: 5, every: 5, hitAfterMessage: 1 },
+  /** The fire throws the player one tile diagonally off its tile (R t541 / t757: south-west both times); the order after it is UNVERIFIED. */
+  shove: [[-1, -1], [1, -1], [-1, 1], [1, 1], [-1, 0], [0, -1], [1, 0], [0, 1]] as readonly (readonly [number, number])[],
+  /**
+   * The two directions it breathes for the player's octant, clockwise first. Diagonal: straight walls (R t166 N then t169 W
+   * for a player north-west); beside a side: diagonal bands (R t497 NW then t500 SW for a player west, kills 2 and 3).
+   * The other octants are the same rule turned (UNVERIFIED).
+   */
+  sides: {
+    NW: ['N', 'W'], NE: ['E', 'N'], SE: ['S', 'E'], SW: ['W', 'S'], N: ['NE', 'NW'], E: ['SE', 'NE'], S: ['SW', 'SE'], W: ['NW', 'SW'],
+  } as Record<string, readonly [string, string]>,
   steps: { N: [0, 1], NE: [1, 1], E: [1, 0], SE: [1, -1], S: [0, -1], SW: [-1, -1], W: [-1, 0], NW: [-1, 1] } as Record<string, readonly [number, number]>,
 } as const;
 

@@ -26,8 +26,8 @@ import {
   type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
 } from './lobby';
 import {
-  RING_ENVELOPE_FILL, RING_ZOOM, blendView, cameraYaw, createRingTurn, crowdAt, crowdFades, groupStep, drawnSlots, frontView, partsBox, ringFocus, ringView,
-  ringViews, slotOf, spotlights, type ModelInBox, type RingView,
+  PITCH, RING_ENVELOPE_FILL, RING_ZOOM, blendView, cameraYaw, createRingTurn, crowdAt, crowdFades, groupStep, drawnSlots, frontView,
+  partsBox, ringFocus, ringView, ringViews, slotOf, spotlights, type ModelInBox, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
 import { createScenePlayer, parseScene, FRONT_SCENE_SHARE, sceneManifest, sceneProps, sceneScale, spriteFrameAt, type SceneDefs, type SceneFrame, type StageScene } from './stageScene';
@@ -35,7 +35,7 @@ import { ORBIT_DISTANCE } from '../render/camera';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
 import { createOverlayLayer, type GroundMark } from './overlayLayer';
 import { argbOf, cssOf, groundMarkerStore, visibleMarkers } from '../ui/settings/groundMarkers';
-import { bootManifest, fightManifest, manifestSounds } from './manifest';
+import { bootManifest, fightManifest, manifestSounds, selectManifest } from './manifest';
 import { frameTime } from './timeline';
 import {
   createRecorder, createReplayBar, createReplayList, createReplayRunner, createReplayStore, decodeRecording, encodeRecording, freeCameraDrag,
@@ -106,13 +106,16 @@ async function boot(): Promise<void> {
   // The player's kits and movement seqs come from the engine's appearance; a throwaway start reads them.
   engine.start({ encounter: showcaseEncounter([]), options: {}, loadout: LOBBY_LOADOUT, collision: createCollisionMap(0, 0, 0, 0), items, assets, seed: 1 });
   const me = engine.snapshot().actors.find((a) => a.kind === 'player')!.appearance!;
-  const manifest = embed
-    ? { npcs: [...onStage.map((e) => e.info.lobbyNpcId), ...embedNpcs], locs: onStage.flatMap((e) => (e.info.lobbyLocId === undefined ? [] : [e.info.lobbyLocId])) }
-    : bootManifest({ encounters: ENCOUNTERS, player: me, playerAssets: playerAssets(), itemIds: items.ids() });
+  // Embed: no fights, so no player or item assets behind the stage.
+  const manifest = embed ? {} : bootManifest({ encounters: ENCOUNTERS, player: me, playerAssets: playerAssets(), itemIds: items.ids() });
+  const stageManifest = selectManifest(onStage);
   try {
-    await assets.require(manifest, (p) => loading.progress('Loading game data', p));
+    await assets.require({ ...stageManifest, npcs: [...(stageManifest.npcs ?? []), ...embedNpcs] }, (p) => loading.progress('Loading game data', p));
     // Showcase bosses idle on their def's stand seq.
-    const idle = [...onStage.map((e) => e.info.lobbyNpcId), ...embedNpcs].map((id) => assets.npc(id)?.standSeq ?? -1).filter((s) => s >= 0);
+    const idle = [
+      ...onStage.map((e) => e.info.lobbyStand?.standSeq ?? assets.npc(e.info.lobbyNpcId)?.standSeq ?? -1),
+      ...embedNpcs.map((id) => assets.npc(id)?.standSeq ?? -1),
+    ].filter((s) => s >= 0);
     await assets.require({ seqs: idle });
   } catch (e) {
     loading.error(String(e instanceof Error ? e.message : e));
@@ -139,7 +142,7 @@ async function boot(): Promise<void> {
   const stageInfos = [...onStage.map((e) => e.info), ...npcInfos];
   const showcase = showcaseModels(stageInfos, (id) => assets.npc(id), (info, spawn) => {
     const loc = info.lobbyLocId === undefined ? undefined : assets.loc(info.lobbyLocId);
-    return standingExtent(assets, info.lobbyNpcId, info.lobbyLocId, loc && lobbyLocOffset(spawn, loc));
+    return standingExtent(assets, info.lobbyNpcId, info.lobbyLocId, loc && lobbyLocOffset(spawn, loc), [], info.lobbyStand?.standSeq);
   }, embed?.bosses?.filter((k) => stageInfos.some((i) => i.id === k)) ?? undefined);
   const lobbyModels = showcase.models, ring = showcase.ring;
   const lobbyMap = createCollisionMap(LOBBY_BASE.x, LOBBY_BASE.y, LOBBY_SIZE, LOBBY_SIZE);
@@ -156,7 +159,7 @@ async function boot(): Promise<void> {
     p = (seqs.length ? assets.require({ seqs }) : Promise.resolve()).then(() => {
       for (const s of seqs) readySeqs.add(s);
       const loc = m.info.lobbyLocId === undefined ? undefined : assets.loc(m.info.lobbyLocId);
-      const e = standingExtent(assets, m.info.lobbyNpcId, m.info.lobbyLocId, loc && lobbyLocOffset(m.spawn, loc), seqs);
+      const e = standingExtent(assets, m.info.lobbyNpcId, m.info.lobbyLocId, loc && lobbyLocOffset(m.spawn, loc), seqs, m.info.lobbyStand?.standSeq);
       if (e) swingExtent.set(m.info.id, e);
       viewsKey = '';
     }, (e: unknown) => console.warn('[sim] showcase seqs', m.info.id, e));
@@ -353,10 +356,26 @@ async function boot(): Promise<void> {
     else selectGroups.push({ name: m.group, entries: [entry] });
   }
   /** Set up fight (the setup modal, variant chooser first) or Quick start (`direct`: the last setup at once). */
+  // The player's kits, items and weapon assets download behind the select screen (started at the end of boot);
+  // setup and a fight's start wait for them, behind a loading screen while they are still coming.
+  let playerLoad: Promise<void> | null = null;
+  let playerLoaded = false;
+  const loadPlayer = (): Promise<void> =>
+    (playerLoad ??= assets.require(manifest).then(
+      () => void (playerLoaded = true),
+      (e: unknown) => ((playerLoad = null), console.warn('[sim] player assets', e)),
+    ));
+  const playerReady = async (): Promise<void> => {
+    if (playerLoaded) return;
+    const screen = createLoadingScreen(document.body);
+    screen.progress('Loading items', { done: 0, total: 1, bytes: 0 });
+    await loadPlayer();
+    screen.close();
+  };
   const setupFight = (info: EncounterInfo, direct: boolean): void => {
     if (modalOpen || phase !== 'lobby') return;
     modalOpen = true;
-    void ui.openEncounter(info, null, direct).then((req) => {
+    void playerReady().then(() => ui.openEncounter(info, null, direct)).then((req) => {
       modalOpen = false;
       if (req) void startFight(req);
     });
@@ -597,7 +616,7 @@ async function boot(): Promise<void> {
       // A faint still spotlight on the card's boss, no glints.
       renderer.stageSpots.set([i, PORTRAIT_SPOT, -1, 0]);
       renderer.stageSparkles = false;
-      const v = ringView(m.extent, m.extent, m.pitch, box, PORTRAIT, PORTRAIT, m.info.lobbyLocId === undefined ? PORTRAIT_FILL : PORTRAIT_LOC_FILL, { min: 0, max: Infinity });
+      const v = ringView(m.extent, m.extent, PITCH.high, box, PORTRAIT, PORTRAIT, m.info.lobbyLocId === undefined ? PORTRAIT_FILL : PORTRAIT_LOC_FILL, { min: 0, max: Infinity });
       c.distance = v.distance;
       c.zoomBy(RING_ZOOM - c.zoom);
       c.rotate(cameraYaw(ring, i) - c.yaw, v.pitch - c.pitch);
@@ -611,11 +630,11 @@ async function boot(): Promise<void> {
       // The cylinder is loose round most models: refit on the drawn model's own screen box (its hull) until it
       // fills PORTRAIT_FILL of the card, centred.
       const key = `n${i}` as ActorKey;
-      renderer.actorHull(key);
+      renderer.actorHull(key, true);
       draw();
       // A boss drawn as a lobby loc (the Great Olm) has only an invisible pick box for a hull: it keeps the cylinder fit.
       for (let pass = 0; pass < 3 && m.info.lobbyLocId === undefined; pass++) {
-        const hull = renderer.actorHull(key);
+        const hull = renderer.actorHull(key, true);
         if (!hull || hull.length < 3) break;
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (const p of hull) (x0 = Math.min(x0, p.x)), (y0 = Math.min(y0, p.y)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y));
@@ -662,9 +681,9 @@ async function boot(): Promise<void> {
       c.rotate(cameraYaw(ring, i) - c.yaw, v.pitch - c.pitch);
       c.setShift(v.shiftX, v.shiftY);
       const key = `n${i}` as ActorKey;
-      renderer.actorHull(key);
+      renderer.actorHull(key, true);
       renderer.render({ snapshot: ringSnapshot(snap), now: performance.now(), cycle: snap.cycleBase, alpha: 0, focus: ringFocus(ring, i) });
-      const hull = renderer.actorHull(key);
+      const hull = renderer.actorHull(key, true);
       if (!hull || hull.length < 3) continue;
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const p of hull) (x0 = Math.min(x0, p.x)), (y0 = Math.min(y0, p.y)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y));
@@ -907,6 +926,7 @@ async function boot(): Promise<void> {
    */
   async function prepare(enc: Encounter, options: EncounterOptions, loadout: Loadout): Promise<{ key: string; spec: SimSceneSpec; collision: CollisionMap }> {
     starting = true;
+    await playerReady();
     const screen = loaded.has(enc.info.id) ? null : createLoadingScreen(document.body);
     const manifest = fightManifest(enc, options, loadout, addon?.fightSprites?.(enc.info.id, options) ?? []);
     const progress = (p: LoadProgress): void => screen?.progress(`Loading ${enc.info.name}`, p);
@@ -1080,16 +1100,17 @@ async function boot(): Promise<void> {
   };
   setInterval(() => runDueTicks(performance.now()), 50);
 
-  // The remembered boss's showcase seqs first, so its first camera fit already covers them.
-  loading.progress('Loading boss animations', { done: 0, total: 1, bytes: 0 });
-  await warm(lobbyModels[indexOf(selectView.selected)]!);
+  // The remembered boss's showcase seqs first, not waited for: it idles until they are in.
+  void warm(lobbyModels[indexOf(selectView.selected)]!);
   // Portraits before the page hook appears, so a headless check waiting for it finds the dock drawn.
   startLobby();
   // Embed: no dock, so no portraits.
   if (!embed) await drawPortraits();
   else if (fit === 'front') measureModels();
-  // Every other boss's showcase seqs in the background, one at a time, so a boss performs the moment it is selected.
+  // Then the player's assets (none in embed) and every other boss's showcase seqs in the background, the seqs
+  // one boss at a time, so a boss performs the moment it is selected.
   void (async () => {
+    await loadPlayer();
     for (const m of lobbyModels) {
       await warm(m);
       await new Promise((r) => setTimeout(r, 60));

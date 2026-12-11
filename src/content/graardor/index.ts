@@ -4,7 +4,7 @@ import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack,
   type Loadout, type Prayer,
 } from '../../shared';
-import { GRAARDOR_SEQ, MINION_SEQ, NPC, PLANE, REGION, SPOT, START_MODES } from './data';
+import { GRAARDOR_SEQ, MINION_SEQ, NPC, PLANE, REGION, SOUND, SPOT, START_MODES } from './data';
 import { BODYGUARDS_OPTION, createFight, START_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -75,6 +75,7 @@ export const graardorEncounter: Encounter = {
     npcs: [NPC.graardor, NPC.strongstack, NPC.steelwill, NPC.grimspike],
     seqs: [...Object.values(GRAARDOR_SEQ), ...Object.values(MINION_SEQ)],
     spotAnims: Object.values(SPOT),
+    sounds: Object.values(SOUND),
     regions: [REGION],
   }),
   create: (ctx) => createFight(ctx),

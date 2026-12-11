@@ -28,7 +28,14 @@ transcripts' `[walk]` / `[teleport]` lines. UNVERIFIED marks a value with no sou
 - Debris mapanims: breaking 2475 / 2476, staying 2477-2480; rubble loc 47590 (shape 10, solid, blocks projectiles).
 - Lightning: boss spot 2493, beam tiles 2503, sparks proj 2506, spark mark 1446, landing 2504.
 - Smoke: thrown proj 2472, landing 2473, explode spot 2494, end spot 2505, blast tiles 2498-2502.
-- Sounds: roar 7031 (range 15, centre), rock landing 3308 + 7035 (range 5), spark 7039 (range 3).
+- Stun spot 2379 (delay 30, the tick after the stun message, N t134); rubble wipe mapanim 2474.
+- Area sounds [N, A]: hurt 7031 (range 15 at the centre, on every player hit on it; not the roar), death 7034
+  (range 15, delay 9), rock landing 3308 + 7035 (range 5), spark 7039 (range 3), tornado hit 7021 (range 6, A t17970).
+- Synths [N, A]: orb launch magic 7030 / ranged 7041 / melee 7040; damaging orb impact magic 7023 / ranged 7026 /
+  melee 7025 (recording 788: 6 of 7 melee); spawn 7037; debris field 1678 (loops 5; the sim plays it once); roar
+  7043 delay 5 (twice on the enrage roar, N t217); rock on you 7049 delay 30 (N t223); lightning 7486 delay 10 at
+  W, 7051 delay 41 at W+3, 7050 delay 4 every beam tick; smoke 7032 delay 9 at W+3, 7028 delay 2 every throw, 7044
+  delay 17 at W+13, 7045 at the blast.
 
 ## 1. Arena [C, N]
 Template region 8291 (the instance's `rebuild_region` source). Boss SW tile (2078,6369), size 7, centre
@@ -53,6 +60,8 @@ x 2072-2090, y 6364-6381. The player stood on (2072,6366) when it spawned.
 - An orb hits `1 + floor(flight / 30)` ticks after its launch: 5 / 4 / 3 / 2 / 1 [P, 2903 landed balls]; the
   protection prayer is read on that tick (measured: ranged IMPACT, margin 4.7).
 - Orb start 30, heights 550 -> 100, slope 30, progress 124 (587/587). Styles are random per orb (UNVERIFIED odds).
+- The launch spot is _02 whenever the seq is 10278 (the first orb of a 1-tick row too) and _01 with 10279
+  (N 374 of 375).
 - Max hits [W]: post-quest melee 50, ranged 24, magic 32; awakened 86 / 41 / 55. Orbs roll accuracy.
 
 ### 2.2 Stun and weak spot [N, A2, W]
@@ -64,17 +73,22 @@ x 2072-2090, y 6364-6381. The player stood on (2072,6366) when it spawned.
 - A weak-spot hit starts the next special and resets the ladder to row 1, then 2, ... per special [W].
 - Not modelled: the "25% of its hp" reset [W], the weak-spot minimum hits.
 
-### 2.3 Roar and debris [N, A, P]
-- Each roar: seq 10282, sound 7031, a chip of 1-7 on the next tick (every roar in N), debris.
+### 2.3 Roar and debris [N, A]
+- The debris field comes `every` ticks after the last orb: on the roar's tick on the 3- and 2-tick rows, one tick
+  before it on the 1-tick rows (with seq 10280; N t105 / t106, t121 / t122). The chip of 4-7 lands the tick after
+  the field (N 56 chips: 4 x18, 5 x11, 6 x16, 7 x10). The roar: seq 10282 and synth 7043.
 - Debris: one staying rock on your tile (awakened: a + of five [W, A t17963]), 11-30 breaking rocks on random
-  floor tiles; they land 7 ticks after the roar [P] (6 in the enrage). The staying rocks become rubble.
+  floor tiles. Break rocks carry delay 20 / 50 / 80 and land 6 / 7 / 8 ticks after the field; staying rocks 50 and
+  7 (N 1494 breaks, 90 stays), then rubble. Enrage falls land the same way.
 - The first roar of a kill adds two staying rocks east and west (lightning first) or north and south (smoke
   first) [W; N 7/7 kills].
-- A rock landing on you: up to 25 [W]; its low end (5) UNVERIFIED.
+- A rock landing on you: 20-25 (N t223 20; W "up to 25").
 
 ### 2.4 Bite [N, A2, W]
-On an attack slot with you touching the pool (diagonals too) it bites instead: seq 10283, melee on the next
-tick, the next attack 4 ticks later (N t402-403 45 damage; A2 t7409, t12740).
+On an attack slot with you within 2 tiles of its 7x7 (off the pool; N t402 from (2086,6367), a corner the pool
+does not touch) it sometimes bites instead: seq 10283, melee on the next tick, the next attack 4 ticks later (N
+t402-403 45 damage; A2 t7409, t12740). N bit on 1 of 12 slots in reach; the sim bites one slot in 8 (UNVERIFIED
+rate).
 
 ### 2.5 Lightning [N t143-191, t1694-1742]
 From the weak-spot hit W: 10285 at W+3; the beam from W+7 for 35 ticks; 10287 at W+42; next orb at W+48.
@@ -104,7 +118,18 @@ At 50% [W]; it appears on the north rim ((2089,6380) A, (2086,6380) A2) and step
 toward you; on your tile it hits (A t17970: 39; W "40+"; the sim 35-45 UNVERIFIED) and rests 7 ticks.
 
 ### 2.9 Death
-Death seq 10293; the kill count 6 ticks later [N]; rubble cleared [W].
+Death seq 10293 with area sound 7034; the kill count 6 ticks later [N]; the rubble cleared 7 ticks after the
+death seq, mapanim 2474 on each tile [W; N t2072, A t18010].
+
+### 2.10 Open (UNVERIFIED, none changes how the fight plays much)
+- Normal stun length: the volley resumes 16 ticks after the stun message here; no recording here has a normal
+  stun without a weak-spot hit.
+- The awakened stunned cap: one event-world recording landed only 2-5 per hit off the weak spot; the sim caps at
+  10 [W] in both modes.
+- The weak-spot angle (more than 90 degrees round) and the pathfinder area (5x5 / 7x7 round its centre [W]): N has
+  no orb landing outside the area that settles either.
+- The bite rate, the smoke blast tile spot ids (N uses 2495-2502; the sim draws 2498), the spark cadence (N:
+  4 / 5 ticks apart).
 
 ## 3. Stats [W infobox, C]
 | | post-quest | awakened |

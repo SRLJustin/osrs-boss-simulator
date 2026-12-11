@@ -75,13 +75,20 @@ export const SPOT = {
   wave: 2451,
   tentacleSpawn: 2452,
   tentacleAttack: 2454,
+  /** On you at every magic landing, height 100 [REC 70-72: 177 for 178 magic shots]. */
+  magicImpact: 2446,
+  /** On her at the bind cast, height 120 [REC 236, 309, 528 ...]. */
+  bindCast: 177,
 } as const;
 
 /** Locs [CACHE]: seeds (shadow weak / shadow danger / real), the column's 2x2 blocker. */
 export const LOC = { seedWeak: 47573, seedDanger: 47574, seedReal: 47575, column: 47577 } as const;
 export const LOC_SHAPE = 10;
-/** Area sound of a tentacle splash on its target tile (delay 21 cycles, range 5) [REC]. */
-export const SOUND = { splash: 7321 } as const;
+/**
+ * Sounds [REC]: a tentacle splash on its target tile (area, delay 21 cycles, range 5); the tentacle hit (yours,
+ * 328, 1855); her hurt (area at her centre, range 9, on every tick she takes damage: 305 in the 5 normal kills).
+ */
+export const SOUND = { splash: 7321, tentacleHit: 7473, hurt: 7487 } as const;
 
 /** Item ids: the blackstone fragment (inactive / active) [CACHE]; iop 0 = Activate. */
 export const FRAGMENT = [28357, 28356] as const;
@@ -101,7 +108,8 @@ export const MESSAGES = {
   insane: 'The darkness of the Shadow Realm begins to consume your mind!',
   soulsAll: "You fully disturb the Whisperer's chant.",
   soulsSome: "<col=06600c>You manipulated the Whisperer's chant in your favour.",
-  soulsLeft: "You manipulated the Whisperer's chant, but she takes advantage of the souls you left behind.",
+  soulsFail: "<col=e00a19>You fail to disrupt the Whisperer's chant.",
+  soulsLeft: "<col=e00a19>You manipulated the Whisperer's chant, but she takes advantage of the souls you left behind.",
 } as const;
 
 // ---- arena (whisperer.md 1) ----
@@ -121,8 +129,13 @@ export const ARENA = { x0: 2643, x1: 2669, y0: 6353, y1: 6380 } as const;
 export const SHOTS: Readonly<Record<Mode, number>> = { Normal: 3, Awakened: 5 };
 export const SHOT_FLIGHT = { start: 30, end: 90, startHeight: 350, endHeight: 100, slope: 254, progress: 128 } as const;
 export const SHOT_LAND = 3;
-/** Ticks between volley starts: 10, 8 once two specials are done [REC 4 normal kills]. */
-export const volleyGap = (specials: number): number => (specials >= 2 ? 8 : 10);
+/** Strictly below a share of her max hitpoints (the game's threshold test). */
+export const below = (hp: number, max: number, percent: number): boolean => hp * 100 < percent * max;
+/**
+ * Ticks between volley starts by her hitpoints at the volley: 10, 8 below 50% [REC normal 1709 hp 452 -> 10,
+ * 1719 hp 420 -> 8; every gap of 5 normal kills fits]. Awakened uses the same rule (UNVERIFIED).
+ */
+export const volleyGap = (hp: number, max: number): number => (below(hp, max, 50) ? 8 : 10);
 
 /** Max hits [W]; awakened = wiki (awakened). */
 export const MAX_HIT: Readonly<Record<Mode, { ranged: number; magic: number }>> = {
@@ -132,11 +145,12 @@ export const MAX_HIT: Readonly<Record<Mode, { ranged: number; magic: number }>> 
 
 export type Style = 'ranged' | 'magic';
 /**
- * Volley styles by specials done (A = a random style, B = the other) [REC]: normal AAA, then AAB after one, ABA
- * after three; awakened AABBB, ABBAA after two, ABABA after seven (rsprox-3299).
+ * Volley styles (A = a random style, B = the other) [REC]: normal by her hitpoints, AAA from 80% up, AAB below,
+ * ABA below 30% (5 normal kills; Grid Master 3281 t2722 / t3821 alternate at hp 94 / 92 with only two specials
+ * done); awakened by specials done, AABBB, ABBAA after two, ABABA after seven (rsprox-3299).
  */
-export function volleyPattern(mode: Mode, specials: number): string {
-  if (mode === 'Normal') return specials >= 3 ? 'ABA' : specials >= 1 ? 'AAB' : 'AAA';
+export function volleyPattern(mode: Mode, specials: number, hp: number, max: number): string {
+  if (mode === 'Normal') return below(hp, max, 30) ? 'ABA' : below(hp, max, 80) ? 'AAB' : 'AAA';
   return specials >= 7 ? 'ABABA' : specials >= 2 ? 'ABBAA' : 'AABBB';
 }
 
@@ -164,6 +178,14 @@ export const X_DIRS: readonly (readonly [number, number])[] = [[-1, -1], [-1, 1]
 /** Plus [REC 261, 269 ...]. */
 export const PLUS_DIRS: readonly (readonly [number, number])[] = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 export const ALL_DIRS = [...X_DIRS, ...PLUS_DIRS];
+/**
+ * Normal: the + can replace the X once she is below 55% [REC: 21 waves at hp 498-737 after the first special all
+ * X in the 5 normal kills; a + at hp 483 -> 413 with one special done, Grid Master 3281 t5391]. Below it 24 of 57
+ * recorded waves were a +; the 1 in 2 roll is UNVERIFIED.
+ */
+export const PLUS_BELOW = 55;
+/** Awakened X: the four corners, east, west and one of north / south [REC rsprox-3285 t23242 north, t23252 south; W "seven tentacles"]. */
+export const awakenedXDirs = (north: boolean): (readonly [number, number])[] => [...X_DIRS, [-1, 0], [1, 0], north ? [0, 1] : [0, -1]];
 
 // ---- specials (whisperer.md 4) ----
 
@@ -218,11 +240,16 @@ export function seedLayout(i: number): { weak: Tile[]; danger: Tile[] } {
 export const COLUMN_TILES: readonly Tile[] = [
   t(2646, 6365), t(2648, 6361), t(2651, 6363), t(2654, 6364), t(2657, 6364), t(2660, 6363), t(2663, 6361), t(2665, 6365),
 ];
-/** Column hitpoints: normal 60/40/40/20 x5 [REC kill 1 health bars], awakened 100/80/60/40/40/20 x3 [REC 3285 order]. */
+/**
+ * Column hitpoints. Normal: one 60, each other column 40 one time in three, else 20 [REC shadow-column health
+ * bars on spawn, 13 screeches: one 60 every time, 26 of 91 others 40 (1 to 3 a screech)]. Awakened: the one
+ * recorded screech's set 100/80/60/40/40/20 x3 [REC 3285], shuffled.
+ */
 export const COLUMN_HP: Readonly<Record<Mode, readonly number[]>> = {
-  Normal: [60, 40, 40, 20, 20, 20, 20, 20],
+  Normal: [60, 40, 20],
   Awakened: [100, 80, 60, 40, 40, 20, 20, 20],
 };
+export const COLUMN_MEDIUM_CHANCE = 3;
 export const COLUMN_HIT = 20;
 /** Screeches per special: 3 / 5 [REC]. */
 export const SCREECHES: Readonly<Record<Mode, number>> = { Normal: 3, Awakened: 5 };
@@ -242,35 +269,56 @@ export const SOUL_TILES: readonly Tile[] = [
 ];
 export const SOUL_TILES_AWAKENED: readonly Tile[] = [...SOUL_TILES, t(2655, 6376), t(2647, 6369), t(2657, 6360), t(2666, 6367)];
 export type Phrase = 'Vita!' | 'Oratio!' | 'Sanitas!' | 'Mors!';
-/** Set sizes [W]: 2 / 3 / 3 / 4; awakened's four extra souls add one to each set (UNVERIFIED). */
+/** Set sizes [W, REC]: 2 / 3 / 3 / 4; awakened four of each [REC rsprox-3285 t23329: 16 shouts, four per phrase]. */
 export const SOUL_SETS: Readonly<Record<Mode, readonly (readonly [Phrase, number])[]>> = {
   Normal: [['Vita!', 2], ['Oratio!', 3], ['Sanitas!', 3], ['Mors!', 4]],
-  Awakened: [['Vita!', 3], ['Oratio!', 4], ['Sanitas!', 4], ['Mors!', 5]],
+  Awakened: [['Vita!', 4], ['Oratio!', 4], ['Sanitas!', 4], ['Mors!', 4]],
 };
 /** The chant ends 21 ticks after the special starts, awakened 37 [REC 280 -> 301, 23319 -> 23356]. */
 export const SOUL_CHANT: Readonly<Record<Mode, number>> = { Normal: 21, Awakened: 37 };
-/** Results land 3 ticks after the chant [REC 304, 23359]; souls repeat their phrase every 3 ticks [REC]. */
+/**
+ * Results land 3 ticks after the chant [REC 304, 23359]; souls say their phrase every 3 ticks from 7 after the
+ * special's first tick [REC 287/290/293/296/299 for the start 280, 5 of 5 siphons].
+ */
 export const SOUL_RESULT = 3;
 export const SOUL_SAY_EVERY = 3;
+export const SOUL_SAY_FIRST = 7;
 /** Set effects [W]: Vita 20% hitpoints, Sanitas 15 sanity, Mors 50 to her (75 when all are killed). */
 export const SOUL_EFFECT = { vita: 0.2, sanitas: 15, mors: 50, morsAll: 75 } as const;
-/** A failed chant: 50 to you, 100 healed by her [W]; the awakened leftovers use the same numbers (UNVERIFIED). */
-export const SOUL_FAIL = { damage: 50, heal: 100 } as const;
+/**
+ * A failed normal chant (no set killed): as much hitpoints and sanity, and she heals 75 [REC Grid Master 3285, 3 of 3
+ * normal fails: 34 + 34 sanity, heal 75]. 40 is the value its ~0.87 damage cut brings to 34 (UNVERIFIED; the wiki's
+ * 50 cannot give 34). Awakened leftovers keep the wiki's 50 / 100 with no sanity (UNVERIFIED; Grid Master 3285
+ * recorded 30 + 30 sanity and a 63).
+ */
+export const SOUL_FAIL: Readonly<Record<Mode, { damage: number; sanity: number; heal: number }>> = {
+  Normal: { damage: 40, sanity: 40, heal: 75 },
+  Awakened: { damage: 50, sanity: 0, heal: 100 },
+};
 
 /** After a special: you return to the real world, then the bind (whisperer.md 5). Offsets from the special's end. */
 export const AFTER = { seeds: { eject: 2, bind: 3 }, screech: { leeches: 4, eject: 9, bind: 10 }, souls: { eject: 7, bind: 8 } } as const;
-/** The bind flies 80..170 cycles [REC 140..200] and roots you where it lands. */
+/** The bind flies 80..170 cycles [REC 140..200] (awakened ..140 [REC 3285 t23306, t23403]) and roots you where it lands. */
 export const BIND_FLIGHT = { start: 80, end: 170, startHeight: 580, endHeight: 0, slope: 16, progress: 150 } as const;
-export const BIND_LAND = 6;
+export const BIND_FLIGHT_END: Readonly<Record<Mode, number>> = { Normal: 170, Awakened: 140 };
+/** Bind cast -> landing and its message [REC normal 14 of 14 +6; awakened 3285 t23306 -> 23311, t23403 -> 23408]. */
+export const BIND_LAND: Readonly<Record<Mode, number>> = { Normal: 6, Awakened: 5 };
 /**
- * She walks at you from the bind + 5 [REC 156, 241, 314] for 10 ticks (normal) or runs 2 then walks 6 (awakened,
- * wiki (awakened)); in melee reach she melees, else the next volley is 3 ticks after she stops [REC 165 -> 168].
+ * She walks at you one tile a tick from the bind + 5 (awakened + 3) [REC normal 14 of 14; 3285 t23309-23315
+ * walks, not runs] for at most 10 steps (awakened 8, the wiki's 2 + 6, UNVERIFIED); in melee reach she melees and
+ * the volley follows 5 later. Otherwise she turns back 4 ticks after her last step, at most 15 after the cast, and
+ * attacks 2 later [REC 12 of 12 normal walks: frozen ones attack last step + 6 (t243 -> 249), the full walk
+ * cast + 17 (151 -> 168)].
  */
-export const CHASE: Readonly<Record<Mode, { start: number; run: number; walk: number }>> = {
-  Normal: { start: 5, run: 0, walk: 10 },
-  Awakened: { start: 5, run: 2, walk: 6 },
+export const CHASE: Readonly<Record<Mode, { start: number; walk: number }>> = {
+  Normal: { start: 5, walk: 10 },
+  Awakened: { start: 3, walk: 8 },
 };
-export const AFTER_CHASE = 3;
+export const CHASE_END = { afterStep: 4, cap: 15, attack: 2 } as const;
+/** A cleanly cleared seeds special skips the bind one time in three; she attacks the tick after [REC 880 -> 884 (bind tick 883), 1 of 5 normal clears; the 1 in 3 is UNVERIFIED]. */
+export const SEEDS_SKIP_BIND = 3;
+/** Under 100 hitpoints she skips the bind and attacks the next tick [W "cancel the melee attempt"; REC Grid Master 3281 t2941]. */
+export const BIND_CANCEL_HP = 100;
 
 // ---- sanity (whisperer.md 6) ----
 

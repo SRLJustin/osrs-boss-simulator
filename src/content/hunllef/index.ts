@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type ItemStack, type Loadout,
 } from '../../shared';
-import { ARMOUR, LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
+import { ARMOUR, FLOOR_SOUND, LAND_SOUND, LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight, PROTECTION_CHOICES, PROTECTION_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -61,10 +61,10 @@ export const hunllefEncounter: Encounter = {
   regions: () => [REGION],
   planes: () => [PLANE],
   assets: () => ({
-    npcs: [NPC.melee, NPC.ranged, NPC.magic, NPC.tornado],
+    npcs: [NPC.melee, NPC.ranged, NPC.magic, NPC.death, NPC.tornado],
     seqs: Object.values(SEQ),
     spotAnims: Object.values(SPOT),
-    sounds: [...new Set(Object.values(SOUND).flatMap((l) => l.map(([id]) => id)))],
+    sounds: [...new Set([...Object.values(SOUND).flatMap((l) => l.map(([id]) => id)), ...Object.values(LAND_SOUND), FLOOR_SOUND.id])],
     locs: [LOC.warning, LOC.hit],
     regions: [REGION],
   }),

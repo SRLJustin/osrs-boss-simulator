@@ -293,12 +293,12 @@ describe('middle (3.5)', () => {
   it('expend: N = max(1, floor(meter / 16)) graphics 4307; near (within 3) delays 39, 45, ... land +1, +2, +2', () => {
     const s = start({ p1Volleys: false, p1Charges: false });
     s.inst().practice!('forceMiddle', s.ctx());
-    // Stand 1 from his middle footprint, off every line (meter 8 x 3 = 24 -> 1 hit... so let lines go: 24 -> 1).
+    // Stand 1 from his middle footprint, off every line: 8 lines x 8 = 64 -> 4 hits, delays 39, 45, 51, 57.
     const near = t(MIDDLE.x - 1, MIDDLE.y + 1);
     run(s, 49, () => s.ctx().placePlayer(near));
     const ex = s.queued.filter((x) => x.hit.label === 'Ocellus expend');
-    expect(ex.map((x) => x.hit.applyTick - 46)).toEqual([1]);
-    expect(s.engine.snapshot().actors[0]!.spotAnims.filter((x) => x.spotAnimId === SPOT.expendHit).map((x) => x.startCycle - 46 * 30)).toEqual([39]);
+    expect(ex.map((x) => x.hit.applyTick - 46)).toEqual([1, 2, 2, 2]);
+    expect(s.engine.snapshot().actors[0]!.spotAnims.filter((x) => x.spotAnimId === SPOT.expendHit).map((x) => x.startCycle - 46 * 30)).toEqual([39, 45, 51, 57]);
   });
 });
 
@@ -374,8 +374,8 @@ describe('scripted full P1', () => {
   it('runs the recorded cycle from the transform to P2', () => {
     const s = start({}, 5);
     const rows = run(s, 400, (next) => {
-      if (next === 60) setHp(s.boss(), 1650); // under 2/3 before the next slot
-      if (next === 200) setHp(s.boss(), 620); // under 1/4
+      if (next === 60) setHp(s.boss(), 1500); // under 66% before the next slot, crack heals included
+      if (next === 200) setHp(s.boss(), 500); // under 25%
       if (next === 330) s.inst().practice!('p1End', s.ctx());
     }, { 1: [walk(4127, 5663)] });
     const c = firstCharges(rows);
@@ -386,7 +386,8 @@ describe('scripted full P1', () => {
     // Start: first step +4, first charge +15, explosion +18 after a set's first charge.
     expect(steps(rows)[0]).toBe(4);
     expect(c[0]).toBe(15);
-    for (const c0 of c.filter((v) => !sameTile(rows.find((r) => r.tick === v)!.tile, MIDDLE))) expect(x).toContain(c0 + 18);
+    // (A corner explosion still due at the P1 end is dropped.)
+    for (const c0 of c.filter((v) => v + 18 < 330 && !sameTile(rows.find((r) => r.tick === v)!.tile, MIDDLE))) expect(x).toContain(c0 + 18);
     // Two middles at slot ticks, each: in +4, 4 sets 8 apart from in +4, explosions +6, expend 4 after the 4th.
     expect(to.length).toBeGreaterThanOrEqual(3);
     for (let i = 0; i < 2; i++) {

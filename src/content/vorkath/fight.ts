@@ -9,7 +9,7 @@ import {
   ANTIFIRE_OPTION, AREA_SOUND, ATTACK_MIX, ATTACK_SPEED, BREATH_MAX, BREATH_PENALTY, DEATH_TICKS, DRAGONFIRE_SHIELDS, FIREBALL_LAND, FIREBALL_LEAVE,
   FIREBALL_MAX, FIRST_ATTACK, FREEZE_TICKS, MAX_HIT, MELEE_SHARE, MESSAGES, NPC, PHASE_RECHECK, PLAYER_START, POOL_RANGE, RAPID_RANGE, RISE_IMMUNE, SEQ, SHOT,
   SOUND, SPAWN_DISTANCE, SPAWN_EXPLOSION_MAX, SPAWN_FUSE, SPAWN_HP, SPAWN_REMOVE, SPAWN_THROW_LAND, SPAWN_UNFREEZE, SPOT, STANDARDS_BEFORE_SPECIAL,
-  TILE_FLIGHT, TILE_PROGRESS, bossSpawn, chebyshev, edgeDistance, headTile, sameTile, shotEnd, shotTicks, spawnSpawn, underBoss,
+  TILE_FLIGHT, TILE_PROGRESS, bossSpawn, centreDistance, chebyshev, edgeDistance, headTile, sameTile, shotEnd, shotTicks, spawnSpawn, underBoss,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -84,24 +84,28 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
   const pick = <V>(c: EncounterContext, list: readonly V[]): V => list[c.world.rng.int(list.length - 1)]!;
 
   /** A shot or breath at the player: flight, impact splash and the tick it lands. */
-  const fire = (c: EncounterContext, spot: number, impact: number, launch: readonly (readonly [number, number])[], land: number): { ticks: number; end: number } => {
+  const fire = (c: EncounterContext, spot: number, impact: number, launch: readonly (readonly [number, number])[], land: number, impactHeight: number = SHOT.endHeight): { ticks: number; end: number } => {
     const p = c.world.player.tile;
     const from = headTile(s.boss.tile, p);
-    const end = shotEnd(chebyshev(from, p));
+    const end = shotEnd(centreDistance(s.boss.tile, p));
     c.playSeq(refOf(s.boss), SEQ.breath);
     c.projectile({
       spotAnimId: spot, source: refOf(s.boss), sourceTile: from, target: PLAYER, startCycle: SHOT.start, endCycle: end,
       startHeight: SHOT.startHeight, endHeight: SHOT.endHeight, slope: SHOT.slope, progress: SHOT.progress,
     });
-    c.spotAnim(PLAYER, impact, SHOT.endHeight, end);
+    c.spotAnim(PLAYER, impact, impactHeight, end);
     for (const [id, delay] of launch) c.sound(id, delay);
     c.sound(land, end);
     return { ticks: shotTicks(end), end };
   };
 
-  const hitSpec = (style: 'melee' | 'ranged' | 'magic', max: number, label: string, applyTick: number, extra: Partial<HitSpec> = {}): HitSpec => ({
+  /**
+   * Protect prayers are read on her attack tick, after that tick's clicks (R: 2 of 2 shots hit through a prayer raised
+   * in flight, and 7 of 7 breaths resisted by a prayer dropped in flight, 7 of 7 not by one raised in flight).
+   */
+  const hitSpec = (style: 'melee' | 'ranged' | 'magic', max: number, label: string, castTick: number, applyTick: number): HitSpec => ({
     source: refOf(s.boss), target: PLAYER, style, ...(style === 'melee' ? { meleeType: 'slash' as const } : {}), maxHit: max,
-    prayerTick: applyTick, applyTick, accuracy: 'roll', blockedByPrayer: true, capped: true, label, ...extra,
+    prayerTick: castTick, applyTick, accuracy: 'roll', blockedByPrayer: true, capped: true, label,
   });
 
   // ---- her turn ----
@@ -109,7 +113,7 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
   const melee = (c: EncounterContext): void => {
     c.playSeq(refOf(s.boss), SEQ.melee);
     c.sound(SOUND.melee);
-    c.queueHit(hitSpec('melee', MAX_HIT.melee, 'Vorkath melee', c.now));
+    c.queueHit(hitSpec('melee', MAX_HIT.melee, 'Vorkath melee', c.now, c.now));
     note(c, 'melee');
   };
 
@@ -119,7 +123,7 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
       c, ranged ? SPOT.rangedShot : SPOT.magicShot, ranged ? SPOT.rangedImpact : SPOT.magicImpact,
       [SOUND.shotStart, ranged ? SOUND.rangedLaunch : SOUND.magicLaunch], ranged ? SOUND.rangedImpact : SOUND.magicImpact,
     );
-    c.queueHit(hitSpec(kind, MAX_HIT[kind], `Vorkath ${kind}`, c.now + ticks));
+    c.queueHit(hitSpec(kind, MAX_HIT[kind], `Vorkath ${kind}`, c.now, c.now + ticks));
     note(c, kind);
   };
 
@@ -131,7 +135,7 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
 
   /**
    * A breath is a magic hit: the shield, the antifire option and the penalty set its cap, Protect from Magic
-   * (read as it lands) swaps the cap for the prayer's. No accuracy roll (UNVERIFIED, vorkath.md 4.3).
+   * (read on her attack tick) swaps the cap for the prayer's. The 50 cap of a resisted breath is not modelled (vorkath.md 4.3).
    */
   const breathe = (c: EncounterContext, kind: keyof typeof BREATHS): void => {
     const b = BREATHS[kind];
@@ -140,7 +144,7 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
     const open = Math.max(0, (shield ? BREATH_MAX.shield : BREATH_MAX.open) - cut);
     const prayed = Math.max(0, (shield ? BREATH_MAX.shield : BREATH_MAX.prayer) - cut);
     const { ticks } = fire(c, b.spot, b.impact, [SOUND.breathStart, b.launch], b.land);
-    c.queueHit({ ...hitSpec('magic', open, b.label, c.now + ticks), accuracy: 'always', prayed: { minHit: 0, maxHit: prayed } });
+    c.queueHit({ ...hitSpec('magic', open, b.label, c.now, c.now + ticks), accuracy: 'always', prayed: { minHit: 0, maxHit: prayed } });
     note(c, kind);
   };
 
@@ -240,12 +244,13 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
         spotAnimId: SPOT.acid, source: refOf(s.boss), sourceTile: from, targetTile: tile, startCycle: f.start, endCycle: f.end,
         startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: TILE_PROGRESS,
       });
-      c.soundAt(tile, AREA_SOUND.acid[0], AREA_SOUND.acid[1], f.end);
     }
     later(c, ACID_POOLS_LAND, (c1) => {
       if (s.phase !== 'acid') return;
       s.pools = tiles;
       for (const tile of tiles) c1.addLoc({ id: ACID_LOC, tile, shape: ACID_SHAPE, rotation: c1.world.rng.int(3) });
+      // R: one area sound a pool on the tick the pools appear, delay 0.
+      for (const tile of tiles) c1.soundAt(tile, AREA_SOUND.acid[0], AREA_SOUND.acid[1]);
     });
   };
 
@@ -334,7 +339,8 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
     s.spawn = null;
     s.nextAt = c.now + ATTACK_SPEED;
     note(c, 'ice');
-    const { ticks } = fire(c, SPOT.ice, SPOT.frozen, [SOUND.breathStart, SOUND.iceLaunch], SOUND.iceImpact);
+    // R: the freeze spot is sent with the cast at height 0.
+    const { ticks } = fire(c, SPOT.ice, SPOT.frozen, [SOUND.breathStart, SOUND.iceLaunch], SOUND.iceImpact, 0);
     later(c, ticks, (c1) => {
       const p = c1.world.player;
       if (s.phase !== 'spawn' || !alive() || p.dead) return endSpawn(c1);
@@ -349,9 +355,10 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
         spotAnimId: SPOT.spawnThrown, source: refOf(s.boss), sourceTile: headTile(s.boss.tile, p.tile), targetTile: tile, startCycle: f.start, endCycle: f.end,
         startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: TILE_PROGRESS,
       });
-      c1.soundAt(tile, AREA_SOUND.spawnLand[0], AREA_SOUND.spawnLand[1], f.end);
       later(c1, SPAWN_THROW_LAND, (c2) => {
         if (s.phase !== 'spawn' || !alive() || c2.world.player.dead) return endSpawn(c2);
+        // R 196 of 196: the landing sound on the spawn's tile as it appears, delay 0.
+        c2.soundAt(tile, AREA_SOUND.spawnLand[0], AREA_SOUND.spawnLand[1]);
         const npc = c2.spawnNpc(spawnSpawn(tile));
         c2.setTarget(npc, PLAYER);
         c2.face(npc, PLAYER);
@@ -375,27 +382,27 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
       // R: added at t5129, first step t5130.
       if (n.dead || !sp || sp.npc.index !== n.index || sp.exploding || c.now === sp.born) return;
       const p = c.world.player;
-      if (chebyshev(n.tile, p.tile) <= 1 || c.now - sp.born > SPAWN_FUSE) {
-        // Beside the player it explodes: the hit comes a tick later, by the hitpoints it has left (W).
-        sp.exploding = true;
-        const hp = n.hp;
-        c.playSeq(refOf(n), SEQ.spawnExplode);
-        c.mapAnim(n.tile, SPOT.spawnExplosion, 30, 22);
-        for (const [id, delay] of SOUND.explode) c.sound(id, delay);
-        later(c, 1, (c1) => {
-          if (s.phase !== 'spawn') return;
-          const dmg = Math.floor((Math.max(0, Math.min(SPAWN_HP, hp)) * SPAWN_EXPLOSION_MAX) / SPAWN_HP);
-          typeless(c1, 'Zombified spawn', dmg, dmg);
-          c1.message(MESSAGES.exploded);
-          c1.despawnNpc(n);
-          s.spawn = null;
-          endSpawn(c1);
-          note(c1, 'explode');
-        });
-        return;
+      if (chebyshev(n.tile, p.tile) > 1 && c.now - sp.born <= SPAWN_FUSE) {
+        c.face(n, PLAYER);
+        c.stepToward(n, p.tile);
+        if (chebyshev(n.tile, p.tile) > 1) return;
       }
-      c.face(n, PLAYER);
-      c.stepToward(n, p.tile);
+      // It explodes on the tick it steps beside the player (R): the player is free and she attacks next tick, when
+      // its hit lands by the hitpoints it has left (W) and it is removed.
+      sp.exploding = true;
+      const hp = n.hp;
+      c.playSeq(refOf(n), SEQ.spawnExplode);
+      c.mapAnim(n.tile, SPOT.spawnExplosion, 30, 22);
+      for (const [id, delay] of SOUND.explode) c.sound(id, delay);
+      c.message(MESSAGES.exploded);
+      note(c, 'explode');
+      endSpawn(c);
+      later(c, 1, (c1) => {
+        const dmg = Math.floor((Math.max(0, Math.min(SPAWN_HP, hp)) * SPAWN_EXPLOSION_MAX) / SPAWN_HP);
+        if (alive()) typeless(c1, 'Zombified spawn', dmg, dmg);
+        c1.despawnNpc(n);
+        if (s.spawn === sp) s.spawn = null;
+      });
     },
     // W: Crumble Undead always hits the spawn and kills it; the cast is seen in onPlayerAttack below.
     modifyIncoming(n, hit) {
@@ -485,7 +492,8 @@ export function createFight(ctx: EncounterContext): VorkathInstance {
     onPlayerHit(_damage, label, c) {
       // W: the corrupting breath switches every prayer off, protected or not.
       if (label !== BREATHS.prayer.label) return;
-      for (const prayer of c.world.player.prayers) c.disablePrayer(prayer, c.now - 1, '');
+      if (c.world.player.prayers.size) c.message(MESSAGES.disabled);
+      for (const prayer of [...c.world.player.prayers]) c.disablePrayer(prayer, c.now - 1, '');
     },
     status: (c) => (c.world.player.dead ? 'lost' : s.deathTick >= 0 && c.now >= s.deathTick + DEATH_TICKS ? 'won' : 'running'),
     practice(id, c) {

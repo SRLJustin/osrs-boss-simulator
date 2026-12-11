@@ -8,7 +8,7 @@ import { Collision, type CombatEvent, type Encounter, type EncounterContext, typ
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
-import { DUKE_SIZE, DUKE_TILE, ENRAGE_HP, FLOOR, ORB_ROW, SEQ, SPIKE_TILES, VENT, VENTS, gazeSafe, nearestVent, ventCentre } from './data';
+import { DUKE_SIZE, DUKE_TILE, ENRAGE_HP, FLOOR, ORB_ROW, SEQ, SPIKE_TILES, SPOT, VENT, VENTS, gazeSafe, nearestVent, ventCentre, ventPuffs } from './data';
 import { createFight, orbX, type DukeInstance } from './fight';
 import { dukeEncounter } from '.';
 
@@ -75,8 +75,8 @@ describe('Duke Sucellus: start and attack cycle (duke.md 2)', () => {
   it('normal: five melees 5 apart from the wake, the gaze, 6 to the next, three more, the flare (OSRS-Duke-normal t271..322)', () => {
     const r = start({ mode: 'Normal' });
     runN(r, 56);
-    // Recorded: M5 M5 M5 M5 M5 E5 M6 M5 M5 F5 (then F3 M4 under 50%; full hp here: one spit, M4).
-    expect(cadence(r).slice(0, 11)).toEqual(['M5', 'M5', 'M5', 'M5', 'M5', 'E5', 'M6', 'M5', 'M5', 'F5', 'M4']);
+    // Recorded: M5 M5 M5 M5 M5 E5 M6 M5 M5 F5 (then F3 M4 under 50%; above it one spit and a full M5, kills 5 and 7).
+    expect(cadence(r).slice(0, 11)).toEqual(['M5', 'M5', 'M5', 'M5', 'M5', 'E5', 'M6', 'M5', 'M5', 'F5', 'M5']);
   });
 
   it('normal under 50%: two spits 3 apart, the next attack 4 after (t322 F5 F3 M4)', () => {
@@ -93,6 +93,23 @@ describe('Duke Sucellus: start and attack cycle (duke.md 2)', () => {
     setHp(r, 238);
     runN(r, 70);
     expect(cadence(r).slice(11, 18)).toEqual(['M4', 'M5', 'E5', 'M6', 'M5', 'F5', 'F3']);
+  });
+
+  it('the band for the next volley is read 2 ticks after the spit: a hit just after it counts (1703 t11022: 75.3% -> 68.6%, then 4)', () => {
+    const run = (drop: boolean) => {
+      const r = start({ mode: 'Normal' });
+      runN(r, 4);
+      setHp(r, 370);
+      while (!r.s().attacks.some((a) => a.kind === 'spit')) runN(r, 1);
+      runN(r, 1);
+      if (drop) setHp(r, 330);
+      runN(r, 45);
+      const att = r.s().attacks;
+      const spits = att.filter((a) => a.kind === 'spit');
+      return att.filter((a) => a.tick > spits[0]!.tick && a.tick < spits[1]!.tick && (a.kind === 'melee' || a.kind === 'magic')).length;
+    };
+    expect(run(false)).toBe(5);
+    expect(run(true)).toBe(4);
   });
 
   it('enraged at 121: 4-tick attacks, still 6 after a gaze, 3 after a volley, flares every 3 standard attacks (t377..411)', () => {
@@ -144,11 +161,29 @@ describe('Duke Sucellus: melee, magic, gaze (duke.md 3)', () => {
     expect(hits(rs2, 'Duke Sucellus slam').map((h) => h.tick)).toEqual([7]);
   });
 
-  it('melee on the front row x 3035..3043, magic off it with the hit 4 ticks after the seq (proj et 120)', () => {
+  it('melee on the front row x 3035..3043; off it magic with the hit 4 ticks after the seq, or a whiff melee (36 magic / 16 melee recorded, none hit)', () => {
     const r = start({ mode: 'Normal', gaze: false, flares: false });
-    const rs = runN(r, 12, (t) => (t === 1 ? [walk(3039, 6446)] : []));
-    expect(r.s().attacks.map((a) => a.kind)).toEqual(['magic', 'magic']);
-    expect(hits(rs, 'Duke Sucellus magic').map((h) => h.tick)).toEqual([9]);
+    const rs = runN(r, 400, (t) => (t === 1 ? [walk(3039, 6446)] : []));
+    const att = r.s().attacks;
+    const magic = att.filter((a) => a.kind === 'magic');
+    const melee = att.filter((a) => a.kind === 'melee');
+    expect(magic.length + melee.length).toBe(att.length);
+    const share = melee.length / att.length;
+    expect(share).toBeGreaterThan(0.15);
+    expect(share).toBeLessThan(0.45);
+    expect(hits(rs, 'Duke Sucellus icicles')).toEqual([]);
+    expect(hits(rs, 'Duke Sucellus magic').map((h) => h.tick)).toEqual(magic.map((a) => a.tick + 4).filter((t) => t <= 400));
+  });
+
+  it('Protect from Melee caps the icicles at 5 (141 prayed hits, uniform 0..5)', () => {
+    const r = start({ mode: 'Normal', gaze: false, flares: false });
+    const rs = runN(r, 300, (t) => {
+      (r.engine.world.player as { prayerPoints: number }).prayerPoints = 99;
+      return t === 1 ? [{ kind: 'prayer', prayer: 'protect_from_melee', t: pt++, frameId: 0 }] : [];
+    });
+    const dmg = hits(rs, 'Duke Sucellus icicles').filter((h) => h.tick > 2).map((h) => h.damage);
+    expect(dmg.length).toBeGreaterThan(40);
+    expect(Math.max(...dmg)).toBe(5);
   });
 
   it('the gaze: the safe tile at +3 avoids it, anywhere else takes the hit at +5 (27/27 recorded gazes)', () => {
@@ -189,8 +224,70 @@ describe('Duke Sucellus: flares and vents (duke.md 4)', () => {
     const gas = hits(rs, 'Duke Sucellus gas').map((h) => h.tick - rise);
     // You stand on (3042,6451), inside the vent at (3041,6449).
     expect(gas.filter((d) => d < 20)).toEqual([2, 4, 6, 8, 10, 12, 14]);
-    expect(VENT.gone).toBe(20);
+    expect(ventPuffs('Normal', 0, false)).toBe(VENT.puffs);
     expect(r.s().vents.every((v) => v.rise > rise)).toBe(true);
+  });
+
+  it('a single vent: despawn spot at rise + 16, gone at rise + 20 (t324 -> 340, 344)', () => {
+    const r = start({ mode: 'Normal', gaze: false });
+    const life: number[] = [];
+    const desp: number[] = [];
+    runN(r, 80, (t) => {
+      const snap = r.engine.snapshot();
+      const vent = snap.actors.find((a) => a.kind === 'npc' && a.npcId === 12198);
+      if (vent) life.push(t - 1);
+      if (vent?.spotAnims.some((x) => x.spotAnimId === SPOT.ventDespawn) && !desp.length) desp.push(t - 1);
+      return [];
+    });
+    const rise = r.s().attacks.find((a) => a.kind === 'spit')!.tick + 2;
+    const first = life.filter((t) => t < rise + 24);
+    expect(first[0]).toBe(rise);
+    expect(first[first.length - 1]).toBe(rise + 19);
+    expect(desp).toEqual([rise + 16]);
+  });
+
+  it('normal: the second spit skips the erupting vent, its vent puffs once less, both once less enraged (25/25 doubles; t322..345, t387..408)', () => {
+    expect(ventPuffs('Normal', 1, false)).toBe(6);
+    expect(ventPuffs('Normal', 0, true)).toBe(6);
+    expect(ventPuffs('Normal', 1, true)).toBe(5);
+    expect(ventPuffs('Awakened', 3, true)).toBe(7);
+    // You on (3042,6451) through the volley: spit 1 -> (3042,6450), spit 2 -> (3039,6450).
+    const r = start({ mode: 'Normal' });
+    runN(r, 46);
+    setHp(r, 238);
+    runN(r, 20);
+    const v = r.s().vents.concat();
+    const spits = r.s().attacks.filter((a) => a.kind === 'spit').slice(0, 2);
+    expect(spits[1]!.tick - spits[0]!.tick).toBe(3);
+    const risen = v.map((x) => ({ c: ventCentre(x.tile), rise: x.rise, puffs: x.puffs }));
+    expect(risen.find((x) => x.rise === spits[0]!.tick + 2)).toMatchObject({ c: T(3042, 6450), puffs: 7 });
+    expect(risen.find((x) => x.rise === spits[1]!.tick + 2)).toMatchObject({ c: T(3039, 6450), puffs: 6 });
+  });
+
+  it('awakened: the third spit may re-pick the second vent, rising the same tick (555 t15009..15016: 3042, 3039, 3039, 3042/6446)', () => {
+    const p = T(3044, 6451);
+    const a = nearestVent(p);
+    const b = nearestVent(p, [a]);
+    expect([ventCentre(a), ventCentre(b)]).toEqual([T(3042, 6450), T(3039, 6450)]);
+    expect(ventCentre(nearestVent(p, [a, b]))).toEqual(T(3042, 6446));
+  });
+
+  it('each spit plays synth 5002; each magic its impact synth 7197 120 cycles on, the orb at heights 350 > 100 (Duke-Damage t314)', () => {
+    const r = start({ mode: 'Normal', gaze: false });
+    const seen = new Set<string>();
+    const heights = new Set<string>();
+    runN(r, 70, (t) => {
+      const snap = r.engine.snapshot();
+      for (const x of snap.sounds) if (x.soundId === 5002 || x.soundId === 7197) seen.add(`${x.soundId}@${x.startCycle}`);
+      for (const p of snap.projectiles) if (p.spotAnimId === 2434) heights.add(`${p.startHeight}>${p.endHeight}`);
+      return t === 30 ? [walk(3039, 6446)] : [];
+    });
+    const count = (id: number) => [...seen].filter((k) => k.startsWith(`${id}@`)).length;
+    const att = r.s().attacks;
+    expect(count(5002)).toBe(att.filter((a) => a.kind === 'spit' && a.tick < 70).length);
+    expect(count(7197)).toBe(att.filter((a) => a.kind === 'magic' && a.tick < 70).length);
+    expect(count(7197)).toBeGreaterThan(0);
+    expect([...heights]).toEqual(['350>100']);
   });
 });
 

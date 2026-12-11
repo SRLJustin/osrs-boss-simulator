@@ -1,7 +1,7 @@
 // Doom of Mokhaiotl, delves 1-8 (docs/bosses/doom.md). The content module's export: doomEncounter.
 
 import { SETUP_OPTIONS, type AssetManifest, type Encounter, type EncounterOptions } from '../../shared';
-import { LOC, NPC, SEQ, SOUND, SPOT, regionFor } from './data';
+import { LOC, NPC, PLAYER_SHOVE_SEQ, SEQ, SOUND, SPOT, regionFor } from './data';
 import { createFight } from './fight';
 import { PRESETS } from './presets';
 
@@ -18,7 +18,7 @@ const flat = (v: unknown): number[] => (typeof v === 'number' ? [v] : Array.isAr
 function assets(options: EncounterOptions): AssetManifest {
   return {
     npcs: Object.values(NPC),
-    seqs: Object.values(SEQ),
+    seqs: [...Object.values(SEQ), PLAYER_SHOVE_SEQ],
     spotAnims: flat(SPOT),
     sounds: [SOUND.rockBurst, SOUND.rockPiece, SOUND.hurt, ...flat(SOUND.orb), ...flat(SOUND.orbImpact), ...SOUND.shieldBreak.map((s) => s.id)],
     regions: [regionFor(delveOf(options))],
@@ -32,7 +32,7 @@ export const doomEncounter: Encounter = {
     name: 'Doom of Mokhaiotl',
     subtitle: 'Ruins of Mokhaiotl - delves 1 to 8',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl',
-    tags: ['Boss', 'Delve'],
+    tags: ['Boss', 'Delve', 'Available'],
     lobbyNpcId: NPC.doom,
     showcase: { seqs: [SEQ.orb, SEQ.rockThrow, SEQ.tongue] },
     options: [

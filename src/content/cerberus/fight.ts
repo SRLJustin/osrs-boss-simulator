@@ -4,11 +4,11 @@
 import { protectionFor, type ActorRef, type EncounterContext, type EncounterInstance, type EncounterOptions, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
   AREA_SOUND, BOSS_SIZE, BOSS_TILE, DEATH_SEQ_DELAY, DESPAWN_AFTER_DEATH, ELYSIAN, FIREWALL_LOC, FIREWALL_ROTATION, FIREWALL_SHAPE,
-  FIREWALL_TILES, FLAME, HEAD_DX, HIT_HEIGHT, LAVA_BELOW, LAVA_EVERY, MAX_HIT, PLAYER_START, POOL_LAND_DAMAGE, POOL_LAST_REPLAY, POOL_LIFE,
-  POOL_MAX, POOL_REPLAY_FIRST, POOL_REPLAY_GAP, POOL_SPREAD, POOL_TICK, RISE_TO_FIRST_TURN, RISE_TO_STAND, SAY, SEQ, SHOT, SOUL_DAMAGE,
-  SOUL_DAMAGE_ELYSIAN, SOUL_DRAIN, SOUL_DX, SOUL_FIRST, SOUL_FLIGHT, SOUL_GAP, SOUL_HIT_HEIGHT, SOUL_LEAVE, SOUL_RISE_DY, SOUL_SEQ,
-  SOUL_SOUND_DELAY, SOUL_STOP_DY, SOULS_BELOW, SOULS_EVERY, SOUND, SPECIAL_NEXT, SPECIAL_SKIP, SPECTRAL, SPOT, TRIPLE, TRIPLE_EVERY,
-  WAKE_DELAY, bossSpawn, chebyshev, flameEnd, flightTicks, inRoom, magicEnd, rangedEnd, shotSource, sittingSpawn, soulSpawn,
+  FIREWALL_TILES, FLAME, HIT_HEIGHT, LAVA_BELOW, LAVA_EVERY, MAX_HIT, PLAYER_START, POOL_LAND_DAMAGE, POOL_LIFE, POOL_MAX, POOL_MIN,
+  POOL_OUT, POOL_REPLAYS, POOL_SPREAD, POOL_TICK, RISE_TO_FIRST_TURN, RISE_TO_STAND, SAY, SEQ, SHOT, SOUL_DAMAGE, SOUL_DAMAGE_ELYSIAN, SOUL_DRAIN,
+  SOUL_DX, SOUL_FIRST, SOUL_FLIGHT, SOUL_GAP, SOUL_HIT_HEIGHT, SOUL_LEAVE, SOUL_RISE_DY, SOUL_SEQ, SOUL_SOUND_DELAY, SOUL_STOP_DY,
+  SOULS_BELOW, SOULS_EVERY, SOUND, SPECIAL_NEXT, SPECIAL_SKIP, SPECTRAL, SPOT, STANDING_FORM, TRIPLE, TRIPLE_EVERY, UNDER_STEPS,
+  WAKE_DELAY, chebyshev, flameEnd, flightTicks, fromFootprint, heads, inRoom, magicEnd, rangedEnd, shotSource, sittingSpawn, soulSpawn,
   type SoulStyle,
 } from './data';
 
@@ -67,6 +67,9 @@ export function createFight(ctx: EncounterContext): CerberusInstance {
   const wakeTick = ctx.now + WAKE_DELAY;
   /** Tick of her last attack seq, so a block seq does not cut it. */
   let attackSeqTick = -1;
+  /** The player's tile as seen at the start of this tick and of the last one: her heads face the older (data.ts heads). */
+  let seen = ctx.world.player.tile;
+  let faced = seen;
 
   // ---- per-tick jobs (run at the start of their tick) ----
   const jobs: { at: number; fn: (c: EncounterContext) => void }[] = [];
@@ -81,7 +84,7 @@ export function createFight(ctx: EncounterContext): CerberusInstance {
 
   function shot(c: EncounterContext, n: NpcState, magic: boolean): void {
     const p = c.world.player.tile;
-    const src = shotSource(n.tile, p, magic);
+    const src = shotSource(n.tile, faced, magic);
     const end = magic ? magicEnd(chebyshev(src, p)) : rangedEnd(chebyshev(src, p));
     if (!magic) {
       c.playSeq(refOf(n), SEQ.ranged);
@@ -91,7 +94,9 @@ export function createFight(ctx: EncounterContext): CerberusInstance {
       spotAnimId: magic ? SPOT.magicShot : SPOT.rangedShot, source: refOf(n), sourceTile: src, target: PLAYER,
       startCycle: magic ? 60 : 30, endCycle: end, ...SHOT,
     });
-    c.spotAnim(PLAYER, magic ? SPOT.magicHit : SPOT.rangedHit, magic ? HIT_HEIGHT.magic : HIT_HEIGHT.ranged, end);
+    // One spotanim slot on the player: a magic soul's impact sent the same tick replaces hers (R 6 of 6).
+    const soulImpact = s.souls.some((x) => x.style === 'magic' && x.attackTick === c.now);
+    if (!soulImpact) c.spotAnim(PLAYER, magic ? SPOT.magicHit : SPOT.rangedHit, magic ? HIT_HEIGHT.magic : HIT_HEIGHT.ranged, end);
     if (magic) {
       c.sound(SOUND.magicLaunch);
       c.sound(SOUND.magicImpact, end);
@@ -150,17 +155,13 @@ export function createFight(ctx: EncounterContext): CerberusInstance {
     const targets: Tile[] = [p];
     for (let tries = 0; targets.length < 3 && tries < 200; tries++) {
       const tile = T(p.x - POOL_SPREAD + c.world.rng.int(2 * POOL_SPREAD), p.y - POOL_SPREAD + c.world.rng.int(2 * POOL_SPREAD));
-      if (inRoom(tile) && !targets.some((o) => o.x === tile.x && o.y === tile.y)) targets.push(tile);
+      if (chebyshev(tile, p) >= POOL_MIN && inRoom(tile) && !targets.some((o) => o.x === tile.x && o.y === tile.y)) targets.push(tile);
     }
-    const heads = [...HEAD_DX];
-    for (let i = heads.length - 1; i > 0; i--) {
-      const j = c.world.rng.int(i);
-      [heads[i], heads[j]] = [heads[j]!, heads[i]!];
-    }
-    const row = shotSource(n.tile, p, true).y;
+    // The player's flame from the ranged head, the random ones from the middle and magic heads.
+    const from = heads(n.tile, faced);
     targets.forEach((tile, i) => {
-      const src = T(n.tile.x + heads[i]!, row);
-      const end = flameEnd(chebyshev(src, tile));
+      const src = from[i]!;
+      const end = flameEnd(fromFootprint(n.tile, tile));
       c.projectileToTile({
         spotAnimId: SPOT.flame, source: refOf(n), sourceTile: src, targetTile: tile, startCycle: FLAME.start, endCycle: end,
         startHeight: FLAME.startHeight, endHeight: FLAME.endHeight, slope: FLAME.slope, progress: FLAME.progress,
@@ -172,20 +173,19 @@ export function createFight(ctx: EncounterContext): CerberusInstance {
         const q = cc.world.player.tile;
         return q.x === tile.x && q.y === tile.y;
       };
-      // Landing on the player's tile hits 10; standing in it after that up to 15 every 2 ticks (W).
+      // Landing on the player's tile hits 10; standing in it after that 15 every 2 ticks (W).
       at(c, land, (cc) => cc.queueHitIf({
         source: refOf(n), target: PLAYER, style: 'typeless', minHit: POOL_LAND_DAMAGE, maxHit: POOL_LAND_DAMAGE, prayerTick: cc.now, applyTick: cc.now,
         accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Lava pool',
       }, () => !alive() || !on(cc)));
       for (let k = land + POOL_TICK; k <= land + POOL_LIFE; k += POOL_TICK) {
         at(c, k, (cc) => cc.queueHitIf({
-          source: refOf(n), target: PLAYER, style: 'typeless', maxHit: POOL_MAX, prayerTick: cc.now, applyTick: cc.now,
+          source: refOf(n), target: PLAYER, style: 'typeless', minHit: POOL_MAX, maxHit: POOL_MAX, prayerTick: cc.now, applyTick: cc.now,
           accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Lava pool',
         }, () => !alive() || !on(cc)));
       }
-      for (let k = land + POOL_REPLAY_FIRST; k <= land + POOL_LAST_REPLAY; k += POOL_REPLAY_GAP) {
-        at(c, k, (cc) => alive() && cc.mapAnim(tile, SPOT.pool, 0));
-      }
+      for (const k of POOL_REPLAYS) at(c, land + k, (cc) => alive() && cc.mapAnim(tile, SPOT.pool, 0));
+      at(c, land + POOL_OUT, (cc) => alive() && cc.mapAnim(tile, SPOT.flame, 0));
     });
     log(c, 'lava');
   }
@@ -200,7 +200,7 @@ export function createFight(ctx: EncounterContext): CerberusInstance {
     if (s.turn % SOULS_EVERY === 0 && n.hp < SOULS_BELOW && c.world.rng.next() >= SPECIAL_SKIP) return 'souls';
     if (s.turn % LAVA_EVERY === 0 && n.hp < LAVA_BELOW && c.world.rng.next() >= SPECIAL_SKIP) return 'lava';
     const melee = c.world.inMeleeRange({ ...n.tile, size: BOSS_SIZE }, { ...c.world.player.tile, size: 1 });
-    // UNVERIFIED weights: even odds between the styles she can use (R at range: 15 magic, 15 ranged).
+    // Even odds between the styles she can use (R at range 42 magic / 34 ranged; beside her 4 / 2 / 6 bites).
     const r = c.world.rng.int(melee ? 2 : 1);
     return r === 0 ? 'magic' : r === 1 ? 'ranged' : 'melee';
   }
@@ -209,9 +209,14 @@ export function createFight(ctx: EncounterContext): CerberusInstance {
     tick(n, c) {
       if (s.phase !== 'fighting' || n.dead) return;
       const p = c.world.player;
-      if (p.dead || c.now < s.nextTurn) return;
-      // She cannot attack a player under her: the turn waits (UNVERIFIED: no recorded turn with the player under her).
-      if (underBoss(n.tile, p.tile)) return;
+      if (p.dead) return;
+      // A player under her: she steps aside and the turn waits (R; the side is UNVERIFIED, data.ts UNDER_STEPS).
+      if (underBoss(n.tile, p.tile)) {
+        const [dx, dy] = UNDER_STEPS[c.world.rng.int(UNDER_STEPS.length - 1)]!;
+        c.stepToward(n, T(n.tile.x + dx * BOSS_SIZE, n.tile.y + dy * BOSS_SIZE));
+        return;
+      }
+      if (c.now < s.nextTurn) return;
       const turn = pickTurn(c, n);
       if (turn === 'triple') {
         triple(c);
@@ -307,15 +312,16 @@ export function createFight(ctx: EncounterContext): CerberusInstance {
   return {
     state: s,
     onTickStart(c) {
+      faced = seen;
+      seen = c.world.player.tile;
       if (s.phase === 'sitting' && c.now === wakeTick) {
         s.phase = 'rising';
         c.playSeq(refOf(s.boss), SEQ.rise);
         log(c, 'rise');
         at(c, wakeTick + RISE_TO_STAND, (cc) => {
-          // A form change is a new npc (5863 -> 5862) on the same tile.
-          cc.despawnNpc(s.boss);
-          const boss = cc.spawnNpc(bossSpawn());
-          s.boss = boss;
+          // R: the sitting npc transforms (5863 -> 5862, same index), its rise seq cleared.
+          const boss = s.boss;
+          cc.transformNpc(boss, STANDING_FORM);
           controllers.set(boss.index, bossController);
           cc.setTarget(boss, PLAYER);
           cc.face(boss, PLAYER);

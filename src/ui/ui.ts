@@ -21,7 +21,7 @@ import { createCameraMotion } from './input/camera';
 import { chordLabel, chordOf, HELD_ACTIONS, isTyping, keyPlan, releases, resolveAction } from './input/keys';
 import { createInputLayer, eventTime, type Press, type UiPanel } from './input/layer';
 import { createContextMenu, drawContextMenu } from './menu/contextMenu';
-import { buildCastMenu, buildWorldMenu, MARKER_TARGET, type GroundMarkerMenu, type MenuDeps } from './menu/entries';
+import { buildCastMenu, buildUseMenu, buildWorldMenu, MARKER_TARGET, type GroundMarkerMenu, type MenuDeps, type UseTarget } from './menu/entries';
 import { argbOf, groundMarkerStore } from './settings/groundMarkers';
 import { createMarkerControls, createMarkerDialog } from './screens/groundMarkers';
 import { pluginGroups } from './settings/schema';
@@ -92,6 +92,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     input,
     npcDef: (id) => assets.npc(id),
     objDef: (id) => assets.obj(id),
+    locDef: (id) => assets.loc(id),
     message,
     ctrl: () => pressCtrl,
     frameId: () => frameId,
@@ -99,8 +100,10 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
   };
   const predict = createHudPredictor(() => settings.get().simulation.inputLagMs);
   const spellTarget: { selected: number | null } = { selected: null };
+  const useTarget: UseTarget = { selected: null };
   const env: HudEnv = {
     spellTarget,
+    useTarget,
     assets, renderer, sprites, text, settings, input, menuDeps, layout: () => layout, snapshot: () => snapshot, tabs, clientMessage: message, predict,
     homeTeleport: () => actions.returnToLobby(),
     mouse: () => (mouse ? { x: mouse.x / scale(), y: mouse.y / scale() } : null),
@@ -198,6 +201,7 @@ export const createUi: CreateUi = (deps: UiDeps): Ui => {
     const pick = renderer.pick({ x: p.x * s, y: p.y * s });
     const mc = { actors: pick.actors, tile: pick.tile, snapshot, shift: p.shift, t: p.t, frameId: pick.frameId };
     if (spellTarget.selected !== null) return withFeedback(buildCastMenu(mc, menuDeps, spellTarget), pick.tile);
+    if (useTarget.selected !== null) return withFeedback(buildUseMenu(mc, menuDeps, useTarget), pick.tile);
     const entries = buildWorldMenu(mc, menuDeps);
     return withFeedback(entries, pick.tile);
   };

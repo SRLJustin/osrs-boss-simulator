@@ -3,9 +3,9 @@
 
 import { Collision, type ActorRef, type EncounterContext, type EncounterInstance, type HitSpec, type InputPacket, type NpcController, type NpcState, type Tile } from '../../shared';
 import {
-  ACID_CRESTS, ACID_HIT, AREA, ACID_SHAPE, BITE, BITE_IMPACT_DEPTH, BLEED, BLOOD, BLOOD_HANDS, CLOUD, CLOUD_SPAWN, ENRAGE_PERCENT, FIRST_ROARS,
-  FLOOR, GAP_START, JUG_OP, JUG_SLIDE, MELEE_DELAY, MELEE_PRAYER, PLAYER_START, QUIET_LEAK, ROAR, SECOND_ROARS, SEQ, SHELTER_REACH, SHORE_ROCK_COLUMNS,
-  SOUND, SPLIT_OFFSET, SPOT, THRESHOLDS, THROW, THROW_MOUTH, WATER, WAVES, WAVE_COLUMNS, WAVE_HIT, WAVE_JUGS, WAVE_SINGLES, WAVE_SPREADS,
+  ACID_CRESTS, ACID_HIT, AREA, ACID_SHAPE, BITE, BITE_IMPACT_DEPTH, BLEED, BLOOD, BLOOD_HANDS, CLOUD, CLOUD_SPAWN, ENRAGE_PERCENT, FIRST_ATTACK, FIRST_ROARS,
+  FLOOR, GAP_START, JUG_OP, JUG_SLIDE, MELEE_DELAY, MELEE_PRAYER, PLAYER_START, QUIET_LEAK, ROAR, ROAR_SOUNDS, SECOND_ROARS, SEQ, SHELTER_REACH, SHORE_ROCK_COLUMNS,
+  SOUND, SPLIT_OFFSET, SPOT, STYLE_SWITCH, SURGE_DELAYS, THRESHOLDS, THROW, THROW_MOUTH, WATER, WAVES, WAVE_COLUMNS, WAVE_HIT, WAVE_JUGS, WAVE_SINGLES, WAVE_SPREADS,
   NPC, acidLoc, autoMaxHit, bossSpawn, cheb, cloudSpawn, crestShore, jugSpawn, key, landingTicks, local, readSettings, rockSpawn, roarWindup,
   scaleDamage, spitTiming, tailSpawn, waveSpawn, water, type Layout, type Settings,
 } from './data';
@@ -113,7 +113,8 @@ export function createFight(c0: EncounterContext): ZebakInstance {
     next: (R() < 0.5 ? 'roar' : 'waves') as Kind,
     crossed: 0,
     count: { roar: 0, waves: 0 },
-    attackTick: 4,
+    attackTick: FIRST_ATTACK,
+    magic: R() < 0.5,
     autoCount: 0,
     bloodEvery: BLOOD.every as number,
     bloodIndex: 0,
@@ -204,7 +205,8 @@ export function createFight(c0: EncounterContext): ZebakInstance {
         endCycle: ticks * 30, startHeight: THROW.startHeight, endHeight: 0, slope: THROW.slope, progress: 0,
       });
     }
-    c.soundAt(mouth, SOUND.throwSound, AREA.throwSound, THROW.animationCycles + delay * 30);
+    // The throw sound comes with the throws, the tick after the animation [REC LVL2-1 t254 / t299].
+    c.soundAt(mouth, SOUND.throwSound, AREA.throwSound, THROW.releaseCycles - 30 + delay * 30);
   }
 
   function landThrows(c: EncounterContext, a: Active): void {
@@ -291,24 +293,46 @@ export function createFight(c0: EncounterContext): ZebakInstance {
     c.damageNpc(j.npc, j.npc.hp, bossRef);
   }
 
+  /** The tile a broken jug's water cleans and when. */
+  const washes: { readonly tick: number; readonly tile: Tile }[] = [];
+
+  // A broken jug: splash and a droplet to every tile of its square; the pools under it go the tick after, each with a
+  // water graphic [REC LVL2-1 t318 / t334-335: 2193 x9 per jug at 10..20 cycles, 95 only on the pools cleaned].
   function splash(c: EncounterContext, j: Jug): void {
     const o = j.npc.tile;
     const r = (settings.jugWidth - 1) / 2;
     c.mapAnim(o, SPOT.jugSplash, 0);
-    c.mapAnim(o, SPOT.waterBurst, 0, 4);
     for (let dx = -r; dx <= r; dx++)
       for (let dy = -r; dy <= r; dy++) {
         const t = tileOf(o.x + dx, o.y + dy, o);
-        clearAcid(c, t);
-        if (land(t)) c.mapAnim(t, SPOT.waterTile, 0, 4 + 5 * Math.max(Math.abs(dx), Math.abs(dy)));
-        if (Math.max(Math.abs(dx), Math.abs(dy)) === r)
-          c.projectileToTile({ spotAnimId: SPOT.droplet, source: NO_ACTOR, sourceTile: o, targetTile: t, startCycle: 4, endCycle: 16, startHeight: 20, endHeight: 0, slope: 18, progress: 0 });
+        washes.push({ tick: c.now + 1, tile: t });
+        c.projectileToTile({ spotAnimId: SPOT.droplet, source: NO_ACTOR, sourceTile: o, targetTile: t, startCycle: 10, endCycle: 20, startHeight: 30, endHeight: 0, slope: 20, progress: 0 });
       }
     c.soundAt(o, SOUND.jugBreak, AREA.jugBreak);
     c.despawnNpc(j.npc);
   }
 
+  function wash(c: EncounterContext): void {
+    for (let i = washes.length - 1; i >= 0; i--) {
+      const w = washes[i]!;
+      if (w.tick > c.now) continue;
+      washes.splice(i, 1);
+      if (!s.acid.has(key(w.tile))) continue;
+      clearAcid(c, w.tile);
+      c.mapAnim(w.tile, SPOT.waterTile, 0);
+    }
+  }
+
+  /** A jug off the platform splashes into the water [REC LVL2-1 t290: 68 and area sound 5869 on its tile]. */
+  function sink(c: EncounterContext, j: Jug, at: Tile): void {
+    c.mapAnim(at, SPOT.boulderSplash, 0);
+    c.soundAt(at, SOUND.jugSplash, AREA.jugSplash);
+    c.despawnNpc(j.npc);
+    s.jugs = s.jugs.filter((x) => x !== j);
+  }
+
   function stepJugs(c: EncounterContext): void {
+    wash(c);
     for (const j of [...s.jugs]) {
       if (j.shatter >= 0) {
         if (c.now >= j.shatter) {
@@ -324,11 +348,8 @@ export function createFight(c0: EncounterContext): ZebakInstance {
       }
       const dest = tileOf(j.npc.tile.x + j.step.dx, j.npc.tile.y + j.step.dy, j.npc.tile);
       if (rocksCover(dest)) breakJug(c, j, 'collision', dest);
-      else if (!land(dest)) {
-        c.mapAnim(dest, SPOT.waterBurst, 0);
-        c.despawnNpc(j.npc);
-        s.jugs = s.jugs.filter((x) => x !== j);
-      } else {
+      else if (!land(dest)) sink(c, j, dest);
+      else {
         c.moveNpc(j.npc, dest, 'walk');
         j.remaining--;
       }
@@ -390,8 +411,8 @@ export function createFight(c0: EncounterContext): ZebakInstance {
     for (const k of [...s.clouds]) {
       const n = k.npc;
       if (k.died >= 0) {
-        if (c.now === k.died + 2) c.playSeq(refOf(n), SEQ.cloudDeath);
-        if (c.now >= k.died + CLOUD.deathTicks + 2) {
+        if (c.now === k.died + CLOUD.deathSeq) c.playSeq(refOf(n), SEQ.cloudDeath);
+        if (c.now >= k.died + CLOUD.deathSeq + CLOUD.deathTicks) {
           c.despawnNpc(n);
           s.clouds = s.clouds.filter((x) => x !== k);
         }
@@ -434,13 +455,13 @@ export function createFight(c0: EncounterContext): ZebakInstance {
 
   // ---- blood spells ----
 
-  /** Every 6th auto (8th once enraged) he casts a spell: clouds first, then two barrages. Returns whether one started. */
+  /** Every 6th auto (8th once enraged) he casts a spell: two barrages, then clouds. Returns whether one started. */
   function castBlood(c: EncounterContext): boolean {
     if (!settings.blood || s.active || ++s.autoCount < s.bloodEvery) return false;
     s.autoCount = 0;
     s.bloodEvery = s.enraged ? BLOOD.everyEnraged : BLOOD.every;
-    s.pending.push({ tick: c.now + BLOOD.delay, spell: s.bloodIndex === 0 ? 'clouds' : 'barrage' });
-    for (const [hx, hy] of BLOOD_HANDS) c.mapAnim(rel(14 + hx, 28 + hy), SPOT.bloodHand, 16);
+    s.pending.push({ tick: c.now + BLOOD.delay, spell: s.bloodIndex === 2 ? 'clouds' : 'barrage' });
+    for (const [hx, hy] of BLOOD_HANDS) c.mapAnim(rel(14 + hx, 28 + hy), SPOT.bloodHand, 0);
     s.bloodIndex = (s.bloodIndex + 1) % 3;
     return true;
   }
@@ -459,7 +480,7 @@ export function createFight(c0: EncounterContext): ZebakInstance {
       c.sound(SOUND.barrage);
       const quiet = settings.quiet ? { prayed: { minHit: 0, maxHit: Math.ceil(scaleDamage(BLOOD.hitMax, raid) * QUIET_LEAK) } } : {};
       c.queueHit({
-        source: bossRef, target: PLAYER, style: 'magic', minHit: scaleDamage(BLOOD.hitMin, raid), maxHit: scaleDamage(BLOOD.hitMax, raid), prayerTick: c.now, applyTick: c.now,
+        source: bossRef, target: PLAYER, style: 'magic', minHit: scaleDamage(BLOOD.hitMin, raid), maxHit: scaleDamage(BLOOD.hitMax, raid), prayerTick: c.now, applyTick: c.now + BLOOD.splatDelay,
         accuracy: 'always', blockedByPrayer: true, capped: true, label: 'Blood Barrage', ...quiet,
       });
     }
@@ -529,11 +550,7 @@ export function createFight(c0: EncounterContext): ZebakInstance {
         if (land(dest)) {
           c.moveNpc(j.npc, dest, 'walk');
           clearAcid(c, dest);
-        } else {
-          c.mapAnim(dest, SPOT.waterBurst, 0);
-          c.despawnNpc(j.npc);
-          s.jugs = s.jugs.filter((x) => x !== j);
-        }
+        } else sink(c, j, dest);
       }
     }
   }
@@ -571,8 +588,7 @@ export function createFight(c0: EncounterContext): ZebakInstance {
       const t = age - roarWindup(settings.period, a.second);
       if (t === 0) {
         sayAnim(c, SEQ.roar, SEQ.tailRoar);
-        c.sound(SOUND.roarA, 32);
-        c.sound(SOUND.roarB, 69);
+        for (const [id, delay] of ROAR_SOUNDS) c.sound(id, delay);
       }
       const sheltered = (tl: Tile): boolean => s.rocks.some((r) => r.tile.y === tl.y && tl.x > r.tile.x && tl.x <= r.tile.x + SHELTER_REACH);
       if ((ROAR.dust as readonly number[]).includes(t)) {
@@ -583,34 +599,44 @@ export function createFight(c0: EncounterContext): ZebakInstance {
           if (sheltered(tl) || rocksCover(tl)) continue;
           c.mapAnim(tl, SPOT.dust, 0, 1 + Math.abs(x - origin.x) + Math.abs(y - origin.y));
         }
-        c.sound(SOUND.roarPulse[(ROAR.dust as readonly number[]).indexOf(t)]!);
+        // [REC LVL2-1 t332 / t334 / t336: 4089, then the pulse's own synth a cycle later].
+        c.sound(SOUND.roarDust);
+        c.sound(SOUND.roarPulse[(ROAR.dust as readonly number[]).indexOf(t)]!, 1);
       }
       if ((ROAR.damage as readonly number[]).includes(t)) {
         if (!sheltered(c.world.player.tile)) hazard(c, 'Great Roar', ROAR.hit, ROAR.hit);
         for (const j of [...s.jugs]) breakJug(c, j, 'roar');
+        // The boulders take 50 a pulse, down to 0 on the last; they stand until they crumble [REC LVL2-1 t333..341].
         for (const r of s.rocks) {
           const dmg = Math.min(ROAR.rockDamage, r.hp);
-          if (dmg <= 0) continue;
-          c.damageNpc(r, dmg, bossRef);
-          if (r.hp <= 0) c.mapAnim(r.tile, SPOT.rockHit, 0);
+          if (dmg > 0) c.damageNpc(r, dmg, bossRef);
         }
       }
-      if (t >= ROAR.over) clearSpecial(c);
+      if (t === ROAR.crumble) for (const r of s.rocks) c.playSeq(refOf(r), SEQ.rockCrumble);
+      if (t >= ROAR.over) {
+        for (const r of s.rocks) c.mapAnim(r.tile, SPOT.rockHit, 0);
+        clearSpecial(c);
+      }
       return;
     }
     // Tidal Waves.
     const shore = crestShore(a.dir);
     if (age === WAVES.tail) sayAnim(c, SEQ.tail, SEQ.tailWave);
     if (age === WAVES.boulders) {
+      // [REC LVL2-1 t260: 2195 at once and 68 at 200 cycles on every third shore column, dust 2174 off the two pillars, the surges.]
       for (const x of SHORE_ROCK_COLUMNS) {
         const t = rel(x, shore);
-        c.mapAnim(t, SPOT.boulder, 0, 7 * 30 - 204);
-        c.mapAnim(t, SPOT.boulderSplash, 0, 7 * 30 - 10);
+        c.mapAnim(t, SPOT.boulder, 0);
+        c.mapAnim(t, SPOT.boulderSplash, 0, 200);
       }
+      for (const y of [30, 34]) c.mapAnim(rel(4, y), SPOT.dustfall, 0);
       c.sound(SOUND.shoreA);
       c.sound(SOUND.shoreB);
       c.sound(SOUND.shoreC, 200);
+      for (const d of SURGE_DELAYS) c.sound(SOUND.surge, d);
     }
+    // The third crest sets his next attack, whatever his speed.
+    if (age === WAVES.resetAt) s.attackTick = a.start + WAVES.resume;
     if (WAVES.crests.includes(age)) {
       const gap = GAP_START.first + roll(GAP_START.count);
       const f: Front = { start: c.now, dir: a.dir, gap, gapWidth: settings.gap, y: shore, last: c.now, npcs: [] };
@@ -619,7 +645,6 @@ export function createFight(c0: EncounterContext): ZebakInstance {
         f.npcs.push(c.spawnNpc(waveSpawn(rel(x, shore), a.dir)));
       }
       s.fronts.push(f);
-      c.sound(SOUND.surge, 20);
     }
     if (age >= WAVES.over) clearSpecial(c);
   }
@@ -671,14 +696,11 @@ export function createFight(c0: EncounterContext): ZebakInstance {
   // ---- the boss ----
 
   function spit(c: EncounterContext, magic: boolean): void {
-    const t = spitTiming(settings.path);
-    const pot = magic ? (s.enraged && t.enragedPots ? SPOT.magicPotFast : SPOT.magicPot) : s.enraged && t.enragedPots ? SPOT.rangedPotFast : SPOT.rangedPot;
+    const t = spitTiming(settings.path, s.enraged);
+    const pot = magic ? (t.enragedAnim ? SPOT.magicPotFast : SPOT.magicPot) : t.enragedAnim ? SPOT.rangedPotFast : SPOT.rangedPot;
     const mouth = rel(14 + Math.floor(t.mouth.x), 28 + Math.floor(t.mouth.y));
     const split = rel(14 + SPLIT_OFFSET.x, 28 + SPLIT_OFFSET.y);
-    const dist = Math.hypot(split.x + 0.5 - (boss.tile.x + t.mouth.x), split.y + 0.5 - (boss.tile.y + t.mouth.y));
-    const rise = (t.burstHeight - t.mouth.height) / 128 + 0.9;
-    const slope = t.slopes[0] ?? Math.round((128 / Math.PI) * Math.atan2(2 * rise, dist));
-    c.projectileToTile({ spotAnimId: pot, source: bossRef, sourceTile: mouth, targetTile: split, startCycle: t.release, endCycle: t.split, startHeight: t.mouth.height, endHeight: t.burstHeight, slope, progress: 0 });
+    c.projectileToTile({ spotAnimId: pot, source: bossRef, sourceTile: mouth, targetTile: split, startCycle: t.release, endCycle: t.split, startHeight: t.mouth.height, endHeight: t.burstHeight, slope: t.slopes[0], progress: 0 });
     c.projectile({
       spotAnimId: magic ? SPOT.magicPiece : SPOT.rangedPiece, source: NO_ACTOR, sourceTile: split, target: PLAYER, startCycle: t.split, endCycle: t.arrival,
       startHeight: t.burstHeight, endHeight: t.endHeight, slope: t.slopes[1], progress: 0,
@@ -687,13 +709,15 @@ export function createFight(c0: EncounterContext): ZebakInstance {
     c.sound(magic ? SOUND.magicSpit : SOUND.rangedSpit);
     c.sound(magic ? SOUND.magicSplit : SOUND.rangedSplit, t.split);
     c.sound(SOUND.impact, t.arrival);
+    // The impact graphic is sent with the burst, timed to the piece's arrival, prayed or not [REC: 1103 / 131 at height 90].
+    c.spotAnim(PLAYER, magic ? SPOT.magicImpact : SPOT.rangedImpact, 90, t.arrival);
     const max = autoMaxHit(false, raid, settings.path);
     c.queueHit({
-      source: bossRef, target: PLAYER, style: magic ? 'magic' : 'ranged', maxHit: max, prayerTick: c.now + t.impact, applyTick: c.now + t.impact,
+      source: bossRef, target: PLAYER, style: magic ? 'magic' : 'ranged', maxHit: max, prayerTick: c.now + t.impact - 1, applyTick: c.now + t.impact,
       accuracy: 'roll', blockedByPrayer: true, capped: true, label: magic ? 'Zebak magic' : 'Zebak ranged',
       ...(settings.quiet ? { prayed: { minHit: 0, maxHit: Math.ceil(max * QUIET_LEAK) } } : {}),
     });
-    sayAnim(c, s.enraged ? SEQ.spitEnraged : SEQ.spit, s.enraged ? SEQ.tailSpitEnraged : SEQ.tailSpit);
+    sayAnim(c, t.enragedAnim ? SEQ.spitEnraged : SEQ.spit, t.enragedAnim ? SEQ.tailSpitEnraged : SEQ.tailSpit);
   }
 
   function bite(c: EncounterContext): void {
@@ -712,15 +736,17 @@ export function createFight(c0: EncounterContext): ZebakInstance {
       const p = c.world.player;
       if (s.active) {
         const elapsed = c.now - s.active.start;
-        // He spits 16 and 23 ticks into the waves, then not before the 33rd [REC: spits at start + 16 / 23 / 33]; a roar holds him until it sounds.
-        const held = s.active.kind === 'roar' ? elapsed < roarWindup(settings.period, s.active.second) : elapsed < 16 || (elapsed > 23 && elapsed < 33);
+        // Waves: from tick 16 on (the third crest resets the next attack, in stepSpecial). Roar: through the windup,
+        // not from the tick before the roar until 11 after it [REC: 21 roars, 13 Tidal Waves].
+        const roar = roarWindup(settings.period, s.active.second);
+        const held = s.active.kind === 'roar' ? elapsed >= roar + ROAR.holdFrom && elapsed < roar + ROAR.resume : elapsed < WAVES.firstAttack;
         if (held) return;
       }
       if (s.queue.length && canBegin(c)) {
         const kind = s.queue.shift()!;
         const afterBlood = castBlood(c);
         begin(c, kind, afterBlood);
-        s.attackTick = c.now + (kind === 'roar' ? ROAR.recovery : settings.period);
+        s.attackTick = c.now + (kind === 'roar' ? ROAR.firstAttack : WAVES.firstAttack);
         return;
       }
       if (p.dead) return;
@@ -731,7 +757,8 @@ export function createFight(c0: EncounterContext): ZebakInstance {
         bite(c);
         return;
       }
-      spit(c, R() < 0.5);
+      if (R() < STYLE_SWITCH) s.magic = !s.magic;
+      spit(c, s.magic);
     },
     onDeath(n, c) {
       s.deathTick = c.now;

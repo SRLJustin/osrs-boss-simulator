@@ -9,8 +9,8 @@ import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
 import {
   AFTER_ICICLE, AFTER_SHATTER, AFTER_UNSTABLE, ATTACK_SPEED, BOSS_START, CENTRE, DEATH_TICKS, EXIT_TILES, FIRST_ATTACK, ICE_BURST, ICE_GONE,
-  ICE_LANDS, ICE_SHATTER_SEQ, ICICLE_TICKS, LOC, MAX_HIT, NPC, PLAYER_START, POOL_DAMAGE, REGION, SEQ, SPIKE_DAMAGE, SPIKE_DELAY, SPOT,
-  onFloor, onPlatform,
+  ICE_LANDS, ICE_SHATTER_SEQ, ICICLE_TICKS, LATE_DEATH, LOC, MAX_HIT, NPC, PLAYER_START, POOL_ACTIVE, POOL_DAMAGE, REGION, SEQ, SPAWN_DELAY,
+  SPIKE_DAMAGE, SPIKE_DELAY, SPOT, WALK_HOLD, AREA_SOUND, onFloor, onPlatform,
 } from './data';
 import { LABEL, type AmoxliatlInstance } from './fight';
 import { PRESETS } from './presets';
@@ -37,6 +37,8 @@ function start(options: EncounterOptions = {}, seed = 1, l = loadout()) {
   const enc: Encounter = { ...amoxliatlEncounter, create: (c) => ((ctx = c), (inst = amoxliatlEncounter.create(c) as AmoxliatlInstance)) };
   const engine = createEngine();
   engine.start({ encounter: enc, options: { invincible: true, ...options }, loadout: l, collision: room(), items: createItemTables(), assets: NO_ASSETS, seed });
+  // She appears SPAWN_DELAY ticks in (R t8 -> 13).
+  for (let i = 0; i < SPAWN_DELAY; i++) engine.runTick([]);
   const boss = engine.world.npcs.find((n) => n.spawn.npcId === NPC.boss)!;
   return { engine, ctx: () => ctx, s: () => inst.state, inst: () => inst, boss };
 }
@@ -67,6 +69,21 @@ describe('Amoxliatl setup', () => {
     expect(onFloor(PLAYER_START)).toBe(true);
   });
 
+  it('she appears 5 ticks after you arrive (R t8 -> 13); the start camera looks at her spot until then', () => {
+    let inst!: AmoxliatlInstance;
+    const engine = createEngine();
+    const enc: Encounter = { ...amoxliatlEncounter, create: (c) => (inst = amoxliatlEncounter.create(c) as AmoxliatlInstance) };
+    engine.start({ encounter: enc, options: { invincible: true }, loadout: loadout(), collision: room(), items: createItemTables(), assets: NO_ASSETS, seed: 1 });
+    expect(engine.world.npcs.some((n) => n.spawn.npcId === NPC.boss)).toBe(false);
+    expect(inst.cameraTarget!()).toEqual({ tile: BOSS_START, size: 3 });
+    for (let i = 1; i < SPAWN_DELAY; i++) engine.runTick([]);
+    expect(engine.world.npcs.some((n) => n.spawn.npcId === NPC.boss)).toBe(false);
+    engine.runTick([]);
+    expect(engine.world.npcs.some((n) => n.spawn.npcId === NPC.boss)).toBe(true);
+    expect(inst.cameraTarget!()).toBeNull();
+    expect(inst.state.spawnTick).toBe(engine.world.tick);
+  });
+
   it('the floor is the octagon of the cache dump (rows 4505..4517, 5 to 13 wide) and the 3-wide way in', () => {
     const widths: number[] = [];
     for (let y = 4505; y <= 4517; y++) {
@@ -87,7 +104,7 @@ describe('Amoxliatl standard attack', () => {
     beside(r);
     run(r, 60);
     const log = r.s().log;
-    expect(log[0]).toEqual([FIRST_ATTACK, 'standard']);
+    expect(log[0]).toEqual([SPAWN_DELAY + FIRST_ATTACK, 'standard']);
     const std = log.filter(([, a]) => a === 'standard').map(([t]) => t);
     expect(std[1]! - std[0]!).toBe(ATTACK_SPEED);
   });
@@ -135,16 +152,35 @@ describe('Amoxliatl standard attack', () => {
     beside(r);
     const p = { ...r.engine.world.player.tile };
     run(r, FIRST_ATTACK);
-    expect(r.s().log[0]).toEqual([FIRST_ATTACK, 'standard']);
+    const at = SPAWN_DELAY + FIRST_ATTACK;
+    expect(r.s().log[0]).toEqual([at, 'standard']);
     const reps = run(r, SPIKE_DELAY);
     const spike = hits(reps, LABEL.spikes);
-    expect(spike.map((h) => h.at)).toEqual([FIRST_ATTACK + SPIKE_DELAY]);
+    expect(spike.map((h) => h.at)).toEqual([at + SPIKE_DELAY]);
     expect(spike[0]!.damage).toBeGreaterThanOrEqual(SPIKE_DAMAGE[0]);
     expect(spike[0]!.damage).toBeLessThanOrEqual(SPIKE_DAMAGE[1]);
     expect(r.s().pools.has(`${p.x},${p.y}`)).toBe(true);
     expect(r.engine.snapshot().locs?.some((l) => l.id === LOC.pool && l.tile.x === p.x && l.tile.y === p.y)).toBe(true);
     // R t77: no pool damage on the tick the pool forms.
     expect(hits(reps, LABEL.pool)).toEqual([]);
+    // R t20: the room's pool sound as it forms.
+    expect(r.engine.snapshot().sounds.some((so) => so.soundId === AREA_SOUND.pools[0])).toBe(true);
+  });
+
+  it('no pool sound when your tile is a pool already (R t231)', () => {
+    const r = start({ firstSpecial: 'Icicle Crash' });
+    beside(r);
+    run(r, FIRST_ATTACK + SPIKE_DELAY);
+    expect(r.s().pools.size).toBe(1);
+    run(r, ATTACK_SPEED - SPIKE_DELAY);
+    expect(r.s().log.filter(([, a]) => a === 'standard')).toHaveLength(2);
+    let heard = false;
+    for (let i = 0; i < SPIKE_DELAY; i++) {
+      tick(r);
+      heard ||= r.engine.snapshot().sounds.some((so) => so.soundId === AREA_SOUND.pools[0]);
+    }
+    expect(r.s().pools.size).toBe(1);
+    expect(heard).toBe(false);
   });
 
   it('stepping off the spike tiles before they rise takes no spike damage', () => {
@@ -159,15 +195,17 @@ describe('Amoxliatl standard attack', () => {
     expect(hits(reps, LABEL.spikes)).toEqual([]);
   });
 
-  it('an icy pool hurts 6-10 every tick you end on it (R t225-229)', () => {
+  it('an icy pool hurts 6-10 every tick you end on it (R t223-229), from 3 ticks after it forms (none at 2: R t572, 613)', () => {
     const r = start();
     beside(r);
     run(r, FIRST_ATTACK + SPIKE_DELAY);
     const pool = [...r.s().pools.values()][0]!;
+    expect(pool.formed).toBe(r.engine.world.tick);
     r.ctx().placePlayer(pool.tile);
+    expect(hits(run(r, POOL_ACTIVE - 1), LABEL.pool)).toEqual([]);
     const reps = run(r, 4);
     const ph = hits(reps, LABEL.pool);
-    expect(ph.length).toBe(4);
+    expect(ph.map((h) => h.at - pool.formed)).toEqual([3, 4, 5, 6]);
     for (const h of ph) {
       expect(h.damage).toBeGreaterThanOrEqual(POOL_DAMAGE[0]);
       expect(h.damage).toBeLessThanOrEqual(POOL_DAMAGE[1]);
@@ -236,7 +274,7 @@ describe('Amoxliatl Unstable Ice', () => {
     }
   });
 
-  it('left alone they shatter: her seq at +12, burst at +14 into 3x3 pools healing her 16-25 each, gone at +15 (R t452-467)', () => {
+  it('left alone they shatter: her seq at +12, burst at +14 into pools 2 steps round each healing her 16-25 each, gone at +15 (R t452-467)', () => {
     const r = start({ firstSpecial: 'Unstable Ice' });
     beside(r);
     until(r, 'unstable');
@@ -253,10 +291,13 @@ describe('Amoxliatl Unstable Ice', () => {
     const healed = r.boss.hp - hpBefore;
     expect(healed).toBeGreaterThanOrEqual(16 * blocks.length);
     expect(healed).toBeLessThanOrEqual(25 * blocks.length);
-    for (const b of blocks) for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    // R t466: the diamond |dx| + |dy| <= 2 round each block, not the 3x3 corners only.
+    for (const b of blocks) for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
       const q = T(b.tile.x + dx, b.tile.y + dy);
-      if (onFloor(q)) expect(r.s().pools.has(`${q.x},${q.y}`)).toBe(true);
+      if (onFloor(q) && Math.abs(dx) + Math.abs(dy) <= 2) expect(r.s().pools.has(`${q.x},${q.y}`)).toBe(true);
     }
+    const sounds = r.engine.snapshot().sounds;
+    expect(sounds.filter((so) => so.soundId === AREA_SOUND.iceBreaks[0])).toHaveLength(blocks.length);
     run(r, ICE_GONE - ICE_BURST);
     expect(r.engine.world.npcs.some((n) => n.spawn.npcId === NPC.ice)).toBe(false);
   });
@@ -301,9 +342,52 @@ describe('Amoxliatl Unstable Ice', () => {
   });
 });
 
+describe('Amoxliatl movement', () => {
+  it('stands still 2 ticks after she appears, then walks at you from the way in (R t14-17)', () => {
+    const r = start();
+    const at = { ...r.boss.tile };
+    run(r, WALK_HOLD - 1);
+    expect(r.boss.tile).toEqual(at);
+    tick(r);
+    expect(r.boss.tile).toEqual(T(at.x + 1, at.y));
+  });
+
+  it('2 tiles from her body she stays; 3 out she steps toward you (R t18, 28 stay; t175, 647 step)', () => {
+    const r = start();
+    run(r, WALK_HOLD);
+    const at = { ...r.boss.tile };
+    r.ctx().placePlayer(T(at.x + 4, at.y + 1));
+    run(r, 12);
+    expect(r.boss.tile).toEqual(at);
+    r.ctx().placePlayer(T(at.x + 1, at.y - 3));
+    tick(r);
+    expect(r.boss.tile).toEqual(T(at.x, at.y - 1));
+  });
+
+  it('with you under her she takes one straight step (R t338, 455), not before her first attack (R t415)', () => {
+    const early = start();
+    run(early, WALK_HOLD);
+    const at0 = { ...early.boss.tile };
+    early.ctx().placePlayer(T(at0.x + 1, at0.y + 1));
+    tick(early);
+    expect(early.boss.tile).toEqual(at0);
+    for (let seed = 1; seed <= 4; seed++) {
+      const r = start({}, seed);
+      beside(r);
+      run(r, FIRST_ATTACK);
+      const at = { ...r.boss.tile };
+      r.ctx().placePlayer(T(at.x + 1, at.y + 1));
+      tick(r);
+      const d = [r.boss.tile.x - at.x, r.boss.tile.y - at.y];
+      expect(Math.abs(d[0]!) + Math.abs(d[1]!)).toBe(1);
+    }
+  });
+});
+
 describe('Amoxliatl special order', () => {
-  it('2-4 standard attacks between specials, alternating after the first', () => {
-    for (let seed = 1; seed <= 5; seed++) {
+  it('3-4 standard attacks before the first special (R 7 of 7, L), 2-4 between later ones, alternating after the first', () => {
+    const firsts = new Set<number>();
+    for (let seed = 1; seed <= 12; seed++) {
       const r = start({}, seed);
       beside(r);
       run(r, 300);
@@ -320,11 +404,13 @@ describe('Amoxliatl special order', () => {
           run_ = 0;
         }
       }
+      firsts.add(runs[0]!);
       for (const n of runs) {
         expect(n).toBeGreaterThanOrEqual(2);
         expect(n).toBeLessThanOrEqual(4);
       }
     }
+    expect([...firsts].sort()).toEqual([3, 4]);
   });
 });
 
@@ -332,15 +418,48 @@ describe('Amoxliatl death', () => {
   it('plays the death seq, every pool shatters, removed 2 ticks later and the fight is won (R t81 -> 83)', () => {
     const r = start();
     beside(r);
-    run(r, 20);
+    // Killed 6 ticks after her second attack: not late.
+    run(r, FIRST_ATTACK + ATTACK_SPEED + LATE_DEATH);
+    expect(r.engine.world.tick - r.s().lastStandard).toBe(LATE_DEATH);
     expect(r.s().pools.size).toBeGreaterThan(0);
     r.ctx().damageNpc(r.boss, r.boss.hp, PLAYER);
-    expect(r.s().deathTick).toBeGreaterThanOrEqual(0);
+    expect(r.s().deathTick).toBe(r.engine.world.tick);
     expect(r.s().pools.size).toBe(0);
     const reps = run(r, DEATH_TICKS + 1);
     expect(reps.slice(0, DEATH_TICKS - 1).every((rep) => rep.status === 'running')).toBe(true);
     expect(reps[DEATH_TICKS - 1]!.status).toBe('won');
     expect(r.engine.world.npcs.some((n) => n.index === r.boss.index)).toBe(false);
+  });
+
+  it('killed within 6 ticks of her attack, the death seq comes a tick later with the pool still forming (R t177 -> 178)', () => {
+    const r = start();
+    beside(r);
+    run(r, FIRST_ATTACK);
+    // One tile south, still beside her: the second attack's pool forms on a new tile.
+    r.ctx().placePlayer(T(r.boss.tile.x + 3, r.boss.tile.y));
+    run(r, ATTACK_SPEED + 5);
+    const k = r.engine.world.tick;
+    expect(k - r.s().lastStandard).toBe(5);
+    const young = [...r.s().pools.values()].filter((p) => k - p.formed < POOL_ACTIVE);
+    expect(young.length).toBe(1);
+    r.ctx().damageNpc(r.boss, r.boss.hp, PLAYER);
+    expect(r.s().deathTick).toBe(k + 1);
+    expect([...r.s().pools.values()]).toEqual(young);
+    tick(r);
+    expect(r.engine.snapshot().actors.find((a) => a.kind === 'npc' && a.npcId === NPC.boss)?.actionSeq?.seqId).toBe(SEQ.death);
+    expect(r.s().pools.size).toBe(0);
+    const reps = run(r, DEATH_TICKS);
+    expect(reps[DEATH_TICKS - 2]!.status).toBe('running');
+    expect(reps[DEATH_TICKS - 1]!.status).toBe('won');
+  });
+
+  it('an Icicle Crash in flight never lands once she is dead (L t368 -> 370 -> 373)', () => {
+    const r = start({ firstSpecial: 'Icicle Crash' });
+    beside(r);
+    until(r, 'icicle');
+    tick(r);
+    r.ctx().damageNpc(r.boss, r.boss.hp, PLAYER);
+    expect(hits(run(r, ICICLE_TICKS), LABEL.icicle)).toEqual([]);
   });
 
   it('with Invincible off, standing in her pools and unprayed, the player dies and the fight is lost', () => {

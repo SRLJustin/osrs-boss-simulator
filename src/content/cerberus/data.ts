@@ -4,7 +4,7 @@
 // (OpenRS2 DEFAULT_CACHE_ID npc / seq / spotanim / loc defs, map square 20,20 collision), W = the OSRS wiki
 // ("Cerberus" oldid 15419104, "Cerberus/Strategies" oldid 15404645). UNVERIFIED = no recording or wiki number.
 
-import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
+import type { NpcCombat, NpcSpawn, NpcTransform, Tile } from '../../shared';
 
 /** The north room of the lair, map square 20,20 (C; R rebuild at zone 163,162). */
 export const REGION = 5140;
@@ -72,21 +72,21 @@ export const MAX_HIT = 23;
 /** W: an unprotected soul hits 30, 22 with an elysian spirit shield worn. */
 export const SOUL_DAMAGE = 30;
 export const SOUL_DAMAGE_ELYSIAN = 22;
-/** W: a protected soul drains 30 prayer, 15 with a spectral spirit shield, 20 with Ward of Arceuus, 10 with both (R 15-16 a soul with the spectral worn). */
+/** W: a protected soul drains 30 prayer, 15 with a spectral spirit shield, 20 with Ward of Arceuus, 10 with both (R 15-16 a soul with the spectral worn; OSRS-Cerberus-2 t217 / t219 / t221 20 each after Ward of Arceuus). */
 export const SOUL_DRAIN = { base: 30, spectral: 15, ward: 20, both: 10 } as const;
 export const ELYSIAN = 12817;
 export const SPECTRAL = 12821;
-/** W: a pool hits 10 on the tile it lands on (R exactly 10 on 4 of 4), then up to 15 every 2 ticks to a player standing in it. */
+/** W: a pool hits 10 on the tile it lands on (R exactly 10 on 4 of 4), then 15 every 2 ticks to a player standing in it (W "Standing on a pool after it spawns deals 15 damage every two ticks"). */
 export const POOL_LAND_DAMAGE = 10;
 export const POOL_MAX = 15;
 
 // ---- timings (R) ----
 
-/** Rise seq at T0, the attackable form (and the flames) at T0+3, the triple's magic shot at T0+5 (R 7 of 9 kills; t20 / 23 / 26 is the +6 one). */
+/** Rise seq at T0, the attackable form (and the flames) at T0+3 as a transformation of the same npc, the triple's magic shot at T0+5 (R 7 of 9 kills; t20 / 23 / 26 is the +6 one). */
 export const RISE_TO_STAND = 3;
 export const RISE_TO_FIRST_TURN = 4;
-/** Ticks from the fight start to her rise (UNVERIFIED: R shows the rise on the tick the player steps in). */
-export const WAKE_DELAY = 1;
+/** Ticks from her appearing (the fight start) to her rise with the player already in the room (R: 8 of 8 respawns, add t128 -> rise t131 ... t883 -> t886). */
+export const WAKE_DELAY = 3;
 
 /** Her turn count: the triple on turn 1 and every 10th after, souls every 7th below 400 hp, lava every 5th below 200 (W Attack pattern; R 9 kills agree). */
 export const TRIPLE_EVERY = 10;
@@ -94,7 +94,7 @@ export const SOULS_EVERY = 7;
 export const LAVA_EVERY = 5;
 export const SOULS_BELOW = 400;
 export const LAVA_BELOW = 200;
-/** W: a 10% chance she skips a due soul or lava turn for a plain attack (R t410: a due lava turn at about 16 hp was a ranged shot). */
+/** W: a 10% chance she skips a due soul or lava turn for a plain attack (R t178 a due souls turn at 210 hp and t410 a due lava turn at about 16 hp were plain shots). */
 export const SPECIAL_SKIP = 0.1;
 
 /** Triple: magic 1 tick after the turn, ranged 3 later, the bite 3 after that, her next turn 6 after the bite (R every triple: t26 / 29 / 32, next t38; after a plain attack the magic comes 7 ticks on, t410 -> t417). W says 2 ticks apart; R shows 3. */
@@ -112,19 +112,48 @@ export const flightTicks = (end: number): number => Math.floor(end / 30);
 export const HIT_HEIGHT = { magic: 0, ranged: 5 } as const;
 
 /**
- * The head a shot leaves from: magic from her east column, ranged from her west one, on the row facing the player
- * (R 50 + 40 of 66 + 56 north-room shots with the player south; the north row when the player is north, east room).
- * Distance is Chebyshev from that tile. UNVERIFIED for a player east or west of her.
+ * Her three heads, as [ranged, middle, magic] offsets from her SW tile, for the 8-way direction she faces (angle from
+ * her centre to the player, rounded to 45 degrees). R: 149 of 149 shots and flames in the three recordings fit this
+ * table (S, SE, E, W and SW measured); on a diagonal the middle head sits one tile in from the corner (R t953 lava from (3,1) facing SE). Facing
+ * N the magic head is the east one (R OSRS-Cerberus-2 t163 / t166, the only north shots). NE and NW are UNVERIFIED
+ * (no recorded shot): magic at the counter-clockwise end like the other sides.
  */
-export function shotSource(boss: Tile, player: Tile, magic: boolean): Tile {
-  const row = player.y >= boss.y + (BOSS_SIZE >> 1) ? boss.y + BOSS_SIZE - 1 : boss.y;
-  return t(boss.x + (magic ? BOSS_SIZE - 1 : 0), row);
+const HEADS: Readonly<Record<string, readonly (readonly [number, number])[]>> = {
+  S: [[0, 0], [2, 0], [4, 0]], SE: [[2, 0], [3, 1], [4, 2]], E: [[4, 0], [4, 2], [4, 4]], NE: [[4, 2], [3, 3], [2, 4]],
+  N: [[0, 4], [2, 4], [4, 4]], NW: [[2, 4], [1, 3], [0, 2]], W: [[0, 4], [0, 2], [0, 0]], SW: [[0, 2], [1, 1], [2, 0]],
+};
+const DIRS = ['E', 'NE', 'N', 'NW', 'W', 'SW', 'S', 'SE'] as const;
+
+/** The 8-way direction from her centre to a tile (S when on it). */
+export function facing(boss: Tile, p: Tile): string {
+  const dx = p.x - (boss.x + (BOSS_SIZE >> 1)), dy = p.y - (boss.y + (BOSS_SIZE >> 1));
+  if (dx === 0 && dy === 0) return 'S';
+  return DIRS[((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8]!;
+}
+
+/**
+ * Head tiles [ranged, middle, magic] toward `faced`: the player's tile as she saw it on her previous tick (her face
+ * turns a tick behind: R 149 of 149 fit that tile, 145 of 149 the tile at the launch).
+ */
+export function heads(boss: Tile, faced: Tile): Tile[] {
+  return HEADS[facing(boss, faced)]!.map(([dx, dy]) => t(boss.x + dx, boss.y + dy));
+}
+
+/** The tile a shot leaves from (magic or ranged head); its flight counts Chebyshev tiles from there (R 122 of 122). */
+export function shotSource(boss: Tile, faced: Tile, magic: boolean): Tile {
+  return heads(boss, faced)[magic ? 2 : 0]!;
 }
 export const chebyshev = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+/** Chebyshev tiles from her 5x5 footprint to a tile (0 under her). */
+export function fromFootprint(boss: Tile, p: Tile): number {
+  const dx = p.x < boss.x ? boss.x - p.x : p.x > boss.x + BOSS_SIZE - 1 ? p.x - boss.x - BOSS_SIZE + 1 : 0;
+  const dy = p.y < boss.y ? boss.y - p.y : p.y > boss.y + BOSS_SIZE - 1 ? p.y - boss.y - BOSS_SIZE + 1 : 0;
+  return Math.max(dx, dy);
+}
 
 // ---- summoned souls (R 9 howls) ----
 
-/** Souls rise 15 tiles north of her resting tile, at x +1 / +2 / +3, and glide 1 tile a tick to 6 north of it (R: in view 1329 - n at H+5-n, at y 1320 on H+9; east room y 1265 on H, 1256). */
+/** Souls appear on the howl tick 15 tiles north of her resting tile (not her current one), at x +1 / +2 / +3, and move 1 tile a tick to 6 north of it (R: at y 1324 on H+5, 1320 on H+9; OSRS-Cerberus-3 t83 added at (1367..1369, 1265) with her moved off her rest tile). */
 export const SOUL_RISE_DY = 15;
 export const SOUL_STOP_DY = 6;
 export const SOUL_DX = [1, 2, 3] as const;
@@ -143,31 +172,35 @@ export const SOUL_HIT_HEIGHT = 100;
 
 // ---- lava (R 9 sprays) ----
 
-/** Three flames from her heads (x +0 / +2 / +4 on the facing row): one at the player's tile, two at random tiles near it (R 18 of 18 random pools within 4 tiles of the player). */
-export const POOL_SPREAD = 4;
-export const HEAD_DX = [0, 2, 4] as const;
-/** Flame flight (R): start 20, end 30 a tile, 128 -> 0, slope 100, progress 0; the pool lands end / 30 ticks on. */
+/**
+ * Three flames, one from each head: the ranged head's at the player's tile (R 9 of 9 sprays), the other two at random
+ * tiles 2 or 3 tiles (Chebyshev) from the player, under her allowed (R 18 of 18 random pools, offsets -3..3 with
+ * none at 0 or 1; t507 one landed on her SW tile).
+ */
+export const POOL_SPREAD = 3;
+export const POOL_MIN = 2;
+/** Flame flight (R): start 20, end 30 a tile from her footprint (not from its head: R 27 of 27, 21 of 27 from the head), 128 -> 0, slope 100, progress 0; the pool lands end / 30 ticks on. */
 export const FLAME = { start: 20, startHeight: 128, endHeight: 0, slope: 100, progress: 0 } as const;
 export const flameEnd = (d: number): number => 30 * d;
-/** The pool anim is sent again 3 ticks after landing, then every 2 ticks to landing + 13 (R every pool). */
-export const POOL_REPLAY_FIRST = 3;
-export const POOL_REPLAY_GAP = 2;
-export const POOL_LAST_REPLAY = 13;
-/** Ticks a pool burns after landing, and its 2-tick damage phase (UNVERIFIED: no recorded player stood in one). */
+/** The pool anim 1246 is sent again on the landing tick, 3 ticks after and every 2 ticks to landing + 13; on landing + 14 the flame 1247 plays on the tile as it goes out (R every pool of 9 sprays while she lives, 27 of 27). */
+export const POOL_REPLAYS = [0, 3, 5, 7, 9, 11, 13] as const;
+export const POOL_OUT = 14;
+/** Ticks a pool burns after landing (to its going-out anim, R), and the 2-tick damage phase (UNVERIFIED: no recorded player stood in one). */
 export const POOL_LIFE = 14;
 export const POOL_TICK = 2;
+
+// ---- the player under her ----
+
+/** A player under her at the start of her tick: she steps one tile out of the way and her turn waits (R OSRS-Cerberus.bin t24, -2 t170, -3 t37 / t68 / t69: W, N, N, W, W; turn t70 held a tick). The direction rule is UNVERIFIED: the sim picks a random side. */
+export const UNDER_STEPS: readonly (readonly [number, number])[] = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 
 // ---- death (R t110 last hit, t111 death seq, t114 removed with the flames) ----
 
 export const DEATH_SEQ_DELAY = 1;
 export const DESPAWN_AFTER_DEATH = 4;
 
-export function bossSpawn(tile: Tile = BOSS_TILE): NpcSpawn {
-  return {
-    npcId: NPC.boss, name: 'Cerberus', combatLevel: 318, tile, size: BOSS_SIZE, standSeq: SEQ.stand, walkSeq: SEQ.walk,
-    orientation: 0, combat: BOSS_COMBAT, boss: true,
-  };
-}
+/** Her attackable form: R t23 the sitting npc transforms to 5862 (same index, Attack op on, her seq cleared). */
+export const STANDING_FORM: NpcTransform = { npcId: NPC.boss, standSeq: SEQ.stand, attackable: true, boss: true };
 
 /** The sitting form before she rises: no Attack op (C 5863 ops empty). */
 export function sittingSpawn(): NpcSpawn {

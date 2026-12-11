@@ -7,7 +7,7 @@ import type { CombatEvent, Encounter, EncounterContext, EncounterOptions, InputP
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout, pk } from '../../engine/enginetest';
-import { AXE_PATH, BOSS_TILE, MESSAGES, NPC, REGION, SPOT, STATS, TENDRILS, axeCount, dashCount, meleeMax, ringLocs } from './data';
+import { AXE_PATH, BOSS_TILE, MESSAGES, NPC, REGION, SOUND, SPOT, STATS, TENDRILS, axeCount, dashCount, meleeMax, ringDelay, ringLocs, ringSpot } from './data';
 import { axeTile, type VardorvisInstance } from './fight';
 import { vardorvisEncounter } from '.';
 
@@ -110,10 +110,11 @@ describe('Vardorvis', () => {
     }
   });
 
-  it('axe counts by hp (R 432 normal sets: two above 525, 2 or 3 to 350, three below; awakened: no fourth above 1050)', () => {
-    expect(axeCount('Normal', 700, 0)).toBe(2);
-    expect(axeCount('Normal', 526, 0)).toBe(2);
-    expect(axeCount('Normal', 525, 0)).toBe(3);
+  it('axe counts by hp (R: one at 700, three at 552 / 516, 2 or 3 to 350, three below; awakened: no fourth above 1050)', () => {
+    expect(axeCount('Normal', 700, 0)).toBe(1);
+    expect(axeCount('Normal', 691, 0)).toBe(1);
+    expect(axeCount('Normal', 690, 0.9)).toBe(2);
+    expect(axeCount('Normal', 552, 0)).toBe(3);
     expect(axeCount('Normal', 525, 0.9)).toBe(2);
     expect(axeCount('Normal', 350, 0.9)).toBe(2);
     expect(axeCount('Normal', 349, 0.9)).toBe(3);
@@ -170,7 +171,7 @@ describe('Vardorvis', () => {
     expect(tiles).toEqual(AXE_PATH.map((st) => axeTile(lane, st)));
   });
 
-  it('an axe hits the tile it covered last tick: normal skips the rising footprint, awakened hits it (R t366 -> 367, A t18776 -> 18777)', () => {
+  it('an axe hits the tile it covered last tick, its launch footprint too (R t366 -> 367, R t372 -> 373, A t18776 -> 18777)', () => {
     for (const mode of ['Normal', 'Awakened'] as const) {
       const r = start({ mode });
       engage(r);
@@ -191,8 +192,7 @@ describe('Vardorvis', () => {
         if (mine && launch < 0) [launch, index] = [mine.launch, mine.npc.index];
         if (hits(rep).some((h) => h.source.kind === 'npc' && h.source.index === index)) hitTicks.push(rep.tick);
       }
-      if (mode === 'Normal') expect(hitTicks).toEqual([]);
-      else expect(hitTicks).toEqual([launch + 1]);
+      expect(hitTicks).toEqual([launch + 1]);
     }
     // Standing on step 2's footprint: hit the tick after it got there.
     const r = start({ mode: 'Normal' });
@@ -216,24 +216,29 @@ describe('Vardorvis', () => {
     expect(hitAt).toBe(launch + 2);
   });
 
-  it('an axe hit starts a bleed: 5 splats of 3 (R t367 hit, t369 / 373 / 378 bleeds)', () => {
-    const r = start({ mode: 'Normal' });
-    engage(r);
-    r.s().nextAttack = Infinity;
-    r.s().nextSet = Infinity;
-    r.engine.runTick([]);
-    const bleeds: number[] = [];
-    // The axe hit's hook (onPlayerHit 'Vardorvis axe') sets this; set it as it would.
-    r.s().bleed = { left: 5, next: r.engine.world.tick + 2 };
-    for (let i = 0; i < 30; i++) {
-      const rep = tick(r);
-      for (const h of hits(rep, 'Bleed')) {
-        bleeds.push(rep.tick);
-        expect(h.damage).toBe(STATS.Normal.bleed);
+  it('an axe hit bleeds 3 at +6 / +11 / +16, and 2 ticks after each run (R t629: ran +7, +12 -> 6, 9, 11, 14, 16)', () => {
+    for (const run of [false, true]) {
+      const r = start({ mode: 'Normal' });
+      engage(r);
+      r.s().nextAttack = Infinity;
+      r.s().nextSet = Infinity;
+      const p0 = T(1126, 3415);
+      standAt(r, p0);
+      const h = r.engine.world.tick;
+      // The axe hit's hook (onPlayerHit 'Vardorvis axe') sets this; set it as it would.
+      r.s().bleed = { hit: h, due: [h + 6, h + 11, h + 16] };
+      const bleeds: number[] = [];
+      for (let i = 1; i <= 20; i++) {
+        // Run two tiles on +7 and +12 (east then back west); walking adds nothing.
+        const to = i === 7 ? T(p0.x + 2, p0.y) : i === 12 ? p0 : null;
+        const rep = tick(r, run && to ? [pk.walk(to.x, to.y)] : []);
+        for (const x of hits(rep, 'Bleed')) {
+          bleeds.push(rep.tick - h);
+          expect(x.damage).toBe(STATS.Normal.bleed);
+        }
       }
+      expect(bleeds).toEqual(run ? [6, 9, 11, 14, 16] : [6, 11, 16]);
     }
-    expect(bleeds).toHaveLength(5);
-    expect(bleeds[1]! - bleeds[0]!).toBe(4);
   });
 
   it('darts beside you and the cracks erupt 3 ticks later on the tile you stand on, healing him half (R t365 -> 368: 24)', () => {
@@ -272,12 +277,13 @@ describe('Vardorvis', () => {
     expect(healed).toBe(Math.floor(dmg / 2));
   });
 
-  it('darts once above two thirds of his hp, twice below, three at 130 (awakened 200) or less (R 36 kills, 14 awakened fights)', () => {
-    expect(dashCount('Normal', 500)).toBe(1);
+  it('darts once above two thirds of his hp, twice below, three at 100 (awakened 200) or less (R pairs at 127 / 123, threes at 94 / 68)', () => {
+    expect(dashCount('Normal', 513)).toBe(1);
     expect(dashCount('Normal', 467)).toBe(1);
     expect(dashCount('Normal', 466)).toBe(2);
-    expect(dashCount('Normal', 131)).toBe(2);
-    expect(dashCount('Normal', 130)).toBe(3);
+    expect(dashCount('Normal', 123)).toBe(2);
+    expect(dashCount('Normal', 100)).toBe(3);
+    expect(dashCount('Normal', 94)).toBe(3);
     expect(dashCount('Awakened', 939)).toBe(1);
     expect(dashCount('Awakened', 779)).toBe(2);
     expect(dashCount('Awakened', 193)).toBe(3);
@@ -330,7 +336,7 @@ describe('Vardorvis', () => {
     expect(heads[1]!.what).not.toBe(heads[0]!.what);
   });
 
-  it('the strangle: spores at +2, Blood captcha escapes, his next attack E+5 / E+10, axes 8 ticks after (R t120 -> 122 -> 125 -> 130, set 128)', () => {
+  it('the strangle: spores at +2, Blood captcha escapes, his next attack E+5 / E+10, axes 3 after the escape (R t120 -> 122 -> 125 -> 130, set 128)', () => {
     for (const captcha of [true, false]) {
       const r = start({ mode: 'Normal', vardCaptcha: captcha });
       engage(r);
@@ -347,7 +353,7 @@ describe('Vardorvis', () => {
       expect(e).toBeGreaterThan(0);
       const s = r.s().strangle!;
       expect(s.open).toBe(e + 2);
-      expect(r.s().nextSet).toBe(e + 8);
+      expect(r.s().nextSet).toBe(s.end + 3);
       const next = r.s().nextAttack;
       if (captcha) {
         expect(s.end - s.open).toBeGreaterThanOrEqual(2);
@@ -382,5 +388,107 @@ describe('Vardorvis', () => {
 
   it('has eight tendril lanes', () => {
     expect(TENDRILS).toHaveLength(8);
+  });
+
+  it('the ring rises from the south-east corner, 2 cycles a tile, with 7088 + 3906 (R t51)', () => {
+    expect(ringDelay(T(1135, 3413))).toBe(2);
+    expect(ringDelay(T(1123, 3412))).toBe(24);
+    expect(ringDelay(T(1123, 3424))).toBe(48);
+    const spots = new Map(ringLocs().map((l) => [`${l.tile.x},${l.tile.y}`, ringSpot(l.id)]));
+    expect(spots.get('1123,3412')).toBe(SPOT.ringShort);
+    expect(spots.get('1124,3412')).toBe(SPOT.ringTall);
+    expect(spots.get('1126,3412')).toBe(SPOT.ringMed);
+    const r = start({ mode: 'Normal' });
+    engage(r);
+    tick(r);
+    const snap = r.engine.snapshot();
+    expect(snap.sounds.map((x) => x.soundId)).toEqual(expect.arrayContaining([SOUND.ringRise, SOUND.ringRise2]));
+    expect(snap.mapAnims.filter((m) => [SPOT.ringShort, SPOT.ringMed, SPOT.ringTall].includes(m.spotAnimId as never)).length).toBe(48);
+  });
+
+  it('normal darts keep a clock: start + 32, then 31 after the last dart (R 52 -> 82 -> 113)', () => {
+    const r = start({ mode: 'Normal' });
+    const t0 = engage(r);
+    r.ctx().setNpcHp(r.engine.world.npc(r.boss.index)!, 600);
+    const darts: number[] = [];
+    for (let i = 0; i < 80; i++) {
+      r.s().nextSet = Infinity;
+      const rep = tick(r);
+      if (r.s().log.some((l) => l.what === 'dart' && l.tick === rep.tick)) darts.push(rep.tick);
+    }
+    expect(darts[0]).toBe(t0 + 32);
+    expect(darts[1]).toBe(darts[0]! + 31);
+  });
+
+  it('a gaze never rides the melee right after one (R 0 of 28), heads rise in the middle 5x5 with the impact spot', () => {
+    const r = start({ mode: 'Normal' }, 5);
+    engage(r);
+    r.ctx().setNpcHp(r.engine.world.npc(r.boss.index)!, 200);
+    const melees: number[] = [];
+    let spotSeen = false;
+    for (let i = 0; i < 400; i++) {
+      r.s().nextSet = Infinity;
+      r.s().dartReady = Infinity;
+      const rep = tick(r);
+      if (r.s().log.some((l) => l.what === 'melee' && l.tick === rep.tick)) melees.push(rep.tick);
+      const head = r.s().log.find((l) => l.what === 'headRanged' && l.tick === rep.tick);
+      if (head) {
+        const p = r.engine.world.player.tile;
+        expect(head.tile!.x >= 1127 && head.tile!.x <= 1131 && head.tile!.y >= 3416 && head.tile!.y <= 3420).toBe(true);
+        expect(Math.max(Math.abs(head.tile!.x - p.x), Math.abs(head.tile!.y - p.y))).toBeGreaterThanOrEqual(2);
+        if (r.engine.snapshot().actors.find((a) => a.kind === 'player')?.spotAnims.some((x) => x.spotAnimId === SPOT.impactRanged)) spotSeen = true;
+      }
+    }
+    const gazed = melees.filter((m) => r.s().log.some((l) => l.what === 'headRanged' && l.tick === m));
+    expect(gazed.length).toBeGreaterThan(3);
+    for (const g of gazed) expect(gazed).not.toContain(melees[melees.indexOf(g) + 1]);
+    expect(spotSeen).toBe(true);
+  });
+
+  it('awakened pairs stay on once he has been below half (A2 t179-222 pairs at 716-748)', () => {
+    const r = start({ mode: 'Awakened' }, 2);
+    engage(r);
+    const boss = r.engine.world.npc(r.boss.index)!;
+    r.ctx().setNpcHp(boss, 600);
+    const gazesAfter = (n: number): string[] => {
+      const from = r.s().log.length;
+      for (let i = 0; i < 200 && r.s().log.slice(from).filter((l) => l.what.startsWith('head')).length < n; i++) {
+        r.s().nextSet = Infinity;
+        r.s().dartReady = Infinity;
+        tick(r);
+      }
+      return r.s().log.slice(from).filter((l) => l.what.startsWith('head')).map((l) => `${l.tick}`);
+    };
+    gazesAfter(2);
+    expect(r.s().pairs).toBe(true);
+    r.ctx().setNpcHp(boss, 1000);
+    const ticks = gazesAfter(2).map(Number);
+    expect(ticks[1]! - ticks[0]!).toBe(1);
+  });
+
+  it('the strangle cast still lands a melee hit, and a quick escape makes the E+5 slot a plain melee (R 12 of 12; 5 of 5)', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const r = start({ mode: 'Normal' }, seed);
+      engage(r);
+      r.ctx().placePlayer(T(BOSS_TILE.x, BOSS_TILE.y + 2));
+      r.s().nextSet = Infinity;
+      r.s().strangleQueued = true;
+      let e = -1;
+      let castHit = false;
+      for (let i = 0; i < 20; i++) {
+        r.s().darts = 0;
+        if (e > 0) r.s().dartReady = 0;
+        const rep = tick(r);
+        if (e > 0 && rep.tick === e + 1 && hits(rep, 'Vardorvis melee').length) castHit = true;
+        const l = r.s().log.find((x) => x.what === 'strangle');
+        if (l && e < 0) e = l.tick;
+        if (e > 0 && rep.tick >= e + 6) break;
+      }
+      expect(castHit).toBe(true);
+      if (r.s().plainAt === e + 5) {
+        expect(r.s().log.some((l) => l.what === 'melee' && l.tick === e + 5)).toBe(true);
+        expect(r.s().log.some((l) => l.what === 'dart' && l.tick === e + 5)).toBe(false);
+      }
+    }
   });
 });

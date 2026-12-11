@@ -4,10 +4,10 @@
 
 import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile, World } from '../../shared';
 import {
-  ACT_GAP, AFTER_SPIT_TAIL, AFTER_TAIL_ACT, CAP_REROLL, CLOUD_DAMAGE, CLOUD_LOC, CLOUD_SHAPE, CLOUD_TICKS, DAMAGE_CAP, DEATH_TICKS, EGG_TICKS, GONE_BEFORE,
-  HATCH_AFTER_RISE, MAX_HIT, OPENER_FIRST, PLAYER_START, PROJ, RISE_AFTER, RISE_FIRST, ROTATIONS, SEQ, SHOT_HIT_DELAY, SINK_BEFORE, SNAKELING_FIRST_ATTACK,
-  SNAKELING_LIFE, SNAKELING_MAGIC_DELAY, SNAKELING_MAGIC_RANGE, SNAKELING_MAX_HIT, SNAKELING_SPEED, SOUND, TAIL, TAIL_GAP, TANZANITE_MAGIC_SHARE,
-  ZULRAH_COMBAT, mouthTile, rotationOf, snakelingSpawn, zulrahSpawn, type Act, type Phase,
+  ACT_GAP, AFTER_SPIT_TAIL, AFTER_TAIL, CAP_REROLL, CLOUD_DAMAGE, CLOUD_LOC, CLOUD_SHAPE, CLOUD_TICKS, DAMAGE_CAP, DEATH_TICKS, EGG_TICKS, GONE_BEFORE,
+  HATCH_AFTER_RISE, MAX_HIT, OPENER_FIRST, PLAYER_START, PROJ, RISE_AFTER, RISE_FIRST, ROTATIONS, SEQ, SHOT_HIT_DELAY, SINK_BEFORE, SNAKELING_DEATH_TICKS,
+  SNAKELING_DIE_AFTER_BOSS, SNAKELING_FIRST_ATTACK, SNAKELING_LIFE, SNAKELING_MAGIC_DELAY, SNAKELING_MAGIC_RANGE, SNAKELING_MAX_HIT, SNAKELING_SPEED, SOUND,
+  SPOT_TILE, TAIL, TAIL_NEXT, TAIL_SAFE, TANZANITE_MAGIC_SHARE, ZULRAH_COMBAT, mouthTile, rotationOf, snakelingSpawn, zulrahSpawn, type Act, type Phase,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -28,8 +28,8 @@ export function readOptions(o: EncounterOptions): ZulrahOptions {
   return { rotation: rotationOf(o), snakelings: o[SNAKELINGS_OPTION] !== false, clouds: o[CLOUDS_OPTION] !== false };
 }
 
-/** One action of the current phase with the tick it runs on (a shot's `style` is rolled when the plan is made). */
-export interface PlannedAct { readonly tick: number; readonly act: Act; readonly style?: 'ranged' | 'magic' }
+/** One action of the current phase with the tick it runs on (a shot's `style` and a tail's `side` are rolled when the plan is made). */
+export interface PlannedAct { readonly tick: number; readonly act: Act; readonly style?: 'ranged' | 'magic'; readonly side?: 'left' | 'right' }
 
 export interface Cloud { readonly tile: Tile; readonly expire: number }
 
@@ -57,7 +57,7 @@ export interface ZulrahState {
 export type ZulrahInstance = EncounterInstance & { readonly state: ZulrahState; readonly opts: ZulrahOptions };
 
 const inCloud = (c: Cloud, p: Tile): boolean => p.x >= c.tile.x && p.x < c.tile.x + 3 && p.y >= c.tile.y && p.y < c.tile.y + 3;
-const cheb = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+const same = (a: Tile, b: Tile): boolean => a.x === b.x && a.y === b.y;
 
 /** The ticks of a phase's actions and the tick he surfaces again; the rules and their recordings are in data.ts. */
 export function planPhase(ph: Phase, start: number, opener: boolean, rng: World['rng']): { plan: PlannedAct[]; rise: number } {
@@ -65,15 +65,17 @@ export function planPhase(ph: Phase, start: number, opener: boolean, rng: World[
   let tick = start + (opener ? OPENER_FIRST : RISE_FIRST);
   ph.acts.forEach((act, i) => {
     if (i > 0) {
-      const prev = ph.acts[i - 1]!;
-      if (act.k === 'tail') tick += prev.k === 'tail' ? TAIL_GAP.min + rng.int(TAIL_GAP.max - TAIL_GAP.min) : prev.k === 'shot' ? ACT_GAP : AFTER_SPIT_TAIL;
-      else tick += act.gap ?? (prev.k === 'tail' ? AFTER_TAIL_ACT : ACT_GAP);
+      const prev = plan[i - 1]!;
+      if (prev.side) tick += act.k === 'tail' ? TAIL_NEXT[prev.side] : AFTER_TAIL[prev.side];
+      else if (act.k === 'tail') tick += prev.act.k === 'shot' ? ACT_GAP : AFTER_SPIT_TAIL;
+      else tick += act.gap ?? ACT_GAP;
     }
     const style = act.k !== 'shot' ? undefined : act.style === 'mixed' ? (rng.next() < TANZANITE_MAGIC_SHARE ? 'magic' : 'ranged') : act.style;
-    plan.push({ tick, act, ...(style ? { style } : {}) });
+    const side = act.k === 'tail' ? (rng.int(1) === 0 ? 'left' : 'right') : undefined;
+    plan.push({ tick, act, ...(style ? { style } : {}), ...(side ? { side } : {}) });
   });
   const last = plan[plan.length - 1]!;
-  const after = last.act.k === 'shot' ? RISE_AFTER.shot : last.act.k === 'tail' ? RISE_AFTER.tail : RISE_AFTER.spit;
+  const after = last.side ? AFTER_TAIL[last.side] + SINK_BEFORE : last.act.k === 'shot' ? RISE_AFTER.shot : RISE_AFTER.spit;
   return { plan, rise: last.tick + after };
 }
 
@@ -103,13 +105,23 @@ export function createFight(ctx: EncounterContext): ZulrahInstance {
 
   // ---- snakelings ----
 
+  const expiring = new Set<number>();
+  /** A snakeling's own end (timed out, or with him): death seq, no longer attackable, gone 2 ticks later. */
+  const expire = (c: EncounterContext, n: NpcState): void => {
+    if (n.dead || !c.world.npc(n.index)) return;
+    c.setNpcAttackable(n, false);
+    c.playSeq(refOf(n), SEQ.snakelingDeath);
+    expiring.add(n.index);
+    at(c.now + SNAKELING_DEATH_TICKS, (cc) => cc.despawnNpc(n), false);
+  };
+
   const snakeling = (kind: 'melee' | 'magic'): NpcController => {
     let next = -1;
     return {
       tick(n, c) {
-        if (n.dead || c.world.player.dead) return;
+        if (n.dead || c.world.player.dead || expiring.has(n.index)) return;
         if (c.now >= n.spawnTick + SNAKELING_LIFE) {
-          c.despawnNpc(n);
+          expire(c, n);
           return;
         }
         if (next < 0) next = n.spawnTick + SNAKELING_FIRST_ATTACK;
@@ -126,13 +138,14 @@ export function createFight(ctx: EncounterContext): ZulrahInstance {
         c.playSeq(refOf(n), SEQ.snakelingAttack);
         if (kind === 'magic') {
           c.projectile({ ...PROJ.snakeling, source: refOf(n), sourceTile: n.tile, target: PLAYER });
+          c.soundAt(n.tile, SOUND.snakelingSpit[0], SOUND.snakelingSpit[1]);
           c.queueHit({
-            source: refOf(n), target: PLAYER, style: 'magic', maxHit: SNAKELING_MAX_HIT, prayerTick: c.now, applyTick: c.now + SNAKELING_MAGIC_DELAY,
+            source: refOf(n), target: PLAYER, style: 'magic', maxHit: SNAKELING_MAX_HIT.magic, prayerTick: c.now, applyTick: c.now + SNAKELING_MAGIC_DELAY,
             accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Snakeling magic',
           });
         } else {
           c.queueHit({
-            source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'stab', maxHit: SNAKELING_MAX_HIT, prayerTick: c.now, applyTick: c.now,
+            source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'stab', maxHit: SNAKELING_MAX_HIT.melee, prayerTick: c.now, applyTick: c.now,
             accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Snakeling melee',
           });
         }
@@ -163,6 +176,7 @@ export function createFight(ctx: EncounterContext): ZulrahInstance {
   const addCloud = (c: EncounterContext, tile: Tile): void => {
     if (s.stage !== 'fight') return;
     c.addLoc({ id: CLOUD_LOC, tile, shape: CLOUD_SHAPE, rotation: rng(c).int(3) });
+    c.soundAt({ ...tile, x: tile.x + 1, y: tile.y + 1 }, SOUND.cloudLand[0], SOUND.cloudLand[1]);
     const cloud: Cloud = { tile, expire: c.now + CLOUD_TICKS };
     s.clouds.push(cloud);
     at(cloud.expire, (cc) => dropCloud(cc, cloud), false);
@@ -216,14 +230,16 @@ export function createFight(ctx: EncounterContext): ZulrahInstance {
       if (opts.snakelings) at(land(c.now + EGG_TICKS), (cc) => hatch(cc, act.tile), false);
       logIt(c, 'egg', { tile: act.tile });
     } else {
-      const target = c.world.player.tile;
+      const target = { ...c.world.player.tile };
       c.faceTile(z, target);
-      c.playSeq(refOf(z), rng(c).int(1) === 0 ? SEQ.tailLeft : SEQ.tailRight);
+      c.playSeq(refOf(z), pa.side === 'right' ? SEQ.tailRight : SEQ.tailLeft);
       const when = c.now + TAIL.windup;
-      c.queueHitIf({
-        source: refOf(z), target: PLAYER, style: 'typeless', minHit: TAIL.min, maxHit: TAIL.max, prayerTick: when, applyTick: when,
-        accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Zulrah tail',
-      }, () => cheb(c.world.player.tile, target) > TAIL.radius);
+      if (!TAIL_SAFE.some((s) => same(s, target))) {
+        c.queueHitIf({
+          source: refOf(z), target: PLAYER, style: 'typeless', minHit: TAIL.min, maxHit: TAIL.max, prayerTick: when, applyTick: when,
+          accuracy: 'always', blockedByPrayer: false, capped: false, label: 'Zulrah tail',
+        }, () => !same(c.world.player.tile, target));
+      }
       logIt(c, 'tail', { tile: target });
     }
   };
@@ -244,7 +260,8 @@ export function createFight(ctx: EncounterContext): ZulrahInstance {
       s.deathTick = c.now;
       gen++;
       c.playSeq(refOf(npc), SEQ.death);
-      for (const n of s.snakelings) if (!n.dead) c.despawnNpc(n);
+      const left = s.snakelings.filter((n) => !n.dead && !expiring.has(n.index));
+      at(c.now + SNAKELING_DIE_AFTER_BOSS, (cc) => left.forEach((n) => expire(cc, n)), false);
       s.snakelings = [];
       for (const cl of [...s.clouds]) dropCloud(c, cl);
       logIt(c, 'death');
@@ -267,6 +284,8 @@ export function createFight(ctx: EncounterContext): ZulrahInstance {
 
   const surface = (c: EncounterContext, rotation: number, phase: number, opener: boolean): void => {
     gen++;
+    // The surfacing splash plays where he dived (R: 35 of 35 at his tile before the move).
+    const from = opener ? null : SPOT_TILE[phaseOf().spot];
     s.rotation = rotation;
     s.phase = phase;
     s.start = c.now;
@@ -279,7 +298,7 @@ export function createFight(ctx: EncounterContext): ZulrahInstance {
     if (opener) c.playSeq(refOf(z), SEQ.spawn);
     else {
       c.playSeq(refOf(z), SEQ.emerge);
-      c.soundAt(mouthTile(ph.spot), SOUND.emerge[0], SOUND.emerge[1]);
+      c.soundAt(from ?? SPOT_TILE[ph.spot], SOUND.emerge[0], SOUND.emerge[1]);
     }
     const { plan, rise } = planPhase(ph, c.now, opener, rng(c));
     s.plan = plan;

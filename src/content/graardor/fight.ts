@@ -1,10 +1,11 @@
 // General Graardor and his three bodyguards in Bandos' Stronghold (docs/bosses/graardor.md).
 
-import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, NpcController, NpcState, Tile, World } from '../../shared';
+import type { ActorRef, EncounterContext, EncounterInstance, EncounterOptions, HitRoll, NpcController, NpcState, Tile, World } from '../../shared';
 import {
-  ATTACK_SPEED, COMBAT_TICKS, FLIGHT, GRAARDOR_DESPAWN, GRAARDOR_SEQ, GRIMSPIKE_COMBAT, HEIGHTS, MAX_HIT, MINION_DESPAWN, MINION_RANGE, MINION_SEQ,
-  NPC, RANGED_MIN_HIT, RANGED_ONE_IN, SPOT, STARTS, STEELWILL_COMBAT, STEELWILL_TILE, STRONGSTACK_COMBAT, STRONGSTACK_TILE, CAST_HEIGHT,
-  flightEnd, flightTicks, graardorSpawn, minionSpawn, retaliationDelay, type StartMode,
+  ATTACK_SPEED, CAST_HEIGHT, COMBAT_TICKS, GRAARDOR_DESPAWN, GRAARDOR_SEQ, GRIMSPIKE_COMBAT, GRIMSPIKE_FLIGHT, IMPACT_HEIGHT, MAX_HIT, MINION_DESPAWN,
+  MINION_RANGE, MINION_SEQ, NPC, RANGED_MIN_HIT, RANGED_ONE_IN, SHOCKWAVE, SHOUT_EVERY, SHOUTS, SOUND, SOUND_RANGE, SPOT, STARTS, STEELWILL_COMBAT,
+  STEELWILL_FLIGHT, STEELWILL_TILE, STRONGSTACK_COMBAT, STRONGSTACK_TILE, flightEnd, graardorSpawn, landTicks, minionSpawn, retaliationDelay,
+  type StartMode,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -56,6 +57,7 @@ export function createFight(ctx: EncounterContext): GraardorInstance {
   ctx.placePlayer(start.player);
   const s: GraardorState = { boss: null, minions: [], deaths: new Map(), attacks: [], nextAttack: ctx.now, combatUntil: -1 };
 
+  const spawnTick = ctx.now;
   const boss = ctx.spawnNpc(graardorSpawn(start.graardor, start.facing));
   s.boss = boss;
   ctx.setTarget(boss, PLAYER);
@@ -82,6 +84,8 @@ export function createFight(ctx: EncounterContext): GraardorInstance {
         if (c.now >= (s.deaths.get(n.index) ?? Infinity) + GRAARDOR_DESPAWN) c.despawnNpc(n);
         return;
       }
+      const since = c.now - spawnTick;
+      if (since > 0 && since % SHOUT_EVERY === 0) c.say(n, SHOUTS[c.world.rng.int(SHOUTS.length - 1)]!);
       const p = c.world.player;
       if (p.dead || under(n, p.tile)) return;
       if (!c.world.inMeleeRange(footprint(n), playerArea(c.world))) {
@@ -92,18 +96,22 @@ export function createFight(ctx: EncounterContext): GraardorInstance {
       const ranged = c.world.rng.int(RANGED_ONE_IN - 1) === 0;
       c.playSeq(refOf(n), ranged ? GRAARDOR_SEQ.ranged : GRAARDOR_SEQ.melee);
       if (ranged) {
-        // A ranged hit rolls 15..35 once it lands; the shockwave only fires from melee range (distance 1).
-        const end = flightEnd(1);
+        // A ranged hit rolls 15..35 once it lands; the shockwave only fires from melee range (data.ts SHOCKWAVE).
+        c.spotAnim(refOf(n), SPOT.slam, CAST_HEIGHT.graardor);
+        const end = SHOCKWAVE.end;
         c.projectile({
-          spotAnimId: SPOT.shockwave, source: refOf(n), sourceTile: n.tile, target: PLAYER, startCycle: FLIGHT.start, endCycle: end,
-          startHeight: HEIGHTS.graardor[0], endHeight: HEIGHTS.graardor[1], slope: FLIGHT.slope, progress: FLIGHT.progress,
+          spotAnimId: SPOT.shockwave, source: refOf(n), sourceTile: n.tile, target: PLAYER, startCycle: SHOCKWAVE.start, endCycle: end,
+          startHeight: SHOCKWAVE.startHeight, endHeight: SHOCKWAVE.endHeight, slope: SHOCKWAVE.slope, progress: SHOCKWAVE.progress,
         });
-        const at = c.now + flightTicks(1);
+        const aimed = c.world.player.tile;
+        // The game sends the hit / miss gfx with the slam, so the roll is made then; the prayer read with it is UNVERIFIED.
         c.queueHit({
           source: refOf(n), target: PLAYER, style: 'ranged', minHit: RANGED_MIN_HIT, maxHit: MAX_HIT.ranged,
-          prayerTick: at, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Graardor ranged',
+          prayerTick: c.now, applyTick: c.now + landTicks(end), accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Graardor ranged',
+          onRoll: (r: HitRoll) => impact(c, r, SPOT.shockwaveHit, null, aimed, end),
         });
       } else {
+        c.sound(SOUND.graardorMelee);
         c.queueHit({
           source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: MAX_HIT.melee,
           prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Graardor melee',
@@ -113,7 +121,8 @@ export function createFight(ctx: EncounterContext): GraardorInstance {
       s.nextAttack = c.now + ATTACK_SPEED.graardor;
       s.combatUntil = c.now + ATTACK_SPEED.graardor + COMBAT_TICKS;
     },
-    onHit(n, _damage, _before, c) {
+    onHit(n, _damage, _before, c, source) {
+      if (source.kind === 'player') c.sound(SOUND.graardorHurt);
       // Flinching: a hit while out of combat delays his first retaliation by half his attack speed.
       if (c.now > s.combatUntil) {
         s.nextAttack = Math.max(s.nextAttack, c.now + retaliationDelay(ATTACK_SPEED.graardor));
@@ -124,8 +133,17 @@ export function createFight(ctx: EncounterContext): GraardorInstance {
     onDeath(n, c) {
       s.deaths.set(n.index, c.now);
       c.playSeq(refOf(n), GRAARDOR_SEQ.death);
+      c.sound(SOUND.graardorDeath);
     },
   };
+
+  /** Hit / miss gfx on the player at the flight's end, and its sound at the aimed tile (data.ts SPOT, SOUND). */
+  function impact(c: EncounterContext, r: HitRoll, hitSpot: number, hitSound: number | null, aimed: Tile, end: number) {
+    const hit = r.accuracy === 'hit';
+    c.spotAnim(PLAYER, hit ? hitSpot : SPOT.splash, IMPACT_HEIGHT, end);
+    const sound = hit ? hitSound : SOUND.splash;
+    if (sound !== null) c.soundAt(aimed, sound, SOUND_RANGE, end);
+  }
 
   function minionController(who: 'strongstack' | 'steelwill' | 'grimspike'): NpcController {
     const melee = who === 'strongstack';
@@ -148,6 +166,7 @@ export function createFight(ctx: EncounterContext): GraardorInstance {
         nextMinion.set(n.index, c.now + ATTACK_SPEED.minion);
         c.playSeq(refOf(n), MINION_SEQ[who]);
         if (melee) {
+          c.sound(SOUND.strongstack);
           c.queueHit({
             source: refOf(n), target: PLAYER, style: 'melee', meleeType: 'crush', maxHit: MAX_HIT.strongstack,
             prayerTick: c.now, applyTick: c.now, accuracy: 'roll', blockedByPrayer: true, capped: true, label: 'Strongstack melee',
@@ -156,25 +175,33 @@ export function createFight(ctx: EncounterContext): GraardorInstance {
           return;
         }
         const magic = who === 'steelwill';
-        if (magic) c.spotAnim(refOf(n), SPOT.steelwillCast, CAST_HEIGHT);
-        const h = HEIGHTS[who];
+        const f = magic ? STEELWILL_FLIGHT : GRIMSPIKE_FLIGHT;
+        c.spotAnim(refOf(n), magic ? SPOT.steelwillCast : SPOT.grimspikeCast, CAST_HEIGHT[who]);
+        c.soundAt(n.tile, magic ? SOUND.steelwillCast : SOUND.grimspikeThrow, SOUND_RANGE);
+        const end = flightEnd(f, d);
         c.projectile({
           spotAnimId: magic ? SPOT.steelwillBolt : SPOT.grimspikeAxe, source: refOf(n), sourceTile: n.tile, target: PLAYER,
-          startCycle: FLIGHT.start, endCycle: flightEnd(d), startHeight: h[0], endHeight: h[1], slope: FLIGHT.slope, progress: FLIGHT.progress,
+          startCycle: f.start, endCycle: end, startHeight: f.startHeight, endHeight: f.endHeight, slope: f.slope, progress: f.progress,
         });
-        const at = c.now + flightTicks(d);
+        const at = c.now + landTicks(end);
+        const aimed = c.world.player.tile;
+        // Steelwill's hit / miss gfx go out with the cast, so his roll is made then (prayer read with it UNVERIFIED);
+        // Grimspike sends none and rolls on landing.
         c.queueHit({
           source: refOf(n), target: PLAYER, style: magic ? 'magic' : 'ranged', maxHit: magic ? MAX_HIT.steelwill : MAX_HIT.grimspike,
-          prayerTick: at, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: magic ? 'Steelwill magic' : 'Grimspike ranged',
+          prayerTick: magic ? c.now : at, applyTick: at, accuracy: 'roll', blockedByPrayer: true, capped: true, label: magic ? 'Steelwill magic' : 'Grimspike ranged',
+          ...(magic ? { onRoll: (r: HitRoll) => impact(c, r, SPOT.boltHit, SOUND.boltHit, aimed, end) } : {}),
         });
         s.attacks.push({ tick: c.now, who, kind: magic ? 'magic' : 'ranged' });
       },
-      onHit(n, _damage, _before, c) {
+      onHit(n, _damage, _before, c, source) {
+        if (source.kind === 'player') c.sound(SOUND.minionHurt);
         if (n.hp > 0) c.playSeq(refOf(n), MINION_SEQ.defend);
       },
       onDeath(n, c) {
         s.deaths.set(n.index, c.now);
         c.playSeq(refOf(n), MINION_SEQ.death);
+        c.sound(SOUND.minionDeath);
       },
     };
   }

@@ -1,9 +1,9 @@
 // Everything in the room besides the Doom himself: thrown rocks and the rocks they leave, larvae, volatile earth and
 // the earthen shield, acid blood, holy water (docs/bosses/doom.md 4-9).
 
-import type { NpcState, Prayer } from '../../shared';
+import type { NpcState, OverheadIcon, Prayer } from '../../shared';
 import {
-  ACID_DAMAGE, BOSS_START, BOSS_SIZE, EARTH_POOL, EARTH_POOL_AT_START, FLOOR, HOLY_WATER, LARVA, LARVAE, LARVA_BLAST_MAX, NPC, ROCK_MAX, SEQ,
+  ACID_DAMAGE, BOSS_START, BOSS_SIZE, EARTH_COUNT, EARTH_POOL, EARTH_POOL_AT_START, FLOOR, HOLY_WATER, LARVA, LARVAE, LARVA_BLAST_MAX, NPC, PLAYER_SHOVE_SEQ, ROCK_DAMAGE, SEQ,
   SHIELD, SHOCKWAVE, SHOCKWAVE_DAMAGE, SOUND, SPOT, minionSpawn, type LarvaKind,
 } from './data';
 import { NO_SOURCE, PLAYER, cheb, key, ptOf, tileOf, unkey, type Pt, type Room } from './room';
@@ -16,6 +16,8 @@ function tileProjectile(r: Room, spot: number, from: Pt, to: Pt, startCycle: num
 }
 
 const PROTECT: readonly Prayer[] = ['protect_from_melee', 'protect_from_missiles', 'protect_from_magic'];
+/** The headicon of a larva that takes only this style: the other two. */
+const COLOURED_ICON: Record<Style, OverheadIcon> = { melee: 'ranged_magic', magic: 'ranged_melee', ranged: 'magic_melee' };
 const sign = (n: number): number => (n > 0 ? 1 : n < 0 ? -1 : 0);
 
 /** The room's own npcs keep their kind and per-npc state in the npc's data bag. */
@@ -33,11 +35,11 @@ export interface LarvaData {
 /**
  * Killed by a punish (within a tick of it), seven drops of holy water fall from above his centre, one a tick, on
  * tiles 2 to 4 from it, each with a shadow first and a splash [R: projectile 192 from his centre, 30 cycles a drop,
- * shadow 1446, splash 68]. The wiki gives 28 hitpoints, 14 prayer points and 25% special attack over the seven; the
- * engine has no command for the last two, so only the hitpoints are restored (UNVERIFIED split: 4 a drop).
- * Each landing clears acid in a 3x3 [W].
+ * shadow 1446, splash 68]. Each restores 4 hitpoints and 3 prayer points as it lands, the 25% special attack comes
+ * at once (HOLY_WATER). Each landing clears acid in a 3x3 [W].
  */
 export function holyWater(r: Room, centre: Pt): void {
+  if (!r.c.world.player.dead) r.c.restoreSpecEnergy(HOLY_WATER.spec);
   const tiles: Pt[] = [];
   for (let dx = -4; dx <= 4; dx++) for (let dy = -4; dy <= 4; dy++) if (Math.max(Math.abs(dx), Math.abs(dy)) >= 2) tiles.push([centre[0] + dx, centre[1] + dy]);
   for (let drop = 0; drop < HOLY_WATER.drops; drop++) {
@@ -48,6 +50,7 @@ export function holyWater(r: Room, centre: Pt): void {
     r.later(drop + 1, () => {
       if (r.c.world.player.dead) return;
       r.c.healPlayer(HOLY_WATER.hp, true);
+      r.c.restorePrayer(HOLY_WATER.prayer);
       r.acid.clearAround(tile);
     });
   }
@@ -58,7 +61,7 @@ export function holyWater(r: Room, centre: Pt): void {
 /**
  * A thrown rock lands beside the Doom, towards the player, and bursts into pieces: one on the player's tile, the rest
  * within four tiles. The player's protection prayers go off. Three ticks later a rock stands on the marked tile (a
- * player there is pushed aside), a player on any piece is hit for up to 21, and the rock's orbs leave from the pieces,
+ * player there is pushed aside), a player on any piece is hit for 12-21, and the rock's orbs leave from the pieces,
  * landing a tick apart, alternating styles. At delve 8 the two rocks leave together for the same tile, the second
  * flying 3 ticks longer [R: cycles 60-180 and 60-270].
  */
@@ -125,8 +128,9 @@ export class Rocks {
       r.c.mapAnim(tileOf(t), SPOT.debrisShadow, 0);
       tileProjectile(r, SPOT.debris[i % SPOT.debris.length]!, at, t, 0, ends[i]!, 500, 0);
     });
-    // The protection prayers go off as it bursts.
-    for (const p of PROTECT) r.c.disablePrayer(p, r.now, 'Your protection prayers are disrupted.');
+    // The protection prayers go off as it bursts, with no chat line, and may be turned on again at once [R: 482 of
+    // 482 bursts with one on turned it off that tick; no message in any recording].
+    for (const p of PROTECT) r.c.disablePrayer(p, r.now - 1, '');
     r.later(2, () => {
       pieces.forEach((t, i) => {
         r.c.mapAnim(tileOf(t), SPOT.debrisImpact, 0, Math.max(0, ends[i]! - 60));
@@ -169,11 +173,17 @@ export class Rocks {
     const { r } = this;
     const boss = r.boss();
     const here = r.playerPt();
-    if (pieces.some((t) => key(t) === key(here))) r.hurtPlayer('Rock debris', 0, ROCK_MAX);
+    if (pieces.some((t) => key(t) === key(here))) r.hurtPlayer('Rock debris', ROCK_DAMAGE[0], ROCK_DAMAGE[1]);
     this.place(marked);
+    // Shoved to the south-west tile [R: 5 of 6 shoves, seq 1114], else a free one around it [W].
     if (key(here) === key(marked)) {
       const aside = this.freeNeighbours(marked);
-      if (aside.length > 0) r.c.placePlayer(tileOf(aside[r.int(0, aside.length - 1)]!));
+      const sw = aside.find(([x, y]) => x === marked[0] - 1 && y === marked[1] - 1);
+      const to = sw ?? (aside.length > 0 ? aside[r.int(0, aside.length - 1)]! : null);
+      if (to) {
+        r.c.placePlayer(tileOf(to));
+        r.c.playSeq(PLAYER, PLAYER_SHOVE_SEQ);
+      }
     }
     // Delve 8: two rock throws, each sending its own set as a single throw does.
     const sources = pieces.filter((t) => key(t) !== key(marked));
@@ -238,8 +248,8 @@ const overCentre = (npc: NpcState, centre: Pt): boolean =>
 
 /**
  * Larvae drop about four tiles past the player, away from the Doom (during his shield, from his north-west), and crawl
- * a tile every two ticks to his centre. Reaching it, the larva charge goes up by one: the player takes the charge (at
- * most 12) and the Doom heals 9 plus it [W]. They have 2 hitpoints and take 1 a hit, 2 from demonbane [W]; one praying
+ * a tile every two ticks to his centre. Reaching it, the larva charge goes up by one (a giant's by three): the player
+ * takes the charge and the Doom heals 9 (a giant's 27) plus it [W] [R]. They have 2 hitpoints and take 1 a hit, 2 from demonbane [W]; one praying
  * against the attack's style takes nothing. Killed, a larva bursts over its 3x3: up to 21 to the player, or, if the
  * Doom is caught, 5-10 to him (100 to his shield) and not the player [W].
  */
@@ -273,21 +283,23 @@ export class Larvae {
     const npc = r.c.spawnNpc(minionSpawn(larva.npcId, larva.name, larva.size, larva.hp, tileOf(tile), SEQ.larvaCrawl));
     const data: LarvaData = { role: 'larva', prayer: kind.prayer, style: kind.style, giant: kind.giant, movedAt: r.now - 1, bossAt: ptOf(r.boss()!.tile) };
     Object.assign(npc.data, data);
-    // The prayer a plain larva uses shows over its head; a coloured one's colour says what it takes.
-    if (kind.prayer) r.c.setNpcOverhead(npc, kind.prayer);
+    // A plain larva shows the prayer it uses, a coloured one the two it prays [R: headicons 440 index 6 / 7 / 8 on
+    // the melee / magic / ranged larvae, 0-2 on the plain ones].
+    const icon = kind.prayer ?? (kind.style ? COLOURED_ICON[kind.style] : null);
+    if (icon) r.c.setNpcOverhead(npc, icon);
     r.c.playSeq({ kind: 'npc', index: npc.index }, SEQ.larvaSpawn);
     r.c.mapAnim(tileOf(tile), SPOT.larvaSpawn, 0);
     this.count++;
   }
 
-  /** The second of a pair: beside the first, on a side more often than a corner. UNVERIFIED: 62 of 84, an outside measurement. */
+  /** The second of a pair: beside the first, on a side more often than a corner [R: 57 of 79 recorded pairs on a side]. */
   private besideTile([x, y]: Pt): Pt | null {
     const { r } = this;
     const free = (offsets: readonly Pt[]): Pt[] =>
       offsets.map(([dx, dy]): Pt => [x + dx, y + dy]).filter((t) => r.onFloor(t) && !r.rocks.has(t) && !r.inBoss(t));
     const sides = free([[0, 1], [0, -1], [1, 0], [-1, 0]]);
     const corners = free([[1, 1], [-1, 1], [1, -1], [-1, -1]]);
-    const from = sides.length > 0 && (corners.length === 0 || r.chance(62 / 84)) ? sides : corners;
+    const from = sides.length > 0 && (corners.length === 0 || r.chance(LARVA.pairSide)) ? sides : corners;
     return from.length > 0 ? from[r.int(0, from.length - 1)]! : null;
   }
 
@@ -345,7 +357,7 @@ export class Larvae {
     r.c.moveNpc(npc, { x: npc.tile.x + sign(centre[0] - npc.tile.x), y: npc.tile.y + sign(centre[1] - npc.tile.y), plane: 0 }, 'walk');
   }
 
-  /** Into the Doom: the charge, the player's hit and his heal (a giant's three times over). */
+  /** Into the Doom: the charge, the player's hit and his heal. */
   reach(npc: NpcState): void {
     const { r } = this;
     const boss = r.boss();
@@ -359,14 +371,10 @@ export class Larvae {
     // On his centre since an earlier tick.
     if (!overCentre(npc, r.centre()) || r.now <= data.movedAt) return;
     r.c.despawnNpc(npc);
-    this.charge++;
-    const times = data.giant ? 3 : 1;
-    // UNVERIFIED: the wiki gives no cap; a giant reaching him did 30.
-    const cap = data.giant ? 30 : r.rules.larvaReachCap;
+    this.charge += data.giant ? LARVA.giantCharge : 1;
     r.c.spotAnim(PLAYER, SPOT.larvaImpact, 0);
-    r.healBoss(times * (LARVA.healBase + this.charge));
-    const damage = Math.min(times * this.charge, cap);
-    r.hurtPlayer('Demonic larva', damage, damage);
+    r.healBoss((data.giant ? LARVA.giantCharge : 1) * LARVA.healBase + this.charge);
+    r.hurtPlayer('Demonic larva', this.charge, this.charge);
   }
 
   private touchesBoss(npc: NpcState): boolean {
@@ -406,7 +414,7 @@ export class Larvae {
 // ---- volatile earth, the earthen shield and the shockwave ----
 
 /**
- * Volatile earth comes up on 19-28 tiles of its pool when the encounter says: at delves 1-4 on the turn after his 11th
+ * Volatile earth comes up on 18-29 tiles of its pool when the encounter says: at delves 1-4 on the turn after his 11th
  * attack, from delve 5 as he surfaces. The Doom attacks for 15 ticks more, then charges: a slam at 19, landing at 21
  * and every 2 ticks after for each further shockwave (26-42 each) on anyone outside the earthen shield [R: delve 5,
  * spawn 2390, charge 2405, loop 2407, slam seq 2409 / 2411 / 2413, hits 2411 / 2413 / 2415 of 35 / 27 / 28]. The
@@ -435,7 +443,7 @@ export class Shockwave {
     const atStart = boss.tile.x === r.base.x + BOSS_START.x && boss.tile.y === r.base.y + BOSS_START.y;
     const pool = (atStart ? EARTH_POOL.slice(0, EARTH_POOL_AT_START) : EARTH_POOL).map(([x, y]): Pt => [r.base.x + x, r.base.y + y]);
     const free = pool.filter((t) => r.onFloor(t) && !r.rocks.has(t) && cheb(t, centre) > 3);
-    const count = Math.min(free.length, r.int(19, 28));
+    const count = Math.min(free.length, r.int(EARTH_COUNT[0], EARTH_COUNT[1]));
     for (let picked = 0; picked < count; picked++) {
       const tile = free.splice(r.int(0, free.length - 1), 1)[0]!;
       const npc = r.c.spawnNpc(minionSpawn(NPC.earth, 'Volatile earth', 1, 1, tileOf(tile), SEQ.earthIdle));
@@ -546,7 +554,7 @@ export class Shockwave {
  * way, plus one more at delve 3 (2-6 out, up to 2 to the side), two from delve 4 and three from 8 (1-9 out, up to 4
  * to the side); a pool forms where each lands. Standing in one hurts 3-7 a tick [W]. None while he is shielded or
  * burrowed [W]. Rocks cover acid. The recorded blobs fly 15 + 3 cycles a tile and carry splat 3429-3432 [R: delve 5,
- * 2384-2391]. UNVERIFIED: the venom.
+ * 2384-2391].
  */
 export class Acid {
   private readonly pools = new Set<string>();
@@ -586,10 +594,12 @@ export class Acid {
     }
   }
 
-  /** Every tick: standing in acid. */
+  /** Every tick: standing in acid hurts as venom and envenoms (an anti-venom keeps the venom off) [W]. */
   hurt(): void {
     const p = this.r.playerPt();
-    if (this.pools.has(key(p))) this.r.hurtPlayer('Acid blood', ACID_DAMAGE[0], ACID_DAMAGE[1]);
+    if (!this.pools.has(key(p))) return;
+    this.r.hurtPlayer('Acid blood', ACID_DAMAGE[0], ACID_DAMAGE[1], 'venom');
+    this.r.c.venomPlayer();
   }
 
   clear(tile: Pt): void {

@@ -34,8 +34,15 @@ export function protectionFor(style: CombatStyle): Prayer | null {
   return null;
 }
 
-/** Overhead icon shown above a player (appearance values: 0 melee, 1 ranged, 2 magic). */
-export type OverheadIcon = 'melee' | 'ranged' | 'magic' | 'retribution' | 'smite' | 'redemption';
+/**
+ * Overhead icon shown above a player (appearance values: 0 melee, 1 ranged, 2 magic) or an npc; the combined
+ * ones are npc headicons only (the Kalphite Queen's grounded form: 'ranged_magic'), as are the curses Nex wears
+ * (wrath, soul split, deflect melee).
+ */
+export type OverheadIcon =
+  | 'melee' | 'ranged' | 'magic' | 'retribution' | 'smite' | 'redemption'
+  | 'ranged_magic' | 'ranged_melee' | 'magic_melee' | 'ranged_magic_melee'
+  | 'wrath' | 'soul_split' | 'deflect_melee';
 
 /** Equipment slots (ux.md 3 paper doll). */
 export const EQUIP_SLOTS = [
@@ -112,6 +119,10 @@ export interface ConsumableDef {
   readonly restorePrayer?: { readonly flat: number; readonly percent: number; readonly over?: number };
   /** Drained stats back toward base by flat + percent of base (super restore). */
   readonly restoreStats?: { readonly flat: number; readonly percent: number };
+  /** Run energy back by this percent of a full bar (stamina potion 20, Egniol potion 40). */
+  readonly restoreEnergy?: number;
+  /** Special attack energy back by this percent (surge potion 25). */
+  readonly restoreSpec?: number;
   /** Refused at this many hitpoints or fewer; the message is the game line said then. */
   readonly refuseAtHp?: { readonly hp: number; readonly message: string };
   /** Hitpoints lost on drinking (a divine potion), never below 1. */
@@ -120,6 +131,14 @@ export interface ConsumableDef {
   readonly refusedWhile?: TimedPotion['kind'];
   /** A potion that goes on acting after the drink. */
   readonly timed?: TimedPotion;
+  /** Cures poison (docs/engine.md 17); `venom` false turns venom into poison instead. Immunities in ticks. */
+  readonly cure?: PoisonCure;
+}
+
+export interface PoisonCure {
+  readonly venom: boolean;
+  readonly poisonImmunity: number;
+  readonly venomImmunity?: number;
 }
 
 /** A potion acting over time (docs/engine.md 9). */
@@ -127,7 +146,11 @@ export type TimedPotion =
   /** Combat stats boosted by percent + flat now and every 25 ticks for 500, five hits of 10 early on, the boost removed and 50 healed at the end. */
   | { readonly kind: 'overload'; readonly percent: number; readonly flat: number }
   /** One Prayer point per interval: floor(prayer level / 2 + 31) points spread over 500 ticks. */
-  | { readonly kind: 'prayer_enhance' };
+  | { readonly kind: 'prayer_enhance' }
+  /** Run energy drained 70% less for 200 ticks (stamina potion, Egniol potion). */
+  | { readonly kind: 'stamina' }
+  /** The surge potion's cooldown: no other dose for 500 ticks. */
+  | { readonly kind: 'surge' };
 
 /** Player setup an encounter starts from (encounter modal). */
 export interface Loadout {

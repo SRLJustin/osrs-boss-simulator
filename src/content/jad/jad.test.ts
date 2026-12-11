@@ -283,6 +283,33 @@ describe('Yt-HurKot (jad.md 6)', () => {
     expect(rs.flatMap(jadHeals)).toHaveLength(0);
   });
 
+  it('a heal on a Yt-HurKot shows 444 at height 64 with sound 167; its attacks play 608, player splats on it 610 (3276)', () => {
+    const { s, h } = besideJad();
+    const now = s.engine.world.tick;
+    s.ctx().queueHit({ source: PLAYER, target: { kind: 'npc', index: h.index }, style: 'ranged', maxHit: 0, prayerTick: now + 1, applyTick: now + 1, accuracy: 'always', blockedByPrayer: false, capped: false, label: 'x' });
+    s.engine.runTick([]);
+    expect(s.engine.snapshot().sounds.map((x) => x.soundId)).toContain(SOUND.healerHurt);
+    (h as { hp: number }).hp = 40;
+    let healTicks = 0;
+    let attackTicks = 0;
+    for (let t = s.engine.world.tick + 1; t <= 12; t++) {
+      const r = s.engine.runTick([]);
+      const sounds = s.engine.snapshot().sounds.map((x) => x.soundId);
+      if (r.events.some((e) => e.kind === 'heal' && e.target.kind === 'npc' && e.target.index === h.index)) {
+        healTicks++;
+        expect(sounds).toContain(SOUND.healerHeal);
+        expect(s.view(h.key)!.spotAnims.some((x) => x.spotAnimId === SPOT.heal && x.startCycle === t * 30 && x.height === 64)).toBe(true);
+      }
+      const a = s.view(h.key)?.actionSeq;
+      if (a && a.seqId === 2637 && a.startCycle === t * 30) {
+        attackTicks++;
+        expect(sounds).toContain(SOUND.healerAttack);
+      }
+    }
+    expect(healTicks).toBeGreaterThan(0);
+    expect(attackTicks).toBeGreaterThan(0);
+  });
+
   it('goes back to healing Jad after 4 ticks out of the player\'s reach', () => {
     const { s, j, h, ctl } = besideJad();
     ctl.onHit!(h, 1, 60, s.ctx(), PLAYER);
@@ -372,7 +399,7 @@ describe('Jad sounds and presets (recordings)', () => {
   });
 
   it('preloads its sounds and starts the ranged presets on Rapid, with no shield beside the two-handed blowpipe', () => {
-    expect(jadEncounter.assets({}).sounds).toEqual(expect.arrayContaining([159, 162, 163, 408, 409, 410]));
+    expect(jadEncounter.assets({}).sounds).toEqual(expect.arrayContaining([159, 162, 163, 408, 409, 410, 608, 610, 167]));
     const by = (n: string) => jadEncounter.info.presets.find((p) => p.name.startsWith(n))!;
     expect(by('Ranged').styleIndex).toBe(1);
     expect(by('Twisted').styleIndex).toBe(1);

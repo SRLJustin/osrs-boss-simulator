@@ -97,6 +97,7 @@ describe('Maggot King', () => {
     for (let i = 0; i < FIRST_ATTACK + 2; i++) tick(r);
     expect(r.s().floor.size).toBe(0);
     const spitTick = logTicks(r, 'spitRange')[0]!;
+    while (r.engine.world.tick < spitTick + 1) standOn(r, 31, 34), tick(r);
     while (r.engine.world.tick < spitTick + 5) standOn(r, 33, 36), tick(r);
     expect([...r.s().floor].filter(([, w]) => w === 'poison')).toHaveLength(3);
     standOn(r, 33, 36);
@@ -108,6 +109,37 @@ describe('Maggot King', () => {
       expect(onFloor(x, y)).toBe(true);
       expect(Math.abs(x - 31) <= 1 && Math.abs(y - 34) <= 1).toBe(true);
     }
+  });
+
+  it('the splash centres on the tile the player stands on as the spit lands, not where it was aimed (R: 171 of 171)', () => {
+    const r = start();
+    standOn(r, 31, 34);
+    until(r, 'spitRange');
+    const cast = logTicks(r, 'spitRange')[0]!;
+    while (r.engine.world.tick < cast + 2) standOn(r, 36, 36), tick(r);
+    while (r.engine.world.tick < cast + 5) standOn(r, 24, 33), tick(r);
+    const poison = [...r.s().floor].filter(([, w]) => w === 'poison').map(([k]) => k);
+    expect(poison).toContain('36,36');
+    expect(poison).not.toContain('31,34');
+  });
+
+  it('a ranged spit poisons at 36 as it is cast, through Protect from Missiles (R t109, t1576)', () => {
+    const r = start({ mkPoisonImmune: false });
+    tick(r, [pk.pray('protect_from_missiles')]);
+    until(r, 'spitRange');
+    expect(r.engine.world.tick).toBe(logTicks(r, 'spitRange')[0]);
+    expect(r.s().poison?.severity).toBe(36);
+    const immune = start();
+    until(immune, 'spitRange');
+    expect(immune.s().poison).toBeNull();
+  });
+
+  it('rotations run 4 to 7 attacks, 5 the most and 7 the least (R: 15, 24, 10, 4 of 53)', () => {
+    const n = [0, 0, 0, 0];
+    for (let seed = 1; seed <= 300; seed++) n[start({}, seed).s().attacksLeft - 4]!++;
+    expect(n.reduce((a, b) => a + b, 0)).toBe(300);
+    expect(Math.max(...n)).toBe(n[1]);
+    expect(Math.min(...n)).toBe(n[3]);
   });
 
   it('stepping on poisonous bile uses it up for 1-4 poison damage (R: poison splats 2-4)', () => {
@@ -140,8 +172,9 @@ describe('Maggot King', () => {
     while (r.engine.world.tick < screech + 3) tick(r);
     expect(logTicks(r, 'piles')).toEqual([screech + 3]);
     expect(r.s().piles).toHaveLength(10);
-    const east = r.s().piles.filter(([x]) => x >= 31).length;
-    expect(east).toBeGreaterThanOrEqual(5);
+    // Five to each half: east x 30..38, west 24..33 (R: all 53 screeches fit).
+    expect(r.s().piles.filter(([x]) => x >= 30).length).toBeGreaterThanOrEqual(5);
+    expect(r.s().piles.filter(([x]) => x <= 33).length).toBeGreaterThanOrEqual(5);
     r.s().floor.set('24,33', 'poison');
     while (r.engine.world.tick < screech + 8) tick(r);
     const carrion = [...r.s().floor].filter(([, w]) => w === 'carrion');
@@ -243,7 +276,7 @@ describe('Maggot King', () => {
     expect(r.s().floor.has(`${x},${row}`)).toBe(false);
   });
 
-  it('a larva under the player leeches 1, 2, 3 more each tick he stays and heals the king as much', () => {
+  it('a larva under the player leeches 3, 4, 5 more each tick he stays and heals the king as much (W, R t767-769)', () => {
     const r = start();
     r.ctx().setNpcHp(r.boss, 1200);
     until(r, 'larva');
@@ -257,8 +290,8 @@ describe('Maggot King', () => {
       const rep = tick(r);
       dealt.push(...hitsOn(rep, 'Ur-maggot larvae').map((h) => h.damage));
     }
-    expect(dealt).toEqual([1, 2, 3]);
-    expect(r.boss.hp).toBe(1000 + 6);
+    expect(dealt).toEqual([3, 4, 5]);
+    expect(r.boss.hp).toBe(1000 + 12);
   });
 
   it('a standard bow shot at a larva in the air kills it; a crossbow does not (W)', () => {
@@ -303,7 +336,45 @@ describe('Maggot King', () => {
     expect(r.s().larvae).toHaveLength(5);
   });
 
-  it('below 1000 hitpoints the next screech brings him down to the bones (y 37) to slam every 4 ticks, 3x4 tiles, 2 ticks to land (R t147 -> t149)', () => {
+  it('at 995 hitpoints the next rotation is still far, at 960 he comes down (R: far at 995, near at 943; W ~980)', () => {
+    const far = start();
+    far.ctx().setNpcHp(far.boss, 995);
+    until(far, 'screech');
+    expect(far.s().phase).toBe('distant');
+    const near = start();
+    near.ctx().setNpcHp(near.boss, 960);
+    until(near, 'screech');
+    expect(near.s().phase).toBe('melee');
+  });
+
+  it('a slam waits while the player is off his three columns: he steps first and slams the tick after; never steps 3 ticks after a slam (R: 110 slams)', () => {
+    const r = start();
+    r.ctx().setNpcHp(r.boss, 900);
+    until(r, 'screech');
+    standOn(r, 30, 33);
+    until(r, 'slam', 1, 60);
+    const first = logTicks(r, 'slam')[0]!;
+    const at = local(r.boss.tile)[0];
+    // Hold still for 3 ticks whatever the player does.
+    for (let k = 1; k <= 3; k++) {
+      standOn(r, 37, 33);
+      tick(r);
+      expect(local(r.boss.tile)[0]).toBe(at);
+    }
+    let lastStep = -1;
+    for (let i = 0; i < 20 && logTicks(r, 'slam').length < 2; i++) {
+      standOn(r, 37, 33);
+      const before = local(r.boss.tile)[0];
+      tick(r);
+      if (local(r.boss.tile)[0] !== before) lastStep = r.engine.world.tick;
+    }
+    const second = logTicks(r, 'slam')[1]!;
+    expect(second - first).toBeGreaterThan(4);
+    expect(second).toBe(lastStep + 1);
+    expect(Math.abs(37 - (local(r.boss.tile)[0] + 2))).toBeLessThanOrEqual(1);
+  });
+
+  it('below 980 hitpoints the next screech brings him down to the bones (y 37) to slam every 4 ticks, 3x4 tiles, 2 ticks to land (R t147 -> t149)', () => {
     const r = start();
     r.ctx().setNpcHp(r.boss, 900);
     until(r, 'screech');
@@ -427,19 +498,32 @@ describe('Maggot King', () => {
     expect(r.s().burn).toHaveLength(5);
   });
 
-  it('dies to a kill with every preset: the fight ends won, larvae and floor gone (R: death seq 8 ticks, floor cleared)', () => {
+  it('dies to a kill: floor gone with the death seq, larvae removed 2 ticks after theirs, the fight won 7 ticks on (R: 6 of 6 kills, 61 of 61 larvae)', () => {
     const r = start();
     r.s().floor.set('33,34', 'carrion');
     r.ctx().setNpcHp(r.boss, 1200);
     until(r, 'larva');
     expect(larvae(r).length).toBe(1);
-    r.ctx().damageNpc(r.boss, 5000, { kind: 'player', pid: 0 });
-    let status: TickReport['status'] = 'running';
-    for (let i = 0; i < 20 && status === 'running'; i++) status = tick(r).status;
-    expect(status).toBe('won');
-    expect(larvae(r)).toHaveLength(0);
+    const larva = r.s().larvae[0]!.npc;
+    const inst = r.inst();
+    const base = inst.onTickStart!.bind(inst);
+    let killed = -1;
+    inst.onTickStart = (c) => {
+      base(c);
+      if (killed < 0) (killed = c.now), c.damageNpc(r.boss, 5000, { kind: 'player', pid: 0 });
+    };
+    tick(r);
+    expect(r.s().deathTick).toBe(killed);
     expect(r.s().floor.size).toBe(0);
-    expect(r.s().deathTick).toBeGreaterThan(0);
+    tick(r);
+    expect(r.engine.world.npcs.includes(larva)).toBe(true);
+    tick(r);
+    expect(r.engine.world.npcs.includes(larva)).toBe(false);
+    let status: TickReport['status'] = 'running';
+    while (status === 'running' && r.engine.world.tick < killed + 20) status = tick(r).status;
+    expect(status).toBe('won');
+    expect(r.engine.world.tick).toBe(killed + 7);
+    expect(larvae(r)).toHaveLength(0);
   });
 });
 
@@ -455,7 +539,8 @@ describe('Maggot King presets', () => {
   it('runs to a kill with the Zaryte crossbow preset: attack him from the floor and the fight is won', () => {
     const preset = maggotKingEncounter.info.presets[0]!;
     const r = start({}, 7, preset);
-    r.ctx().setNpcHp(r.boss, 60);
+    // Low enough to fall before the first screech: a larva left on a still player out-heals the crossbow.
+    r.ctx().setNpcHp(r.boss, 25);
     let status: TickReport['status'] = 'running';
     standOn(r, 31, 34);
     tick(r, [pk.attack(r.boss.index)]);

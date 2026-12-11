@@ -3,10 +3,10 @@
 
 import type { ActorRef, EncounterContext, NpcController, NpcState, Tile } from '../../shared';
 import {
-  CORNER, CORNER_LINE_COUNT, CORNER_LINE_KEEP, CORNER_LINE_MEMORY, CORNER_LINE_WEIGHTS, CROSS_CENTRE, DAMAGE, EXPEND_GFX, FIRST_CORNER_WEIGHTS,
+  CORNER, CORNER_LINE_COUNT, CORNER_LINE_KEEP, CORNER_LINE_MEMORY, CORNER_LINE_WEIGHTS, CRACK_END_RANGE, CROSS_CENTRE, DAMAGE, EXPEND_GFX, EXPEND_PROJ, FIRST_CORNER_WEIGHTS,
   METER, MIDDLE, MIDDLE_FIRST_R, MIDDLE_TOWARD_PLAYER, P1, P1_PLAYER_START, P1_SPAWN, QUADRANTS, SEQ, SHOUT, SOUND, SPOT, START_MESSAGE,
   TELEPORT_FADE, TOUR_SECOND, TOUR_THIRD, VOLLEY_FIRST_MAGIC, VOLLEY_KEEP, VOLLEY_MAX, VOLLEY_PROJ, chebyshev, cornerLine, crackIds, emptyVolleyAfter,
-  expendDelays, expendHits, expendShout, fromFootprint, middleFaceTile, middleLines, p1Spawn, p2Spawn, ringTiles, sameTile, t, volleyHitDelay,
+  expendDelays, expendHits, expendShout, fromFootprint, meterAfterExpend, middleFaceTile, middleLines, p1Spawn, p2Spawn, ringTiles, sameTile, t, volleyHitDelay,
   withTeamDrain, type CrackLine, type Quadrant,
 } from './data';
 import { PLAYER, prayable, typeless } from './hits';
@@ -165,6 +165,11 @@ export function createPhase1(ctx: EncounterContext, opts: OcellusOptions): Phase
     const from: Tile = t(boss.tile.x + 1, boss.tile.y + 1);
     const d = chebyshev(from, me());
     c.spotAnim(ref, style === 'magic' ? SPOT.magicLaunch : SPOT.rangedLaunch, 0);
+    // Magic volleys send two synths (272 of 329), ranged ones none (0 of 178).
+    if (style === 'magic') {
+      c.sound(SOUND.magicVolley);
+      c.sound(SOUND.magicVolley2, 30);
+    }
     c.projectile({
       spotAnimId: style === 'magic' ? SPOT.magicProj : SPOT.rangedProj, source: ref, sourceTile: from, target: PLAYER,
       startCycle: VOLLEY_PROJ.start, endCycle: d <= VOLLEY_PROJ.nearReach ? VOLLEY_PROJ.endNear : VOLLEY_PROJ.endFar,
@@ -187,18 +192,32 @@ export function createPhase1(ctx: EncounterContext, opts: OcellusOptions): Phase
   const drawLine = (line: CrackLine, delay: number, hitIn: number): void => {
     const ids = crackIds(line.diagonal, line.rot);
     line.tiles.forEach((tile, i) => c.mapAnim(tile, i === 0 ? ids.start : ids.plain, 0, delay + i));
+    // One of two synths per line, delay 60 (1286 of 1506 charges).
+    c.sound(rng.int(1) === 0 ? SOUND.crackStart : SOUND.crackStart2, 60);
     sched.at(c.now + hitIn, () => line.tiles.forEach((tile, i) => c.mapAnim(tile, ids.end, 0, i)));
   };
 
-  /** A line decided by the player's tile at the end of `decide`, hit (or meter) on decide + 1. */
-  const crack = (line: CrackLine, decide: number, meterGain: number): void => {
+  /**
+   * A line decided by the player's tile at the end of `decide`, resolved on decide + 1: on it, 3-5 and synth 6419
+   * (1278 of 1278); else the meter rises and he heals as much (3.6). Every line end sends an area sound one tile
+   * past its last tile, inside his footprint (1823 of 1823).
+   */
+  const crack = (line: CrackLine, decide: number): void => {
     const entry = { decide, tiles: line.tiles };
     cracks.push(entry);
     crackFloor.push(...line.tiles);
     sched.at(decide + 1, () => {
+      const n = line.tiles.length;
+      const [a, b] = [line.tiles[n - 2]!, line.tiles[n - 1]!];
+      c.soundAt(t(2 * b.x - a.x, 2 * b.y - a.y), rng.int(1) === 0 ? SOUND.crackEnd : SOUND.crackEnd2, CRACK_END_RANGE);
       const p = c.world.player;
-      if (!p.dead && line.tiles.some((tile) => sameTile(tile, p.tile))) c.queueHit(typeless(ref, DAMAGE.crack, c.now, 'Ocellus crack'));
-      else setMeter(Math.min(METER.max, meter + meterGain));
+      if (!p.dead && line.tiles.some((tile) => sameTile(tile, p.tile))) {
+        c.queueHit(typeless(ref, DAMAGE.crack, c.now, 'Ocellus crack'));
+        c.sound(SOUND.crackBlocked);
+      } else {
+        setMeter(Math.min(METER.max, meter + METER.line));
+        c.heal(boss, METER.line, true);
+      }
     });
     // Kept in the view through its hit tick.
     sched.at(decide + 2, () => {
@@ -254,7 +273,7 @@ export function createPhase1(ctx: EncounterContext, opts: OcellusOptions): Phase
         c.spotAnim(ref, SPOT.charge, 0, P1.crackHit * 30);
         const line = cornerLine(q, nextLine());
         drawLine(line, P1.crackDelay, P1.crackHit);
-        crack(line, c.now + P1.crackDecide, METER.corner);
+        crack(line, c.now + P1.crackDecide);
       };
       if (k === 0) fire();
       else sched.at(c0 + P1.chargeGap * k, fire);
@@ -328,8 +347,8 @@ export function createPhase1(ctx: EncounterContext, opts: OcellusOptions): Phase
         const { a, b } = middleLines(r0 + s);
         drawLine(a, 0, P1.lineADecide + 1);
         drawLine(b, P1.crackDelay, P1.lineBDecide + 1);
-        crack(a, at + P1.lineADecide, METER.middle);
-        crack(b, at + P1.lineBDecide, METER.middle);
+        crack(a, at + P1.lineADecide);
+        crack(b, at + P1.lineBDecide);
       });
       keep.at(at + P1.middleExplosion, () => explosion(false));
     }
@@ -338,7 +357,8 @@ export function createPhase1(ctx: EncounterContext, opts: OcellusOptions): Phase
     let value = 0;
     sched.at(last + P1.expendShout, () => {
       value = meter;
-      setMeter(0);
+      // Each hit spends 16 of the meter; the rest stays on the bar (59 of 59 drops).
+      setMeter(meterAfterExpend(value));
       say(expendShout(value));
     });
     sched.at(last + P1.expend, () => {
@@ -346,10 +366,16 @@ export function createPhase1(ctx: EncounterContext, opts: OcellusOptions): Phase
       expendAt = -1;
       c.face(boss, PLAYER);
       c.playSeq(ref, SEQ.expend);
-      c.sound(SOUND.expend);
-      // One 4307 per hit on the player, 17-19 each, prayer irrelevant, landing by its delay.
+      c.sound(SOUND.expend, 2);
+      // Per hit a 4235 projectile and a 4307 on the player at its landing cycle, 17-19 each, prayer irrelevant.
       const near = fromFootprint(boss.tile, me()) <= EXPEND_GFX.nearReach;
-      for (const delay of expendDelays(expendHits(value), near)) {
+      const from = t(boss.tile.x + 1, boss.tile.y + 1);
+      for (const [k, delay] of expendDelays(expendHits(value), near).entries()) {
+        const start = EXPEND_PROJ.start + EXPEND_GFX.step * k;
+        c.projectile({
+          spotAnimId: SPOT.expendProj, source: ref, sourceTile: from, target: PLAYER, startCycle: start, endCycle: delay,
+          startHeight: EXPEND_PROJ.startHeight, endHeight: EXPEND_PROJ.endHeight, slope: EXPEND_PROJ.slope, progress: 0,
+        });
         c.spotAnim(PLAYER, SPOT.expendHit, 0, delay);
         c.queueHit(typeless(ref, DAMAGE.expend, e + Math.floor((delay + EXPEND_GFX.land) / 30), 'Ocellus expend'));
       }
@@ -411,7 +437,7 @@ export function createPhase1(ctx: EncounterContext, opts: OcellusOptions): Phase
 
   // ---- the tick ----
 
-  const below = (): boolean => thresholds.length > 0 && boss.hp / boss.maxHp <= thresholds[0]!;
+  const below = (): boolean => thresholds.length > 0 && Math.floor((boss.hp * 100) / boss.maxHp) <= thresholds[0]!;
 
   const onTickStart = (cc: EncounterContext): void => {
     c = cc;

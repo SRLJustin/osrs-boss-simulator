@@ -11,10 +11,14 @@ Code: `src/content/olm/` (export `olmEncounter`). Numbers live in `data.ts` with
 | `replays/community/bosses/cox/OSRS-CoX-820-rev234-GridMaster.bin` | Grid Master, 234 | 4, scaled 54 | normal | 9 |
 | `replays/community/bosses/cox/OSRS-CoX-843-rev234-GridMaster.bin` | Grid Master, 234 | solo | normal | 3 |
 | index rows recording 3285, recording 3282 (rev 234), recording 3389 (rev 235, CM) | Grid Master | solo | | 3 each |
+| `replays/bosses/cox/OSRS-COX-CM3.bin` | official, 242 | trio | CM | 3, two raids |
+| `replays/bosses/cox/OSRS-COX-Solo.bin` | official, 242 | solo | normal | 3 |
 
-- No official normal-mode recording exists: normal-mode rules come from the Grid Master files, which keep boss
-  timing but boost the player (player damage there is no evidence). The two official files are CM trios whose
-  recorder stood outside the chamber: boss-side timing only.
+- The one official normal-mode file (Solo, rev 242) mis-decodes npc updates and projectiles: only its chat,
+  spotanims on you and map anims are used. Other normal-mode rules come from the Grid Master files, which keep boss
+  timing but boost the player (player damage there is no evidence). CM and CM2 are CM trios whose recorder stood
+  outside the chamber (no chat lines reach them): boss-side timing only. CM3 has the chamber's chat in CM: the
+  rise, final stand and collapse lines are sent in CM too.
 - Wiki Great_Olm oldid 15372769 for stats, max hits and the damage of attacks no recording separates.
 - "n/N" = rule held on n of N recorded cases. Ticks are transcript ticks.
 
@@ -44,7 +48,8 @@ Code: `src/content/olm/` (export `olmEncounter`). Numbers live in `data.ts` with
 - Rises = 3 + floor(scaled party / 8): solo 3 (5/5). The last rise is the claw phase with every power, enraged
   head seqs and the heal sign; when both claws die in it the head stays for the final stand.
 - Power per earlier rise: acid, flame or crystal, never the same twice in a row (13/13); message on the rise
-  tick for every rise but the first and the last (9/9).
+  tick for every rise but the last, the first included (official CM3 and solo: 3/3 first rises, Solo t1580; the
+  Grid Master files lack it on the first rise only, 9/9 later ones).
 - Rise S (27/27): spawning npcs and locs; spawn anims S+1 (18/27, S+2 9/27); fight npcs and alive locs S+6;
   first head action S+7 on the first rise (7/7), S+10 later (20/20). The sim's first rise is 8 ticks in
   (recorded 7-10 after the barrier).
@@ -85,13 +90,14 @@ Code: `src/content/olm/` (export `olmEncounter`). Numbers live in `data.ts` with
 ## 5. Head attacks that replace an auto
 
 - Spheres (6% of attacks, never two in a row): overheads off on the cast (13/13), prayer halved if one was up;
-  end 180 (damage +7) or 120 (+5); the matching prayer on the impact tick blocks it (6/6), else half your hp. The
+  end 180 (damage +7) for a cast's first target, 120 (+5) for every later one in the same cast (every one-sphere
+  cast flew 180, 25/25; every second or third sphere of a cast 120, 22/22 in the party of 4), so solo always 180; the matching prayer on the impact tick blocks it (6/6), else half your hp. The
   impact spotanim (1342/1344/1346) shows on you on the impact tick at height 64 (7/7).
 - Phase specials: never in the first 3 attacks of a phase (27/27), then at least 3 attacks apart (2 between; 49 of 135 came 3 on, none sooner; life siphons came 1-3 after the last special, 5/5, UNVERIFIED rule); 1/3 a roll, 1/2 in the
   last rise and final stand, avoiding ones already used this phase (wiki).
   - Acid spray: 7-15 pools on random tiles never yours (35/35), pool on launch + ceil(end/30); pools last 14-15
     ticks; 3-6 a tick on one (279 ticks), shown as poison splats (hitsplat 65); sound 3308 as a pool appears
-    (116/117).
+    (116/117), range 3 (320).
   - Acid drip: pools under you for 20 + flight ticks (recorded pools up to +28; the 20 is UNVERIFIED). A run leaves a
     pool on both tiles it crosses (recorded); the sim drops one on the tile you end each tick on.
   - Fire wall cast T: rows y-1 and y+1 of your row; cast 1347 to the far tile of each row, then 1348 from it to
@@ -102,11 +108,15 @@ Code: `src/content/olm/` (export `olmEncounter`). Numbers live in `data.ts` with
   - Deep burn: end 46 + 10d; 5 damage the tick after each of 6 burns, 8 ticks apart (9/9); spot 1351 on you at
     height 110 (64/64). The burnt player says "Burn with me!" on each burn (recorded; the sim has no player
     overhead text). Stat drain and spread are not modelled.
-  - Falling crystals: 11 drops every 2 ticks from T+1 or T+2 on your tile of that tick (22/22), landing 2 later;
-    each falls from one of the 8 tiles around it, height 1000, angle 10, progress 64 (264/264); shatter mapanim
-    height 10; 15-20 on it (wiki).
-  - Crystal bombs: 1-2, explode launch + 10 (89/89), mapanim 40 at height 40; 15 per tile inside 3 (a 7x7 area;
-    damage UNVERIFIED).
+  - Falling crystals: the cast carries the cry, sound 324 at the head 12 cycles in (22/22); 11 drops (projectile
+    1352, end 60) every 2 ticks from T+1 or T+2 on your tile of that tick (22/22), landing 2 later; each falls from
+    one of the 8 tiles around it, height 1000, angle 10, progress 64 (264/264); shatter mapanim 1353 height 10 with
+    sound 3821 range 3 on the landing tick (242/242); spotanim 246 on you every 2 ticks T..T+22 (official CM3 and
+    solo); 15-20 on it (wiki; recorded 14-20, 6 hits).
+  - Crystal bombs: 1-2 (CM trio 1-2 in 7 casts; 4-5 in the party of 4), each a head projectile 1357 start 32, end
+    46 + 10d, angle 5, end height 0 (87/87) with sound 3120 at the bomb tile delayed to the landing, range 10, loops 5
+    (87/87; the sim plays it once); explode launch + 10 (89/89), mapanim 40 at height 40 with sound 1021 range 10;
+    15 per tile inside 3 (a 7x7 area; damage UNVERIFIED).
   - Life siphon (final stand): two safe pools, projectiles end 46 + 10d (10/10), each pool mapanim on the cast
     delayed to the landing then +2 and +5 (3/5) or +3 and +6 (2/5); sap +8 (3/3) for 9-24 off them, the head heals
     5x (wiki).
@@ -118,8 +128,9 @@ Code: `src/content/olm/` (export `olmEncounter`). Numbers live in `data.ts` with
   turns from an empty zone is used up (CM P3, 11/11). No specials once the left claw is dead
   (UNVERIFIED) or both claws are (51/51 empty slots in the final stand).
 - Crystal burst: small crystal on your tile, large T+3 or T+4; still on it the tick before: 17-34 and a shove
-  (38/38, 72/72 off it were not).
-- Lightning: 4-5 bolts in distinct columns from either edge, one tile a tick (1-2 on the sign tick); on its tile
+  (38/38, 72/72 off it were not); its shatter sound 3821 has range 2 (306).
+- Lightning: 4-5 bolts in distinct columns from either edge, one tile a tick (1-2 on the sign tick), sound 3887
+  range 3 on every lit tile (9,944); on its tile
   the tick before: 0-17, overheads off and locked, bound (19/19 hit, 86/86 off a bolt not). Lock and bind 8 ticks
   (UNVERIFIED; refusals recorded up to +7).
 - Swap (solo): portal from T+2, teleport T+8 ("As you had no pairing... you are taken to a random spot."),
@@ -134,12 +145,13 @@ Code: `src/content/olm/` (export `olmEncounter`). Numbers live in `data.ts` with
 - Between rises fall+6..fall+34 and through the final stand, every 2 ticks: alternately one at your tile (102/102
   solo) and three random tiles (155/155 ticks, solo and the CM trio). Each rock 1357 falls from one of the 8 tiles
   around its target, height 1000 -> 0, angle 10, progress 64, end 120 (1,551/1,551); shadow 1447 on launch,
-  explosion 1358 at height 20 on launch + 3 (official 366/366; Grid Master 3 or 4); 16-25 under it, 10-16 next to
-  it (wiki).
+  explosion 1358 at height 20 on launch + 3 (official 366/366; Grid Master 3 or 4) with sound 1021 range 4
+  (1,222); 16-25 under it, 10-16 next to it (wiki; recorded 14-22 under it in 14, 9-15 next to it in 29 - the
+  wiki range is kept, UNVERIFIED). In the party of 4 the random drops are 6, not 3 (110/110).
 - Mapanim fields: the transcript's map_anim height= and delay= (the index stores them as a = height, b = delay).
 
 ## 9. UNVERIFIED (open)
 
-No official normal-mode recording; no recorded regrow; clench window; the 4 right-claw deaths that shifted the
+No official normal-mode recording with readable npc updates; no recorded regrow; clench window; the 4 right-claw deaths that shifted the
 special grid; lightning bind and lock length; acid drip end; bomb and rain damage by distance; deep burn drain and
 spread; which tick's prayer decides an auto; max hits per phase.

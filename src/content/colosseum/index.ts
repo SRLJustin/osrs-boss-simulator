@@ -4,7 +4,7 @@ import {
   INVENTORY_SIZE, SETUP_OPTIONS, type AssetManifest, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
 import { solEncounter } from '../sol';
-import { BEES_ID, BEES_SEQ, LAST_WAVE, MINIMUS, MONSTERS, REGION, SAND_LOC, SPOT } from './data';
+import { BEES_ID, BEES_SEQ, JAVELIN, LAST_WAVE, MANTICORE, MINIMUS, MONSTERS, REGION, SAND_LOC, SHAMAN, SHOCKWAVE, SPOT, WARBAND } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -72,6 +72,7 @@ export const colosseumEncounter: Encounter = {
     npcs: [...Object.values(MONSTERS).map((m) => m.npcId), MINIMUS.npcId, BEES_ID],
     seqs: [...monsterSeqs, MINIMUS.stand, MINIMUS.spawn, ...Object.values(BEES_SEQ)],
     spotAnims: spotIds,
+    sounds: [SHAMAN.sound, JAVELIN.sound, JAVELIN.landSound, MANTICORE.sound, MANTICORE.deathSound, SHOCKWAVE.sound, WARBAND.seerSound],
     regions: [REGION],
     locs: [SAND_LOC],
   }),

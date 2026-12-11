@@ -2,25 +2,44 @@ import { describe, expect, it } from 'vitest';
 import { TOP_BAR_H } from '../hud/layout';
 import { savedBoss } from './bossSelect';
 import {
-  CHEVRON, CHEVRON_AT, DOCK, HERO, HOVER_INTENT_MS, chevronLayout, createHoverIntent, dockLayout, estimateLabel, stageLayout, type DockLayout,
+  CHEVRON, CHEVRON_AT, DOCK, HERO, chevronLayout, dockLayout, estimateLabel, stageLayout,
+  type DockGroupSpec, type DockLayout,
 } from './bossSelectLayout';
 
 /** Today's dock: the LOBBY_GROUPS names and sizes (src/app/lobby.ts; lobby.test.ts checks they match). */
 const GROUPS = [
-  ['Theatre of Blood', 2], ['Chambers of Xeric', 1], ['Tombs of Amascut', 2], ['The Fractured Archive', 6], ['Desert Treasure II', 4],
-  ['Inferno and Fight Caves', 2], ['Fortis Colosseum', 2], ['Slayer bosses', 3], ['God Wars Dungeon', 2], ['Bosses', 14],
+  ['Chambers of Xeric', 9], ['Theatre of Blood', 6], ['Tombs of Amascut', 5], ['The Fractured Archive', 8], ['God Wars Dungeon', 5],
+  ['Desert Treasure II', 4], ['Inferno and Fight Caves', 2], ['Fortis Colosseum', 2], ['Slayer bosses', 9], ['Kourend and Kebos', 5],
+  ['Varlamore', 5], ['World bosses', 10], ['Wilderness bosses', 9], ['Quest bosses', 5], ['Minigames', 5], ['Free-to-play bosses', 4],
+  ['Practice', 1],
 ] as const;
 const SPECS = GROUPS.map(([name, count]) => ({ count, label: estimateLabel(name) }));
-const TOTAL = SPECS.reduce((a, g) => a + g.count, 0);
+const SIZES = [[1000, 720], [1280, 720], [1600, 900], [1920, 1080]] as const;
 
-/** No card leaves the window, no two cards or group boxes overlap, every card is in its group's column grid. */
-function checkDock(d: DockLayout, w: number, what: string): void {
-  expect(d.cards).toHaveLength(TOTAL);
-  for (const c of d.cards) {
-    expect(c.x, what).toBeGreaterThanOrEqual(DOCK.pad - 1e-9);
-    expect(c.x + d.card, what).toBeLessThanOrEqual(w - DOCK.pad + 1e-9);
-    expect(c.y + d.card, what).toBeLessThanOrEqual(d.height - DOCK.pad + 1e-9);
-  }
+/**
+ * Every card inside the window and its group's box, groups on a line left to right one groupGap apart, lines
+ * top to bottom, no two cards overlapping, labels never cut, nothing past the dock's edges.
+ */
+function checkDock(d: DockLayout, specs: readonly DockGroupSpec[], width: number, what: string): void {
+  const total = specs.reduce((a, g) => a + g.count, 0);
+  expect(d.cards).toHaveLength(total);
+  expect(d.card, what).toBeLessThanOrEqual(DOCK.maxCard);
+  let k = 0;
+  d.groups.forEach((g, i) => {
+    const before = d.groups[i - 1];
+    expect(g.w, `${what}: group ${i} label`).toBeGreaterThanOrEqual(specs[i]!.label);
+    expect(g.x, what).toBeGreaterThanOrEqual(DOCK.pad);
+    expect(g.x + g.w, what).toBeLessThanOrEqual(width - DOCK.pad + 1e-9);
+    if (before && before.y === g.y) expect(g.x - (before.x + before.w), `${what}: groups ${i - 1} / ${i}`).toBe(DOCK.groupGap);
+    else if (before) expect(g.y, what).toBeGreaterThan(before.y);
+    for (let j = 0; j < specs[i]!.count; j++, k++) {
+      const c = d.cards[k]!;
+      expect(c.x, what).toBeGreaterThanOrEqual(g.x);
+      expect(c.x + d.card, what).toBeLessThanOrEqual(g.x + g.w + 1e-9);
+      expect(c.y, what).toBeGreaterThanOrEqual(g.y + DOCK.label);
+      expect(c.y + d.card, what).toBeLessThanOrEqual(d.view - DOCK.pad + 1e-9);
+    }
+  });
   for (let i = 0; i < d.cards.length; i++) {
     for (let j = i + 1; j < d.cards.length; j++) {
       const a = d.cards[i]!, b = d.cards[j]!;
@@ -28,64 +47,49 @@ function checkDock(d: DockLayout, w: number, what: string): void {
       expect(apart, `${what}: cards ${i} / ${j}`).toBe(true);
     }
   }
-  // Group boxes (label width or cards, whichever is wider) on one row stay groupGap apart.
-  const boxes = d.groups.map((g, i) => ({ x: g.x, y: g.y, w: Math.max(SPECS[i]!.label, g.cols * (d.card + DOCK.gap) - DOCK.gap) }));
-  for (let i = 1; i < boxes.length; i++) {
-    const a = boxes[i - 1]!, b = boxes[i]!;
-    if (a.y === b.y) expect(b.x - (a.x + a.w), `${what}: groups ${i - 1} / ${i}`).toBeGreaterThanOrEqual(DOCK.groupGap - 1);
-    expect(b.x + b.w, what).toBeLessThanOrEqual(w - DOCK.pad + 1);
-  }
 }
 
 describe('boss select dock', () => {
-  it('fits two rows of groups with cards of 52 px or more without scrolling at 1280x720, the big group folded', () => {
-    const d = dockLayout(1280, 720, SPECS);
-    checkDock(d, 1280, '1280x720');
-    expect(d.scroll).toBe(false);
-    expect(d.view).toBe(d.height);
-    expect(d.height).toBeLessThanOrEqual(720 * DOCK.maxFrac);
-    expect(new Set(d.groups.map((g) => g.y)).size).toBe(2);
-    expect(d.card).toBeGreaterThanOrEqual(52);
-    const big = SPECS.findIndex((s) => s.count === 14);
-    expect(d.groups[big]!.cols).toBe(7);
-  });
-
-  it('folds a big group only when that gives bigger cards', () => {
-    const one = dockLayout(1920, 1080, [{ count: 14, label: estimateLabel('Bosses') }]);
-    expect(one.groups[0]!.cols).toBe(14);
-  });
-
-  it('grows the cards at 1600x900 and 1920x1080, still without scrolling', () => {
-    let last = dockLayout(1280, 720, SPECS).card;
-    for (const [w, h] of [[1600, 900], [1920, 1080]] as const) {
+  it('shows every card at once, with no scrolling, in at most 40% of the window at every size', () => {
+    for (const [w, h] of SIZES) {
       const d = dockLayout(w, h, SPECS);
-      checkDock(d, w, `${w}x${h}`);
-      expect(d.scroll).toBe(false);
-      expect(d.card).toBeGreaterThan(last);
-      last = d.card;
+      checkDock(d, SPECS, w, `${w}x${h}`);
+      expect(d.view).toBeLessThanOrEqual(Math.floor(h * DOCK.maxFrac));
+      expect(d.card).toBeGreaterThanOrEqual(DOCK.minCard);
+      // Today's 94 bosses need more than one line of groups.
+      expect(d.lines).toBeGreaterThan(1);
     }
   });
 
-  it('stays usable 1000 px wide: more rows, cards at least the minimum, the big group in at most two card rows, no scrolling', () => {
-    const d = dockLayout(1000, 720, SPECS);
-    checkDock(d, 1000, '1000x720');
-    expect(d.card).toBeGreaterThanOrEqual(DOCK.minCard);
-    expect(new Set(d.groups.map((g) => g.y)).size).toBeGreaterThanOrEqual(2);
-    expect(d.view).toBeLessThanOrEqual(Math.floor(720 * DOCK.maxFrac));
-    expect(d.scroll).toBe(false);
-    const big = SPECS.findIndex((s) => s.count === 14);
-    expect(d.groups[big]!.cols).toBeGreaterThanOrEqual(7);
+  it('gives a window too small for it the smallest cards and a taller dock, still every card', () => {
+    const d = dockLayout(640, 400, SPECS);
+    checkDock(d, SPECS, 640, '640x400');
+    expect(d.card).toBe(DOCK.minCard);
+    expect(d.view).toBeGreaterThan(Math.floor(400 * DOCK.maxFrac));
   });
 
-  it('lets a group wider than the window wrap inside itself', () => {
-    const d = dockLayout(560, 900, [{ count: 14, label: estimateLabel('Bosses') }]);
-    expect(d.groups[0]!.cols).toBeLessThan(14);
-    expect(new Set(d.cards.map((c) => c.y)).size).toBeGreaterThan(1);
-    for (const c of d.cards) expect(c.x + d.card).toBeLessThanOrEqual(560 - DOCK.pad + 1e-9);
+  it('fits a small roster on one centred line at the biggest cards, in one row', () => {
+    const few = [{ count: 3, label: 60 }, { count: 2, label: 60 }];
+    const d = dockLayout(1600, 900, few);
+    checkDock(d, few, 1600, 'few');
+    expect(d.card).toBe(DOCK.maxCard);
+    expect(d.rows).toBe(1);
+    expect(d.lines).toBe(1);
+    const left = d.groups[0]!.x, right = 1600 - (d.groups[1]!.x + d.groups[1]!.w);
+    expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
   });
 
-  it('keeps the hero text and the stage clear of the top bar, each other and the dock', () => {
-    for (const [w, h] of [[1000, 720], [1280, 720], [1600, 900], [1920, 1080]] as const) {
+  it('takes two card rows per group when that gives bigger cards than one', () => {
+    // One row of 24 across 800 px would need cards under minCard; two rows of 12 fit at over twice that.
+    const mid = [{ count: 24, label: 60 }];
+    const d = dockLayout(800, 900, mid);
+    checkDock(d, mid, 800, 'mid');
+    expect(d.card).toBeGreaterThan(48);
+    expect(d.rows).toBe(2);
+  });
+
+  it('keeps the hero text and the stage clear of the top bar, each other and the dock, the stage at least 45% of the height', () => {
+    for (const [w, h] of SIZES) {
       const d = dockLayout(w, h, SPECS);
       const { text, stage } = stageLayout(w, h, d.view);
       expect(text.x).toBe(HERO.pad);
@@ -102,7 +106,7 @@ describe('boss select dock', () => {
   });
 
   it('puts the previous / next buttons inside the stage at its left and right edges, below its middle', () => {
-    for (const [w, h] of [[1000, 720], [1280, 720], [1600, 900], [1920, 1080]] as const) {
+    for (const [w, h] of SIZES) {
       const { stage } = stageLayout(w, h, dockLayout(w, h, SPECS).view);
       const { prev, next } = chevronLayout(stage);
       expect(prev.x).toBe(stage.x + CHEVRON.inset);
@@ -116,68 +120,6 @@ describe('boss select dock', () => {
       }
       expect(next.x - (prev.x + prev.w)).toBeGreaterThan(stage.w * 0.8);
     }
-  });
-});
-
-describe('dock hover intent', () => {
-  /** Hand-driven timers: `advance` runs what is due. */
-  const fakeTimers = () => {
-    let now = 0;
-    const due = new Map<number, { at: number; fn: () => void }>();
-    let id = 0;
-    return {
-      timers: {
-        set: (fn: () => void, ms: number) => (due.set(++id, { at: now + ms, fn }), id),
-        clear: (h: unknown) => void due.delete(h as number),
-      },
-      advance(ms: number) {
-        now += ms;
-        for (const [k, t] of [...due]) {
-          if (t.at <= now) {
-            due.delete(k);
-            t.fn();
-          }
-        }
-      },
-    };
-  };
-
-  it('turns to a card only once the pointer rests on it for HOVER_INTENT_MS', () => {
-    const t = fakeTimers(), fired: string[] = [];
-    const intent = createHoverIntent((id) => fired.push(id), t.timers);
-    intent.enter('zuk', 'jad');
-    t.advance(HOVER_INTENT_MS - 1);
-    expect(fired).toEqual([]);
-    t.advance(1);
-    expect(fired).toEqual(['zuk']);
-    t.advance(1000);
-    expect(fired).toEqual(['zuk']);
-  });
-
-  it('fires nothing while sweeping across the dock, only for the card it stops on', () => {
-    const t = fakeTimers(), fired: string[] = [];
-    const intent = createHoverIntent((id) => fired.push(id), t.timers);
-    for (const id of ['a', 'b', 'c', 'd']) {
-      intent.enter(id, 'jad');
-      t.advance(30);
-      intent.leave(id);
-    }
-    intent.enter('e', 'jad');
-    t.advance(HOVER_INTENT_MS);
-    expect(fired).toEqual(['e']);
-  });
-
-  it('does nothing on the front boss\'s own card, and leaving or cancelling drops a pending turn', () => {
-    const t = fakeTimers(), fired: string[] = [];
-    const intent = createHoverIntent((id) => fired.push(id), t.timers);
-    intent.enter('jad', 'jad');
-    t.advance(500);
-    intent.enter('zuk', 'jad');
-    intent.leave('olm');
-    t.advance(40);
-    intent.cancel();
-    t.advance(500);
-    expect(fired).toEqual([]);
   });
 });
 

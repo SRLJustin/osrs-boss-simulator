@@ -51,6 +51,8 @@ export const SPOT = {
   magicProj: 4229,
   rangedLaunch: 4231,
   rangedProj: 4232,
+  /** ocellus_proj_test: the expend's projectile, one per hit (ocellus.md 3.6). */
+  expendProj: 4235,
   charge: 4260,
   explodeNpc: 4261,
   /** p1_explode_floor, +0..3 = rotations 0/90/180/270. */
@@ -68,6 +70,8 @@ export const SPOT = {
   orbRegain: 4314,
   windAfterAttack: 4315,
   windAfterDeflect: 4316,
+  /** vfx_human_ocellus_voidflare_default: on a player a detonating rift hits (ocellus.md 4.7). */
+  riftBlast: 4306,
   hybridMelee: 4328,
   hybridMagic: 4329,
   hybridRanged: 4330,
@@ -90,8 +94,27 @@ export function crackIds(diagonal: boolean, rot: number): { start: number; plain
 /** P4 arena graphics by quadrant (ocellus.md 2, 4.2): range start/loop/end = base+0..2, melee = base+3..5. */
 export const ARENA_SPOT: Readonly<Record<Quadrant, number>> = { SW: 4349, NW: 4355, NE: 4361, SE: 4367 };
 
-/** Packet synths that come with a seq (ocellus.md 7). */
-export const SOUND = { expend: 6589, deflect: 12497, windEnd: 4424 } as const;
+/** Packet sounds (ocellus.md 7). */
+export const SOUND = {
+  expend: 6589,
+  deflect: 12497,
+  windEnd: 4424,
+  /** Magic volley: 12519 at once and 12520 at delay 30; ranged volleys send none. */
+  magicVolley: 12519,
+  magicVolley2: 12520,
+  /** One of the two per crack line at its charge, delay 60. */
+  crackStart: 12514,
+  crackStart2: 12515,
+  /** Area sound per line end (one of the two, range 20). */
+  crackEnd: 12512,
+  crackEnd2: 12513,
+  /** A line ending under the player. */
+  crackBlocked: 6419,
+  /** The player's own deflected attack. */
+  deflected: 5196,
+  riftDetonate: 7387,
+} as const;
+export const CRACK_END_RANGE = 20;
 
 // ---- Stats (ocellus.md 1.1, 1-2 players) ----
 
@@ -110,7 +133,7 @@ export const P1_COMBAT: NpcCombat = {
 };
 
 /** P2+P3+P4 pool 5,250 (1-2 players); att 325 str 250 def 250 mag 300 rng 300. */
-export const P4_COMBAT: NpcCombat = {
+export const P3_COMBAT: NpcCombat = {
   hitpoints: 5250,
   attack: 325,
   strength: 250,
@@ -120,6 +143,16 @@ export const P4_COMBAT: NpcCombat = {
   defenceBonus: { stab: 150, slash: 100, crush: 30, magic: 200, ranged: 250 },
   attackBonus: 150,
   attackSpeed: 6,
+};
+
+/**
+ * P4: Defence set to 166 on "End..." (drainable to 150) and ranged / magic defence +100
+ * [WIKI The_Fractured_Archive/Strategies 15430133, Ocellus 15422202].
+ */
+export const P4_COMBAT: NpcCombat = {
+  ...P3_COMBAT,
+  defence: 166,
+  defenceBonus: { ...P3_COMBAT.defenceBonus, magic: 100, ranged: 100 },
 };
 
 /** P4 starts at the third destroy, about 25% of the pool (ocellus.md 4.1: 0.231-0.260). */
@@ -250,7 +283,11 @@ export const P1 = {
   expend: 4,
   expendToVolley: 7,
   expendToCharge: 18,
-  thresholds: [2 / 3, 1 / 4] as readonly number[],
+  /**
+   * Middle sets on the whole hp percent, floor(hp * 100 / max) <= 66 then <= 25, read on the slot tick: this splits
+   * all 41 + 40 recorded teleports from every slot without one; 2/3 and 1/4 miss 4 and 6 of them (ocellus.md 3.5).
+   */
+  thresholds: [66, 25] as readonly number[],
   /**
    * End of P1 from the tick his hp hits 0 (D, the shout and the 0 headbar) [REC 35 of 35]: already in the middle,
    * 14814 at D+3 (17); else teleport out D+2, in D+5, 14814 D+7 (18). Then 14837 + 4268 at 14814 + 7.
@@ -265,7 +302,7 @@ export const P1 = {
 /** Volley projectile (ocellus.md 3.2), packet units as recorded (progress 0 in every recording). */
 export const VOLLEY_PROJ = { start: 30, endNear: 95, endFar: 125, nearReach: 4, slope: 40, startHeight: 578, endHeight: 124, progress: 0 } as const;
 export const VOLLEY_MAX = 24;
-/** Volley style (30 unique fights; rule UNVERIFIED): first magic 26 of 30, then keeps 209 of 272. */
+/** Volley style (30 unique fights; exact rule UNVERIFIED): first magic 26 of 30, then keeps 209 of 272. */
 export const VOLLEY_FIRST_MAGIC = 26 / 30;
 export const VOLLEY_KEEP = 209 / 272;
 
@@ -282,16 +319,34 @@ export const DAMAGE = {
   p4Explosion: { min: 14, max: 16 },
   hybridPrayed: { min: 5, max: 11 },
   hybridUnprayed: { min: 20, max: 51 },
-  rift: { min: 8, max: 23 },
+  /** A rift's detonation on a player within 2 tiles: 20 and 23 (the 8 / 9 the same tick were the prayed hybrid). */
+  rift: { min: 20, max: 23 },
 } as const;
+/** Rift detonation reach (hits at 1 and 2 tiles, none at 28+; the edge between is UNVERIFIED). */
+export const RIFT_REACH = 2;
 
-/** Meter (ocellus.md 3.6): per unblocked line (UNVERIFIED model: +2 corner, more for middle lines), max 96. */
-export const METER = { corner: 2, middle: 3, max: 96, hitsPer: 16 } as const;
+/**
+ * Meter (ocellus.md 3.6): each line nobody stands on adds `line` to it and heals him as much (643 of 655 rises
+ * equal his heal splat that tick). Solo `line` is 8 (17 of 17 corner lines at the 1-2 player hp); middle lines
+ * solo are UNVERIFIED, taken as 8 (team raids show them no larger than corner ones). Max 96.
+ */
+export const METER = { line: 8, max: 96, hitsPer: 16 } as const;
 
 /** Expend hits by meter: max(1, floor(meter / 16)) (64 expends: 0-15 -> 1, 35-38 -> 2, 48-62 -> 3, 68 -> 4, 96 -> 6). */
 export function expendHits(meter: number): number {
   return Math.max(1, Math.floor(meter / METER.hitsPer));
 }
+
+/** The meter after the expend shout: each hit spends 16, the rest stays (22 -> 6, 35 -> 3, 59 -> 11, 68 -> 4: 59 of 59). */
+export function meterAfterExpend(meter: number): number {
+  return Math.max(0, Math.min(METER.max, meter) - METER.hitsPer * expendHits(meter));
+}
+
+/**
+ * Expend projectile 4235 per hit from his centre: leaves at 2 + 6k, lands at the 4307 delay; 500 -> 124 high.
+ * The game flies it on curve scripts 10024 / 10018 / 10017; the slope here is UNVERIFIED.
+ */
+export const EXPEND_PROJ = { start: 2, startHeight: 500, endHeight: 124, slope: 16 } as const;
 
 /**
  * Expend graphics 4307 on the player, one per hit: the first at delay 39 within 3 tiles of his footprint (51/51),
@@ -353,7 +408,22 @@ export const P4 = {
   orbIdle12: 13,
   orbIdle6: 7,
   orbTicks: 12,
+  /** An orb left alone: he heals the wind damage the tick after it despawns (o 29 / 54, 52 heal splats). */
+  orbHealAfter: 1,
+  /** Soul split: an unprayed quadrant attack heals him its damage 2 ticks after it lands (o 31 / 59). */
+  soulSplitAfter: 2,
+  /**
+   * Deflects by the cycle offset of the player's attack tick: Deflect Melee (headicon 15) o 0-24, Deflect Missiles
+   * (headicon 16) o 31-52 (icons: 73 / 64 cycles). A deflected attack does 0 to him and its damage to the player,
+   * with the message and synth 5196 (recorded: a scythe swing at o 24, bow shots at o 31 and 37).
+   */
+  deflectMelee: [0, 24] as readonly number[],
+  deflectRanged: [31, 52] as readonly number[],
+  /** Killed while floating (o 0-20): the deflect-out seq on the kill tick, the death seq 3 later (6 of 6; grounded kills die at once). */
+  deathAfterLanding: 3,
 } as const;
+
+export const DEFLECT_MESSAGE = 'Ocellus deflects your damage back at you!';
 
 /** Void floor damage per tick on it: UNVERIFIED (ocellus.md 4.3, no hit recorded); our value. */
 export const VOID_DAMAGE = 10;
@@ -388,7 +458,7 @@ export function withTeamDrain(spawn: NpcSpawn, on: boolean): NpcSpawn {
 
 /** P2 (16675) after the transform: the shared P2-P4 pool, full; P1 practice ends here. */
 export function p2Spawn(tile: Tile, orientation: number): NpcSpawn {
-  return { npcId: NPC.p2, name: 'Ocellus', combatLevel: 1121, tile, size: SIZE, standSeq: SEQ.p2Stand, walkSeq: SEQ.p2Stand, orientation, combat: P4_COMBAT, boss: true, attackable: false };
+  return { npcId: NPC.p2, name: 'Ocellus', combatLevel: 1121, tile, size: SIZE, standSeq: SEQ.p2Stand, walkSeq: SEQ.p2Stand, orientation, combat: P3_COMBAT, boss: true, attackable: false };
 }
 
 export function p4Spawn(tile: Tile): NpcSpawn {

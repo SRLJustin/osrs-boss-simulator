@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ActorView, InputPacket, MenuContext, NpcDef, ObjDef, WorldSnapshot } from '../../shared';
-import { buildEquipmentMenu, buildInventoryMenu, buildPrayerMenu, buildWorldMenu, entryText, levelColor, prayerName, type MenuDeps } from './entries';
+import type { ActorView, InputPacket, LocDef, MenuContext, NpcDef, ObjDef, WorldSnapshot } from '../../shared';
+import { buildEquipmentMenu, buildInventoryMenu, buildPrayerMenu, buildUseMenu, buildWorldMenu, entryText, levelColor, prayerName, type MenuDeps, type UseTarget } from './entries';
 import { createContextMenu } from './contextMenu';
 import { fakeSnapshot } from '../dev/fakes';
 
@@ -198,23 +198,60 @@ describe('ground marker entries (RuneLite GroundMarkerPlugin)', () => {
   };
   const shifted = (c: MenuContext): MenuContext => ({ ...c, shift: true });
 
-  it('Shift on an unmarked tile: Mark Tile on top (Shift + left click marks)', () => {
+  it('Shift on an unmarked tile: Mark Tile under Walk here (Shift + left click walks, the menu marks)', () => {
     const { gm, calls } = markers(false);
     const m = buildWorldMenu(shifted(ctx(snap, [])), deps({ groundMarkers: gm }));
-    expect(m.map(entryText)).toEqual(['Mark Tile', 'Walk here', 'Cancel']);
-    m[0]!.select(1);
+    expect(m.map(entryText)).toEqual(['Walk here', 'Mark Tile', 'Cancel']);
+    m[1]!.select(1);
     expect(calls).toEqual(['toggle']);
+  });
+
+  it('Shift over an npc: Walk here on top, so Shift + left click walks instead of attacking', () => {
+    const s = { ...snap, actors: [snap.actors[0]!, npc(3, 'TzTok-Jad', 702)] };
+    const plain = buildWorldMenu(ctx(s, ['n3']), deps());
+    const held = buildWorldMenu(shifted(ctx(s, ['n3'])), deps());
+    expect(plain[0]!.option).toBe('Attack');
+    expect(held[0]!.option).toBe('Walk here');
+    expect(held.map((e) => e.option).sort()).toEqual(plain.map((e) => e.option).sort());
   });
 
   it('Shift on a marked tile: Unmark, Label, Color', () => {
     const { gm } = markers(true);
     const m = buildWorldMenu(shifted(ctx(snap, [])), deps({ groundMarkers: gm }));
-    expect(m.map(entryText)).toEqual(['Unmark Tile', 'Label Tile', 'Color Tile', 'Walk here', 'Cancel']);
+    expect(m.map(entryText)).toEqual(['Walk here', 'Unmark Tile', 'Label Tile', 'Color Tile', 'Cancel']);
   });
 
   it('nothing without Shift, with the plugin off or with no tile', () => {
     expect(buildWorldMenu(ctx(snap, []), deps({ groundMarkers: markers(false).gm })).map(entryText)).toEqual(['Walk here', 'Cancel']);
     expect(buildWorldMenu(shifted(ctx(snap, [])), deps({ groundMarkers: markers(false, false).gm })).map(entryText)).toEqual(['Walk here', 'Cancel']);
     expect(buildWorldMenu({ ...shifted(ctx(snap, [])), tile: null }, deps({ groundMarkers: markers(false).gm })).map(entryText)).toEqual(['Cancel']);
+  });
+});
+
+describe('clickable locs and item use', () => {
+  const snap = fakeSnapshot();
+  const logs = { name: 'Logs', ops: ['Take-axe', null, null, null, 'Examine'] } as unknown as LocDef;
+  const withLoc = { ...snap, opLocs: [{ id: 777, tile: { x: 10, y: 19, plane: 0 }, sizeX: 2, sizeY: 2 }] };
+
+  it('a clickable loc under the cursor puts its ops above Walk here and its Examine after the npc ones', () => {
+    const d = deps({ locDef: () => logs });
+    const m = buildWorldMenu(ctx(withLoc, []), d);
+    expect(m.map(entryText)).toEqual(['Take-axe Logs', 'Walk here', 'Examine Logs', 'Cancel']);
+    m[0]!.select(5);
+    expect(d.packets).toEqual([{ kind: 'oploc', id: 777, x: 10, y: 19, op: 1, t: 5, frameId: 7 }]);
+    // Outside the footprint: nothing.
+    expect(buildWorldMenu(ctx(withLoc, [], { x: 12, y: 20, plane: 0 }), d).map(entryText)).toEqual(['Walk here', 'Cancel']);
+  });
+
+  it('Use mode: Use <item> -> <npc> for each npc, then Cancel; choosing drops the selection', () => {
+    const use: UseTarget = { selected: { slot: 3, obj: 6664 } };
+    const d = deps({ objDef: () => ({ name: 'Fishing explosive' }) as ObjDef });
+    const s = { ...snap, actors: [npc(2, 'Whirlpool', 0)] };
+    const m = buildUseMenu(ctx(s, ['n2']), d, use);
+    expect(m.map((e) => e.option)).toEqual(['Use', 'Cancel']);
+    expect(m[0]!.target).toContain('Whirlpool');
+    m[0]!.select(9);
+    expect(d.packets).toEqual([{ kind: 'useonnpc', slot: 3, obj: 6664, index: 2, t: 9, frameId: 7 }]);
+    expect(use.selected).toBeNull();
   });
 });

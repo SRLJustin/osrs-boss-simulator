@@ -370,3 +370,24 @@ row (sec. 5).
   hit (the lower of two) makes the next attack a tick sooner.
 - Charge variants fight as the charged weapon (the sim keeps no charges): uncharged tridents take the seas / swamp
   max and shot. Salamanders and the merfolk trident have no magic attack in the sim.
+
+## 13. Npc attributes the encounter API carries (`src/engine/encounterapi.test.ts`)
+
+- Flying (`NpcSpawn.flying`, also through `transformNpc`): the player's melee is refused unless the weapon is a
+  halberd (combat interface polearm) or a salamander, magic specials of melee weapons included; spells and ranged
+  attacks go through [W Kree'arra 15410457, Flying_(attribute) 15377914]. The refusal is the Aviansie's line with the
+  npc's name, "The <name> is flying too high for you to attack using melee." [W Aviansie; UNVERIFIED for other npcs],
+  on the tick the click is processed, before any walking (UNVERIFIED), and it ends the interaction. A scythe sweep or
+  Shield Bash still hits a flying npc beside the target, as the Aviansie page says.
+- `modifyIncoming` gets `IncomingHit`: a player melee hit's `meleeType` (style button or special) and every player
+  weapon or spell hit's `attackBonuses` (worn stab / slash / crush / magic / ranged when the attack fired), so a cap
+  can depend on them (the Hueycoatl tail's 9 when crush is the highest attack bonus). Thrall, poison and `damageNpc`
+  hits carry neither.
+- Elemental weakness (`NpcStatRow.weakness` in `src/shared/npcstats.ts`, from the infobox): a standard spellbook
+  elemental spell of that element (strike to surge; `CombatSpell.element`) rolls `floor(attack roll x (100 + p) /
+  100)` and adds `floor(base max x p / 100)` after every other magic damage step [W Elemental_weakness 15424726];
+  the accuracy rounding is UNVERIFIED. Rows with one: Cerberus water 40, Kree'arra air 30, Sarachnis fire 40,
+  Amoxliatl fire 30, the Hueycoatl's four forms earth 60, Bork earth 40, Dreadnoth fire 85, Xarth water 85. Powered
+  staves and other spellbooks get nothing.
+- Venom immunity (`NpcStatRow.immuneVenom`, infobox "Venom 100% resistance") is data only: no player weapon in the
+  sim inflicts venom yet, so nothing reads it.

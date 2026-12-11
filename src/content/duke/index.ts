@@ -2,7 +2,7 @@
 // The content module's export: dukeEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { EYES, GAZE_SYNTH, NPC, POOL_LOC, REGION, SEQ, SOUND, SPOT } from './data';
+import { EYES, GAZE_SYNTH, NPC, POOL_LOC, REGION, SEQ, SOUND, SPOT, SYNTH } from './data';
 import { createFight, MODE_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -72,7 +72,7 @@ export const dukeEncounter: Encounter = {
     npcs: [NPC.awake, NPC.dead, NPC.vent, NPC.orb],
     seqs: Object.values(SEQ),
     spotAnims: Object.values(SPOT).flatMap((v) => (typeof v === 'number' ? [v] : [...v])),
-    sounds: [...Object.values(SOUND).map((v) => v.id), ...Object.values(GAZE_SYNTH)],
+    sounds: [...Object.values(SOUND).map((v) => v.id), ...Object.values(GAZE_SYNTH), ...Object.values(SYNTH)],
     regions: [REGION],
     locs: [POOL_LOC, ...new Set(EYES.map((e) => e.id))],
   }),

@@ -242,8 +242,9 @@ export function hitChance(att: number, def: number): number {
   return att > def ? 1 - (def + 2) / (2 * (att + 1)) : att / (2 * (def + 1));
 }
 
-/** One accuracy roll: hit when a uniform roll in [0, att] beats one in [0, def]. */
+/** One accuracy roll: hit when a uniform roll in [0, att] beats one in [0, def]; att Infinity = a sure hit, no draw. */
 export function rollAccuracy(rng: Rng, att: number, def: number): boolean {
+  if (att === Infinity) return true;
   return rng.int(att) > rng.int(def);
 }
 

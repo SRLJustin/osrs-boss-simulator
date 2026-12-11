@@ -134,6 +134,8 @@ export function buildSnapshot(
     overhead: overheadOf(p.prayers),
     dead: p.dead,
     tint: null,
+    ...(p.overheadText !== undefined && (p.overheadUntil ?? -1) >= cycleBase ? { overheadText: p.overheadText } : {}),
+    ...(p.forceMove && p.forceMove.endCycle >= cycleBase ? { forceMove: p.forceMove } : {}),
   };
   const npcViews: ActorView[] = npcs
     .filter((n) => !n.removed)
@@ -163,6 +165,7 @@ export function buildSnapshot(
       dead: n.dead,
       tint: null,
       ...(n.transparency ? { transparency: n.transparency } : {}),
+      ...(n.forceMove && n.forceMove.endCycle >= cycleBase ? { forceMove: n.forceMove } : {}),
       ...(n.overheadText !== null && n.overheadUntil >= cycleBase ? { overheadText: n.overheadText } : {}),
       ...(n.spawn.attackable === false ? { attackable: false } : {}),
     }));

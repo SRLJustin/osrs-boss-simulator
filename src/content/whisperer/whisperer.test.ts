@@ -46,7 +46,7 @@ function room() {
 }
 
 interface Call { readonly tick: number; readonly fn: string; readonly args: unknown[] }
-const LOGGED = new Set(['playSeq', 'projectile', 'projectileToTile', 'mapAnim', 'spawnNpc', 'despawnNpc', 'message', 'addLoc', 'heal', 'holdPlayer', 'say']);
+const LOGGED = new Set(['playSeq', 'projectile', 'projectileToTile', 'mapAnim', 'spawnNpc', 'despawnNpc', 'message', 'addLoc', 'heal', 'holdPlayer', 'say', 'spotAnim', 'sound', 'soundAt']);
 
 function recording(c: EncounterContext, log: Call[]): EncounterContext {
   return new Proxy(c, {
@@ -148,10 +148,42 @@ describe('Whisperer: volleys (whisperer.md 2)', () => {
     expect(styles.slice(2).every((x) => x === styles[2] && x !== styles[0])).toBe(true);
   });
 
-  it('patterns by specials done and the gap: 10, then 8 after two specials [REC volleys of 4 normal kills]', () => {
-    expect([0, 1, 2, 3].map((n) => volleyPattern('Normal', n))).toEqual(['AAA', 'AAB', 'AAB', 'ABA']);
-    expect([0, 2, 7].map((n) => volleyPattern('Awakened', n))).toEqual(['AABBB', 'ABBAA', 'ABABA']);
-    expect([0, 1, 2, 3].map(volleyGap)).toEqual([10, 10, 8, 8]);
+  it('normal patterns by hitpoints (80% / 30%), awakened by specials; the gap 10, 8 below 50% [REC 1709 hp 452 -> 10, 1719 hp 420 -> 8]', () => {
+    expect([900, 720, 719, 270, 269, 94].map((hp) => volleyPattern('Normal', 0, hp, 900))).toEqual(['AAA', 'AAA', 'AAB', 'AAB', 'ABA', 'ABA']);
+    // Grid Master 3281 t3821: alternating at hp 92 with two specials done.
+    expect(volleyPattern('Normal', 2, 92, 900)).toBe('ABA');
+    expect([0, 2, 7].map((n) => volleyPattern('Awakened', n, 2700, 2700))).toEqual(['AABBB', 'ABBAA', 'ABABA']);
+    expect([900, 452, 450, 449, 420].map((hp) => volleyGap(hp, 900))).toEqual([10, 10, 10, 8, 8]);
+  });
+
+  it('a volley at hp 452 waits 10, one at hp 420 waits 8 [REC 1709 -> 1719 -> 1727]', () => {
+    // Two specials done in both, as at 1709: only her hitpoints change the gap.
+    const r = start();
+    runN(r, 1);
+    r.s().specialsDone = 2;
+    r.ctx().setNpcHp(r.s().boss, 452);
+    runN(r, 10);
+    r.ctx().setNpcHp(r.s().boss, 420);
+    runN(r, 10);
+    const starts = seqs(r, shotSeqs).map(([t]) => t as number).filter((t, i, a) => i === 0 || t - a[i - 1]! > 1);
+    expect(starts.slice(0, 3)).toEqual([1, 11, 21]);
+    const r2 = start();
+    runN(r2, 1);
+    r2.s().specialsDone = 2;
+    r2.ctx().setNpcHp(r2.s().boss, 420);
+    runN(r2, 20);
+    const s2 = seqs(r2, shotSeqs).map(([t]) => t as number).filter((t, i, a) => i === 0 || t - a[i - 1]! > 1);
+    expect(s2.slice(0, 3)).toEqual([1, 11, 19]);
+  });
+
+  it('magic landings put the impact spotanim on you [REC 70-72]', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const r = start({}, seed);
+      runN(r, 8);
+      const magic = r.s().log.filter((l) => l.what === 'magic').map((l) => l.tick + 3);
+      const spots = of(r, 'spotAnim').filter((c) => c.args[1] === 2446 && (c.args[0] as { kind: string }).kind === 'player').map((c) => c.tick);
+      expect(spots).toEqual(magic.filter((t) => t <= 8));
+    }
   });
 });
 
@@ -173,6 +205,7 @@ describe('Whisperer: tentacles (whisperer.md 3)', () => {
     const r = start();
     const rs = runN(r, 10);
     expect(hits(rs, 'Tentacle').map((h) => [h.tick, h.damage])).toEqual([[8, 20]]);
+    expect(of(r, 'sound').filter((c) => c.args[0] === 7473).map((c) => c.tick)).toEqual([8]);
     expect(r.s().sanity).toBeLessThanOrEqual(80);
     // One step straight north on the splash tick: off every diagonal line.
     const r2 = start();
@@ -180,15 +213,40 @@ describe('Whisperer: tentacles (whisperer.md 3)', () => {
     expect(hits(rs2, 'Tentacle')).toEqual([]);
   });
 
-  it('awakened: all eight directions whose 3x3 is clear of her and the walls, 6 ticks after the volley [REC 23242]', () => {
-    const r = start({ mode: 'Awakened' });
-    // The recorded tile: 2 tiles closer than the normal start, so the south tentacle would sit on her.
-    r.ctx().placePlayer(T(2656, 6374));
-    runN(r, 8);
-    const spawns = of(r, 'spawnNpc').filter((c) => (c.args[0] as { npcId: number }).npcId === NPC.tentacle);
-    expect(new Set(spawns.map((c) => c.tick))).toEqual(new Set([7]));
-    // South (0,-4) lands on her 3x3 [REC 23242: seven]; the rest fit.
-    expect(spawns.length).toBe(7);
+  it('awakened: seven, the corners, east, west and one of north / south, 6 ticks after the volley [REC 23242, 23252]', () => {
+    const seen = new Set<string>();
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const r = start({ mode: 'Awakened' }, seed);
+      // The recorded tile of 23252: every one of the eight would fit.
+      r.ctx().placePlayer(T(2656, 6376));
+      runN(r, 8);
+      const spawns = of(r, 'spawnNpc').filter((c) => (c.args[0] as { npcId: number }).npcId === NPC.tentacle);
+      expect(new Set(spawns.map((c) => c.tick))).toEqual(new Set([7]));
+      const dirs = spawns.map((c) => (c.args[0] as { tile: Tile }).tile).map((p) => `${Math.sign(p.x + 1 - 2656)},${Math.sign(p.y + 1 - 6376)}`);
+      expect(dirs.length).toBe(7);
+      for (const d of ['-1,-1', '-1,1', '1,-1', '1,1', '-1,0', '1,0']) expect(dirs).toContain(d);
+      expect(dirs.filter((d) => d === '0,1' || d === '0,-1').length).toBe(1);
+      dirs.forEach((d) => seen.add(d));
+    }
+    expect(seen.has('0,1') && seen.has('0,-1')).toBe(true);
+  });
+
+  it('normal: the + only below 55% [REC: all 21 waves at hp 498-737 X; a + at 483 -> 413, Grid Master 5391]', () => {
+    const shapes = (hp: number) => {
+      const out = new Set<string>();
+      for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+        const r = start({}, seed);
+        r.s().specialsDone = 2;
+        r.ctx().setNpcHp(r.s().boss, hp);
+        runN(r, 6);
+        const spawns = of(r, 'spawnNpc').filter((c) => (c.args[0] as { npcId: number }).npcId === NPC.tentacle);
+        const p = (spawns[0]!.args[0] as { tile: Tile }).tile;
+        out.add(p.x + 1 - PLAYER_START.x !== 0 && p.y + 1 - PLAYER_START.y !== 0 ? 'X' : '+');
+      }
+      return out;
+    };
+    expect(shapes(500)).toEqual(new Set(['X']));
+    expect(shapes(480)).toEqual(new Set(['X', '+']));
   });
 });
 
@@ -258,6 +316,52 @@ describe('Whisperer: specials (whisperer.md 4)', () => {
     }
   });
 
+  it('normal columns: one 60, the others 40 or 20, the count of 40s varying [REC 13 screeches, 1 to 3 a screech]', () => {
+    const forties = new Set<number>();
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      const r = start({}, seed);
+      runN(r, 2);
+      const t0 = special(r, 'screech');
+      runUntil(r, () => r.engine.world.tick >= t0 + SPEC.screech.idle, 10);
+      const hp = r.s().columns.map((c) => c.hp);
+      expect(hp.filter((h) => h === 60).length).toBe(1);
+      expect(hp.every((h) => h === 60 || h === 40 || h === 20)).toBe(true);
+      expect(r.s().columns.every((c) => c.max === 60)).toBe(true);
+      forties.add(hp.filter((h) => h === 40).length);
+    }
+    expect(forties.size).toBeGreaterThan(1);
+  });
+
+  it('souls: phrases every 3 ticks from 7 after the start; awakened four of each phrase [REC 287-299 for 280; 3285 t23329]', () => {
+    const r = start();
+    runN(r, 2);
+    const t0 = special(r, 'souls');
+    runN(r, 25);
+    const said = [...new Set(of(r, 'say').map((c) => c.tick))];
+    expect(said).toEqual([7, 10, 13, 16, 19].map((d) => t0 + d));
+    const a = start({ mode: 'Awakened' });
+    runN(a, 2);
+    special(a, 'souls');
+    runN(a, 6);
+    const counts = new Map<string, number>();
+    for (const so of a.s().souls) counts.set(so.phrase, (counts.get(so.phrase) ?? 0) + 1);
+    expect([...counts.values()]).toEqual([4, 4, 4, 4]);
+  });
+
+  it('a normal chant with no set killed: 40 and 40 sanity to you, she heals 75, "fail to disrupt" [REC Grid Master 3285 x3]', () => {
+    const r = start();
+    runN(r, 2);
+    const t0 = special(r, 'souls');
+    const b = r.engine.world.npc(r.s().boss.index)!;
+    r.ctx().setNpcHp(b, 300);
+    const rs = runN(r, SOUL_CHANT.Normal + 5);
+    const res = t0 + SOUL_CHANT.Normal + 3;
+    expect(hits(rs, 'Soul siphon').map((h) => [h.tick, h.damage])).toEqual([[res, 40]]);
+    expect(of(r, 'heal').filter((c) => c.tick === res).map((c) => c.args[1])).toEqual([75]);
+    expect(of(r, 'message').some((c) => c.tick === res && String(c.args[0]).includes('fail to disrupt'))).toBe(true);
+    expect(r.s().sanity).toBeLessThanOrEqual(61);
+  });
+
   it('souls: the chant ends 21 ticks after the start (37 awakened); the result 3 later [REC 280 -> 301 -> 304, 23319 -> 23356 -> 23359]', () => {
     for (const mode of ['Normal', 'Awakened'] as const) {
       const r = start({ mode });
@@ -269,20 +373,66 @@ describe('Whisperer: specials (whisperer.md 4)', () => {
     }
   });
 
-  it('bind after the seeds: leeches seq and bind 3 ticks after the end, it lands 6 later [REC 148 -> 151 -> 158]', () => {
+  it('after cleared seeds: the bind 3 ticks after the end, landing 6 later, or one time in three none and a volley the tick after [REC 148 -> 151 -> 158; 880 -> 884]', () => {
+    const outcomes = new Set<string>();
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const r = start({}, seed);
+      runN(r, 2);
+      special(r, 'seeds');
+      runUntil(r, () => r.s().seeds !== null, 10);
+      for (const w of [...r.s().seeds!.weak]) {
+        r.ctx().placePlayer(w);
+        runN(r, 1);
+      }
+      runN(r, 1);
+      const end = r.s().log.find((l) => l.what === 'seeds deterred')!.tick;
+      runN(r, 12);
+      if (logTicks(r, 'bind').length > 0) {
+        outcomes.add('bind');
+        expect(logTicks(r, 'bind')).toEqual([end + 3]);
+        expect(of(r, 'message').find((c) => String(c.args[0]).includes('binds you'))!.tick).toBe(end + 3 + BIND_LAND.Normal);
+        expect(of(r, 'spotAnim').some((c) => c.tick === end + 3 && c.args[1] === 177)).toBe(true);
+      } else {
+        outcomes.add('skip');
+        expect(logTicks(r, 'bind skipped')).toEqual([end + 3]);
+        expect(seqs(r, shotSeqs).map(([t]) => t).filter((t) => (t as number) > end)[0]).toBe(end + 4);
+      }
+    }
+    expect(outcomes).toEqual(new Set(['bind', 'skip']));
+  });
+
+  it('a chase frozen after two steps: she attacks 6 ticks after her last step [REC 236: steps +5..+7, attack +13]', () => {
     const r = start();
     runN(r, 2);
-    special(r, 'seeds');
-    runUntil(r, () => r.s().seeds !== null, 10);
-    for (const w of [...r.s().seeds!.weak]) {
-      r.ctx().placePlayer(w);
-      runN(r, 1);
-    }
-    runN(r, 1);
-    const end = r.s().log.find((l) => l.what === 'seeds deterred')!.tick;
-    runN(r, 12);
-    expect(logTicks(r, 'bind')).toEqual([end + 3]);
-    expect(of(r, 'message').find((c) => String(c.args[0]).includes('binds you'))!.tick).toBe(end + 3 + BIND_LAND);
+    const t0 = special(r, 'souls');
+    runUntil(r, () => r.s().bind !== null, 40);
+    const cast = r.s().bind!.cast;
+    expect(cast).toBe(t0 + SOUL_CHANT.Normal + 8);
+    runUntil(r, () => r.engine.world.tick >= cast + 6, 10);
+    Object.assign(r.engine.world.npc(r.s().boss.index)!, { frozenUntil: cast + 30 });
+    runN(r, 3);
+    expect(r.s().phase).toBe('fight');
+    expect(r.s().nextAttack).toBe(cast + 6 + 6);
+  });
+
+  it('already below the next threshold when the bind is due: the next special starts there [REC Grid Master 3281, 7 of 7]', () => {
+    const r = start();
+    runN(r, 2);
+    const t0 = special(r, 'souls');
+    runN(r, 3);
+    r.ctx().setNpcHp(r.s().boss, 400);
+    runUntil(r, () => r.s().specialsDone === 2, 40);
+    expect(r.s().specialStart).toBe(t0 + SOUL_CHANT.Normal + 8);
+    expect(logTicks(r, 'bind')).toEqual([]);
+  });
+
+  it('awakened bind: lands 5 after the cast, she walks from +3 [REC 3285 t23306 -> 23309 / 23311]', () => {
+    const r = start({ mode: 'Awakened' });
+    runN(r, 2);
+    special(r, 'souls');
+    runUntil(r, () => r.s().bind !== null, 50);
+    const bd = r.s().bind!;
+    expect([bd.land - bd.cast, bd.from - bd.cast]).toEqual([5, 3]);
   });
 });
 
@@ -310,6 +460,20 @@ describe('Whisperer: the Shadow Realm (whisperer.md 6)', () => {
     runN(r, 4);
     expect(r.s().sanity).toBe(94);
     expect(click + 1).toBe(r.s().realmEntered);
+  });
+});
+
+describe('Whisperer: her hurt sound', () => {
+  it('area sound 7487 at her centre, range 9, once on a tick she takes damage [REC 58]', () => {
+    const r = start();
+    runN(r, 2);
+    const b = r.engine.world.npc(r.s().boss.index)!;
+    r.ctx().damageNpc(b, 10, { kind: 'player', pid: 0 });
+    r.ctx().damageNpc(b, 10, { kind: 'player', pid: 0 });
+    const hurt = of(r, 'soundAt').filter((c) => c.args[1] === 7487);
+    expect(hurt.length).toBe(1);
+    expect(hurt[0]!.args[0]).toMatchObject({ x: BOSS_TILE.x + 1, y: BOSS_TILE.y + 1 });
+    expect(hurt[0]!.args[2]).toBe(9);
   });
 });
 

@@ -4,7 +4,7 @@
 // (path length < 100) closest to the target, then shortest path. The path is cut to its first 25 corners.
 
 import type { Area, CollisionMap, Tile } from '../shared';
-import { meleeReach } from './collision';
+import { meleeReach, rectReach, type Rect } from './collision';
 
 export const GRID = 128;
 export const MAX_CHECKPOINTS = 25;
@@ -15,8 +15,11 @@ const DIRS: readonly (readonly [number, number])[] = [
   [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1],
 ];
 
-/** A walk click (one tile) or an actor click (every tile in melee reach of its footprint). */
-export type PathTarget = { readonly kind: 'tile'; readonly x: number; readonly y: number } | { readonly kind: 'area'; readonly area: Area };
+/** A walk click (one tile), an actor click (every tile in melee reach of its footprint) or a loc click (rectReach). */
+export type PathTarget =
+  | { readonly kind: 'tile'; readonly x: number; readonly y: number }
+  | { readonly kind: 'area'; readonly area: Area }
+  | { readonly kind: 'rect'; readonly rect: Rect };
 
 export interface PathResult {
   /** Checkpoints after the start tile, at most 25; empty when already there or nothing reachable. */
@@ -40,6 +43,7 @@ export function findPath(col: CollisionMap, start: Tile, target: PathTarget): Pa
 
   const requested = (x: number, y: number): boolean => {
     if (target.kind === 'tile') return x === target.x && y === target.y;
+    if (target.kind === 'rect') return rectReach(col.flags, { x, y, plane }, target.rect);
     return meleeReach(col.flags, one(x, y, plane), target.area);
   };
 
@@ -91,9 +95,9 @@ function fallback(
   inGrid: (x: number, y: number) => boolean,
   idx: (x: number, y: number) => number,
 ): number {
-  const tx = target.kind === 'tile' ? target.x : target.area.x;
-  const ty = target.kind === 'tile' ? target.y : target.area.y;
-  const size = target.kind === 'tile' ? 1 : target.area.size;
+  const box = target.kind === 'tile' ? { x: target.x, y: target.y, sizeX: 1, sizeY: 1 }
+    : target.kind === 'rect' ? target.rect : { x: target.area.x, y: target.area.y, sizeX: target.area.size, sizeY: target.area.size };
+  const tx = box.x, ty = box.y;
   let best = -1;
   let bestCost = Infinity;
   let bestLen = Infinity;
@@ -104,8 +108,8 @@ function fallback(
       if (!inGrid(x, y)) continue;
       const len = dist[idx(x, y)]!;
       if (len < 0 || len >= FALLBACK_MAX_LENGTH) continue;
-      const ex = x < tx ? tx - x : x > tx + size - 1 ? x - (tx + size - 1) : 0;
-      const ey = y < ty ? ty - y : y > ty + size - 1 ? y - (ty + size - 1) : 0;
+      const ex = x < tx ? tx - x : x > tx + box.sizeX - 1 ? x - (tx + box.sizeX - 1) : 0;
+      const ey = y < ty ? ty - y : y > ty + box.sizeY - 1 ? y - (ty + box.sizeY - 1) : 0;
       const cost = ex * ex + ey * ey;
       if (cost < bestCost || (cost === bestCost && len < bestLen)) {
         best = idx(x, y);

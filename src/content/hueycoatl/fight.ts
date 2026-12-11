@@ -4,12 +4,13 @@
 // through every phase.
 
 import { Collision } from '../../shared';
-import type { ActorRef, CombatStyle, EncounterContext, EncounterInstance, NpcController, NpcState, Tile } from '../../shared';
+import type { ActorRef, AttackBonuses, CombatStyle, EncounterContext, EncounterInstance, NpcController, NpcState, Tile } from '../../shared';
 import {
-  AREA_SOUND, BARRIER_TILE, BODIES, CAVE_AFTER, FIRST_LIGHTNING, FIRST_RAIN, IMPACT_OFFSET, KNOCKOUT_TICKS, LIGHTNING, LIGHTNING_EVERY,
-  LIGHTNING_SOUND_TILE, LOC, LOC_SHAPE, MESSAGES, NPC, PATH_OPEN, PLAYER_START, RAIN, RAIN_EVERY, REGION, RUMBLE_TILE, SEQ, SHIELD_AT, SHIELD_UP,
-  SLAM, SLAM_ORIGIN, SOUND, SOUND_RANGE, SPOT, SYMBOLS_EXTRA, SYMBOLS_FIXED, TAIL_BROKEN, TAIL_CAP, TAIL_FACE, TAIL_FINAL, TAIL_SHIELDED,
-  TAIL_TILE, bodySpawn, headSpawn, manhattan, sameTile, tailSpawn, waveSpot, waveTick, type BodySegment, type Side,
+  AREA_SOUND, BARRIER_TILE, BODIES, BROKEN_TAIL_FORM, CAVE_AFTER, FIRST_LIGHTNING, FIRST_RAIN, HEAD_CENTRE, HEAD_FORM, HURT_SOUND, IMPACT_OFFSET,
+  KNOCKOUT_TICKS, LIGHTNING, LIGHTNING_EVERY, LIGHTNING_SOUND_TILE, LOC, LOC_SHAPE, MESSAGES, PATH_OPEN, PLAYER_START, RAIN, RAIN_EVERY,
+  RAIN_SOUND, REGION, RUBBLE_FORM, RUMBLE_TILE, SEQ, SHIELD_AT, SHIELD_UP, SLAM, SLAM_ORIGIN, SOUND, SOUND_RANGE, SPOT, SYMBOLS_EXTRA,
+  SYMBOLS_FIXED, TAIL_BROKEN, TAIL_CAP, TAIL_FACE, TAIL_FINAL, TAIL_SHIELDED, TAIL_TILE, bodySpawn, headSpawn, manhattan, sameTile, tailSpawn,
+  waveSpot, waveTick, type BodySegment, type Side,
 } from './data';
 
 const PLAYER: ActorRef = { kind: 'player', pid: 0 };
@@ -18,6 +19,12 @@ const NO_ACTOR: ActorRef = { kind: 'npc', index: -1 };
 const refOf = (n: NpcState): ActorRef => ({ kind: 'npc', index: n.index });
 const key = (t: Tile): number => t.x * 4096 + t.y;
 const other = (s: Side): Side => (s === 'west' ? 'east' : 'west');
+const centre = (n: NpcState): Tile => {
+  const h = Math.floor(n.spawn.size / 2);
+  return { x: n.tile.x + h, y: n.tile.y + h, plane: n.tile.plane };
+};
+/** W: the tail's cap is 9 when crush is the player's highest attack bonus (ties UNVERIFIED, counted as highest). */
+const crushHighest = (b: AttackBonuses): boolean => b.crush >= Math.max(b.stab, b.slash, b.magic, b.ranged);
 
 export type Phase = 'body' | 'summit' | 'shielded' | 'final' | 'dead';
 export type RainStyle = 'melee' | 'ranged' | 'magic';
@@ -56,10 +63,18 @@ export interface HueycoatlState {
   bodies: { segment: BodySegment; npc: NpcState; alive: boolean }[];
   tail: NpcState | null;
   tailSide: Side;
-  /** The tail is in its hole between its disappear seq and its next jump: hits do nothing (W). */
+  /** The tail is in its hole between its disappear seq and its next jump: no Attack op, later hits do nothing. */
   tailHidden: boolean;
   nextRain: number;
   nextLightning: number;
+  /** The last symbol cast (the timer the tail's break reads). */
+  lastLightning: number;
+  /** Rains on the summit before the shield (their gaps run 22, then 18, 18, 24 over and over). */
+  summitRains: number;
+  /** Final phase: the rain has met a tail jump and fires every 12 from then on. */
+  rainLocked: boolean;
+  /** Final phase: the tick of the tail's next jump, -1 when none is due. */
+  nextJump: number;
   /** The symbols on the floor and the tick they strike. */
   symbols: { readonly tiles: readonly Tile[]; readonly strikeAt: number } | null;
   slams: Slam[];
@@ -82,10 +97,21 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
   const roll = (c: EncounterContext, lo: number, hi: number): number => lo + c.world.rng.int(hi - lo);
   const free = (c: EncounterContext, t: Tile): boolean => (c.world.collision.flags(t.x, t.y, t.plane) & Collision.BlockMovementFull) === 0;
   let mapLocs: Set<number> | null = null;
-  /** A map loc of the symbol's shape sits there: adding a symbol would replace it. */
+  /** A loc of the symbol's shape sits there (a map loc, or a coil / the barrier re-added): a symbol would replace it. */
   const mapLocAt = (c: EncounterContext, t: Tile): boolean => {
-    mapLocs ??= new Set((c.assets.mapSquare(REGION)?.locs ?? []).filter((l) => l.plane === 0 && l.shape === LOC_SHAPE).map((l) => key(l)));
+    mapLocs ??= new Set([
+      ...(c.assets.mapSquare(REGION)?.locs ?? []).filter((l) => l.plane === 0 && l.shape === LOC_SHAPE).map((l) => key(l)),
+      ...BODIES.map((b) => key(b.loc)), key(BARRIER_TILE),
+    ]);
     return mapLocs.has(key(t));
+  };
+  /** One hurt sound per npc per tick, however many hits land (S). */
+  const hurtAt = new Map<number, number>();
+  const hurt = (c: EncounterContext, n: NpcState, head: boolean): void => {
+    if (hurtAt.get(n.index) === c.now) return;
+    hurtAt.set(n.index, c.now);
+    if (head) c.soundAt(HEAD_CENTRE, HURT_SOUND.head, HURT_SOUND.headRange);
+    else c.soundAt(centre(n), HURT_SOUND.part, HURT_SOUND.partRange);
   };
 
   ctx.placePlayer(PLAYER_START);
@@ -98,21 +124,16 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
     head: ctx.spawnNpc(headSpawn()),
     bodies: BODIES.map((segment) => ({ segment, npc: ctx.spawnNpc(bodySpawn(segment.npc)), alive: true })),
     tail: null, tailSide: 'east', tailHidden: false,
-    nextRain: ctx.now + FIRST_RAIN, nextLightning: ctx.now + FIRST_LIGHTNING,
+    nextRain: ctx.now + FIRST_RAIN, nextLightning: ctx.now + FIRST_LIGHTNING, lastLightning: -1,
+    summitRains: 0, rainLocked: false, nextJump: -1,
     symbols: null, slams: [], rain: [], deathTick: -1, log: [],
   };
-  /** Bumped when the tail's cycle changes (it breaks), so the old cycle's tasks drop out. */
+  /** Bumped when the tail's cycle changes (it breaks, the head falls), so the old cycle's tasks drop out. */
   let tailGen = 0;
+  /** The tick the tail went into its hole: hits landing that tick still count (S, G), later ones do not. */
+  let hiddenAt = -1;
 
   const summit = (): boolean => s.phase !== 'body';
-
-  /** Swap the head to another form (no form-change command: despawn and spawn), keeping its hp. */
-  const headForm = (c: EncounterContext, id: number, seq: number): void => {
-    const hp = s.head.hp;
-    c.despawnNpc(s.head);
-    s.head = c.spawnNpc(headSpawn(id, hp));
-    c.playSeq(refOf(s.head), seq);
-  };
 
   // ---- rain fire ----
 
@@ -121,25 +142,51 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
     const spots = RAIN_SPOTS[style];
     c.playSeq(refOf(s.head), s.phase === 'shielded' ? RAIN_SEQ[style].shielded : RAIN_SEQ[style].open);
     c.spotAnim(refOf(s.head), spots.cast, 0);
+    if (s.phase === 'summit') s.summitRains++;
     note(c, `rain ${style}`);
     const flight = s.phase === 'body' ? RAIN.flight.body : RAIN.flight.summit;
+    const body = s.phase === 'body';
     later(c, RAIN.launchAfter, (c2) => {
       if (s.phase === 'dead') return;
       const p = c2.world.player.tile;
-      const [dx, dy] = RAIN.offsets[c2.world.rng.int(RAIN.offsets.length - 1)]!;
+      const [dx, dy] = body ? RAIN.bodyOffset : RAIN.summitOffsets[c2.world.rng.int(RAIN.summitOffsets.length - 1)]!;
       c2.projectile({
         spotAnimId: spots.shot, source: NO_ACTOR, sourceTile: { x: p.x + dx, y: p.y + dy, plane: p.plane }, target: PLAYER,
         startCycle: 0, endCycle: flight, startHeight: RAIN.startHeight, endHeight: RAIN.endHeight, slope: RAIN.slope, progress: RAIN.progress,
       });
-      c2.spotAnim(PLAYER, spots.impact, 0, flight);
+      c2.sound(RAIN_SOUND.launch[style]);
       const land = c2.now + flight / 30;
       s.rain.push({ style, land });
       c2.queueHit({
         source: refOf(s.head), target: PLAYER, style: style as CombatStyle, maxHit: RAIN.maxHit, prayed: RAIN.prayed,
         prayerTick: land, applyTick: land, accuracy: 'roll', blockedByPrayer: true, capped: true, label: LABEL.rain[style],
+        // S: the splash goes on the player on the landing tick, prayed or not; its synth only with damage.
+        onRoll: (r) => {
+          c2.spotAnim(PLAYER, spots.impact, 0);
+          if (r.damage > 0) c2.sound(RAIN_SOUND.land[style]);
+        },
       });
       note(c2, `launch ${style}`);
     });
+  };
+
+  /** Ticks to the next rain after one fired now. */
+  const rainGap = (c: EncounterContext): number => {
+    switch (s.phase) {
+      case 'summit':
+        return s.summitRains <= 1 ? RAIN_EVERY.summitFirst : RAIN_EVERY.summitCycle[(s.summitRains - 2) % RAIN_EVERY.summitCycle.length]!;
+      case 'final': {
+        if (s.rainLocked) return RAIN_EVERY.finalLocked;
+        // A rain due one tick before a tail jump waits for it and keeps 12 from then on.
+        if (s.nextJump === c.now + RAIN_EVERY.final + 1) {
+          s.rainLocked = true;
+          return RAIN_EVERY.final + 1;
+        }
+        return RAIN_EVERY.final;
+      }
+      case 'shielded': return RAIN_EVERY.shielded;
+      default: return RAIN_EVERY.body;
+    }
   };
 
   // ---- glowing symbols ----
@@ -169,7 +216,14 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
     const soundTile = LIGHTNING_SOUND_TILE[area];
     for (const [id, delay] of AREA_SOUND.lightningCast) c.soundAt(soundTile, id, SOUND_RANGE, delay);
     s.symbols = { tiles, strikeAt: c.now + LIGHTNING.strikeAfter };
+    s.lastLightning = c.now;
     note(c, 'lightning');
+    // Final phase: the broken tail comes up 13 ticks after each cast.
+    if (s.phase === 'final' && s.tail) {
+      const gen = tailGen;
+      s.nextJump = c.now + TAIL_FINAL.jumpAfterSymbols;
+      later(c, TAIL_FINAL.jumpAfterSymbols, (c2) => gen === tailGen && finalCycle(c2, other(s.tailSide)));
+    }
   };
 
   /** The strike reads the tile the player ended last tick on (onTickStart runs before anyone moves). */
@@ -224,20 +278,26 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
     s.slams = s.slams.filter((w) => c.now - w.at < waveTick(SLAM.reach));
   };
 
-  /** The tail comes up in a hole: teleport, appear seq, face across the summit. */
+  /** The tail comes up in a hole: teleport, appear seq, face across the summit, Attack op on (S enabled_ops). */
   const jump = (c: EncounterContext, side: Side): void => {
     const tail = s.tail!;
     c.moveNpc(tail, TAIL_TILE[side], 'teleport');
     c.playSeq(refOf(tail), SEQ.tailAppear);
     c.faceTile(tail, TAIL_FACE[side], true);
+    if (s.phase === 'shielded') c.setNpcAttackable(tail, true);
     s.tailSide = side;
     s.tailHidden = false;
     note(c, `jump ${side}`);
   };
 
+  /** Down into its hole: the Attack op goes (S enabled_ops 0 with the seq), ending the player's attack on it. */
   const disappear = (c: EncounterContext): void => {
-    if (s.tail) c.playSeq(refOf(s.tail), SEQ.tailDisappear);
+    if (s.tail) {
+      c.playSeq(refOf(s.tail), SEQ.tailDisappear);
+      c.setNpcAttackable(s.tail, false);
+    }
     s.tailHidden = true;
+    hiddenAt = c.now;
     note(c, 'disappear');
   };
 
@@ -253,21 +313,20 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
     });
   };
 
-  /** Broken cycle: up for 6 ticks with one slam, back every 24. */
+  /** Broken cycle (one per symbol cast): up for 6 ticks with one slam. */
   const finalCycle = (c: EncounterContext, side: Side): void => {
     const gen = tailGen;
+    s.nextJump = -1;
     jump(c, side);
     later(c, TAIL_FINAL.slamAfterJump, (c2) => gen === tailGen && slam(c2, side));
     later(c, TAIL_FINAL.up, (c2) => gen === tailGen && disappear(c2));
-    later(c, TAIL_FINAL.every, (c2) => gen === tailGen && finalCycle(c2, other(side)));
   };
 
   // ---- phase changes ----
 
   const killSegment = (c: EncounterContext, b: HueycoatlState['bodies'][number]): void => {
     b.alive = false;
-    c.despawnNpc(b.npc);
-    b.npc = c.spawnNpc(bodySpawn(b.segment.npc, true));
+    c.transformNpc(b.npc, RUBBLE_FORM);
     const seg = b.segment;
     c.locAnim(seg.loc, seg.diagonal ? SEQ.bodyDeathDiagonal : SEQ.bodyDeath);
     later(c, CAVE_AFTER, (c2) => c2.addLoc({ id: seg.diagonal ? LOC.caveDiagonal : LOC.cave, tile: seg.loc, shape: LOC_SHAPE, rotation: seg.rotation }));
@@ -290,7 +349,8 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
 
   const shieldUp = (c: EncounterContext): void => {
     s.phase = 'shielded';
-    headForm(c, NPC.shielded, SEQ.shieldUp);
+    c.transformNpc(s.head, HEAD_FORM.shielded);
+    c.playSeq(refOf(s.head), SEQ.shieldUp);
     c.message(MESSAGES.shieldUp);
     c.sound(SOUND.shieldUp);
     s.tail = c.spawnNpc(tailSpawn('east'));
@@ -299,7 +359,8 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
     tailGen++;
     const gen = tailGen;
     later(c, TAIL_SHIELDED.firstJump, (c2) => gen === tailGen && shieldedCycle(c2, 'west', TAIL_SHIELDED.firstUp));
-    s.nextRain = c.now + SHIELD_UP.rain;
+    const due = s.nextRain - c.now;
+    s.nextRain = c.now + (due > SHIELD_UP.rain && due <= SHIELD_UP.rainKeepUpTo ? due : SHIELD_UP.rain);
     s.nextLightning = c.now + SHIELD_UP.lightning;
     note(c, 'shield');
   };
@@ -308,24 +369,28 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
     s.phase = 'final';
     tailGen++;
     const gen = tailGen;
-    const side = s.tailSide;
-    if (s.tail) c.despawnNpc(s.tail);
-    s.tail = c.spawnNpc(tailSpawn(side, true));
-    c.faceTile(s.tail, TAIL_FACE[side], true);
-    c.playSeq(refOf(s.tail), SEQ.tailBreak);
+    const tail = s.tail!;
+    // The same npc changes form (S t917); it keeps 1 hp so it stays a live npc that can still jump.
+    c.transformNpc(tail, BROKEN_TAIL_FORM);
+    c.setNpcHp(tail, 1);
+    c.playSeq(refOf(tail), SEQ.tailBreak);
     s.tailHidden = false;
     c.playSeq(refOf(s.head), SEQ.screech);
     c.sound(SOUND.tailBreak);
     later(c, 1, (c2) => c2.message(MESSAGES.shieldDown));
     later(c, TAIL_FINAL.shieldDown, (c2) => {
       if (s.phase !== 'final') return;
-      headForm(c2, NPC.head, SEQ.screechReset);
+      c2.transformNpc(s.head, HEAD_FORM.open);
+      c2.playSeq(refOf(s.head), SEQ.screechReset);
       c2.sound(SOUND.shieldDown);
     });
     later(c, TAIL_FINAL.disappearAfter, (c2) => gen === tailGen && disappear(c2));
-    later(c, TAIL_FINAL.firstJump, (c2) => gen === tailGen && finalCycle(c2, other(side)));
-    s.nextRain = c.now + TAIL_BROKEN.rain;
-    s.nextLightning = c.now + TAIL_BROKEN.lightning;
+    s.nextRain = Math.max(s.nextRain, c.now + TAIL_BROKEN.atLeast);
+    let beat = s.lastLightning + TAIL_BROKEN.symbolBeat;
+    while (beat < c.now) beat += TAIL_BROKEN.symbolBeat;
+    s.nextLightning = Math.max(beat, c.now + TAIL_BROKEN.atLeast);
+    s.rainLocked = false;
+    s.nextJump = -1;
     note(c, 'tail broken');
   };
 
@@ -334,10 +399,11 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
   const headController: NpcController = {
     tick() {},
     modifyIncoming(_n, hit) {
-      // UNVERIFIED for the body phase: the head sits behind the barrier where nobody can reach it.
-      return s.phase === 'summit' || s.phase === 'final' ? hit.damage : 0;
+      // Body phase hits count too (G 3400 t54: a 2 lands on the head before the path opens).
+      return s.phase === 'shielded' || s.phase === 'dead' ? 0 : hit.damage;
     },
     onHit(n, _d, _before, c) {
+      hurt(c, n, true);
       if (s.phase === 'summit' && !n.dead && n.hp <= SHIELD_AT) shieldUp(c);
     },
     onDeath(_n, c) {
@@ -345,13 +411,20 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
       s.phase = 'dead';
       s.deathTick = c.now;
       s.symbols = null;
+      c.transformNpc(s.head, HEAD_FORM.defeated);
       c.playSeq(refOf(s.head), SEQ.knockout);
+      // The tail goes down with her (S t1141, G 3399 t812).
+      tailGen++;
+      if (s.tail) disappear(c);
       note(c, 'death');
     },
   };
 
   const bodyController: NpcController = {
     tick() {},
+    onHit(n, _d, _before, c) {
+      hurt(c, n, false);
+    },
     onDeath(n, c) {
       const b = s.bodies.find((x) => x.npc.index === n.index && x.alive);
       if (b) killSegment(c, b);
@@ -360,13 +433,14 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
 
   const tailController: NpcController = {
     tick() {},
-    modifyIncoming(_n, hit) {
-      if (s.phase !== 'shielded' || s.tailHidden) return 0;
-      // W: capped at 4 (9 with crush the highest attack bonus, not known here) and a miss counts as 1.
-      return hit.damage <= 0 ? TAIL_CAP.miss : Math.min(TAIL_CAP.normal, hit.damage);
+    modifyIncoming(_n, hit, c) {
+      if (s.phase !== 'shielded' || (s.tailHidden && c.now > hiddenAt)) return 0;
+      if (hit.attackBonuses && crushHighest(hit.attackBonuses)) return Math.max(TAIL_CAP.crushMiss, Math.min(TAIL_CAP.crush, hit.damage));
+      return Math.min(TAIL_CAP.normal, hit.damage);
     },
-    onDeath(_n, c) {
-      if (s.phase === 'shielded') tailBreaks(c);
+    onHit(n, _d, _before, c) {
+      hurt(c, n, false);
+      if (s.phase === 'shielded' && n.hp <= 0) tailBreaks(c);
     },
   };
 
@@ -378,16 +452,17 @@ export function createFight(ctx: EncounterContext): HueycoatlInstance {
       for (const t of due) t.run(c);
       s.rain = s.rain.filter((r) => r.land >= c.now);
       if (s.symbols && c.now >= s.symbols.strikeAt) strike(c);
-      waves(c);
       const phase = s.phase;
+      // No wave hits on the knockout tick (G: the 3 slams of 42 that missed fell on it).
       if (phase === 'dead') return;
+      waves(c);
       if (c.now >= s.nextLightning) {
         lightning(c);
         s.nextLightning = c.now + LIGHTNING_EVERY[phase];
       }
       if (c.now >= s.nextRain) {
         rain(c);
-        s.nextRain = c.now + RAIN_EVERY[phase];
+        s.nextRain = c.now + rainGap(c);
       }
     },
     controller(n) {

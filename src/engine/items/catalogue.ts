@@ -7,7 +7,7 @@ import {
   AMMO_FAMILY_OP94, AMMO_FAMILY_PARAM, COMBO_FOOD, DIVINE_BASE, FOOD_HEALS, MIX_BASE, MIX_HEAL, POTIONS,
   STYLES_BY_CATEGORY, anglerfishHeal, tierByName, weaponCategory, type AmmoFamily,
 } from './facts';
-import { DIVINE_ROW, FORGOTTEN_BREW, RAID_POTION_BY_ID, type PotionRow } from './potions';
+import { DIVINE_ROW, FORGOTTEN_BREW, OTHER_POTIONS, RAID_POTION_BY_ID, type PotionRow } from './potions';
 
 /** Same shape as src/cache CacheItem (docs/items.md 5). */
 export interface CatalogueItem {
@@ -120,6 +120,8 @@ function potionFact(base: string, id: number): { fact: PotionRow; divine: boolea
   const raid = RAID_POTION_BY_ID.get(id);
   if (raid) return { fact: raid, divine: false, mix: false };
   if (base === 'Forgotten brew') return { fact: FORGOTTEN_BREW, divine: false, mix: false };
+  const other = OTHER_POTIONS[base];
+  if (other) return { fact: other, divine: false, mix: false };
   const div = DIVINE_BASE[base];
   if (div && POTIONS[div]) return { fact: POTIONS[div]!, divine: true, mix: false };
   const mix = MIX_BASE[base];
@@ -128,11 +130,15 @@ function potionFact(base: string, id: number): { fact: PotionRow; divine: boolea
   return p ? { fact: p, divine: false, mix: false } : null;
 }
 
-/** Next dose: same base name, dose - 1, nearest id (LMS copies chain among themselves); -1 after (1). */
+/**
+ * Next dose: same base name, dose - 1 (written with the item's own space before the bracket, as in "Egniol potion
+ * (3)"), nearest id (LMS copies chain among themselves); -1 after (1).
+ */
 function nextDose(item: CatalogueItem, byName: ReadonlyMap<string, readonly number[]>): number {
   const [base, dose] = splitDose(item.name);
   if (dose <= 1) return -1;
-  const ids = byName.get(`${base}(${dose - 1})`);
+  const gap = item.name.endsWith(` (${dose})`) ? ' ' : '';
+  const ids = byName.get(`${base}${gap}(${dose - 1})`);
   if (!ids?.length) return -1;
   let best = ids[0]!;
   for (const i of ids) if (Math.abs(i - item.id) < Math.abs(best - item.id)) best = i;
@@ -169,6 +175,9 @@ function consumableOf(item: CatalogueItem, byName: ReadonlyMap<string, readonly 
     ...(fact.boosts ? { boosts: fact.boosts } : {}),
     ...(fact.restorePrayer ? { restorePrayer: fact.restorePrayer } : {}),
     ...(fact.restoreStats ? { restoreStats: fact.restoreStats } : {}),
+    ...(fact.restoreEnergy ? { restoreEnergy: fact.restoreEnergy } : {}),
+    ...(fact.restoreSpec ? { restoreSpec: fact.restoreSpec } : {}),
+    ...(fact.cure ? { cure: fact.cure } : {}),
     ...(extra.refuseAtHp ? { refuseAtHp: extra.refuseAtHp } : {}),
     ...(extra.selfDamage ? { selfDamage: extra.selfDamage } : {}),
     ...(extra.refusedWhile ? { refusedWhile: extra.refusedWhile } : {}),

@@ -33,6 +33,34 @@ covered by this project's licence.
 - Replays: every fight is recorded as a seed plus inputs and can be played back, scrubbed, exported and
   imported ([docs/replay.md](docs/replay.md)).
 
+## Bosses
+
+Grouped as on the boss select screen (raids in room order, the rest from the lowest combat level up). A boss
+marked Unfinished on that screen plays, but parts of it are still estimates; its doc in `docs/bosses/` lists them.
+
+- Chambers of Xeric: Tekton, Vasa Nistirio, Vanguards, Muttadiles, Vespula, Skeletal Mystics, Lizardman shamans,
+  Guardians, Great Olm
+- Theatre of Blood: The Maiden of Sugadinti, Pestilent Bloat, Nylocas Vasilias, Sotetseg, Xarpus, Verzik Vitur
+- Tombs of Amascut: Akkha, Ba-Ba, Kephri, Zebak, The Wardens
+- The Fractured Archive: Archive Guardian, Bork and the Smorks, Ezekiel, Dreadnoth the Jellied, Moia, Xarth,
+  The Dagon'hai, Ocellus
+- God Wars Dungeon: Kree'arra, Commander Zilyana, General Graardor, K'ril Tsutsaroth, Nex
+- Desert Treasure II: Duke Sucellus, Vardorvis, The Whisperer, The Leviathan
+- Inferno and Fight Caves: TzTok-Jad, TzKal-Zuk
+- Fortis Colosseum: the waves, Sol Heredit
+- Slayer bosses: Shellbane Gryphon, Grotesque Guardians, Demonic gorilla, Kraken, Thermonuclear smoke devil,
+  Cerberus, Abyssal Sire, Tormented Demon, Araxxor
+- Kourend and Kebos: Hespori, Sarachnis, Skotizo, Alchemical Hydra, Yama
+- Varlamore: Gemstone Crab, Amoxliatl, Moons of Peril, Doom of Mokhaiotl, The Hueycoatl
+- World bosses: Giant Mole, Deranged archaeologist, Dagannoth Kings, Kalphite Queen, Royal Titans, Zulrah,
+  Maggot King, Corporeal Beast, The Nightmare, Phosani's Nightmare
+- Wilderness bosses: Chaos Fanatic, Crazy archaeologist, Scorpia, King Black Dragon, Chaos Elemental, Revenant
+  maledictus, Vet'ion, Venenatis, Callisto
+- Quest bosses: Mage Arena II, Wyrd, Mad Angel, Vorkath, Phantom Muspah
+- Minigames: Barrows Brothers, The Mimic, Zalcano, Crystalline Hunllef, Corrupted Hunllef
+- Free-to-play bosses: Brutus, Obor, Bryophyta, Scurrius
+- Practice: Sandbox
+
 ## Using it
 
 - Hover a card on the boss select screen to show that boss, or step left and right with the arrow keys, the
@@ -63,7 +91,7 @@ npm ci
 npm run dev         # Vite dev server with hot reload
 npm run typecheck   # tsc over the app and the build config
 npm test            # Vitest unit tests; SIM_NET=1 also runs the ones that fetch from OpenRS2
-npm run build       # one self-contained dist/index.html (fails above 2 MB)
+npm run build       # one self-contained dist/index.html (fails above 2.5 MB)
 ```
 
 A build can add one add-on on top of the simulator with `SIM_ADDON=<dir>` ([docs/addons.md](docs/addons.md)); this

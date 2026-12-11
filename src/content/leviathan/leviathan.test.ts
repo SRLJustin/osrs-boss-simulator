@@ -8,7 +8,7 @@ import { createEngine, createItemTables } from '../../engine';
 import { collisionFromMask } from '../../engine/collision';
 import { NO_ASSETS } from '../../engine/state';
 import { loadout } from '../../engine/enginetest';
-import { BEAM_DIRS, CENTRE, NPC, PATHFINDER_CORNERS, RUBBLE, VOLLEYS, beamAngle, beamTiles, dirOf, inBiteReach, inPool, lineTiles, orbDelay } from './data';
+import { BEAM_DIRS, CENTRE, NPC, ORB_SOUND, PATHFINDER_CORNERS, RUBBLE, SOUND, VOLLEYS, beamAngle, beamTiles, dirOf, inBiteReach, inPool, landAfter, lineTiles, orbDelay } from './data';
 import type { LeviathanInstance, LeviathanState } from './fight';
 import { leviathanEncounter } from '.';
 
@@ -85,11 +85,12 @@ describe('Leviathan module', () => {
     expect(leviathanEncounter.assets({}).npcs).toContain(leviathanEncounter.info.lobbyNpcId);
   });
 
-  it('the pool and bite reach match the cache collision: N t402 bite from (2084,6367)', () => {
+  it('the pool matches the cache collision; bite reach is 2 from the 7x7: N t402 bite from (2086,6367)', () => {
     for (let y = 6368; y <= 6376; y++) for (let x = 2077; x <= 2085; x++) {
       const row = MASK[6386 - y]!;
       expect(inPool(x, y), `${x},${y}`).toBe(row[x - 2064] === '#');
     }
+    expect(inBiteReach({ x: 2086, y: 6367, plane: 0 })).toBe(true);
     expect(inBiteReach({ x: 2084, y: 6367, plane: 0 })).toBe(true);
     expect(inBiteReach({ x: 2072, y: 6366, plane: 0 })).toBe(false);
     expect(inBiteReach({ x: 2081, y: 6366, plane: 0 })).toBe(false);
@@ -132,17 +133,65 @@ describe('Leviathan volleys (N, F, A)', () => {
     expect(engine.world.npcs.find((n) => n.spawn.npcId === NPC.boss)!.maxHp).toBe(2700);
   });
 
-  it('a roar chips 1..7 the next tick and its stay rock leaves rubble 7 ticks on (N t46 -> t47, t53)', () => {
+  it('a roar chips 4..7 the next tick and its stay rock leaves rubble 7 ticks on (N t46 -> t47, t53)', () => {
     const { engine, s } = start(NORMAL);
     const rs = runTo(engine, 31);
     const roar = ticksOf(s(), 'roar')[0]!;
     const chip = hits(rs, 'The Leviathan roar');
     expect(chip.map((h) => h.tick)).toEqual([roar + 1]);
-    expect(chip[0]!.damage).toBeGreaterThanOrEqual(1);
+    expect(chip[0]!.damage).toBeGreaterThanOrEqual(4);
     expect(chip[0]!.damage).toBeLessThanOrEqual(7);
     // Your tile and the two foretelling rocks (E/W or N/S) leave rubble.
     expect(s().rubble.has('2072,6366')).toBe(true);
     expect(s().rubble.size).toBe(3);
+  });
+
+  it('a 1-tick row drops its field and chip a tick before the roar, with the field synth (N t105 / t106, t121 / t122)', () => {
+    const { engine, s } = start(NORMAL);
+    const field: number[] = [];
+    const rs = runTo(engine, 100, {}, () => {
+      if (engine.snapshot().sounds.some((so) => !so.tile && so.soundId === SOUND.field.id)) field.push(engine.world.tick);
+    });
+    const roars = ticksOf(s(), 'roar');
+    expect(roars).toEqual([46, 67, 88, 106, 122].map((t) => t - 24).filter((t) => t <= 100));
+    // 3- and 2-tick rows: the field on the roar's tick; the 1-tick row: one tick before.
+    expect(field).toEqual([22, 43, 64, 81, 97]);
+    expect(hits(rs, 'The Leviathan roar').map((h) => h.tick)).toEqual([23, 44, 65, 82, 98]);
+  });
+
+  it('break rocks land 6 / 7 / 8 ticks after the field for delay 20 / 50 / 80, stay rocks on the 7th (N)', () => {
+    const { engine, s } = start(NORMAL);
+    runTo(engine, 22);
+    const snap = engine.snapshot();
+    const delays = new Set(snap.mapAnims.filter((m) => m.spotAnimId === 2475 || m.spotAnimId === 2476).map((m) => m.startCycle - snap.cycleBase));
+    for (const d of delays) expect([20, 50, 80]).toContain(d);
+    expect(new Set(s().falls.map((f) => f.land - 22))).toEqual(new Set([6, 7, 8]));
+    expect(s().falls.find((f) => f.stays.length)!.land).toBe(22 + 7);
+    expect(landAfter(20)).toBe(6);
+    expect(landAfter(80)).toBe(8);
+  });
+
+  it('each orb launch sends its style synth (N 7030 magic, 7041 ranged, 7040 melee)', () => {
+    const { engine, s } = start(NORMAL);
+    let checked = 0;
+    runTo(engine, 60, {}, () => {
+      const orb = s().log.find((x) => x.what === 'orb' && x.tick === engine.world.tick);
+      if (!orb) return;
+      expect(engine.snapshot().sounds.some((so) => !so.tile && so.soundId === ORB_SOUND[orb.style!].launch)).toBe(true);
+      checked++;
+    });
+    expect(checked).toBeGreaterThan(10);
+  });
+
+  it('next to the pool it bites now and then, not on every slot (N 1 bite in 12 slots in reach)', () => {
+    const { engine, s, ctx } = start(NORMAL, 5);
+    const spot = { x: 2084, y: 6367, plane: 0 };
+    ctx().placePlayer(spot);
+    runTo(engine, 400, {}, () => ctx().placePlayer(spot));
+    const bites = ticksOf(s(), 'bite').length;
+    const orbs = ticksOf(s(), 'orb').length;
+    expect(bites).toBeGreaterThan(0);
+    expect(orbs).toBeGreaterThan(bites * 3);
   });
 
   it('awakened stay rocks fall in a + of five on you (A t17963)', () => {

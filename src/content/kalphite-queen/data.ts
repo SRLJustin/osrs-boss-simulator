@@ -16,8 +16,11 @@ const t = (x: number, y: number): Tile => ({ x, y, plane: PLANE });
 export const NPC = { crawling: 963, airborne: 965 } as const;
 export const SIZE = 5;
 
-/** Grounded form seqs: stand / walk [CACHE npc 963]; attacks, block and death [R545 + R1864, all on framemap 1422]. */
-export const CRAWL_SEQ = { stand: 6239, walk: 6238, melee: 6241, ranged: 6240, magic: 1172, block: 6232, death: 6242 } as const;
+/**
+ * Grounded form seqs: stand / walk [CACHE npc 963]; attacks, block and death [R545 + R1864, all on framemap 1422]. Her
+ * melee plays 6241 (jaws) or 1185 (claws) [R1864: 23 and 12 of 35 grounded melee attacks, both landing on the attack tick].
+ */
+export const CRAWL_SEQ = { stand: 6239, walk: 6238, melee: 6241, claws: 1185, ranged: 6240, magic: 1172, block: 6232, death: 6242 } as const;
 /**
  * Airborne form seqs: stand = walk 6236 [CACHE npc 965]; attacks, block, death and the emerge seq 6270 played on the new
  * form [R545 t2452 transformation line: spotanim 1055 + seq 6270]; all on framemap 1425 [CACHE].
@@ -32,13 +35,21 @@ export const AIR_SEQ = { stand: 6236, walk: 6236, melee: 6235, ranged: 6234, mag
 export const SPOT = { castCrawl: 278, castAir: 279, orb: 280, impact: 281, spinesCrawl: 288, spinesAir: 289, shed: 1055 } as const;
 
 /**
+ * The shed legs: loc 23591 "Kalphite queen legs" (5x5, def anim 6269 of 345 cycles [CACHE]), added on her SW tile with
+ * shape 10 on the tick she changes form and removed 9 ticks later [R, loc_del at +9 in 52 of 52 kills]. Rotation 0 in
+ * 41 of 52 (1 or 3 in the rest, where she faced west or east); UNVERIFIED: the rule, so the fight always uses 0.
+ */
+export const LEGS = { id: 23591, shape: 10, seq: 6269, ticks: 9 } as const;
+
+/**
  * Server sounds [R545, R1511]: area 557 the grounded magic cast (range 16, at her tile), area 559 its impact (range 10,
  * at the target tile, delay = the orb's end cycle), area 564 the grounded death (range 20), area 552 the form change
- * (range 20); synths 555 the ranged attack (both forms), 563 / 551 the melee (grounded / airborne), 558 + 559 the
- * airborne magic, 553 the airborne death [R1864].
+ * (range 20); synths 555 the ranged attack (both forms), 563 with the grounded jaws 6241 (24 of 24), 574 with its claws
+ * 1185 (13 of 13) [R1511, R1864], 551 the airborne melee, 558 + 559 the airborne magic, 553 the airborne death [R1864].
  */
 export const SOUND = {
-  castCrawl: 557, impact: 559, deathCrawl: 564, change: 552, ranged: 555, meleeCrawl: 563, meleeAir: 551, castAir: 558, deathAir: 553,
+  castCrawl: 557, impact: 559, deathCrawl: 564, change: 552, ranged: 555, meleeCrawl: 563, meleeClaws: 574, meleeAir: 551, castAir: 558,
+  deathAir: 553,
 } as const;
 export const SOUND_RANGE = { cast: 16, impact: 10, death: 20, change: 20 } as const;
 
@@ -62,17 +73,29 @@ export const AIR_COMBAT: NpcCombat = {
   rangedDefence: { light: 10, standard: 10, heavy: 10 },
 };
 
-/** Every attack's max hit is 31 [W]; ranged and magic always hit, melee rolls (stab) [W]. */
+/**
+ * Every attack's max hit is 31 [W]; ranged and magic always hit, melee rolls (stab) [W]. R, unprayed: 5 of ~170 spines
+ * and 0 of 20 orbs splat 0 (1 in 32 rolls 0), the highest 30; Protect from Missiles stops 53 of 53 spines and Protect
+ * from Magic 189 of 189 orbs.
+ */
 export const MAX_HIT = 31;
 /** A ranged hit that rolls above 0 drains 1 prayer point, prayed or not [W Strategies]. */
 export const RANGED_PRAYER_DRAIN = 1;
 
 /**
- * Attack range for ranged and magic, edge to edge: 10 [R: attacks seen from distance 1..10, never 11; at 11 she walks,
- * R545 t2606 / t2691]. In melee reach she picks melee, ranged or magic, otherwise ranged or magic [R: distance 1:
- * 72 melee / 76 ranged / 94 magic; beyond it ranged and magic about half each]. UNVERIFIED: equal weights.
+ * Attack range for ranged and magic, edge to edge: 10 [R: attacks seen from distance 1..10, never 11; at 11 she steps
+ * in and attacks on that same tick from the new tile, R545 t2606 / t2691; within 10 she never steps (0 steps over the
+ * R545 and R1864 kills)]. In melee reach (a side tile) she picks melee, ranged or magic, otherwise ranged or magic, with
+ * equal odds [R: side tiles, grounded 35 melee / 37 ranged / 48 magic, airborne 47 / 39 / 48; beyond reach grounded
+ * 69 ranged / 71 magic, airborne 79 / 67 - each consistent with equal weights]. The two grounded melee seqs are
+ * taken at equal odds (UNVERIFIED: 23 / 12 recorded).
+ * Aggressive: she attacks on the first tick the player is within this range with line of sight, whether or not he
+ * has attacked her [R: 54 of 54 pulls; R1511 t19 before his first click t45, R1864 t2603 before t2645]. Until then
+ * she does not chase him (in the recordings she wanders near her spawn: not modelled, she stands).
  */
 export const ATTACK_RANGE = 10;
+/** The airborne form alive 20 minutes (2000 ticks) reverts to the grounded form, keeping its hp [W]. */
+export const REVERT_TICKS = 2000;
 
 /** A projectile's flight [R map_projanim_v1 fields: starttime, endtime = base + perTile * distance, angle, progress, heights]. */
 export interface Flight {
@@ -96,30 +119,39 @@ export const MAGIC_AIR: Flight = { start: 10, base: 16, perTile: 3, slope: 10, p
 export const flightEnd = (f: Flight, d: number): number => f.base + f.perTile * d;
 
 /**
- * Ticks from the attack to the hitsplat [R: the player's hitsplats after each attack]. Melee lands on the attack tick.
- * Ranged lands floor(end / 30) later in both forms (distance 1..4: 1 tick, 130 of 140 attacks; 9..10: 3 ticks, every one of 27 airborne spine attacks in R545).
+ * Ticks from the attack to the hitsplat [R: attacks with the player standing still, distance from the projectile's end
+ * cycle]. Melee lands on the attack tick (grounded 31 of 32, airborne 44 of 45). Ranged lands floor(end / 30) later in
+ * both forms: 1 tick at distance 1..4 (123 of 123), 3 at 9..10 (83 of 83).
  */
 export const rangedDelay = (d: number): number => Math.floor(flightEnd(RANGED_CRAWL, d) / 30);
 /**
- * Grounded magic: 2 ticks at distance 1 (R1511 + R1864, 30 of 47) and 5 at distance 10 (R545 t2428, t5135, attacks
- * with nothing else in flight). UNVERIFIED: the steps between (one tick per 3 tiles).
+ * Grounded magic: 2 + ceil(3 (d - 1) / 4) ticks, well after the orb's flight. Each orb's splat follows the prayer the
+ * player had on its landing tick (0 under Protect from Magic, damage without), which a guardian's or a spine's does
+ * not: 2 ticks at distance 1 (R1511 + R1864, 41 of 41 prayed), 3 at 2 (R1864, 5 of 5), 4 at 3 (R545 1 of 1), 5 at 4 (R1511, 9 of 9) and at 5
+ * (1 of 1), 8 at 8 (R545, 2 of 2) and at 9 (19 of 19), 9 at 10 (R545, 49 of 49). UNVERIFIED: distances 6 and 7 (no
+ * recording), taken from the same rule (6 and 7).
  */
-export const magicCrawlDelay = (d: number): number => 2 + Math.floor((Math.max(1, d) - 1) / 3);
+export const magicCrawlDelay = (d: number): number => 2 + Math.ceil((3 * (Math.max(1, d) - 1)) / 4);
 /**
- * Airborne magic: on the attack tick at distance 1 (R1864, 48 of 48), 1 tick at 2..5 (R545, 46 of 48), 2 at 9..10
- * (R545, 7 of 19; the rest 0..1 among other hits). UNVERIFIED: distances 6..8 (no recording) taken as 1.
+ * Airborne magic: on the attack tick at distance 1 (48 of 48), 1 tick at 2..5 (47 of 47), 2 at 9..10 (18 of 18).
+ * UNVERIFIED: distances 6..8 (no recording) taken as 1.
  */
 export const magicAirDelay = (d: number): number => (d <= 1 ? 0 : d <= 8 ? 1 : 2);
 
 /**
- * Form change [R, 52 of 52 kills]: the grounded form's death seq 6242 starts 3 ticks after its last hitsplat (37 of 52;
- * 15 at 4), the airborne form appears 4 ticks after that (spotanim 1055, seq 6270, sound 552) and attacks 13 ticks
- * later (51 of 52; one 14). Kill to second form attack = 20 ticks [W: "20 game ticks" for the transition].
+ * Form change [R, 52 of 52 kills]: the grounded form's death seq 6242 starts 3 ticks after a ranged killing hitsplat
+ * (R545, 36 of 37) and 4 after a melee one (R1864, 14 of 15); the airborne form appears 4 ticks after that (52 of 52:
+ * spotanim 1055, seq 6270, sound 552, the legs loc) and attacks 13 ticks later (51 of 52; one 14). Ranged kill to the
+ * second form's first attack = 20 ticks [W: "20 game ticks" for the transition].
  */
 export const CRAWL_DEATH_SEQ_DELAY = 3;
+export const CRAWL_DEATH_SEQ_DELAY_MELEE = 4;
 export const CHANGE_DELAY = 4;
 export const AIR_FIRST_ATTACK = 13;
-/** Airborne death seq 6233 one tick after the last hitsplat (34 of 52; 18 on it), gone 6 ticks later [R kill message tick]. */
+/**
+ * Airborne death seq 6233 one tick after the last hitsplat (melee 15 of 15; ranged 19 of 37, the other 18 on it:
+ * UNVERIFIED what splits them), gone 6 ticks later with the kill message (52 of 52).
+ */
 export const AIR_DEATH_SEQ_DELAY = 1;
 export const AIR_DESPAWN = 6;
 
@@ -139,16 +171,16 @@ export const START_MODES: readonly StartMode[] = ['Rope', 'In range'];
  */
 export const STARTS: { readonly [M in StartMode]: Tile } = { Rope: t(3508, 9493), 'In range': t(3488, 9493) };
 
-export function crawlSpawn(tile: Tile, facing: number): NpcSpawn {
-  return {
-    npcId: NPC.crawling, name: 'Kalphite Queen', combatLevel: 333, tile, size: SIZE, standSeq: CRAWL_SEQ.stand, walkSeq: CRAWL_SEQ.walk,
-    orientation: facing, combat: CRAWL_COMBAT, boss: true,
-  };
-}
+/** The grounded form's fields; the form change is the game's transformation of the same npc [R: index kept, 52 of 52]. */
+export const CRAWL_FORM = { npcId: NPC.crawling, standSeq: CRAWL_SEQ.stand, walkSeq: CRAWL_SEQ.walk, combat: CRAWL_COMBAT } as const;
+export const AIR_FORM = { npcId: NPC.airborne, standSeq: AIR_SEQ.stand, walkSeq: AIR_SEQ.walk, combat: AIR_COMBAT } as const;
 
-export function airSpawn(tile: Tile, facing: number): NpcSpawn {
-  return {
-    npcId: NPC.airborne, name: 'Kalphite Queen', combatLevel: 333, tile, size: SIZE, standSeq: AIR_SEQ.stand, walkSeq: AIR_SEQ.walk,
-    orientation: facing, combat: AIR_COMBAT, boss: true,
-  };
+/**
+ * Overheads [W]: the grounded form Protect from Magic and Missiles at once, the airborne form Protect from Melee. They
+ * only stand for her defence bonuses; damage rules stay the fight's.
+ */
+export const OVERHEAD = { crawling: 'ranged_magic', airborne: 'melee' } as const;
+
+export function crawlSpawn(tile: Tile, facing: number): NpcSpawn {
+  return { ...CRAWL_FORM, name: 'Kalphite Queen', combatLevel: 333, tile, size: SIZE, orientation: facing, boss: true };
 }

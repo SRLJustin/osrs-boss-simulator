@@ -63,7 +63,7 @@ export const zulrahEncounter: Encounter = {
     npcs: [NPC.serpentine, NPC.magma, NPC.tanzanite, NPC.snakelingMelee, NPC.snakelingMagic],
     seqs: [...Object.values(SEQ), ...Object.values(BAS)],
     spotAnims: Object.values(PROJ).map((p) => p.spotAnimId),
-    sounds: [SOUND.emerge[0], SOUND.rangedLaunch[0], SOUND.magicLaunch[0], SOUND.rangedHit, SOUND.magicHit, SOUND.cloudLaunch[0], SOUND.eggLaunch[0], SOUND.eggLand[0]],
+    sounds: [SOUND.emerge[0], SOUND.rangedLaunch[0], SOUND.magicLaunch[0], SOUND.rangedHit, SOUND.magicHit, SOUND.cloudLaunch[0], SOUND.eggLaunch[0], SOUND.eggLand[0], SOUND.cloudLand[0], SOUND.snakelingSpit[0]],
     regions: [...REGIONS],
     locs: [CLOUD_LOC],
   }),

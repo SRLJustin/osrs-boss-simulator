@@ -6,7 +6,7 @@ import { Collision, type CombatEvent, type Encounter, type EncounterContext, typ
 import { createCollisionMap, createEngine, createItemTables } from '../../engine';
 import { NO_ASSETS } from '../../engine/state';
 import {
-  BLAST, BLAST_SHARE, DESPERATION, FLOWERS, HITPOINTS, NPC, PARASITE, PHASES, PLAYER_START, RUN, SEQ, SHIELD, SPORES, SURGE, TOTEMS, WAKE, WALKER,
+  BLAST, BLAST_SHARE, DESPERATION, FLOWERS, FORM_SPECIALS, HITPOINTS, MELEE_CHANCE, NPC, PARASITE, SPECIAL_CLOCK, PHASES, PLAYER_START, RUN, SEQ, SHIELD, SPORES, SURGE, TOTEMS, WAKE, WALKER,
   blastDamage, isFloor, yawnDrain, FLOOR,
 } from './data';
 import { createFight, type PhosaniInstance } from './fight';
@@ -105,7 +105,7 @@ const FORM_IDS: number[] = NPC.forms.flatMap((f) => [f.form, f.weak]);
 /** Past the wake-up with her specials off: the next attack is at s.nextAttack. */
 function awake(r: Run, quiet = true): void {
   runUntil(r, () => r.s().stage === 'shield', 60);
-  if (quiet) r.s().untilSpecial = 999;
+  if (quiet) r.s().clock = null;
 }
 
 describe('Phosani: the dream (phosani.md 2)', () => {
@@ -150,6 +150,57 @@ describe('Phosani: the dream (phosani.md 2)', () => {
       expect(ix[2]).toBe((ix[0]! + 2) % 4);
       expect(cycle).toEqual([9416, 11153, 9418, 9417]);
     }
+  });
+});
+
+describe('Phosani: when her specials come (phosani.md 5)', () => {
+  /** Her turns in phase 1 with form 9416 (no trance), the player idle: 'attack <style>' or 'special <name>'. */
+  function turns(seed: number): string[] | null {
+    const r = start({ wakeCountdown: false }, seed);
+    if (r.s().forms[0] !== 0) return null;
+    runUntil(r, () => r.s().stage === 'shield', 60);
+    // Auto retaliate can break her shield: stop at the blast.
+    runUntil(r, () => r.s().stage === 'blast' || r.s().phase !== 1, 900);
+    return r.s().log.map((l) => l.what).filter((w) => w.startsWith('attack ') || w.startsWith('special '));
+  }
+
+  it('her set special on a swing count: first after 2-5 swings, then 4-8 (claws counted, a claw run 4); claws never first or back to back; the set in order [REC]', () => {
+    const list = FORM_SPECIALS[0]!;
+    let sets = 0;
+    let claws = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const seq = turns(seed);
+      if (!seq) continue;
+      expect(seq[0]).not.toBe('special claws');
+      let n = 0;
+      let lastSet: string | null = null;
+      let prev = '';
+      for (const w of seq) {
+        if (w === 'special claws') {
+          expect(prev).not.toBe(w);
+          claws++;
+          n++;
+        } else if (w.startsWith('attack ')) n++;
+        else {
+          const sp = w.slice(8);
+          const [lo, hi] = lastSet === null ? [2, 5] : [4, 8];
+          expect(n).toBeGreaterThanOrEqual(lo);
+          // A surge still on holds the special one swing.
+          expect(n).toBeLessThanOrEqual(hi + 1);
+          if (lastSet !== null) expect(sp).toBe(list[(list.indexOf(lastSet as never) + 1) % 3]);
+          lastSet = sp;
+          n = sp === 'flowers' || sp === 'spores' ? SPECIAL_CLOCK.runSwings : 0;
+          sets++;
+        }
+        prev = w;
+      }
+    }
+    expect(sets).toBeGreaterThan(20);
+    expect(claws).toBeGreaterThan(5);
+  });
+
+  it('melee only with the player in reach: 6% of her attacks in phases 1-2, 29% in phase 3 [REC 9 of 142, 29 of 100]', () => {
+    expect(MELEE_CHANCE).toEqual({ early: 0.06, last: 0.29 });
   });
 });
 
@@ -258,7 +309,7 @@ describe('Phosani: her shield and the totems (phosani.md 4)', () => {
 
   it('a hit on a totem charges it by its damage, doubled for magic; her hitpoints stay', () => {
     const r = totemStage(2);
-    r.s().untilSpecial = 999;
+    r.s().clock = null;
     runUntil(r, () => r.s().charges[0]! > 0, 80, attack(r, () => totemNpc(r, 0)?.index));
     const c = r.s().charges[0]!;
     expect(c).toBeGreaterThan(0);
@@ -270,7 +321,7 @@ describe('Phosani: her shield and the totems (phosani.md 4)', () => {
   it('the last totem charged: she is hit for a third on 3, leaves on 4, comes back in her blast form on 6, the charge message on 8 [REC 259 -> 262, 263, 265, 267]', () => {
     expect([BLAST.hits, BLAST.leaves, BLAST.form]).toEqual([3, 4, 6]);
     const r = totemStage(2);
-    r.s().untilSpecial = 999;
+    r.s().clock = null;
     r.s().charges = [200, 200, 200, 199];
     r.s().charged = [true, true, true, false];
     runUntil(r, () => r.s().stage === 'blast', 80, attack(r, () => totemNpc(r, 3)?.index));
@@ -290,7 +341,7 @@ describe('Phosani: her shield and the totems (phosani.md 4)', () => {
 
   it('after the sleepwalkers the blast lands and her next form comes with a restored shield [WIKI, REC 287]', () => {
     const r = totemStage(2);
-    r.s().untilSpecial = 999;
+    r.s().clock = null;
     r.s().charges = [200, 200, 200, 199];
     r.s().charged = [true, true, true, false];
     runUntil(r, () => r.s().stage === 'blast', 80, attack(r, () => totemNpc(r, 3)?.index));
@@ -324,7 +375,7 @@ describe('Phosani: specials (phosani.md 5)', () => {
     r.s().force = sp as never;
     const at = r.s().nextAttack;
     runUntil(r, () => r.engine.world.tick >= at, 40);
-    r.s().untilSpecial = 999;
+    r.s().clock = null;
     return at;
   }
 
@@ -430,6 +481,8 @@ describe('Phosani: specials (phosani.md 5)', () => {
     const burst = hitsOnMe(rs).find((h) => h.label === 'Parasite' && h.tick === x + PARASITE.infect + PARASITE.burst.weak)!;
     expect(burst.damage).toBeGreaterThanOrEqual(PARASITE.damage.weak[0]);
     expect(burst.damage).toBeLessThanOrEqual(PARASITE.damage.weak[1]);
+    // REC weakened bursts: 3, 10, 3, 5, 5, 5, 5, 6.
+    expect(PARASITE.damage.weak).toEqual([3, 10]);
     expect(npcs(r, NPC.parasiteWeak)).toHaveLength(1);
   });
 

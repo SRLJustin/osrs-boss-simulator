@@ -61,10 +61,11 @@ const join = (a: PosedExtent, b: PosedExtent): PosedExtent => ({ radius: Math.ma
  * An npc on its stand seq at its def scale, joined with a loc drawn over it (shape 10, its def anim; the loc's
  * def scale is baked into its model) whose centre sits `locOffset` (units, x east, z north) from the npc's.
  * `seqs` (the boss select showcase seqs) widen it over their frames too: played by the loc when there is one,
- * else by the npc; a seq not loaded counts as the rest pose. Undefined until the npc's models are loaded.
+ * else by the npc; a seq not loaded counts as the rest pose. `standSeq` replaces the def's (EncounterInfo.lobbyStand).
+ * Undefined until the npc's models are loaded.
  */
 export function standingExtent(
-  assets: Assets, npcId: number, locId?: number, locOffset = { x: 0, z: 0 }, seqs: readonly number[] = [],
+  assets: Assets, npcId: number, locId?: number, locOffset = { x: 0, z: 0 }, seqs: readonly number[] = [], standSeq?: number,
 ): PosedExtent | undefined {
   const store = new ModelStore(assets);
   const def = assets.npc(npcId);
@@ -72,7 +73,7 @@ export function standingExtent(
   if (!def || !m) return undefined;
   const loc = locId === undefined ? undefined : assets.loc(locId);
   const lm = loc && store.loc(locId!, 10, 0);
-  let e = posedExtent(assets, m, def.standSeq, def.widthScale, def.heightScale);
+  let e = posedExtent(assets, m, standSeq ?? def.standSeq, def.widthScale, def.heightScale);
   if (!loc || !lm) {
     for (const s of seqs) e = join(e, posedExtent(assets, m, s, def.widthScale, def.heightScale));
     return e;

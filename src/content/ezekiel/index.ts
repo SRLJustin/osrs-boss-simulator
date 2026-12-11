@@ -45,7 +45,7 @@ const PRESETS: readonly Loadout[] = [
 
 const sounds = (): number[] => [
   ...SOUND.special.map((s) => s[0]), ...SOUND.stunned.map((s) => s[0]), ...SOUND.struck.map((s) => s[0]), ...SOUND.swordFly,
-  ...SOUND.vee.map((s) => s[0]), ...Object.values(SOUND.lit), SOUND.bolts, SOUND.burst,
+  ...SOUND.vee.map((s) => s[0]), ...Object.values(SOUND.lit), SOUND.bolts, SOUND.burst, SOUND.magic[0], SOUND.close[0],
 ];
 
 export const ezekielEncounter: Encounter = {
@@ -59,12 +59,12 @@ export const ezekielEncounter: Encounter = {
     showcase: { seqs: [SEQ.cleave, SEQ.magic, SEQ.special, SEQ.strengthen] },
     options: [
       ...SETUP_OPTIONS,
-      { kind: 'toggle', id: LAST_PHASE_OPTION, section: 'mechanics', label: 'Start at his last phase', help: 'He starts a point under 35%: the middle 3x3 closes and the lightning begins.', default: false },
+      { kind: 'toggle', id: LAST_PHASE_OPTION, section: 'mechanics', label: 'Start at his last phase', help: 'He starts a point under 34%: the middle 3x3 closes and the lightning begins.', default: false },
     ],
     presets: PRESETS,
     practice: [
       { id: 'start', label: 'Start the fight', kind: 'phase' },
-      { id: 'last', label: 'Last phase (hp 34%)', kind: 'phase' },
+      { id: 'last', label: 'Last phase (hp 33%)', kind: 'phase' },
       { id: 'special', label: 'His special now', kind: 'action' },
       { id: 'lightning', label: 'Lightning now', kind: 'action' },
     ],
@@ -78,7 +78,7 @@ export const ezekielEncounter: Encounter = {
       ...Object.values(VEE_SEQ).flatMap((v) => [v.rise, v.hold, v.fall]),
     ],
     spotAnims: [
-      SPOT.special, SPOT.magic, SPOT.magicHit, ...SPOT.star, SPOT.cleave, ...SPOT.enrage, ...SPOT.lightning,
+      SPOT.special, SPOT.magic, SPOT.magicHit, ...SPOT.star, SPOT.cleave, ...SPOT.enrage, ...SPOT.lightning, ...SPOT.heal, SPOT.finaleLoop,
       ...Object.values(VEE_SEQ).map((v) => v.struck),
     ],
     sounds: sounds(),

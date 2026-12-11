@@ -1,7 +1,10 @@
 # Phosani's Nightmare (Sisterhood Sanctuary, solo dream)
 
 Sources: `replays/bosses/OSRS-Phosani.bin` (official world, rev 240, one full kill; its three phases and desperation are the
-ground truth for every timing marked [REC] below, ticks counted from its transcript), the OSRS wiki ("Phosani's Nightmare",
+ground truth for every timing marked [REC] below, ticks counted from its transcript; the special cadence, melee share,
+curse, spores and parasite numbers also count every Phosani kill in `replays/community/bosses/OSRS-Nightmare-3284-rev234-GridMaster`,
+`-3346-rev235-GridMaster`, `-3350-rev235-GridMaster`, `-559-rev227-LeaguesV` and `-1148-rev237-LeaguesVI`: game modes
+that change the player, not her cadence), the OSRS wiki ("Phosani's Nightmare",
 "Phosani's Nightmare/Strategies", oldid 15429313, fetched 2026-12-10; the intro of the main page still says four shield
 phases - the strategies page and the recording have three plus the desperation, since the 25 June 2025 update) and the
 cache (OpenRS2 2746). Code: `src/content/phosani/` (`data.ts` holds every number below). [REC] = recorded, [W] = wiki,
@@ -40,8 +43,9 @@ re-measure, UNVERIFIED = neither a recording nor the wiki confirms it.
 - Her form order is the cycle 9416, 11153, 9418, 9417 from a random start, one a phase [REC 9416 -> 11153 -> 9418].
 
 ## 3. Standard attacks
-- Every 6 ticks [W, REC 128, 134, 140, 146, 152]. Magic or ranged 50/50; melee only with the player in reach: 8% of
-  attacks in phases 1-2, 34% in phase 3 ([LOG], UNVERIFIED shares; the wiki says "much higher" in phase 3).
+- Every 6 ticks [W, REC 128, 134, 140, 146, 152]. Magic or ranged 50/50; melee only with the player in reach (under her
+  or touching her side): 6% of standard attacks in phases 1-2, 29% in phase 3 [REC: 9 of 142 and 29 of 100 standard
+  attacks with the player in reach were melee; the wiki says "much higher" in phase 3].
 - Max hits 80 (magic, ranged) and 73 (melee) [W]; the right protection blocks them fully [W]. Magic and ranged: prayer
   read and hit 4 ticks after her animation, her projectile leaves 3 ticks after it [REC magic 128 -> hit 132, projectile
   packet 131 end 33 cycles; heights 346 -> 124, angle 14, progress 96]. Melee: 2 ticks after the animation, always
@@ -71,24 +75,31 @@ re-measure, UNVERIFIED = neither a recording nor the wiki confirms it.
 - After the third blast: her desperation form, her hitpoints are 150 [W, REC "lashes out to survive"].
 
 ## 5. Specials
-One to five standard attacks between specials ([LOG], UNVERIFIED); each is her claws (35%, UNVERIFIED share) or the
-next of her form's three, in order from a random start. Forms [W sets A and B; REC 11153 gave surge, husks, spores;
-9416 flowers, surge, parasite]:
+Her form's next special comes on a swing count kept through the shield and its weakened twin [REC, every phase of the
+six recordings]: the first after 2-5 swings (phases seen 2:10, 3:15, 4:7, 5:2), each later one 4-8 swings after the
+last (4:4, 5:15, 6:12, 7:5, 8:2), claws counted and a flowers / spores claw run counting 4. Any other swing is her
+claws on a roll (12% of eligible swings with the shield up, 15% weakened; REC 12 of 177 and 28 of 220 swings, the
+per-swing chance fitted), never her phase's first swing and never back to back; a set special can follow claws at once
+(REC 11 of 72 gaps had no standard attack between two specials). The three come in this order from a random start
+[REC 38 of 38 consecutive pairs; W sets A and B]:
 9416 parasite, flowers, surge; 11153 surge, husks, spores; 9418 parasite, flowers, curse; 9417 spores, husks, curse.
-The three never run together with a flowers or surge still on.
+A set special waits while a flowers or surge is still on or the player is in the husks' trance (UNVERIFIED); claws do not wait for
+the trance [REC claws 8 ticks after the trance, 1 before the free].
 
 | special | what | timings |
 |---|---|---|
 | Claws | portals within two tiles of the player 40%, elsewhere 9% (the player's own tile always, none under her but her four corners); hit 50-65 [W] | come up 4 ticks after her animation [REC rift map anims; the wiki says 3] |
 | Flowers | she leaves, is back at the centre 2 ticks later, segment animation 3 later, claws 9 after that: 5 sets, one every 5 ticks, end animation 5 after the last, next turn 6 later | [REC 158, 160, 163, 172-192, 197, 203] |
-| Spores | a layout of 12-17 spores, armed on tick 5, a player within a tile sets one off and is drowsy 25 ticks; claws 6 ticks after her animation, 6 sets | [LOG] |
-| Curse | message 2 ticks after, prayers shuffled: you click Protect from Magic and it stops ranged, Missiles stops melee, Melee stops magic [W]; ends 5 ticks after her fifth turn from it, or at the blast | [W, REC 494] |
+| Spores | a layout of 12-17 spores, armed on tick 5, a player within a tile sets one off and is drowsy 25 ticks (a new infection restarts it); claws 6 ticks after her animation, 6 sets, her next attack 42 after the animation | [LOG; REC drowsy 25 ticks in 8 of 8, next attack 395 -> 437] |
+| Curse | message 2 ticks after, prayers shuffled: you click Protect from Magic and it stops ranged, Missiles stops melee, Melee stops magic [W]; ends 5 ticks after her fifth turn from it, or at the blast | [W, REC 494; the wear-off message came 33 ticks after the curse message in all 15 recorded curses that ran to the end; the 8 checked turn by turn each had five 6-tick turns, so a fixed 33 is not ruled out] |
 | Surge | she leaves, stands at a lane end facing along it 2 ticks later, crosses on 6 for 43-85, next attack 5 later; a shield broken before she lands nulls it, next attack 9 after the leave | [REC 306, 308, 312, 317] |
 | Husks | trance 4 ticks after her animation (you are held where you stand), a magic and a ranged husk beside you, first attacks 3 and 5 ticks after they rise, then every 6, max hit 26 [W]; the last one dying frees you | [REC trance 354, free 363; LOG] |
-| Parasite | infected 5 ticks after her animation; bursts 20 later (21 if a Sanfew serum or Relicym's balm weakened it) for 56-80 or 4-10; the parasite acts 6 ticks after it is out, every 4: heals her shield or the least charged totem by 31-50, else attacks (12 max, 10 weakened) | [REC infect 258, weakened 266, burst 279; LOG] |
+| Parasite | infected 5 ticks after her animation; bursts 20 later (21 if a Sanfew serum or Relicym's balm weakened it, REC 9 of 9) for 56-80 (LOG; REC one burst of 56) or 3-10 (REC weakened bursts 3, 10, 3, 5, 5, 5, 5, 6); the parasite acts 6 ticks after it is out, every 4: heals her shield or the least charged totem by 31-50, else attacks (12 max, 10 weakened) | [REC infect 258, weakened 266, burst 279; LOG] |
 
 - Drowsy (WIKI): run off, attacks 2 ticks slower (doubled for magic), each yawn drains prayer: 5 + one per 20 left every 6
-  ticks from tick 2 ([LOG]; the wiki rounds it to 6).
+  ticks from tick 2 (REC `-1148-rev237-LeaguesVI` t5040: drains on 2, 8, 14, 20 after the infection message of 7, 7, 6,
+  6 at 59, 49, 39, 30 prayer, worn off on 25; the wiki rounds it to 6).
+- Claws hits recorded: 54 (official world), and 43-72 in the game-mode recordings, against the wiki's 50-65 (kept).
 - Corpse flowers: the planted cross is white (safe) in one quadrant's two arms and berries elsewhere; in a quadrant
   between a berry line and the player, a fly per berry line hurts 1-20 each tick, heals her shield twice that, and any hit
   on her shield heals it instead [W, LOG].
@@ -108,5 +119,5 @@ Practice: Phase 1, 2, 3 and Desperation jumps.
 - Crush always hitting for its max against husks and weakened parasites [W]: no hook to force a player hit's roll.
 - The totem overlay interface, the pool in the sanctuary and the cursed overhead icon.
 - A husk, parasite or sleepwalker hitting from a spot the player's own attacks cannot reach is not special-cased.
-- UNVERIFIED: the minions' defence bonuses and accuracy, her roots after animations, the melee share, the husk's
+- UNVERIFIED: the minions' defence bonuses and accuracy, her roots after animations, the set special waiting out the trance, the husk's
   ranged projectile heights, the totem bar reading.

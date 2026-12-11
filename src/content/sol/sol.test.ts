@@ -10,8 +10,9 @@ import type { EncounterInstance as SolInstance } from '../../shared';
 type SolHitSpec = HitSpec;
 type SolHooks = EncounterContext;
 import {
-  AOE_MAX, ARENA, CRYSTAL_ID, CRYSTAL_SPAWNS, DESPAWN_AFTER_DEATH, EAGER_MESSAGE, LASER_FIRE, PHASE_HP, PHASE_LINES, PLAYER_START,
-  SEATED_ID, SEQ, SOL_ID, SOL_LAND, SOUND, SPOT, TOTEM_ID, arenaTiles, inArena, shieldRing,
+  AOE_MAX, ARENA, CRYSTAL_ID, CRYSTAL_SPAWNS, DEATH_LINES, DESPAWN_AFTER_DEATH, EAGER_MESSAGE, LASER_FIRE, PARRY_MESSAGE, PHASE_HP, PHASE_LINES,
+  PLAYER_START, SEATED_ID, SEQ, SOL_ID, SOL_LAND, SOUND, SPOT, TOTEM_ID, arenaTiles, defendMessage, grabMessage, inArena, killCountMessage,
+  shieldRing,
 } from './data';
 import { centreOf, cheb, directionOf, keyOf, patternTiles } from './patterns';
 import type { SolFightState } from './fight';
@@ -619,13 +620,51 @@ describe('wave-5 audit fixes (recordings)', () => {
     setHp(s.sol()!, 1100);
     s.inst().practice!('nextGrapple', s.ctx());
     runTo(s.engine, 9, {}, s.heal); // grapple at 5, hit on 9
-    expect(msgs(s.engine).some((m) => m.startsWith('Sol Heredit grabs hold of your'))).toBe(true);
+    // Empty slot: the part name stands in for the item [REC "<col=00e6e6>Feet</col>"].
+    expect(msgs(s.engine)).toContain(grabMessage(s.s().grapple!.call.name));
   });
 
   it('Totemic: a practice jump below 750 hp spawns the totem', () => {
     const s = start({ solAttacks: false, totemic: true, sand: false, lasers: false });
     s.inst().practice!('phase3', s.ctx());
     expect(s.engine.world.npcs.some((n) => n.spawn.npcId === TOTEM_ID)).toBe(true);
+  });
+});
+
+describe('cross-check fixes (recordings)', () => {
+  it('a phase line holds him still until S+5 [REC 53 of 57 first steps at S+5, none sooner]', () => {
+    const s = start({ solAttacks: false, sand: false, lasers: false });
+    s.ctx().placePlayer(t(1819, 3101)); // far from the landing footprint: he would chase at once
+    s.s().nextAction = 1;
+    s.s().moveLockUntil = 0;
+    setHp(s.sol()!, PHASE_HP[0] - 1);
+    const tiles: string[] = [];
+    runTo(s.engine, 6, {}, () => (s.heal(), tiles.push(keyOf(s.sol()!.tile))));
+    expect(s.s().log[0]).toEqual({ tick: 1, action: 'transition' });
+    expect(new Set(tiles.slice(0, 5)).size).toBe(1); // ticks 1..5 still: the first step is on S+5 = 6
+    expect(tiles[5]).not.toBe(tiles[4]);
+  });
+
+  it('death: kill count in red on the death tick, the line verbatim the tick after [REC 13 of 14]', () => {
+    const s = start({ solAttacks: false });
+    const sol = s.sol()!;
+    runTo(s.engine, 1);
+    setHp(sol, 0);
+    s.inst().controller(sol)!.onDeath!(sol, s.ctx());
+    const d = s.engine.world.tick;
+    expect(msgs(s.engine)).toContain(killCountMessage(1));
+    expect(s.engine.snapshot().chat.some((c) => (DEATH_LINES as readonly string[]).includes(c.text))).toBe(false);
+    runTo(s.engine, d + 1);
+    const line = s.engine.snapshot().chat.find((c) => (DEATH_LINES as readonly string[]).includes(c.text));
+    expect(line?.tick).toBe(d + 1);
+    expect(DEATH_LINES).toContain('A worthy... opponent...');
+    expect(DEATH_LINES).toContain('Ralos has smiled upon you...');
+  });
+
+  it('grapple messages verbatim: perfect parry and defend in green 229628', () => {
+    expect(PARRY_MESSAGE).toBe("<col=229628>You perfectly parry Sol Heredit's grapple!");
+    expect(defendMessage('Legs')).toBe("<col=229628>You successfully defend your Legs from Sol Heredit's grapple!</col>");
+    expect(grabMessage('Infernal cape')).toBe('<col=ff3045>Sol Heredit grabs hold of your <col=00e6e6>Infernal cape</col> <col=ff3045>and deals massive damage!</col>');
   });
 });
 

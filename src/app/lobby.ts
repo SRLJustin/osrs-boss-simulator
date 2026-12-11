@@ -14,10 +14,11 @@ import { ringLayout, ringPitch, type RingLayout } from './ring';
 
 /** SW tile of the stage's square: off the game map, so no cache region exists there. */
 export const LOBBY_BASE = { x: 6400, y: 6400 } as const;
-/** Side of that square in tiles: two map squares each way, room for the ring. */
-export const LOBBY_SIZE = 2 * REGION_SIZE;
+/** Side of that square in tiles: four map squares each way, room for the ring (~70 bosses: radius ~80 tiles). */
+export const LOBBY_SIZE = 4 * REGION_SIZE;
 /** Region ids of that square. */
-export const LOBBY_REGIONS: readonly number[] = [0, 1].flatMap((i) => [0, 1].map((j) => regionIdOf(LOBBY_BASE.x + i * REGION_SIZE, LOBBY_BASE.y + j * REGION_SIZE)));
+const SQUARES = [0, 1, 2, 3];
+export const LOBBY_REGIONS: readonly number[] = SQUARES.flatMap((i) => SQUARES.map((j) => regionIdOf(LOBBY_BASE.x + i * REGION_SIZE, LOBBY_BASE.y + j * REGION_SIZE)));
 /** The ring's centre, world tiles. */
 export const RING_CENTRE = { x: LOBBY_BASE.x + LOBBY_SIZE / 2, y: LOBBY_BASE.y + LOBBY_SIZE / 2 } as const;
 
@@ -30,27 +31,58 @@ export interface LobbyGroup {
   readonly ids: readonly string[];
   readonly tint: Rgb;
 }
-/** The groups, in order: the single source of grouping. An encounter in no group goes in MORE, last. */
+/**
+ * The groups, in order: the single source of grouping. An encounter in no group goes in MORE, last. A raid's
+ * bosses are in the order its rooms come (Chambers of Xeric: the usual scouted order, the Olm last; the Fractured
+ * Archive: guardian, then Bork or Ezekiel, Dreadnoth or Moia, Xarth or the Dagon'hai, Ocellus, from the
+ * recordings); every other group runs from the lowest combat level (lobby npc def) up.
+ */
 export const LOBBY_GROUPS: readonly LobbyGroup[] = [
-  { name: 'Theatre of Blood', ids: ['xarpus', 'verzik'], tint: [0.66, 0.24, 0.22] },
-  { name: 'Chambers of Xeric', ids: ['olm'], tint: [0.36, 0.56, 0.36] },
-  { name: 'Tombs of Amascut', ids: ['wardens', 'zebak'], tint: [0.72, 0.58, 0.32] },
   {
-    name: 'The Fractured Archive', ids: ['ezekiel', 'ocellus', 'archive-guardian', 'bork', 'dreadnoth', 'xarth'], tint: [0.42, 0.44, 0.72],
+    name: 'Chambers of Xeric',
+    ids: ['tekton', 'vasa', 'vanguards', 'muttadiles', 'vespula', 'skeletal-mystics', 'lizardman-shamans', 'stone-guardians', 'olm'],
+    tint: [0.36, 0.56, 0.36],
   },
-  { name: 'Desert Treasure II', ids: ['whisperer', 'vardorvis', 'duke', 'leviathan'], tint: [0.56, 0.36, 0.66] },
+  { name: 'Theatre of Blood', ids: ['maiden', 'bloat', 'nylocas', 'sotetseg', 'xarpus', 'verzik'], tint: [0.66, 0.24, 0.22] },
+  { name: 'Tombs of Amascut', ids: ['akkha', 'baba', 'kephri', 'zebak', 'wardens'], tint: [0.72, 0.58, 0.32] },
+  {
+    name: 'The Fractured Archive', ids: ['archive-guardian', 'bork', 'ezekiel', 'dreadnoth', 'moia', 'xarth', 'dagonhai', 'ocellus'],
+    tint: [0.42, 0.44, 0.72],
+  },
+  { name: 'God Wars Dungeon', ids: ['kree-arra', 'zilyana', 'graardor', 'kril', 'nex'], tint: [0.5, 0.52, 0.6] },
+  { name: 'Desert Treasure II', ids: ['duke', 'vardorvis', 'whisperer', 'leviathan'], tint: [0.56, 0.36, 0.66] },
   { name: 'Inferno and Fight Caves', ids: ['jad', 'zuk'], tint: [0.8, 0.42, 0.2] },
   { name: 'Fortis Colosseum', ids: ['colosseum', 'sol'], tint: [0.74, 0.52, 0.3] },
-  { name: 'Slayer bosses', ids: ['araxxor', 'hydra', 'cerberus'], tint: [0.3, 0.58, 0.56] },
-  { name: 'God Wars Dungeon', ids: ['graardor', 'kree-arra'], tint: [0.5, 0.52, 0.6] },
   {
-    name: 'Bosses',
+    name: 'Slayer bosses',
     ids: [
-      'zulrah', 'vorkath', 'phosani', 'hunllef', 'yama', 'doom', 'scurrius', 'maggot-king', 'mad-angel',
-      'kalphite-queen', 'sarachnis', 'amoxliatl', 'hueycoatl', 'sandbox',
+      'shellbane-gryphon', 'grotesque-guardians', 'demonic-gorillas', 'kraken', 'smoke-devil', 'cerberus', 'abyssal-sire',
+      'tormented-demons', 'araxxor',
     ],
-    tint: [0.68, 0.58, 0.44],
+    tint: [0.3, 0.58, 0.56],
   },
+  { name: 'Kourend and Kebos', ids: ['hespori', 'sarachnis', 'skotizo', 'hydra', 'yama'], tint: [0.46, 0.5, 0.32] },
+  { name: 'Varlamore', ids: ['gemstone-crab', 'amoxliatl', 'moons', 'doom', 'hueycoatl'], tint: [0.7, 0.46, 0.4] },
+  {
+    name: 'World bosses',
+    ids: [
+      'giant-mole', 'deranged-archaeologist', 'dagannoth-kings', 'kalphite-queen', 'royal-titans', 'zulrah', 'maggot-king',
+      'corporeal-beast', 'nightmare', 'phosani',
+    ],
+    tint: [0.6, 0.55, 0.46],
+  },
+  {
+    name: 'Wilderness bosses',
+    ids: [
+      'chaos-fanatic', 'crazy-archaeologist', 'scorpia', 'kbd', 'chaos-elemental', 'revenant-maledictus', 'vetion', 'venenatis',
+      'callisto',
+    ],
+    tint: [0.58, 0.32, 0.3],
+  },
+  { name: 'Quest bosses', ids: ['mage-arena-ii', 'wyrd', 'mad-angel', 'vorkath', 'phantom-muspah'], tint: [0.62, 0.48, 0.6] },
+  { name: 'Minigames', ids: ['barrows', 'mimic', 'zalcano', 'crystalline-hunllef', 'hunllef'], tint: [0.36, 0.48, 0.62] },
+  { name: 'Free-to-play bosses', ids: ['brutus', 'obor', 'bryophyta', 'scurrius'], tint: [0.5, 0.6, 0.4] },
+  { name: 'Practice', ids: ['sandbox'], tint: [0.52, 0.5, 0.48] },
 ];
 /** Name and tint of the group holding encounters in no group. */
 export const MORE = 'More bosses';
@@ -146,11 +178,11 @@ export function showcaseModels(
 ): Showcase {
   const base = selectGroups(infos, order).flatMap((g) => g.items.map((info) => {
     const def = npc(info.lobbyNpcId);
-    const size = Math.max(1, def?.size ?? 1);
+    const size = Math.max(1, info.lobbyStand?.size ?? def?.size ?? 1);
     const spawn: NpcSpawn = {
       npcId: info.lobbyNpcId, name: def?.name ?? info.name, combatLevel: def?.combatLevel ?? 0,
       tile: { x: RING_CENTRE.x, y: RING_CENTRE.y, plane: 0 }, size,
-      standSeq: def?.standSeq ?? -1, walkSeq: def?.walkSeq ?? -1, orientation: 0, combat: IDLE_COMBAT, boss: false,
+      standSeq: info.lobbyStand?.standSeq ?? def?.standSeq ?? -1, walkSeq: def?.walkSeq ?? -1, orientation: 0, combat: IDLE_COMBAT, boss: false,
     };
     const e = extent?.(info, spawn) ?? footprintExtent(size);
     return { info, group: g.name, tint: g.tint, spawn, extent: e };

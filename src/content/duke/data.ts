@@ -55,6 +55,8 @@ export const SOUND = {
   gas: { id: 3052, range: 3 },
   orb: { id: 6545, range: 4 },
 } as const;
+/** Synths [REC]: each spit's launch (34/34 Duke-normal spits), the magic impact at the landing (delay 120, 9/9 Duke-Damage). */
+export const SYNTH = { spit: 5002, magicImpact: 7197 } as const;
 /** Synth sounds of the gaze [REC]: the warning on its seq tick, the eye closing at the check (avoided or not). */
 export const GAZE_SYNTH = { warn: 7215, end: 168 } as const;
 /** Where the melee and hurt sounds play [REC]. */
@@ -96,8 +98,10 @@ export const onFrontRow = (p: Tile): boolean => p.y === FRONT_ROW_Y && p.x >= 30
 export const SPIKE_TILES: readonly Tile[] = [3036, 3037, 3038, 3039, 3040, 3041, 3042].map((x) => t(x, FRONT_ROW_Y));
 export const onSpikes = (p: Tile): boolean => p.y === FRONT_ROW_Y && p.x >= 3036 && p.x <= 3042;
 export const spikeSpot = (x: number): number => SPOT.spikes[Math.min(3, Math.abs(x - 3039))]!;
-/** Icicle reach: the front row and the row south of it (duke.md 3.1). */
-export const inIcicles = (p: Tile): boolean => p.y >= FRONT_ROW_Y - 1 && p.y <= FRONT_ROW_Y && p.x >= 3035 && p.x <= 3043;
+/** Icicle reach: the front row only; off it a melee deals no icicle damage [REC 16/16 off-row melees] (duke.md 3.1). */
+export const inIcicles = onFrontRow;
+/** Off the front row he still swings his melee (a whiff) on this share of standard attacks [REC 16 of 52]; the rule behind it UNVERIFIED. */
+export const OFF_ROW_MELEE = 0.3;
 /**
  * Gaze-safe tiles: directly south of the pillars either side of him (x 3034..3035 and 3043..3044, y 6451) [REC 24/24
  * avoided on 3035 / 3043 / 3044, 3/3 failed elsewhere]; 3034 is the mirror of 3044 (UNVERIFIED, never recorded).
@@ -109,11 +113,15 @@ export const gazeSafe = (p: Tile): boolean => GAZE_SAFE.some((s) => s.x === p.x 
 export const VENTS: readonly Tile[] = [6449, 6445, 6441].flatMap((y) => [3035, 3038, 3041].map((x) => t(x, y)));
 export const ventCentre = (v: Tile): Tile => t(v.x + 1, v.y + 1);
 export const inVent = (v: Tile, p: Tile): boolean => p.x >= v.x && p.x <= v.x + 2 && p.y >= v.y && p.y <= v.y + 2;
-/** The vent a flare aims at: the one whose centre is nearest the player (duke.md 4.2; ties: first in VENTS). */
-export function nearestVent(p: Tile): Tile {
+/**
+ * The vent a flare aims at: the one whose centre is nearest the player, skipping vents already erupting (risen before
+ * this tick) [REC 25/25 normal second spits, 4/4 awakened volleys] (duke.md 4.2; ties: first in VENTS).
+ */
+export function nearestVent(p: Tile, skip: readonly Tile[] = []): Tile {
   let best = VENTS[0]!;
   let bd = Infinity;
   for (const v of VENTS) {
+    if (skip.some((k) => k.x === v.x && k.y === v.y)) continue;
     const c = ventCentre(v);
     const d = (c.x - p.x) ** 2 + (c.y - p.y) ** 2;
     if (d < bd) [best, bd] = [v, d];
@@ -137,7 +145,7 @@ export const AFTER_GAZE = 6;
 export const GAZE_EVERY = 5;
 /** First flare volley after this many standard attacks from the first gaze [REC; W]. */
 export const FIRST_FLARE_AFTER = 3;
-/** Standard attacks to the next volley, set from his hp at a volley: > 75% 5, > 25% 4, else 3 [REC; W]. */
+/** Standard attacks to the next volley, from his hp FLARE_BAND_READ ticks after a volley starts: > 75% 5, > 25% 4, else 3 [REC; W]. */
 export function flareEvery(hpShare: number): number {
   return hpShare > 0.75 ? 5 : hpShare > 0.25 ? 4 : 3;
 }
@@ -148,19 +156,37 @@ export function volleySize(mode: Mode, hpShare: number): number {
 }
 /** Ticks from a spit to the next in a volley: normal 3 [REC]; awakened 3, 2, 2 [REC 2/2 volleys]. */
 export const SPIT_GAPS: Readonly<Record<Mode, readonly number[]>> = { Normal: [3], Awakened: [3, 2, 2] };
+/**
+ * The hp band for the next volley is read 2 ticks after the volley's first spit, so a hit landing just after it counts
+ * [REC 1703 t11022: 75.3% on the spit, 68.6% a tick later, the next volley after 4] (duke.md 2).
+ */
+export const FLARE_BAND_READ = 2;
 /** The vent rises 2 ticks after its spit [REC]. */
 export const VENT_RISE = 2;
-/** Vent: gas every 2 ticks from rise + 2 to rise + 14, despawn spot at + 16, gone at + 20 [REC t324..344]. */
-export const VENT = { firstGas: 2, gasEvery: 2, lastGas: 14, despawnSpot: 16, gone: 20 } as const;
-/** After a volley's last spit (or the bile) the next attack comes speed - 1 later [REC]. */
+/**
+ * Vent: `puffs` gas every 2 ticks from rise + 2, the despawn spot 2 after the last, gone 4 after that [REC t324..344:
+ * 7 puffs, +16, +20]. Normal: each later spit of a volley and the enrage take one puff off [REC 12/12 doubles 7 + 6,
+ * 7/7 enraged doubles 6 + 5]; awakened volleys keep 7 [REC 4/4 vents of 2 full volleys] (duke.md 4.3).
+ */
+export const VENT = { firstGas: 2, gasEvery: 2, puffs: 7, despawnAfter: 2, goneAfter: 4 } as const;
+export function ventPuffs(mode: Mode, spitIndex: number, enraged: boolean): number {
+  return mode === 'Normal' ? VENT.puffs - spitIndex - (enraged ? 1 : 0) : VENT.puffs;
+}
+/**
+ * After the last spit of a volley of 2 or more (or the bile) the next attack comes speed - 1 later; after a single
+ * spit a full speed later [REC: Duke-normal kills 5 and 7, 1703 x3 "F5 M5"].
+ */
 export const AFTER_VOLLEY = -1;
 /** Enrage at <= 25% hp: normal 121 [W], awakened 440 (wiki (awakened)). */
 export const ENRAGE_HP: Readonly<Record<Mode, number>> = { Normal: 121, Awakened: 440 };
 
 /** Melee: icicles hit at the seq tick, the slam 2 ticks later on the spike tiles of the tick before [REC 148/148]. */
 export const SLAM_DELAY = 2;
-/** Magic: projectile st 50 et 120 [REC 91/91], the hit 4 ticks after the seq [REC 10/10]. */
-export const MAGIC = { start: 50, end: 120, startHeight: 87, endHeight: 25, slope: 5, progress: 0, hitDelay: 4 } as const;
+/**
+ * Magic: projectile st 50 et 120, heights 350 > 100, angle 5, progress 32 [REC 9/9 rev 239; rev 226/227 print the
+ * heights / 4], the hit 4 ticks after the seq [REC 10/10].
+ */
+export const MAGIC = { start: 50, end: 120, startHeight: 350, endHeight: 100, slope: 5, progress: 32, hitDelay: 4 } as const;
 /** Flare spit: st 20 et 90, heights 350 > 0 from (3039,6453) [REC rev 239]. */
 export const SPIT = { start: 20, end: 90, startHeight: 350, endHeight: 0, slope: 5, progress: 32 } as const;
 export const SPIT_FROM = t(3039, 6453);
@@ -174,7 +200,8 @@ export const GAZE_FREEZE = 5;
 
 /** Bile: after a 4-spit volley at <= 65% hp (W), the chance it follows is UNVERIFIED (2 of 4 recorded volleys). */
 export const BILE = { maxShare: 0.65, chance: 0.5, afterSpit: 3, poolsFrom: 1, poolsUntil: 8, clearAt: 9 } as const;
-export const BILE_PROJ = { start: 32, end: 51, startHeight: 32, endHeight: 40, slope: 0, progress: 32 } as const;
+/** Bile 1354: st 32, heights 128 > 160 (rev 227 prints 32 > 40), et 46 + 5 a tile from his footprint [REC 2/2: 51 at 1, 91 at 9]. */
+export const BILE_PROJ = { start: 32, endBase: 46, endPerTile: 5, startHeight: 128, endHeight: 160, slope: 0, progress: 32 } as const;
 /** Orb: from <= 32% hp (W; REC first at 30% / 29%); warning 3 ticks before each pass, one tile a tick, 11 ticks a pass. */
 export const ORB = { fromShare: 0.32, warn: 3, passTicks: 11 } as const;
 
@@ -193,14 +220,15 @@ export interface Damage {
   readonly orb: number;
 }
 /**
- * Normal: icicle 11 [W] / 10 prayed [REC max of 70], slam 56 [W] / 13..42 prayed [REC min of 10, W max], magic 48
+ * Normal: icicle 11 [W] / 5 prayed [REC 141 prayed hits, uniform 0..5; W], slam 56 [W] / 13..42 prayed [REC min of 10, W max], magic 48
  * [W] / prayed 24 UNVERIFIED (awakened ratio 36/71), gaze 80 [REC min of 4]..101 [W], gas 10..12 [REC 11/11].
- * Awakened (wiki (awakened)): icicle 12 [REC], slam 81, magic 71 / 36 prayed [W], gaze 80..121, gas 24..27 [W ~26-27],
- * slam prayed 13..61 UNVERIFIED (normal ratio); pool 8..12 [REC 8-11, W 9-12]; orb 27 [W].
+ * Awakened (wiki (awakened)): icicle 12 [REC max of 26 unprayed], slam 81, magic 71 / 36 prayed [W], gaze 80..121,
+ * gas 24..27 [W ~26-27; REC 11-12 under a slayer helmet, 6 hits], icicle prayed 5 and slam prayed 13..61 UNVERIFIED (the
+ * normal value / ratio); pool 8..12 [REC 8-11, W 9-12]; orb 27 [W].
  */
 export const DAMAGE: Readonly<Record<Mode, Damage>> = {
-  Normal: { icicle: [0, 11], iciclePrayed: 10, slam: 56, slamPrayed: [13, 42], magic: 48, magicPrayed: 24, gaze: [80, 101], gas: [10, 12], pool: [8, 12], orb: 27 },
-  Awakened: { icicle: [0, 12], iciclePrayed: 10, slam: 81, slamPrayed: [13, 61], magic: 71, magicPrayed: 36, gaze: [80, 121], gas: [24, 27], pool: [8, 12], orb: 27 },
+  Normal: { icicle: [0, 11], iciclePrayed: 5, slam: 56, slamPrayed: [13, 42], magic: 48, magicPrayed: 24, gaze: [80, 101], gas: [10, 12], pool: [8, 12], orb: 27 },
+  Awakened: { icicle: [0, 12], iciclePrayed: 5, slam: 81, slamPrayed: [13, 61], magic: 71, magicPrayed: 36, gaze: [80, 121], gas: [24, 27], pool: [8, 12], orb: 27 },
 };
 
 // ---- stats (duke.md 8) ----

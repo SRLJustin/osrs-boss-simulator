@@ -11,7 +11,7 @@ export const amoxliatlEncounter: Encounter = {
     name: 'Amoxliatl',
     subtitle: 'Guardian of Tapoyauik - Twilight Temple, Varlamore',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Amoxliatl',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss'],
     lobbyNpcId: NPC.boss,
     showcase: { seqs: [SEQ.attack, SEQ.point, SEQ.summon] },
     options: [

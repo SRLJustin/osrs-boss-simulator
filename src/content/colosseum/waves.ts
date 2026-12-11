@@ -4,7 +4,7 @@
 import type { Rng, Tile } from '../../shared';
 import {
   FIRST_OFFER, KIND_ORDER, MODIFIERS, QUARTET_OFFSET, REINFORCEMENT_ROW, SPAWN_EXCLUSION, SPAWN_POINTS, TURN_ORDER, WARBAND_OFFSETS,
-  WARBAND_SQUARE, WAVES, LAST_WAVE, MONSTERS, local, localOf, type Kind, type ModifierId, type WaveKind,
+  WARBAND_SQUARE, WAVES, LAST_WAVE, local, localOf, type Kind, type ModifierId, type WaveKind,
 } from './data';
 
 export interface Placed {
@@ -39,7 +39,7 @@ export const reinforcementKinds = (wave: number): WaveKind[] => [...(WAVES[wave 
 /**
  * What a wave starts with, in the order of the turns: the warband (archer on a random tile of its square, seer 2 east,
  * berserker one east and one north), then the monsters, shuffled onto the shuffled spawn points that are not within
- * SPAWN_EXCLUSION of the player (third-party layout; the offsets are REC 1232). Quartet adds a fourth warbander of a random role
+ * SPAWN_EXCLUSION of the player (REC all). Quartet adds a fourth warbander of a random role
  * one tile south-east of the archer.
  */
 export function waveSpawns(wave: number, player: Tile, rng: Rng, opts: { warband: boolean; quartet: boolean; dynamicDuo: boolean }): Placed[] {
@@ -60,19 +60,12 @@ export function waveSpawns(wave: number, player: Tile, rng: Rng, opts: { warband
   return [...band, ...monsters];
 }
 
-/** The reinforcement row: north when the player stands at y >= 33 (map-square coordinates), the largest first, each next one west of the last. */
+/** The reinforcement row: north when the player stands at y >= 34 (map-square coordinates), else south; each monster on its own x of 31-33, shuffled. */
 export function reinforcementSpawns(wave: number, player: Tile, rng: Rng): Placed[] {
   const [, py] = localOf(player);
-  const north = py >= REINFORCEMENT_ROW.northFromPlayerY;
-  const y = north ? REINFORCEMENT_ROW.north : REINFORCEMENT_ROW.south;
-  const starts = north ? REINFORCEMENT_ROW.northStartX : REINFORCEMENT_ROW.southStartX;
-  let x = starts[rng.int(starts.length - 1)]!;
-  const bySize = reinforcementKinds(wave).sort((a, b) => MONSTERS[b].size - MONSTERS[a].size);
-  const out = bySize.map((kind, i) => {
-    if (i > 0) x -= MONSTERS[kind].size;
-    return { kind, tile: local(x, y) };
-  });
-  return inTurnOrder(out);
+  const y = py >= REINFORCEMENT_ROW.northFromPlayerY ? REINFORCEMENT_ROW.north : REINFORCEMENT_ROW.south;
+  const xs = shuffle(REINFORCEMENT_ROW.xs, rng);
+  return inTurnOrder(reinforcementKinds(wave).map((kind, i) => ({ kind, tile: local(xs[i % xs.length]!, y) })));
 }
 
 export interface Offer {

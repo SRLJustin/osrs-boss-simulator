@@ -41,7 +41,7 @@ export const SEQ = {
 } as const;
 
 export const SPOT = {
-  bomb: 1583, bombImpact: 1584, lightning: 1585, crab: 1586, crabLand: 1589, blood: 1587, poison: 1588,
+  bomb: 1583, bombImpact: 1584, lightning: 1585, crab: 1586, crabLand: 1589, blood: 1587, poison: 1588, poisonAura: 1590,
   bloodSpell: 1591, bloodImpact: 1592, heal: 1542, p3Ranged: 1593, p3Magic: 1594, pool: 1595, blast: 1596,
   blastSafe: 1597, green: 1598, greenHit: 1600, web: 1601, tornadoHit: 1602, stun: 245,
 } as const;
@@ -185,7 +185,7 @@ export const P2 = {
   healBefore: 8, healAfter: 12, healEvery: 44,
   /** Damage in the first ticks of a summon heals her (R TOB-1 / HM / HMT2 hits at +1/+2; W "three seconds"). */
   healImmune: 4,
-  /** Matomenos absorbed at summon + 40 (R), the heal lands with the 1587 one tick later. */
+  /** Matomenos absorbed at summon + 40 (R 8 of 10, 2 at +42): 8097 and a 1587 at her, the heal splat that tick. */
   matomenosLife: 40,
   /** First nylo spawn: attack slot 1..11 by these weights (R 10, 8, 3, 4 fights, 8 spread over 5-11). */
   firstSpawnWeights: [10, 8, 3, 4, 8 / 7, 8 / 7, 8 / 7, 8 / 7, 8 / 7, 8 / 7, 8 / 7],
@@ -198,9 +198,12 @@ export const P2 = {
   slamMax: 45, stompMax: 82, crabMax: 78, // W
   /** Slam knock: 3 tiles straight away (R 2/2), stunned 3 s (W) = 5 ticks. */
   knock: 3, stunTicks: 5,
-  /** Athanatos: purple crab lands A+6 (crabEnd), first globule +2, then every 4; heal 9-11 (R 9/9). */
-  athanatosFirst: 2, athanatosEvery: 4, athanatosHeal: [9, 11] as const,
-  /** Poisoned Athanatos: its next globule is 1588 and Verzik takes 66-75 (R), it dies the tick after. */
+  /**
+   * Athanatos: purple crab lands A+6 (crabEnd); a globule on each of her attack slots after the add tick (R: first
+   * 16 of 16 on her attack tick, 1-4 ticks after the add), heal 9-11 on her that tick (R).
+   */
+  athanatosHeal: [9, 11] as const,
+  /** Poisoned Athanatos: its next globule is 1588 and Verzik takes 66-75 that tick (R), its death anim the tick after. */
   poisonDamage: [66, 75] as const,
 } as const;
 

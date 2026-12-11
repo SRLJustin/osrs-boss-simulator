@@ -12,6 +12,12 @@ import { menuText } from '../menu/entries';
 export const HITSPLAT_CYCLES = 70;
 /** OSRS splat slots around the centre anchor: centre, up, lower left, lower right. */
 const SPLAT_SLOTS: readonly (readonly [number, number])[] = [[0, 0], [0, -20], [-15, -10], [15, -10]];
+/** Text badge while the headicon sprite is not loaded. */
+const OVERHEAD_LABEL: Readonly<Record<NonNullable<ActorView['overhead']>, string>> = {
+  melee: 'Me', ranged: 'Ra', magic: 'Ma', retribution: 'Re', smite: 'Sm', redemption: 'Rd',
+  ranged_magic: 'RM', ranged_melee: 'RMe', magic_melee: 'MMe', ranged_magic_melee: 'All',
+  wrath: 'Wr', soul_split: 'SS', deflect_melee: 'DMe',
+};
 
 export interface ClickCross {
   readonly x: number;
@@ -64,6 +70,7 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
   let splats: HitsplatView[] = [];
   let crosses: ClickCross[] = [];
   let pending: { tile: Tile; tick: number } | null = null;
+  let dark = { shown: 0, at: 0 };
 
   const quadFor = (tile: Tile, size: number): TileQuad | null => {
     if (size <= 1) return renderer.projectTile(tile);
@@ -134,7 +141,7 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
       sprites.draw(ctx, HEADICONS_PRAYER, x - sprite.maxWidth / 2, top - sprite.maxHeight - 2, frame);
       return top - sprite.maxHeight - 2;
     }
-    const label = { melee: 'Me', ranged: 'Ra', magic: 'Ma', retribution: 'Re', smite: 'Sm', redemption: 'Rd' }[a.overhead];
+    const label = OVERHEAD_LABEL[a.overhead];
     ctx.fillStyle = 'rgba(220, 220, 220, 0.9)';
     ctx.beginPath();
     ctx.arc(x, top - 14, 11, 0, Math.PI * 2);
@@ -148,7 +155,7 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
     const sp = sprites.sprite(id);
     if (sp) sprites.draw(ctx, id, x - sp.maxWidth / 2, y - sp.maxHeight / 2);
     else {
-      const fill = { damage: '#b8150d', block: '#2a5cb8', heal: '#8a2ab8', poison: '#2a9a2a', venom: '#3a6a28' }[s.kind];
+      const fill = { damage: '#b8150d', block: '#2a5cb8', heal: '#8a2ab8', poison: '#2a9a2a', venom: '#3a6a28', burn: '#d06a10', bleed: '#7a0a0a' }[s.kind];
       ctx.fillStyle = s.mine ? fill : `${fill}99`;
       ctx.beginPath();
       ctx.arc(x, y, 11, 0, Math.PI * 2);
@@ -181,6 +188,13 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
         ctx.beginPath();
         ctx.rect(a.clip.x, a.clip.y, a.clip.w, a.clip.h);
         ctx.clip();
+      }
+      // Over the scene, under bars, splats and icons.
+      dark = { shown: easeDarkness(dark.shown, snap.screenDarkness ?? 0, Math.min(1000, a.now - dark.at)), at: a.now };
+      if (dark.shown > 0) {
+        const r = a.clip ?? { x: 0, y: 0, w: ctx.canvas.width, h: ctx.canvas.height };
+        ctx.fillStyle = `rgba(0,0,0,${dark.shown / 256})`;
+        ctx.fillRect(r.x, r.y, r.w, r.h);
       }
       if (p.tileGrid.on && me) {
         ctx.save();
@@ -308,6 +322,15 @@ function drawTooltip(ctx: CanvasRenderingContext2D, text: TextRenderer, tip: str
 
 /** Client cycle, ms. */
 const CLIENT_CYCLE_MS = 20;
+
+/**
+ * Screen darkness shown after `ms` more: the game's darkness layer steps its transparency 1 toward the server's
+ * value per run of its handler (clientscript 5312), taken here as once per client cycle.
+ */
+export function easeDarkness(shown: number, target: number, ms: number): number {
+  const step = Math.max(0, ms) / CLIENT_CYCLE_MS;
+  return shown < target ? Math.min(target, shown + step) : Math.max(target, shown - step);
+}
 /** Click cross: +20 per client cycle, gone at 400, frame state / 100 (+4 for red). */
 const CROSS_STEP = 20;
 const CROSS_END = 400;

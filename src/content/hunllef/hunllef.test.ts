@@ -9,8 +9,9 @@ import { loadout } from '../../engine/enginetest';
 import { HAND_INDEX } from '../../engine/items/table';
 import type { CatalogueItem } from '../../engine/items/catalogue';
 import {
-  ARENA, ATTACK_SPEED, BOSS_TILE, DEATH, FIRST_ATTACK, FIRST_PATTERN_AFTER, FIRST_WARN_TICKS, HIT_TICKS, MAX_HIT, NPC, PATTERNS, PLANE, PLAYER_START,
-  PRAYED_MAX_HIT, SEQ, SPECIAL_GAP, TORNADO_COUNT, TORNADO_LIFE, TORNADO_SPAWN_DELAY, WARN_TICKS, armourTier, flightEnd, floorPhase, landTicks,
+  ARENA, ATTACK_SPEED, BOSS_TILE, DEATH, FIRST_ATTACK, FIRST_PATTERN_AFTER, FIRST_SPECIAL, FIRST_WARN_TICKS, FLOOR_SOUND, HIT_TICKS, LAND_SOUND,
+  MAX_HIT, NPC, PATTERNS, PLANE, PLAYER_START, PRAYED_MAX_HIT, SEQ, SOUND, SPECIAL_GAP, STOMP_LAND, STOMP_MESSAGE, TORNADO_CORNER, TORNADO_COUNT,
+  TORNADO_LAND, TORNADO_LIFE, TORNADO_SPAWN_DELAY, WARN_TICKS, armourTier, flightEnd, floorPhase, landTicks,
 } from './data';
 import { createFight, PROTECTION_OPTION, type HunllefInstance } from './fight';
 import { hunllefEncounter } from '.';
@@ -237,7 +238,7 @@ describe('Hunllef: tornadoes', () => {
     throw new Error('no special in 60 seeds');
   }
 
-  it('the special attack counts to the style switch, comes 10 to 14 attacks apart and never ends a run', () => {
+  it('the special attack counts to the style switch, is the tenth attack, then 9 to 15 apart, and never ends a run', () => {
     const gaps: number[] = [];
     for (let seed = 1; seed < 8; seed++) {
       const r = start({}, seed);
@@ -254,7 +255,8 @@ describe('Hunllef: tornadoes', () => {
           }
         }
       }
-      idx.forEach((v, i) => gaps.push(v - (idx[i - 1] ?? 0)));
+      expect(idx[0]).toBe(FIRST_SPECIAL);
+      idx.forEach((v, i) => i > 0 && gaps.push(v - idx[i - 1]!));
     }
     expect(gaps.length).toBeGreaterThan(8);
     for (const g of gaps) {
@@ -263,18 +265,23 @@ describe('Hunllef: tornadoes', () => {
     }
   });
 
-  it('spawn TORNADO_SPAWN_DELAY ticks after the special, 2 / 3 / 4 by hp third, in the room corners', () => {
+  it('spawn TORNADO_SPAWN_DELAY ticks after the special, 2 / 3 / 4 by hp third, one per quarter near its corner', () => {
     const counts: number[] = [];
     for (const hp of [900, 500, 200]) {
-      const r = firstSpecial(hp);
-      const sp = logOf(r, 'special')[0]!;
-      const up = logOf(r, 'tornadoes')[0]!;
-      expect(up.tick - sp.tick).toBe(TORNADO_SPAWN_DELAY);
-      counts.push(r.s().tornadoes.length);
-      for (const t of r.s().tornadoes) {
-        const n = t.npc.tile;
-        expect(Math.min(n.x - ARENA.x0, ARENA.x1 - n.x)).toBeLessThanOrEqual(2);
-        expect(Math.min(n.y - ARENA.y0, ARENA.y1 - n.y)).toBeLessThanOrEqual(2);
+      for (const seed of [2, 9, 17]) {
+        const r = firstSpecial(hp, seed);
+        const sp = logOf(r, 'special')[0]!;
+        const up = logOf(r, 'tornadoes')[0]!;
+        expect(up.tick - sp.tick).toBe(TORNADO_SPAWN_DELAY);
+        if (seed === 2) counts.push(r.s().tornadoes.length);
+        const quarters = new Set<string>();
+        for (const t of r.s().tornadoes) {
+          const n = t.npc.tile;
+          expect(Math.min(n.x - ARENA.x0, ARENA.x1 - n.x)).toBeLessThanOrEqual(TORNADO_CORNER);
+          expect(Math.min(n.y - ARENA.y0, ARENA.y1 - n.y)).toBeLessThanOrEqual(TORNADO_CORNER);
+          quarters.add(`${n.x - ARENA.x0 >= 6},${n.y - ARENA.y0 >= 6}`);
+        }
+        expect(quarters.size).toBe(r.s().tornadoes.length);
       }
     }
     expect(counts).toEqual([...TORNADO_COUNT]);
@@ -303,6 +310,9 @@ describe('Hunllef: tornadoes', () => {
     const hits = hitsOn(rs).filter((h) => h.label === 'Corrupted Hunllef tornado');
     expect(hits.length).toBeGreaterThan(0);
     for (const h of hits) expect(h.damage).toBeLessThanOrEqual(30);
+    // Each splat lands TORNADO_LAND after the tick the tornado reached the player.
+    const contacts = logOf(r, 'tornado hit').map((l) => l.tick + TORNADO_LAND);
+    expect(hits.map((h) => h.tick).every((t) => contacts.includes(t))).toBe(true);
   });
 });
 
@@ -349,6 +359,19 @@ describe('Hunllef: the floor', () => {
     expect(p.clearAt! - p.hitAt).toBe(HIT_TICKS[1]);
   });
 
+  it('a stage change while orange shortens it to the new stage length', () => {
+    const r = start();
+    r.ctx().setNpcHp(r.s().boss, 900);
+    runN(r, FIRST_ATTACK + FIRST_PATTERN_AFTER + FIRST_WARN_TICKS + 2);
+    const p = r.s().pattern!;
+    expect(p.clearAt! - p.hitAt).toBe(HIT_TICKS[0]);
+    r.ctx().setNpcHp(r.s().boss, 500);
+    runN(r, 1);
+    expect(p.clearAt! - p.hitAt).toBe(HIT_TICKS[1]);
+    runN(r, HIT_TICKS[1]);
+    expect(r.s().pattern).not.toBe(p);
+  });
+
   it('every pattern fits the 12x12 floor; stage 1 has 36-tile squares, stage 3 has 36 to 80 tiles', () => {
     for (const pool of PATTERNS) {
       expect(pool.length).toBeGreaterThanOrEqual(5);
@@ -361,18 +384,51 @@ describe('Hunllef: the floor', () => {
     expect(PATTERNS[2]!.map((s) => s.length).sort((a, b) => a - b)).toEqual([36, 52, 64, 64, 80]);
   });
 
-  it('an orange tile hurts the player standing on it for 10..20 every tick, a crimson one does not', () => {
+  it('an orange tile hurts the player standing on it for 10..20 every tick from its second orange tick, a crimson one does not', () => {
     const r = start({ quickPrayersOn: false });
-    runN(r, 3 + FIRST_PATTERN_AFTER);
+    runN(r, FIRST_ATTACK + FIRST_PATTERN_AFTER);
     const p = r.s().pattern!;
     const tile = p.tiles[0]!;
     r.ctx().placePlayer(tile);
-    const warn = runN(r, FIRST_WARN_TICKS - 2);
+    const warn = runN(r, FIRST_WARN_TICKS);
+    expect(r.engine.world.tick).toBe(p.hitAt);
     expect(hitsOn(warn).filter((h) => h.label === 'Corrupted Hunllef floor')).toEqual([]);
     const orange = runN(r, 4);
     const dmg = hitsOn(orange).filter((h) => h.label === 'Corrupted Hunllef floor').map((h) => h.damage);
     expect(dmg.length).toBe(4);
     for (const d of dmg) expect([d >= 10, d <= 20]).toEqual([true, true]);
+  });
+});
+
+/** Run n ticks keeping each tick's snapshot sounds (sound id -> list of [tick, sound]). */
+function soundsOf(r: Run, n: number) {
+  const out: { tick: number; id: number; tile: Tile | null; range?: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    runN(r, 1);
+    const tick = r.engine.world.tick;
+    for (const x of r.engine.snapshot().sounds) out.push({ tick, id: x.soundId, tile: x.tile, range: x.range });
+  }
+  return out;
+}
+
+describe('Hunllef: sounds', () => {
+  it('each attack sends its synths on its tick, magic and disable their landing sound; the floor its area sound at the room centre', () => {
+    const r = start({}, 4);
+    r.ctx().placePlayer(T(1981, 5682));
+    const snd = soundsOf(r, 260);
+    const at = (tick: number) => new Set(snd.filter((x) => x.tick === tick).map((x) => x.id));
+    const kinds = { ranged: SOUND.ranged, magic: SOUND.magic, disable: SOUND.disable, special: SOUND.special } as const;
+    for (const [what, list] of Object.entries(kinds)) {
+      const ticks = logOf(r, what).map((l) => l.tick);
+      expect(ticks.length, what).toBeGreaterThan(0);
+      for (const t of ticks) for (const [id] of list) expect(at(t).has(id), `${what} ${id} at ${t}`).toBe(true);
+    }
+    for (const t of logOf(r, 'magic').map((l) => l.tick)) expect(at(t).has(LAND_SOUND.magic)).toBe(true);
+    for (const t of logOf(r, 'disable').map((l) => l.tick)) expect(at(t).has(LAND_SOUND.disable)).toBe(true);
+    const floor = snd.filter((x) => x.id === FLOOR_SOUND.id);
+    expect(floor.length).toBeGreaterThan(4);
+    for (const x of floor) expect([x.tile?.x, x.tile?.y, x.range]).toEqual([1976, 5688, 16]);
+    for (const t of logOf(r, 'pattern').map((l) => l.tick)) expect(at(t).has(FLOOR_SOUND.id)).toBe(true);
   });
 });
 
@@ -383,6 +439,25 @@ describe('Hunllef: stomp and death', () => {
     runN(r, 11);
     expect(logOf(r, 'stomp').map((l) => l.tick)).toEqual([FIRST_ATTACK, FIRST_ATTACK + ATTACK_SPEED]);
     expect(r.s().attacks).toBe(0);
+  });
+
+  it('the stomp says so and sends its synths on its tick, and its splat lands STOMP_LAND ticks later', () => {
+    const r = start({ quickPrayersOn: false });
+    r.ctx().placePlayer(T(1974, 5686));
+    const rs: TickReport[] = [];
+    const snd: { tick: number; id: number }[] = [];
+    const chat: string[] = [];
+    for (let i = 0; i < FIRST_ATTACK + 4; i++) {
+      rs.push(...runN(r, 1));
+      const sn = r.engine.snapshot();
+      for (const x of sn.sounds) snd.push({ tick: r.engine.world.tick, id: x.soundId });
+      for (const l of sn.chat) chat.push(`${l.tick} ${l.text}`);
+    }
+    const t = logOf(r, 'stomp')[0]!.tick;
+    expect(STOMP_LAND).toBe(2);
+    expect(hitsOn(rs).filter((h) => h.label === 'Corrupted Hunllef stomp').map((h) => h.tick)).toEqual([t + STOMP_LAND]);
+    expect(chat).toContain(`${t} ${STOMP_MESSAGE}`);
+    for (const [id] of SOUND.stomp) expect(snd.some((x) => x.tick === t && x.id === id)).toBe(true);
   });
 
   it('death: seq 8421, 8422 after 3 ticks, the run won after 4; floor and tornadoes are gone', () => {
@@ -398,6 +473,8 @@ describe('Hunllef: stomp and death', () => {
     expect(rs.find((x) => x.status === 'won')!.tick).toBe(d + DEATH.won);
     expect(rs.slice(0, DEATH.won - 1).every((x) => x.status === 'running')).toBe(true);
     expect([SEQ.death, SEQ.death2, DEATH.second]).toEqual([8421, 8422, 3]);
+    expect(r.s().boss.spawn.npcId).toBe(NPC.death);
+    expect(hunllefEncounter.assets({}).npcs).toContain(NPC.death);
   });
 });
 

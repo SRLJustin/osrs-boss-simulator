@@ -27,15 +27,26 @@ export const GUARD_SEQ = { stand: 6952, walk: 6953, defend: 6958, death: 6959, s
 
 /**
  * Spotanims [OFF, GM]: 1199 the grey tornado (ranged), 1200 the blue one (magic), 1194 Skree's cast on himself, 1201 his
- * bolt, 1195 its impact on the player (shown only when it hits; unused, see the doc), 1192 Geerin's spear.
+ * bolt, 1192 Geerin's spear. On the player, sent on the attack tick: 160 a tornado that hit, 85 a miss (Kree and
+ * Skree), 1195 a Skree bolt that hit (all height 124 but 1195 at 0, delay = flight end), 80 "stunned" on a knockback
+ * (height 124, delay 0, in place of 160 / 85).
  */
-export const SPOT = { ranged: 1199, magic: 1200, skreeCast: 1194, skreeBolt: 1201, skreeImpact: 1195, geerinSpear: 1192 } as const;
+export const SPOT = {
+  ranged: 1199, magic: 1200, skreeCast: 1194, skreeBolt: 1201, skreeImpact: 1195, geerinSpear: 1192, hit: 160, splash: 85, stunned: 80,
+} as const;
+export const PLAYER_GFX_HEIGHT = 124;
 
 /**
- * Area sounds [OFF, GM]: 3870 on every Kree attack (delay 20, from her tile), 3873 when it lands (delay = flight end),
- * 3851 Skree's cast, 2699 Geerin's throw; all range 10.
+ * Area sounds [OFF, GM]: 3870 on every Kree attack (delay 20, from her tile), 3873 from her tile when a tornado's roll
+ * hits (delay = flight end; OFF 138 / 224, none with a tornado miss), 3851 Skree's cast, 2699 Geerin's throw; on the
+ * player's tile: 227 a miss (Kree and Skree, delay = flight end), 3863 a Skree hit (same delay), 2727 a knockback
+ * (delay 0, the tile after the push: GM 137 of 137 moves). All range 10. Kree's hit / miss sound also comes on a
+ * knockback tick (OFF 57 / 54 of 97, GM 51 / 108 of 140). Synths to the player on the death tick: 3839 Kree'arra
+ * (9 of 9 [OFF], 80 of 80 [GM]), 3849 a bodyguard (26 of 26 [OFF]).
  */
-export const SOUND = { attack: 3870, land: 3873, skree: 3851, geerin: 2699 } as const;
+export const SOUND = {
+  attack: 3870, land: 3873, skree: 3851, geerin: 2699, splash: 227, skreeHit: 3863, knock: 2727, kreeDeath: 3839, guardDeath: 3849,
+} as const;
 export const SOUND_RANGE = 10;
 export const ATTACK_SOUND_DELAY = 20;
 
@@ -80,26 +91,35 @@ export const MAX_HIT = { ranged: 69, magic: 21, melee: 25, kilisa: 15, skree: 16
 export const ATTACK_SPEED = { kree: 3, guard: 5 } as const;
 
 /**
- * First attack after the player steps into the room: Kree'arra +3 ticks, Skree and Geerin +6 [GM 80 of 80 entries,
- * OFF t353]; Kilisa walks in and swings when she reaches melee range.
+ * After the player steps into the room [GM 80 of 80 entries, OFF t353]: Kree'arra is there and throws a tornado at +3
+ * whether or not she is the player's target (OFF t356 and t1076, before the player's first click on her). The
+ * bodyguards appear on their spawn tiles at +5 and act from +6: Skree and Geerin attack (Geerin after a step when the
+ * player is out of range), Kilisa starts walking and swings on the tick she arrives (+9..12).
  */
 export const FIRST_ATTACK = { kree: 3, guard: 6 } as const;
+export const GUARD_SPAWN_DELAY = 5;
 
 /** Ranged (1199) or magic (1200) is a coin flip: 108 / 116 [OFF], 152 / 161 [GM]; repeats 50% of the time. */
 export const MAGIC_CHANCE = 0.5;
 
 /**
  * Kree'arra's tornadoes [OFF 224, GM 313]: launch cycle 51, heights 172 -> 124, slope 15, progress 64, end = 68 + 8 per
- * tile of edge distance from her 5x5 (d 2 -> 84 ... d 8 -> 132). The hit (and its prayer read) is on the tick the end
- * cycle falls in: attack + floor(end / 30) (2 ticks at d 2, 3 at d 3..6, 4 at d 7..8) [OFF / GM hit histograms].
+ * tile of edge distance from her 5x5 (d 2 -> 84 ... d 8 -> 132). The hitsplat is on the tick the end cycle falls in:
+ * attack + floor(end / 30) (2 ticks at d 2, 3 at d 3..6, 4 at d 7..8): magic tornadoes shown as hits (gfx 160) splat
+ * there 9 of 9 at end 116 [GM], 6 of 6 at 132 [OFF]. The roll is made on the attack tick: its hit / miss gfx is sent
+ * then, also under Protect from Missiles for the ranged one (160 / 85: 37 / 9 [OFF], 34 / 39 [GM]), so the prayer
+ * zeroes the damage after a roll. UNVERIFIED: the prayer is read on the attack tick too (always on in both recordings).
  */
 export const KREE_FLIGHT = { start: 51, base: 68, perTile: 8, startHeight: 172, endHeight: 124, slope: 15, progress: 64 } as const;
 export const kreeFlightEnd = (d: number): number => KREE_FLIGHT.base + KREE_FLIGHT.perTile * d;
 
 /**
- * Skree's bolt [OFF 249, GM 309]: launch 31, heights 400 -> 124, slope 16, progress 64, end = 46 + 10 per tile from his
- * SW tile. Geerin's spear [OFF 218, GM 730]: launch 41, heights 250 -> 146, slope 15, progress 11, end = 46 + 5 per tile.
- * UNVERIFIED: their hit tick uses Kree'arra's rule (floor(end / 30)); overlapping attacks hide it in the recordings.
+ * Skree's bolt [OFF 249, GM 309]: launch 31, heights 400 -> 124, slope 16, progress 64, end = 46 + 10 per tile of edge
+ * distance from his 2x2 (OFF 249 of 249; from his SW tile only 246). Geerin's spear [OFF 218, GM 730]: launch 41, heights 250 -> 146, slope 15, progress 11, end = 46 + 5 per tile from his SW tile (OFF 218 of 218, GM 527 of 527; edge distance 152 / 71).
+ * Geerin's hitsplat is on attack + floor(end / 30) like hers (end 56 -> +1 52 of 52 [OFF], 66 -> +2, 101 -> +3 [GM]).
+ * Skree's hit lands on his cast tick: a bolt shown as a hit (1195) splats then 20 of 20 [OFF] and 53 of 54 [GM], and
+ * the hitpoints stat drops that tick [OFF t642]; the game draws the splat after the flight, the sim at once.
+ * Under Protect from Magic his bolt always shows the miss gfx 85 (93 of 93 [OFF]): the prayer is read on the cast tick.
  */
 export const SKREE_FLIGHT = { start: 31, base: 46, perTile: 10, startHeight: 400, endHeight: 124, slope: 16, progress: 64 } as const;
 export const GEERIN_FLIGHT = { start: 41, base: 46, perTile: 5, startHeight: 250, endHeight: 146, slope: 15, progress: 11 } as const;
@@ -108,16 +128,23 @@ export const flightEnd = (f: { readonly base: number; readonly perTile: number }
 export const landTicks = (end: number): number => Math.max(1, Math.floor(end / 30));
 
 /**
- * Knockback [OFF, GM]: on the tick a tornado lands, the player is moved one tile away from her (a 1-tile teleport). Away =
- * the sign of player - her centre per axis; the diagonal is tried first, then x, then y [recorded: on the south wall the
- * push went along it, west at (2829, 5296) and east at (2839..2841, 5296)]. In a corner nothing moves (OFF 219 landings
- * in the south-west corner, GM 24 in the south-east one). Chance: 108 of 289 landings off a corner [GM], 1 of 5 [OFF],
- * both styles alike. UNVERIFIED: a flat chance (no rule found tying it to the roll) and the axis order.
+ * Knockback [OFF, GM]: on a tornado's attack tick (not its landing) the player gets the "stunned" gfx 80 and sound 2727
+ * and is moved one tile away from her (a 1-tile teleport); the tornado still flies and hits. Away = the sign of player -
+ * her centre per axis; the diagonal is tried first, then x, then y [recorded: on the south wall the push went along it,
+ * west at (2829, 5296) and east at (2839..2841, 5296)]. In a corner the gfx and sound come but nothing moves (OFF 96 in
+ * the south-west corner, GM 3 in the south-east one). Chance by sound 2727: 97 of 224 attacks [OFF], 140 of 313 [GM];
+ * ranged 116 / 260, magic 121 / 277. UNVERIFIED: a flat chance (the hit / miss rate is the same with or without it).
+ * The push takes effect after the other npcs act that tick: Geerin aims at the tile before it (end 101 from (2828,
+ * 5299) to (2839, 5296), GM t1034; 45 of 45 throws on a push tick).
  */
-export const KNOCKBACK_CHANCE = 0.375;
+export const KNOCKBACK_CHANCE = 237 / 537;
 
-/** Bodyguard attack range for Skree and Geerin (edge distance, line of sight). Recorded up to 10 / 11; UNVERIFIED: whole room. */
-export const GUARD_RANGE = 20;
+/**
+ * Skree and Geerin attack within 10 tiles (edge distance, line of sight) and step toward the player otherwise, attacking
+ * on the step's tick when it brings them in range: Skree walked only from 11..15 (37 steps [OFF]), Geerin stepped from
+ * 11 to 10 and threw at once [GM t1009, t1034].
+ */
+export const GUARD_RANGE = 10;
 
 /**
  * Death: removed 4 ticks after Kree'arra's death seq (9 of 9 [OFF], 80 of 80 [GM]) and 2 after a bodyguard's (27 of 27
@@ -142,10 +169,11 @@ export const SPAWN = {
   geerin: { tile: t(2828, 5299), facing: 512 },
 } as const;
 
+/** All four are flying: melee only with a halberd or salamander [W Kree'arra 15410457]. */
 export function kreeSpawn(): NpcSpawn {
   return {
     npcId: NPC.kree, name: "Kree'arra", combatLevel: 580, tile: SPAWN.kree.tile, size: SIZE.kree,
-    standSeq: KREE_SEQ.stand, walkSeq: KREE_SEQ.walk, orientation: SPAWN.kree.facing, combat: KREE_COMBAT, boss: true,
+    standSeq: KREE_SEQ.stand, walkSeq: KREE_SEQ.walk, orientation: SPAWN.kree.facing, combat: KREE_COMBAT, boss: true, flying: true,
   };
 }
 
@@ -153,6 +181,6 @@ export function kreeSpawn(): NpcSpawn {
 export function guardSpawn(id: number, name: string, level: number, tile: Tile, facing: number, combat: NpcCombat): NpcSpawn {
   return {
     npcId: id, name, combatLevel: level, tile, size: SIZE.guard, standSeq: GUARD_SEQ.stand, walkSeq: GUARD_SEQ.walk,
-    orientation: facing, combat, blocksNpcs: false,
+    orientation: facing, combat, blocksNpcs: false, flying: true,
   };
 }

@@ -121,8 +121,8 @@ export const JUMP_LAND = 6;
 /** First say at land+3, first attack (always Spear 1) at say+2. */
 export const LAND_SAY = 3;
 export const SAY_ATTACK = 2;
-/** Earliest step after an action (ticks after T). Triple: moves from T+0. */
-export const MOVE_LOCK = { spear: 6, shield: 4, grapple: 5, triple: 0, land: 6 } as const;
+/** Earliest step after an action (ticks after T). Triple: moves from T+0. Phase line: S+5 (53 of 57 first steps, none sooner). */
+export const MOVE_LOCK = { spear: 6, shield: 4, grapple: 5, triple: 0, land: 6, transition: 5 } as const;
 /** A second step this tick when still farther than this (walk vs run rule UNVERIFIED, sol.md 3). */
 export const RUN_DISTANCE = 2;
 
@@ -161,8 +161,11 @@ export const PHASE_LINES = [
   "LET'S END THIS!",
 ] as const;
 export const ENRAGE_PHASE = 5;
-export const DEATH_LINES = ['A worthy... opponent..', 'My compliments, champion...', 'Your light shines... brightly...', 'Ralos has smiled upon...'] as const;
-export const PLAYER_DEATH_LINES = ['Pathetic, really...', 'You had me excited for...', 'Your lack of coordinat...'] as const;
+/** Verbatim [REC 15 kills: say + chat line]; said the tick after the death seq (13 of 14). */
+export const DEATH_LINES = ['A worthy... opponent...', 'My compliments, champion...', 'Your light shines... brightly...', 'Ralos has smiled upon you...'] as const;
+export const DEATH_SAY_DELAY = 1;
+/** Verbatim [REC 3 player deaths]. */
+export const PLAYER_DEATH_LINES = ['Pathetic, really...', 'You had me excited for a moment.', 'Your lack of coordination is concerning.'] as const;
 
 // ---- sand (sol.md 5.2, 8) ----
 
@@ -182,7 +185,10 @@ export const SAND_MAX = 8;
 
 // ---- specials (sol.md 5.3, 6) ----
 
-/** Regular attacks between specials: at least 4 in phases 1-2, 3 below 50%; the fight's first after 5. Forced after 11. */
+/**
+ * Regular attacks between specials: at least 4 in phases 1-2, 3 below 50%; the fight's first after 5 counted from the
+ * start. Forced after 11 between specials (max seen 11); the first is never forced (seen after 5..17, 4 of 17 above 11).
+ */
 export const SPECIAL_MIN_REGULAR = { high: 4, low: 3, first: 5, max: 11 } as const;
 /** Ticks between specials: phase 1 >= 38, phases 2-5 >= 29. */
 export const SPECIAL_MIN_TICKS = { phase1: 38, later: 29 } as const;
@@ -196,6 +202,13 @@ export const TRIPLE = {
 } as const;
 /** As the game sends it (sol.md 6); the chat box renders the tag. */
 export const EAGER_MESSAGE = "<col=ff3045>Sol Heredit doesn't take kindly to your eager prayer.</col>";
+/** Grapple messages, verbatim [REC]: perfect parry (9), defend (1), grab (16: item name, or the part on an empty slot). */
+export const PARRY_MESSAGE = "<col=229628>You perfectly parry Sol Heredit's grapple!";
+export const defendMessage = (part: string): string => `<col=229628>You successfully defend your ${part} from Sol Heredit's grapple!</col>`;
+export const grabMessage = (item: string): string =>
+  `<col=ff3045>Sol Heredit grabs hold of your <col=00e6e6>${item}</col> <col=ff3045>and deals massive damage!</col>`;
+/** [REC 16 kills] the count is red. */
+export const killCountMessage = (n: number): string => `Your Sol Heredit kill count is: <col=ff0000>${n}</col>.`;
 export const INJURED_MESSAGE = "You've been injured and can't use that prayer!";
 
 /** Grapple calls, the equipment slot that defends it and the worn-items component (sol.md 6.2; feet UNVERIFIED). */

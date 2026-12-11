@@ -1,7 +1,7 @@
 // Alchemical Hydra, Karuulm Slayer Dungeon (docs/bosses/hydra.md). The content module's export: hydraEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { GEYSER_SEQ, NPC, REGION, SEQ, SOUND, SPOT, VENT_LOC } from './data';
+import { GEYSER_SEQ, NPC, PLAYER_SHOVE_SEQ, REGION, SEQ, SOUND, SPOT, VENT_LOC } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -55,7 +55,7 @@ export const hydraEncounter: Encounter = {
   regions: () => [REGION],
   assets: () => ({
     npcs: Object.values(NPC),
-    seqs: [...SEQ.idle, ...SEQ.walk, ...SEQ.ranged, ...SEQ.magic, ...SEQ.special, ...SEQ.sway, ...SEQ.phaseOut, ...SEQ.phaseIn, SEQ.death, SEQ.finalDeath, ...Object.values(GEYSER_SEQ)],
+    seqs: [...SEQ.idle, ...SEQ.walk, ...SEQ.ranged, ...SEQ.magic, ...SEQ.special, ...SEQ.sway, ...SEQ.phaseOut, ...SEQ.phaseIn, SEQ.death, SEQ.finalDeath, ...Object.values(GEYSER_SEQ), PLAYER_SHOVE_SEQ],
     spotAnims: [SPOT.magic, SPOT.ranged, SPOT.poison, SPOT.poisonSplash, ...SPOT.poolLanding, ...SPOT.poolLanded, SPOT.lightningCaster, SPOT.lightning, SPOT.shock, SPOT.fireTravel, SPOT.fire],
     sounds: Object.values(SOUND),
     regions: [REGION],

@@ -60,7 +60,8 @@ engine records them into the snapshot the renderer draws. Never reach into engin
   (`src/content/ocellus/index.ts`) is the example: Phase 1 / Phase 4 on keys 1 / 4. `encounter.test.ts` checks
   each variant's options fit at 1280x720.
 - `info.lobbyNpcId`: the npc on the boss select ring (`info.lobbyLocId`: a loc drawn over it, for a boss drawn as
-  locs like the Great Olm).
+  locs like the Great Olm). A drawn form whose def has no stand seq (a multinpc target) takes `info.lobbyStand`
+  `{ size, standSeq }` from its wire npc's def (Moons of Peril).
 - `info.showcase`: `{ seqs, pitch? }`, what it plays while it is the front boss on the boss select ring: two to
   four of its attack seqs, ids taken from its own `data.ts` (`registry.test.ts` checks each id appears there), of
   the lobby npc's own skeleton, or the lobby loc's when there is one (`SIM_NET=1 npx vitest run

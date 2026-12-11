@@ -1,5 +1,6 @@
 // Potions beyond facts.ts's POTIONS: the Chambers of Xeric potions (matched by item id, their names collide with
-// the Nightmare Zone overload), the forgotten brew, and the divine potions' hitpoint rule.
+// the Nightmare Zone overload), the forgotten brew, the divine potions' hitpoint rule, and the energy, surge and
+// antivenom potions (OTHER_POTIONS, by base name).
 
 import type { ConsumableDef, Skill } from '../../shared';
 import type { PotionFact } from './facts';
@@ -91,3 +92,29 @@ const RAID: readonly (readonly [readonly number[], PotionRow])[] = [
 ];
 
 export const RAID_POTION_BY_ID: ReadonlyMap<number, PotionRow> = new Map(RAID.flatMap(([ids, row]) => ids.map((id) => [id, row] as const)));
+
+/**
+ * By base name (dose suffix stripped). Stamina: 20% run energy and 70% less drain for 2 minutes [WIKI
+ * Stamina_potion 15397662]. Egniol: Prayer floor(level / 4) + 7, 40% run energy, and a stamina effect [WIKI
+ * Egniol_potion 15214950]. Surge: 25% special attack energy, one dose every 5 minutes [WIKI Surge_potion
+ * 15328559]; its refusal line is not printed. Antipoisons (docs/engine.md 17): poison immunity per dose from the
+ * table in [WIKI Poison "Curing poison"] and each potion's page; the antipoisons turn venom into poison, the
+ * anti-venoms cure it, with venom immunity taken as the low end of the wiki's range (36-54 s -> 36 s, 18-36 s -> 18 s;
+ * "approximately" 3.6 and 6.3 minutes) [WIKI Venom "Curing venom", Anti-venom, Anti-venom+, Extended_anti-venom+,
+ * Antidote++].
+ */
+export const OTHER_POTIONS: { readonly [base: string]: PotionRow } = {
+  'Stamina potion': { restoreEnergy: 20, timed: { kind: 'stamina' }, label: '+20% run energy, 70% less drain for 2 min' },
+  'Egniol potion': {
+    restorePrayer: { flat: 7, percent: 25 }, restoreEnergy: 40, timed: { kind: 'stamina' },
+    label: 'Prayer 7+25%, +40% run energy, stamina',
+  },
+  'Surge potion': { restoreSpec: 25, timed: { kind: 'surge' }, refusedWhile: 'surge', label: '+25% special attack, once per 5 min' },
+  Antipoison: { cure: { venom: false, poisonImmunity: 150 }, label: 'Cures poison, 90 s immunity' },
+  Superantipoison: { cure: { venom: false, poisonImmunity: 600 }, label: 'Cures poison, 6 min immunity' },
+  'Antidote+': { cure: { venom: false, poisonImmunity: 900 }, label: 'Cures poison, 9 min immunity' },
+  'Antidote++': { cure: { venom: false, poisonImmunity: 1200, venomImmunity: 30 }, label: 'Cures poison, 12 min immunity' },
+  'Anti-venom': { cure: { venom: true, poisonImmunity: 1200, venomImmunity: 60 }, label: 'Cures venom and poison, 12 min immunity' },
+  'Anti-venom+': { cure: { venom: true, poisonImmunity: 1500, venomImmunity: 360 }, label: 'Cures venom and poison, 15 min immunity' },
+  'Extended anti-venom+': { cure: { venom: true, poisonImmunity: 1770, venomImmunity: 630 }, label: 'Cures venom and poison, 17.7 min immunity' },
+};

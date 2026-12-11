@@ -18,7 +18,6 @@ describe('stage boss arenas', () => {
       expect(p.w).toBeLessThanOrEqual(48);
       expect(p.planes ?? [], e.info.id).toContain(p.from.plane);
     }
-    for (const id of (globalThis as { process?: { env: Record<string, string> } }).process?.env.SHOW?.split(',') ?? []) console.log(id, JSON.stringify(arenaOf(ENCOUNTERS.find((e) => e.info.id === id)!)));
     expect(none).toEqual([]);
   });
 

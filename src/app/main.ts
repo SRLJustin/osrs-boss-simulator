@@ -665,8 +665,8 @@ async function boot(): Promise<void> {
           from: arena.place.from, w: arena.place.w, h: arena.place.h,
           x: m.spawn.tile.x + m.spawn.size / 2 + k * (dy * s + dx * c), y: m.spawn.tile.y + m.spawn.size / 2 + k * (dy * c - dx * s),
           plane: m.spawn.tile.plane, orientation: m.spawn.orientation, scale: k, fade: ARENA_FADE_TILES, locs: true, planes: arena.place.planes,
-          // Nothing of the room between the viewer and the boss (pillars, rocks, crystals in front would hide it).
-          cut: { x: arena.tile.x, y: arena.tile.y, view: 0, objects: true },
+          // Nothing of the room between the viewer and the boss's middle row (pillars, rocks, walls there hide it).
+          cut: { x: arena.tile.x, y: arena.tile.y + (arena.size >> 1), view: 0, objects: true },
         });
       }
     }

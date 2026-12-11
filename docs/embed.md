@@ -320,12 +320,14 @@ With `arena=1` a boss slot stands in the arena of its own fight (`src/app/stageA
 boss stands at the start of its fight, built as a real place (`ground.place` above: floor, walls and locs,
 flattened, every plane up to the boss's) 7 tiles past its footprint each side (`ARENA_REACH`) and kept inside the
 fight's own regions, centred under the boss (off centre where a region edge cut it), the map's north away from
-the viewer, its rim faded into the stage. Every loc south of the boss's footprint (between it and the viewer:
-pillars, rocks, walls) is left out, so nothing of the room hides the boss.
+the viewer, its rim faded into the stage. Every wall and standing loc south of the boss's middle row (between it
+and the viewer: pillars, rocks, walls) is left out, so nothing of the room hides the boss; flat locs (a floor laid as
+locs, `GROUND.flatTop`) stay.
 
 - Where the boss stands comes from the encounter itself: it is started with its default options and first preset
-  on an open map with no game data and run up to 10 ticks; the boss-flagged npc (else the lobby npc, else the
-  biggest) or, with no npc up, its camera target (the Great Olm). Its planes are the fight's `planes`.
+  on an open map with no game data and run up to 20 ticks: the boss-flagged npc, else the lobby npc, else its
+  camera target (the Great Olm), else the middle of the npcs up by then (the Nylocas' pillars). Its planes are the
+  fight's `planes` and every plane under them.
 - The arena loads with the slot's showcase seqs (`warmPresence`), so the slot spawns standing in it and
   `sim:preload` covers it; it grows and shrinks with the boss (spawn and despawn).
 - It shows under the front slot while the stage is not empty and the scene brings no `ground` of its own (a

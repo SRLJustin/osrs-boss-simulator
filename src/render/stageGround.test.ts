@@ -48,7 +48,9 @@ describe('stage scene ground', () => {
     const loc = (id: number, x: number, y: number, shape: number) => ({ id, x, y, plane: 0, shape, rotation: 0 });
     const sq: MapSquare = { ...SQUARE, locs: [loc(1, 3212, 3212, 0), loc(2, 3213, 3213, 10), loc(3, 3213, 3214, 12), loc(4, 3230, 3230, 10), loc(5, 3212, 3211, 0)] };
     const view = { ...VIEW, locs: true };
-    const faces = (g: Parameters<typeof buildGroundPatch>[0]): number => buildGroundPatch(g, () => sq, DEFS, () => tri, () => ({ sizeX: 1, sizeY: 1, anim: -1, mergeNormals: false }))!.count / 3;
+    // The object (id 2) stands tall; a flat one would count as floor and stay in a cutaway.
+    const tall = { ...tri, vy: new Int32Array([-100, -100, -100]), minY: -100 } as LitModel;
+    const faces = (g: Parameters<typeof buildGroundPatch>[0]): number => buildGroundPatch(g, () => sq, DEFS, (id) => (id === 2 ? tall : tri), () => ({ sizeX: 1, sizeY: 1, anim: -1, mergeNormals: false }))!.count / 3;
     const floor = buildGroundPatch(VIEW, () => sq, DEFS)!.count / 3;
     // The wall, the object and the south wall; not the roof or the loc outside the patch.
     expect(faces(view)).toBe(floor + 3);

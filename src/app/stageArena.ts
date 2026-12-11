@@ -8,7 +8,7 @@ import { REGION_SIZE, startOptions, type Encounter, type PlaceRect, type Tile } 
 /** Tiles of arena drawn past the boss's footprint on each side (own value: a room round it, cheap to build and draw). */
 export const ARENA_REACH = 7;
 /** Ticks a fight is run (no input) waiting for its boss to come up. */
-const ARENA_TICKS = 10;
+const ARENA_TICKS = 20;
 /** Largest patch side, tiles (the scene ground's limit). */
 const ARENA_MAX = 48;
 
@@ -26,8 +26,9 @@ export function arenaOffset(a: StageArena): [number, number] {
 
 /**
  * The boss's place in its fight: the encounter started with its default options and first preset on an open map,
- * no game data, run a few ticks; the boss-flagged npc (else the lobby npc, else the biggest) or, with no npc up, its
- * camera target. Null when the fight cannot start like that or has no regions.
+ * no game data, run up to ARENA_TICKS ticks: the boss-flagged npc, else the lobby npc, else its camera target (the
+ * Great Olm), else the middle of the npcs up by the last tick. Null when the fight cannot start like that or has no
+ * regions.
  */
 export function arenaOf(enc: Encounter): StageArena | null {
   const info = enc.info;
@@ -45,12 +46,15 @@ export function arenaOf(enc: Encounter): StageArena | null {
     for (let t = 0; t <= ARENA_TICKS && !found; t++) {
       if (t > 0) engine.runTick([]);
       const live = engine.world.npcs.filter((n) => !n.dead);
-      const boss = live.find((n) => n.spawn.boss) ?? live.find((n) => n.spawn.npcId === info.lobbyNpcId)
-        ?? [...live].sort((a, b) => b.spawn.size - a.spawn.size)[0];
+      const boss = live.find((n) => n.spawn.boss) ?? live.find((n) => n.spawn.npcId === info.lobbyNpcId);
+      const c = boss ? null : engine.cameraTarget();
       if (boss) found = { tile: boss.tile, size: boss.spawn.size };
-      else {
-        const c = engine.cameraTarget();
-        if (c) found = { tile: c.tile, size: c.size };
+      else if (c) found = { tile: c.tile, size: c.size };
+      else if (t === ARENA_TICKS && live.length) {
+        // Not up yet (the Nylocas boss comes after its waves): the middle of what is up (its pillars).
+        const mx = live.reduce((v, n) => v + n.tile.x + n.spawn.size / 2, 0) / live.length;
+        const my = live.reduce((v, n) => v + n.tile.y + n.spawn.size / 2, 0) / live.length;
+        found = { tile: { x: Math.floor(mx), y: Math.floor(my), plane: live[0]!.tile.plane }, size: 1 };
       }
     }
   } catch {

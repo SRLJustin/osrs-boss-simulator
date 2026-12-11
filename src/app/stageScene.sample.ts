@@ -26,7 +26,8 @@ export const SAMPLE_SCENE: StageScene = {
   steps: [
     { at: 0, show: ['click'] },
     // Ice Barrage: cast seq 10092, the shard falling onto the target (368), the freeze on it (369).
-    { at: 0, actor: 'me', seq: 10092, projectile: { id: 368, to: 'dummy', ticks: 2, startHeight: 172, endHeight: 0 } },
+    { at: 0, actor: 'me', seq: 10092 },
+    { at: 1, actor: 'dummy', projectile: { id: 368, to: 'dummy', ticks: 1, startHeight: 172, endHeight: 0 } },
     { at: 2, actor: 'dummy', spot: { id: 369, height: 0 } },
     { at: 5, actor: 'boss', seq: 'attack', face: 'me' },
     // Death seq 836, then the gravestone and a fade.

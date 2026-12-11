@@ -20,7 +20,7 @@ import { ICON_BRIGHTNESS, ICON_H, ICON_W, iconRgba, rasterIcon, stackDef } from 
 import type { LitModel } from './lighting';
 import { ModelStore } from './models';
 import { createPalette } from './palette';
-import { actionFrame, applyFrame, applyInterleaved, lerpPose, newPose, resetPose, seqFrameAt, turnPose, type Pose } from './pose';
+import { actionFrame, applyFrame, applyInterleaved, lerpPose, newPose, resetPose, seqFrameAt, spotDone, turnPose, type Pose } from './pose';
 import { projectileAt } from './projectile';
 import { buildStaticScene, locCentre, type StaticScene } from './scene';
 import { SkeletalAnimator } from './skeletal';
@@ -784,7 +784,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     const m = def && models.spot(id);
     if (!def || !m) return;
     const seq = def.seq >= 0 ? assets.seq(def.seq) : undefined;
-    if (seq && !loop && seqFrameAt(seq, cycle - start, false).done) return;
+    if (seq && !loop && spotDone(seq, cycle - start)) return;
     if (cycle < start) return;
     const pose = posed(m, loop ? null : { seqId: def.seq, startCycle: start }, loop ? def.seq : -1, loop ? cycle - start : cycle, false);
     out.push({

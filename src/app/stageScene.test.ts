@@ -176,8 +176,13 @@ describe('stage scene timeline', () => {
     const f0 = play.frame(T0);
     const me = f0.actors.find((a) => a.appearance)!;
     expect(me.actionSeq).toEqual({ seqId: 10092, startCycle: T0 * C });
-    expect(f0.projectiles).toHaveLength(1);
-    expect(f0.projectiles[0]).toMatchObject({ spotAnimId: 368, startCycle: T0 * C, endCycle: (T0 + 2) * C, source: me.key, target: 'n100000' });
+    // Ice Barrage: no shot in flight on the cast tick; the shard falls onto the dummy from its own tile.
+    expect(f0.projectiles).toHaveLength(0);
+    const f1 = play.frame(T0 + 1);
+    expect(f1.projectiles).toHaveLength(1);
+    expect(f1.projectiles[0]).toMatchObject({ spotAnimId: 368, startCycle: (T0 + 1) * C, endCycle: (T0 + 2) * C, source: 'n100000', target: 'n100000' });
+    expect(f1.projectiles[0]!.sourceTile).toEqual(f1.projectiles[0]!.targetTile);
+    expect(me.key).toBe('p100000');
     // The boss's attack is its first showcase seq, facing the player.
     const f5 = play.frame(T0 + 5);
     expect(f5.boss.actionSeq).toEqual({ seqId: 555, startCycle: (T0 + 5) * C });
@@ -224,6 +229,38 @@ describe('stage scene timeline', () => {
     const again = p.frame(7).actors[0]!;
     expect(again.transparency).toBeUndefined();
     expect(again.actionSeq).toBeNull();
+  });
+
+  it('sends each cast once per loop: one impact spotanim, the shot only in flight', () => {
+    const s: StageScene = {
+      loop: 9,
+      actors: [{ id: 'me', player: [], at: [0, 0] }, { id: 'pk', player: [], at: [2, 1], face: 'me' }],
+      steps: [
+        { at: 0, actor: 'pk', seq: 10092, projectile: { id: 368, to: 'me', ticks: 2 } },
+        { at: 2, actor: 'me', spot: { id: 377, height: 0 } },
+      ],
+    };
+    const p = createScenePlayer(s, SOUTH, DEFS, 0);
+    const impacts = (t: number) => p.frame(t).actors[0]!.spotAnims.map((x) => x.startCycle);
+    expect(impacts(1)).toEqual([]);
+    expect(impacts(2)).toEqual([2 * C]);
+    expect(impacts(8)).toEqual([2 * C]);
+    // Next loop: the last loop's impact (long over, the renderer drops it) and this loop's, never more.
+    expect(impacts(11)).toEqual([2 * C, 11 * C]);
+    expect(impacts(30)).toEqual([20 * C, 29 * C]);
+    for (const t of [9, 10, 11]) expect(p.frame(t).projectiles.map((x) => x.startCycle)).toEqual([9 * C]);
+    expect(p.frame(12).projectiles).toEqual([]);
+  });
+
+  it('drops spotanims from before an actor is shown again', () => {
+    const s: StageScene = {
+      loop: 10,
+      actors: [{ id: 'me', player: [], at: [0, 0] }],
+      steps: [{ at: 1, actor: 'me', spot: { id: 369, height: 0 } }, { at: 3, hide: ['me'] }, { at: 5, show: ['me'] }],
+    };
+    const p = createScenePlayer(s, SOUTH, DEFS, 0);
+    expect(p.frame(2).actors[0]!.spotAnims).toHaveLength(1);
+    expect(p.frame(5).actors[0]!.spotAnims).toEqual([]);
   });
 
   it('opens on its start tick', () => {

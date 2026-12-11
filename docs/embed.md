@@ -119,9 +119,11 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
   client does. Movement seqs are the default human ones (808 stand, 819 walk, 824 run).
 - `seq: 'attack'` on the boss is the front boss's first showcase seq; a boss drawn as a loc (the Olm) plays it on
   the loc. The boss cannot fade.
-- A step's seq, spotanim, face and fade belong to the actor named; projectiles fly from it. A seq keeps playing
-  until another starts; the last seq of the loop before carries into the next loop until it is replaced. Showing
-  a hidden actor again starts it afresh (no seq or fade from before its show).
+- A step's seq, spotanim, face and fade belong to the actor named; projectiles fly from it (`to` the same
+  actor = a shot that falls onto it, as Ice Barrage's 368). A seq keeps playing until another starts; the last seq
+  of the loop before carries into the next loop until it is replaced. A spotanim plays its frames once, as the
+  client's do (its seq's frameStep never replays it). Showing a hidden actor again starts it afresh (no seq,
+  spotanim or fade from before its show).
 - `show` / `hide` hold from their tick to the end of the loop; every loop starts from each prop's own `hidden`.
   A `once` sprite plays its frames from each show, then draws nothing.
 - Sprites are drawn on the overlay layer at the scene's scale: on the floor centred on the tile, or over an

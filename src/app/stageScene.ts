@@ -485,10 +485,10 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
           const thisLoop = m === n;
           if (s.actor) {
             const st = stateOf(s.actor);
-            // Showing an actor again starts it afresh: no seq or fade from before.
+            // Showing an actor again starts it afresh: no seq, spotanim or fade from before.
             const fresh = t >= (shownAt.get(s.actor) ?? -Infinity);
             if (fresh && s.seq !== undefined && seqOf(s) >= 0) st.seq = { seqId: seqOf(s), startCycle: t * C };
-            if (s.spot) st.spots.push({ spotAnimId: s.spot.id, height: up(s.actor, s.spot.height), startCycle: t * C });
+            if (fresh && s.spot) st.spots.push({ spotAnimId: s.spot.id, height: up(s.actor, s.spot.height), startCycle: t * C });
             if (thisLoop && s.face !== undefined) st.face = s.face;
             if (thisLoop && fresh && s.fade) st.fade = { from: 0, to: s.fade.to, startCycle: t * C, endCycle: (t + s.fade.ticks) * C };
             const p = s.projectile;

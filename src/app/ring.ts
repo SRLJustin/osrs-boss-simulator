@@ -503,6 +503,8 @@ export interface FitSlot {
   readonly props?: readonly FitPart[];
   /** `front`: where its drawn model sits in the cylinder's box (WHOLE_BOX until measured). */
   readonly model?: ModelInBox;
+  /** `front`: the cylinder's place toward the viewer from the slot's axis, units (default 0, on the axis). */
+  readonly z?: number;
 }
 
 /**
@@ -511,7 +513,7 @@ export interface FitSlot {
  */
 export function ringViews(fit: RingFit, slots: readonly FitSlot[], stage: Rect, w: number, h: number, fill = RING_ENVELOPE_FILL): RingView[] {
   if (fit === 'front') {
-    return slots.map((s) => frontView([{ x: 0, z: 0, radius: s.extent.radius, top: s.extent.top }, ...(s.props ?? [])], s.pitch, stage, w, h, s.model));
+    return slots.map((s) => frontView([{ x: 0, z: s.z ?? 0, radius: s.extent.radius, top: s.extent.top }, ...(s.props ?? [])], s.pitch, stage, w, h, s.model));
   }
   const all = ringEnvelope(slots.map((s) => s.extent));
   const view = ringView(all, all, RING_PITCH, stage, w, h, fill);

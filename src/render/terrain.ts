@@ -105,14 +105,14 @@ export function rayTile(
   return { x: g.baseX + tx, y: g.baseY + ty, plane };
 }
 
-/** Copy the listed regions into a grid whose local (0,0) is world (baseX, baseY). */
-export function buildGrid(squares: readonly MapSquare[], baseX: number, baseY: number): SceneGrid {
+/** Copy the listed regions into a grid whose local (0,0) is world (baseX, baseY); `size` = [w, h] tiles, default to their far edge. */
+export function buildGrid(squares: readonly MapSquare[], baseX: number, baseY: number, size?: readonly [number, number]): SceneGrid {
   let maxX = baseX, maxY = baseY;
   for (const s of squares) {
     maxX = Math.max(maxX, s.baseX + REGION_SIZE);
     maxY = Math.max(maxY, s.baseY + REGION_SIZE);
   }
-  const g = new SceneGrid(baseX, baseY, maxX - baseX, maxY - baseY);
+  const g = new SceneGrid(baseX, baseY, size?.[0] ?? maxX - baseX, size?.[1] ?? maxY - baseY);
   const byId = new Map(squares.map((s) => [s.regionId, s]));
   for (let p = 0; p < 4; p++) {
     for (let x = 0; x <= g.width; x++) {

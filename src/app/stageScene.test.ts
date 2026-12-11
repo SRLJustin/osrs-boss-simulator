@@ -4,9 +4,10 @@ import { embedCommand } from './embed';
 import { ringLayout, sceneCarry } from './ring';
 import { SAMPLE_SCENE } from './stageScene.sample';
 import {
-  FRONT_SCENE_SHARE, PLAYER_SEQS, besideTile, PLAYER_TOP, SCENE_LIMITS, sceneProps, createScenePlayer, parseScene, sceneAppearance, sceneManifest, sceneScale, sceneTile, spriteFrameAt, walkTiles,
+  CLICK_FRAMES, CLICK_LEAD, FRONT_SCENE_SHARE, PLAYER_SEQS, besideTile, PLAYER_TOP, SCENE_LIMITS, sceneProps, createScenePlayer, parseScene, sceneAppearance, sceneManifest, scenePoint, sceneScale, sceneTile, spriteFrameAt, walkTiles,
   type SceneAnchor, type SceneDefs, type StageScene,
 } from './stageScene';
+import { CROSS, HEADICONS_PRAYER, OVERHEAD_FRAME } from '../ui/draw/ids';
 
 const error = (data: unknown): string => {
   const r = parseScene(data);
@@ -170,6 +171,11 @@ describe('stage scene placement', () => {
       { x: -256, z: (1.5 + 1) * 128, radius: 64, top: 164 * 2 },
       { x: 0, z: (1.5 + 1 + 4) * 128, radius: 128, top: PLAYER_TOP * 2 },
     ]);
+    // A loaded loc counts at its posed size, never under a player's.
+    const tall = sceneProps(s, 3, 2, () => 1, () => ({ radius: 300, top: 900 })).at(-1);
+    expect(tall).toEqual({ x: 0, z: (1.5 + 1 + 4) * 128, radius: 600, top: 1800 });
+    const small = sceneProps(s, 3, 2, () => 1, () => ({ radius: 10, top: 20 })).at(-1);
+    expect(small).toEqual({ x: 0, z: (1.5 + 1 + 4) * 128, radius: 128, top: PLAYER_TOP * 2 });
   });
 
   it('scales models, spotanim heights and items with the scene, never the boss', () => {
@@ -430,5 +436,81 @@ describe('fixed stage scenes', () => {
     expect(sceneCarry(ring, 1, 1).turn).toBe(0);
     const mid = sceneCarry(ring, 1, 1.5), [mx, my] = carryPoint(mid, ...front(1, 4));
     expect(Math.hypot(mx - mid.to.x, my - mid.to.y)).toBeCloseTo(4, 6);
+  });
+});
+
+describe('stage scene clicks, overheads and scenery', () => {
+  const C = CYCLES_PER_TICK;
+
+  it('plays the yellow walk cross on a move\'s tile, clicked just before the step; click: false draws none', () => {
+    const s: StageScene = {
+      loop: 10, actors: [{ id: 'me', player: [], at: [0, 0] }],
+      steps: [{ at: 2, actor: 'me', move: { to: [3, 0], run: true } }, { at: 6, actor: 'me', move: { to: [0, 0], click: false } }],
+    };
+    expect(error(s)).toBe('');
+    const p = createScenePlayer(s, SOUTH, DEFS, 0);
+    const cross = { sprite: CROSS, frames: CLICK_FRAMES, frameMs: 100, once: true, startCycle: 2 * C - CLICK_LEAD, tile: sceneTile(SOUTH, [3, 0]), on: null };
+    expect(p.frame(0).sprites).toEqual([]);
+    expect(p.frame(1).sprites).toMatchObject([cross]);
+    expect(p.frame(2).sprites).toMatchObject([cross]);
+    expect(p.frame(4).sprites).toEqual([]);
+    expect(p.frame(6).sprites).toEqual([]);
+    // Four frames of 100 ms, then nothing (the game's 0.4 s cross).
+    expect([0, 5, 10, 15, 20].map((d) => spriteFrameAt(cross, 2 * C - CLICK_LEAD + d))).toEqual([0, 1, 2, 3, -1]);
+    expect(sceneManifest(s, []).sprites).toEqual([CROSS]);
+    expect(error({ ...s, steps: [{ at: 1, actor: 'me', move: { to: [1, 0], click: 1 } }] })).toMatch(/move/);
+  });
+
+  it('draws an overhead prayer over its actor from the loop start, changed or cleared by a step', () => {
+    const s: StageScene = {
+      loop: 10, actors: [{ id: 'me', player: [], at: [0, 0], overhead: 'missiles' }],
+      steps: [{ at: 3, actor: 'me', overhead: 'magic' }, { at: 6, actor: 'me', overhead: null }],
+    };
+    expect(error(s)).toBe('');
+    const p = createScenePlayer(s, SOUTH, DEFS, 0);
+    const icon = (t: number) => p.frame(t).sprites.filter((v) => v.sprite === HEADICONS_PRAYER).map((v) => [v.frames[0], v.on]);
+    expect(icon(0)).toEqual([[OVERHEAD_FRAME.ranged, 'p100000']]);
+    expect(p.frame(0).actors[0]!.overhead).toBe('ranged');
+    expect(icon(3)).toEqual([[OVERHEAD_FRAME.magic, 'p100000']]);
+    expect(icon(6)).toEqual([]);
+    expect(p.frame(6).actors[0]!.overhead).toBeNull();
+    // The next loop opens on the actor's own again.
+    expect(icon(10)).toEqual([[OVERHEAD_FRAME.ranged, 'p100000']]);
+    expect(sceneManifest(s, []).sprites).toEqual([HEADICONS_PRAYER]);
+    expect(error({ ...s, actors: [{ id: 'me', player: [], at: [0, 0], overhead: 'piety' }] })).toMatch(/overhead/);
+    expect(error({ ...s, steps: [{ at: 1, overhead: 'melee' }] })).toMatch(/actor/);
+    expect(error({ ...s, steps: [{ at: 1, actor: 'boss', overhead: 'melee' }] })).toMatch(/overhead/);
+  });
+
+  it('lays a ground patch under the scene and decor round it, neither in the camera fit', () => {
+    const s: StageScene = {
+      loop: 4, scale: 2, actors: [{ id: 'me', player: [], at: [0, 0] }],
+      ground: { from: [3200, 3226, 0], size: [16, 12], at: [0, -1] },
+      decor: [{ loc: 1276, at: [4, -3] }, { loc: 1124, at: [-4, -3], rotation: 1, scale: 64 }],
+    };
+    expect(error(s)).toBe('');
+    const f = createScenePlayer(s, SOUTH, DEFS, 0).frame(0);
+    expect(f.ground).toEqual({
+      from: { x: 3200, y: 3226, plane: 0 }, w: 16, h: 12, ...scenePoint(SOUTH, [0, -1], 2), plane: 0, orientation: 0, scale: 2, fade: 3,
+    });
+    expect(createScenePlayer(s, SOUTH, DEFS, 0).frame(3).ground).toEqual(f.ground);
+    expect(f.locs).toMatchObject([
+      { id: 1276, tile: sceneTile(SOUTH, [4, -3], 2), scale: 256 },
+      { id: 1124, tile: sceneTile(SOUTH, [-4, -3], 2), rotation: 1, scale: 128 },
+    ]);
+    // Decor and ground are left out of the fit; their ids load (the floor's regions alone).
+    expect(sceneProps(s, 3, 2)).toEqual(sceneProps({ ...s, ground: undefined, decor: undefined }, 3, 2));
+    const m = sceneManifest(s, []);
+    expect(m.floors).toEqual([12850]);
+    expect(m.locs).toEqual([1276, 1124]);
+    expect(error({ ...s, ground: { from: [3200, 3226], size: [16, 12] } })).toMatch(/ground/);
+    expect(error({ ...s, ground: { from: [3200, 3226, 0], size: [1, 12] } })).toMatch(/ground/);
+    expect(error({ ...s, decor: [{ loc: 1276 }] })).toMatch(/decor/);
+  });
+
+  it('puts a point on the scene\'s axes before rounding to a tile', () => {
+    expect(scenePoint(SOUTH, [0, 0])).toEqual({ x: 101.5, y: 99.5 });
+    const p = scenePoint(SOUTH, [2, 1], 1);
+    expect(sceneTile(SOUTH, [2, 1])).toEqual({ x: Math.floor(p.x), y: Math.floor(p.y), plane: 0 });
   });
 });

@@ -4,10 +4,11 @@
 // and validate, the asset list, and a player that turns an engine tick into that tick's scene views.
 
 import {
-  CYCLES_PER_TICK, stepDirection,
-  type ActorKey, type ActorSpotAnim, type ActorView, type AssetManifest, type LocView, type MapAnimView, type ObjDef,
-  type ObjView, type PlayerAppearance, type ProjectileView, type SeqPlay, type Tile, type TransparencyFade,
+  CYCLES_PER_TICK, regionsUnder, stepDirection,
+  type ActorKey, type ActorSpotAnim, type ActorView, type AssetManifest, type GroundView, type LocView, type MapAnimView, type ObjDef,
+  type ObjView, type OverheadIcon, type PlayerAppearance, type ProjectileView, type SeqPlay, type Tile, type TransparencyFade,
 } from '../shared';
+import { CROSS, HEADICONS_PRAYER, OVERHEAD_FRAME } from '../ui/draw/ids';
 
 /** A tile offset from the scene origin: x tiles to the viewer's right, y tiles toward the viewer. */
 export type SceneAt = readonly [number, number];
@@ -37,8 +38,13 @@ export interface SceneActor {
    * side toward its own `at`, facing it unless `face` is set. Not with `path`.
    */
   readonly beside?: string;
+  /** Overhead prayer icon over its head from each loop start; a step's `overhead` changes it. */
+  readonly overhead?: SceneOverhead;
   readonly hidden?: boolean;
 }
+
+/** An overhead prayer icon: the game's headicon names, 'missiles' for Protect from Missiles (= 'ranged'). */
+export type SceneOverhead = OverheadIcon | 'missiles';
 
 export interface SceneItem {
   readonly id: string;
@@ -96,8 +102,13 @@ export interface SceneStep {
     readonly id: number; readonly to: string | SceneAt; readonly from?: SceneAt; readonly ticks: number;
     readonly startHeight?: number; readonly endHeight?: number; readonly slope?: number;
   };
-  /** The actor walks (runs with `run`, or when the scene is scaled) from where it stands to this scene tile. */
-  readonly move?: { readonly to: SceneAt; readonly run?: boolean };
+  /**
+   * The actor walks (runs with `run`, or when the scene is scaled) from where it stands to this scene tile, the
+   * game's yellow walk click cross playing on that tile as it sets off (`click: false` = no cross).
+   */
+  readonly move?: { readonly to: SceneAt; readonly run?: boolean; readonly click?: boolean };
+  /** The actor's overhead prayer icon from this tick to the end of the loop; null = none. */
+  readonly overhead?: SceneOverhead | null;
   /**
    * Tile markers with a countdown: each scene tile outlined and filled in `colour` (default orange-red) for `ticks`
    * ticks from this one, its number counting the ticks left (`ticks` on the first, 1 on the last), then gone.
@@ -130,10 +141,35 @@ export interface StageScene {
   readonly locs?: readonly SceneLoc[];
   readonly sprites?: readonly SceneSprite[];
   readonly steps?: readonly SceneStep[];
+  /** A patch of real floor from the cache map under the scene, fading into the stage at its edge. */
+  readonly ground?: SceneGround;
+  /** Locs round the scene that set it (trees, pillars): drawn like `locs`, never named, left out of the camera fit. */
+  readonly decor?: readonly SceneDecor[];
+}
+
+export interface SceneGround {
+  /** The map's SW tile of the patch: world x, y and plane. */
+  readonly from: readonly [number, number, number];
+  /** Tiles east and north from `from` (2..48 each), drawn at the scene's scale. */
+  readonly size: readonly [number, number];
+  /** Scene tile the patch's centre sits on; default [0, 0]. */
+  readonly at?: SceneAt;
+  /** Width of its soft edge in tiles; default 3. */
+  readonly fade?: number;
+}
+
+export interface SceneDecor {
+  readonly loc: number;
+  readonly at: SceneAt;
+  /** 0..3 quarter turns; default 0. */
+  readonly rotation?: number;
+  /** Model scale, 128 = the cache size (times the scene's); default 128. */
+  readonly scale?: number;
 }
 
 export const SCENE_LIMITS = {
   loop: 300, reach: 12, actors: 32, items: 16, locs: 8, sprites: 48, steps: 240, path: 64, marks: 16, scale: 6, id: 1 << 20,
+  decor: 24, ground: 48,
 } as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -141,6 +177,9 @@ const isId = (v: unknown): v is number => Number.isInteger(v) && (v as number) >
 const isAt = (v: unknown): v is SceneAt =>
   Array.isArray(v) && v.length === 2 && v.every((n) => Number.isInteger(n) && Math.abs(n as number) <= SCENE_LIMITS.reach);
 const NAME = /^[A-Za-z0-9_-]{1,32}$/;
+const isOverhead = (v: unknown): v is SceneOverhead => v === 'missiles' || (typeof v === 'string' && Object.hasOwn(OVERHEAD_FRAME, v));
+/** The headicon sprite frame of an overhead (sprite HEADICONS_PRAYER). */
+export const overheadFrame = (o: SceneOverhead): number => OVERHEAD_FRAME[o === 'missiles' ? 'ranged' : o];
 
 /**
  * Validate a scene from a message (any JSON). Returns the scene (the same object) or the first problem found. Ids are
@@ -186,6 +225,7 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
     if (!isAt(a.at)) return err(`${w}: at is [x, y] whole tiles within ${SCENE_LIMITS.reach}`);
     if (a.seq !== undefined && !isId(a.seq)) return err(`${w}: seq is a seq id`);
     if (a.spot !== undefined && !spotOk(a.spot)) return err(`${w}: spot is { id, height }`);
+    if (a.overhead !== undefined && !isOverhead(a.overhead)) return err(`${w}: overhead is a headicon name`);
     if (a.path !== undefined) {
       const p = a.path;
       if (!Array.isArray(p) || p.length < 2 || p.length > SCENE_LIMITS.path || !p.every(isAt)) return err(`${w}: path is 2..${SCENE_LIMITS.path} tiles`);
@@ -215,6 +255,22 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
     if (e) return err(e);
     if (!isId(l.loc) || !isAt(l.at)) return err(`${w}: loc id and at are required`);
     if (l.rotation !== undefined && !(Number.isInteger(l.rotation) && (l.rotation as number) >= 0 && (l.rotation as number) <= 3)) return err(`${w}: rotation is 0..3`);
+  }
+  const decor = list('decor', SCENE_LIMITS.decor);
+  if (typeof decor === 'string') return err(decor);
+  for (const [i, d] of decor.entries()) {
+    const w = `decor[${i}]`;
+    if (!isObj(d) || !isId(d.loc) || !isAt(d.at)) return err(`${w}: loc id and at are required`);
+    if (d.rotation !== undefined && !(Number.isInteger(d.rotation) && (d.rotation as number) >= 0 && (d.rotation as number) <= 3)) return err(`${w}: rotation is 0..3`);
+    if (d.scale !== undefined && !(Number.isInteger(d.scale) && (d.scale as number) > 0 && (d.scale as number) <= 1024)) return err(`${w}: scale is 1..1024`);
+  }
+  if (data.ground !== undefined) {
+    const g = data.ground;
+    const whole = (v: unknown, lo: number, hi: number): boolean => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+    if (!isObj(g) || !Array.isArray(g.from) || g.from.length !== 3 || !whole(g.from[0], 0, 16383) || !whole(g.from[1], 0, 16383) || !whole(g.from[2], 0, 3)) return err('ground: from is [x, y, plane]');
+    if (!Array.isArray(g.size) || g.size.length !== 2 || !g.size.every((v) => whole(v, 2, SCENE_LIMITS.ground))) return err(`ground: size is [w, h], 2..${SCENE_LIMITS.ground} each`);
+    if (g.at !== undefined && !isAt(g.at)) return err('ground: at is [x, y]');
+    if (g.fade !== undefined && !whole(g.fade, 0, SCENE_LIMITS.ground)) return err('ground: fade is whole tiles');
   }
   for (const [i, s] of (sprites as unknown[]).entries()) {
     const w = `sprites[${i}]`;
@@ -246,8 +302,10 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
     if (!isObj(s)) return err(`${w}: not an object`);
     if (!Number.isInteger(s.at) || (s.at as number) < 0 || (s.at as number) >= L) return err(`${w}: at is 0..loop-1`);
     if (s.actor !== undefined && !isActor(s.actor, true)) return err(`${w}: actor names no actor`);
-    const needsActor = s.seq !== undefined || s.spot !== undefined || s.face !== undefined || s.fade !== undefined || s.move !== undefined;
-    if (needsActor && s.actor === undefined) return err(`${w}: seq, spot, face, fade and move need an actor`);
+    const needsActor = s.seq !== undefined || s.spot !== undefined || s.face !== undefined || s.fade !== undefined || s.move !== undefined || s.overhead !== undefined;
+    if (needsActor && s.actor === undefined) return err(`${w}: seq, spot, face, fade, move and overhead need an actor`);
+    if (s.overhead !== undefined && !(s.overhead === null || isOverhead(s.overhead))) return err(`${w}: overhead is a headicon name or null`);
+    if (s.overhead !== undefined && s.actor === 'boss') return err(`${w}: the boss takes no overhead`);
     if (s.seq !== undefined && !(isId(s.seq) || s.seq === 'attack')) return err(`${w}: seq is a seq id or 'attack'`);
     if (s.spot !== undefined && !spotOk(s.spot)) return err(`${w}: spot is { id, height }`);
     if (!faceOk(s.face)) return err(`${w}: face is viewer, boss, an actor or 0..2047`);
@@ -263,7 +321,7 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
     }
     if (s.move !== undefined) {
       const m = s.move;
-      if (!isObj(m) || !isAt(m.to) || (m.run !== undefined && typeof m.run !== 'boolean')) return err(`${w}: move is { to: [x, y], run? }`);
+      if (!isObj(m) || !isAt(m.to) || (m.run !== undefined && typeof m.run !== 'boolean') || (m.click !== undefined && typeof m.click !== 'boolean')) return err(`${w}: move is { to: [x, y], run?, click? }`);
       if (s.actor === 'boss' || pathed.has(s.actor as string)) return err(`${w}: move is for a scene actor with no path`);
     }
     if (s.marks !== undefined) {
@@ -301,15 +359,21 @@ export function sceneManifest(s: StageScene, kits: readonly number[]): AssetMani
     if (a.spot) spots.add(a.spot.id);
   }
   for (const i of s.items ?? []) objs.add(i.item);
+  const sprites = new Set((s.sprites ?? []).map((p) => p.sprite));
+  if ((s.actors ?? []).some((a) => a.overhead)) sprites.add(HEADICONS_PRAYER);
   for (const st of s.steps ?? []) {
     if (typeof st.seq === 'number') seqs.add(st.seq);
     if (st.spot) spots.add(st.spot.id);
     if (st.projectile) spots.add(st.projectile.id);
     if (st.mapAnim) spots.add(st.mapAnim.id);
+    if (st.move && st.move.click !== false) sprites.add(CROSS);
+    if (st.overhead) sprites.add(HEADICONS_PRAYER);
   }
+  const g = s.ground;
   return {
     npcs: [...npcs], objs: [...objs], seqs: [...seqs], spotAnims: [...spots], kits: [...kits],
-    locs: [...new Set((s.locs ?? []).map((l) => l.loc))], sprites: [...new Set((s.sprites ?? []).map((p) => p.sprite))],
+    locs: [...new Set([...(s.locs ?? []), ...(s.decor ?? [])].map((l) => l.loc))], sprites: [...sprites],
+    ...(g ? { floors: regionsUnder({ x: g.from[0], y: g.from[1] }, g.size[0], g.size[1]) } : {}),
   };
 }
 
@@ -355,9 +419,11 @@ export interface ScenePropExtent {
  * Where a scene's props stand round a slot `size` tiles wide at `k` world tiles per scene tile (sceneTile's
  * offsets, before its whole-tile rounding), as cylinders a camera fit can cover. Hidden props count too (they show
  * later in the loop), as does every tile of a walk path. Npc heights are not known here: a player's at the npc's
- * size. Sprites are flat overlay art and are left out.
+ * size. A loc is its posed model (`locExtent`, at least a player) once loaded. Sprites are flat overlay art and are left out.
  */
-export function sceneProps(s: StageScene, size: number, k: number, npcSize: (id: number) => number = () => 1): ScenePropExtent[] {
+export function sceneProps(
+  s: StageScene, size: number, k: number, npcSize: (id: number) => number = () => 1, locExtent: (id: number) => { radius: number; top: number } | undefined = () => undefined,
+): ScenePropExtent[] {
   const T = 128, out: ScenePropExtent[] = [];
   const at = (a: SceneAt, radius: number, top: number): void => {
     out.push({ x: a[0] * k * T, z: (size / 2 + k / 2 + a[1] * k) * T, radius, top });
@@ -368,7 +434,10 @@ export function sceneProps(s: StageScene, size: number, k: number, npcSize: (id:
   }
   for (const st of s.steps ?? []) if (st.move) at(st.move.to, 64 * k, PLAYER_TOP * k);
   for (const it of s.items ?? []) at(it.at, 32 * k * ((it.scale ?? 128) / 128), ((it.height ?? 96) + 64) * k);
-  for (const l of s.locs ?? []) at(l.at, 64 * k, PLAYER_TOP * k);
+  for (const l of s.locs ?? []) {
+    const e = locExtent(l.loc);
+    at(l.at, Math.max(64, e?.radius ?? 0) * k, Math.max(PLAYER_TOP, e?.top ?? 0) * k);
+  }
   return out;
 }
 /** A player's model height, units (human_ready pose, about 1.6 tiles). */
@@ -388,6 +457,14 @@ export function sceneTile(a: Pick<SceneAnchor, 'tile' | 'size' | 'orientation' |
   const x = at[0] * k;
   // The SW tile of a w x h footprint whose centre is nearest the point (size 1: the tile under it).
   return { x: Math.floor(cx + fx * d + rx * x - w / 2 + 0.5), y: Math.floor(cy + fy * d + ry * x - h / 2 + 0.5), plane: a.tile.plane };
+}
+
+/** The exact world point (fractional tiles) of a scene offset, as sceneTile before its rounding. */
+export function scenePoint(a: Pick<SceneAnchor, 'tile' | 'size' | 'orientation' | 'clear'>, at: SceneAt, k = 1): { x: number; y: number } {
+  const ang = (a.orientation * Math.PI) / 1024;
+  const fx = -Math.sin(ang), fy = -Math.cos(ang);
+  const d = (a.clear ?? a.size) / 2 + k / 2 + at[1] * k, x = at[0] * k;
+  return { x: a.tile.x + a.size / 2 + fx * d - fy * x, y: a.tile.y + a.size / 2 + fy * d + fx * x };
 }
 
 /**
@@ -434,6 +511,8 @@ export interface SceneFrame {
   readonly objs: readonly ObjView[];
   readonly sprites: readonly SceneSpriteView[];
   readonly marks: readonly SceneMarkView[];
+  /** The scene's ground patch (the same object every tick), null = none. */
+  readonly ground: GroundView | null;
   readonly boss: { readonly actionSeq: SeqPlay | null; readonly spotAnims: readonly ActorSpotAnim[]; readonly facing: ActorKey | null };
 }
 
@@ -542,6 +621,10 @@ export interface SceneMarkView {
 /** Default marker colour: orange-red. */
 export const MARK_COLOUR: readonly [number, number, number] = [255, 90, 30];
 
+/** The game's walk click cross: sprite CROSS frames 0-3 (4-7 = the red action cross), and how far before its tick it is clicked (cycles; own value). */
+export const CLICK_FRAMES: readonly number[] = [0, 1, 2, 3];
+export const CLICK_LEAD = 10;
+
 /** First npc / player key a scene uses: past every ring slot (npc keys there are model indices). */
 export const SCENE_NPC_KEY = 100000;
 
@@ -581,6 +664,17 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
     locTiles.set(l.id, tile);
     feet.set(l.id, { tile, w, h });
   }
+  // Scenery: the same views every tick (a fixed scene's carry keys on them).
+  const decorViews: LocView[] = (scene.decor ?? []).map((d) => {
+    const def = defs.loc?.(d.loc), odd = ((d.rotation ?? 0) & 1) === 1;
+    const w = Math.max(1, (odd ? def?.sizeY : def?.sizeX) ?? 1), h = Math.max(1, (odd ? def?.sizeX : def?.sizeY) ?? 1);
+    return { id: d.loc, tile: sceneTile(anchor, d.at, K, w, h), shape: 10, rotation: d.rotation ?? 0, seq: null, scale: ((d.scale ?? 128) * S) / 128 };
+  });
+  const gs = scene.ground;
+  const groundView: GroundView | null = gs ? {
+    from: { x: gs.from[0], y: gs.from[1], plane: gs.from[2] }, w: gs.size[0], h: gs.size[1], ...scenePoint(anchor, gs.at ?? [0, 0], K),
+    plane: anchor.tile.plane, orientation: anchor.orientation, scale: K, fade: gs.fade ?? 3,
+  } : null;
   const besideFace = new Map<string, number>();
   for (const a of actors) {
     const f = a.beside !== undefined ? feet.get(a.beside) : undefined;
@@ -639,15 +733,18 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
         for (const id of s.hide ?? []) visible.set(id, false);
       }
       // Per actor: the last seq / face / fade at or before now (this loop, else the loop before), spots of the last loop.
-      const act = new Map<string, { seq: SeqPlay | null; face: string | number | undefined; fade: TransparencyFade | undefined; spots: ActorSpotAnim[] }>();
+      const act = new Map<string, {
+        seq: SeqPlay | null; face: string | number | undefined; fade: TransparencyFade | undefined; spots: ActorSpotAnim[]; overhead: SceneOverhead | null;
+      }>();
       const stateOf = (id: string) => {
         let st = act.get(id);
-        if (!st) act.set(id, (st = { seq: null, face: undefined, fade: undefined, spots: [] }));
+        if (!st) act.set(id, (st = { seq: null, face: undefined, fade: undefined, spots: [], overhead: null }));
         return st;
       };
       for (const a of actors) {
         const st = stateOf(a.id);
         st.face = a.face ?? besideFace.get(a.id);
+        st.overhead = a.overhead ?? null;
         if (a.spot) st.spots.push({ spotAnimId: a.spot.id, height: up(a.id, a.spot.height), startCycle: abs(0, n) * C });
       }
       const projectiles: ProjectileView[] = [], mapAnims: MapAnimView[] = [], marks: SceneMarkView[] = [];
@@ -664,6 +761,7 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
             if (fresh && s.seq !== undefined && seqOf(s) >= 0) st.seq = { seqId: seqOf(s), startCycle: t * C };
             if (fresh && s.spot) st.spots.push({ spotAnimId: s.spot.id, height: up(s.actor, s.spot.height), startCycle: t * C });
             if (thisLoop && s.face !== undefined) st.face = s.face;
+            if (thisLoop && s.overhead !== undefined) st.overhead = s.overhead;
             if (thisLoop && fresh && s.fade) st.fade = { from: s.fade.from ?? 0, to: s.fade.to, startCycle: t * C, endCycle: (t + s.fade.ticks) * C };
           }
           const p = s.projectile;
@@ -684,6 +782,17 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
           if (mk && tick < t + mk.ticks) {
             for (const at of mk.tiles) marks.push({ tile: sceneTile(anchor, at, K, K), size: K, count: t + mk.ticks - tick, colour: mk.colour ?? MARK_COLOUR });
           }
+        }
+      }
+      // A move's click cross: set off on the tile a little before the step's tick (the click comes first), as the
+      // game's walk cross plays (4 frames, 100 ms each; crossFrame in src/ui/hud/world.ts).
+      const clicks: SceneSpriteView[] = [];
+      for (const m of [n - 1, n, n + 1]) {
+        if (m < 0) continue;
+        for (const { s } of ordered) {
+          const t = abs(s.at, m);
+          if (!s.move || s.move.click === false || t > tick + 1 || t < tick - 1) continue;
+          clicks.push({ sprite: CROSS, frames: CLICK_FRAMES, frameMs: 100, once: true, startCycle: t * C - CLICK_LEAD, tile: tileOf(s.move.to), on: null, scale: K });
         }
       }
       const faceKey = (f: string | number | undefined): ActorKey | null =>
@@ -725,11 +834,15 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
           name: def?.name ?? '', combatLevel: 0, size: def?.size ?? 1, prevTile: prev, tile, moveMode: mode,
           orientation, facing: mode !== 'none' ? null : faceKey(st.face), ...(steps ? { steps } : {}),
           baseSeq: a.player ? looks.get(a.id)!.standSeq : a.seq ?? def?.standSeq ?? -1,
-          actionSeq: st.seq, spotAnims: st.spots, health: null, healthUntil: 0, overhead: null, dead: false, tint: null, scale: S,
+          actionSeq: st.seq, spotAnims: st.spots, health: null, healthUntil: 0, overhead: st.overhead === 'missiles' ? 'ranged' : st.overhead,
+          dead: false, tint: null, scale: S,
           ...(st.fade ? { transparency: st.fade } : {}),
         });
       }
-      const locs: LocView[] = (scene.locs ?? []).filter((l) => visible.get(l.id)).map((l) => ({ id: l.loc, tile: locTiles.get(l.id)!, shape: 10, rotation: l.rotation ?? 0, seq: null, scale: S }));
+      const locs: LocView[] = [
+        ...decorViews,
+        ...(scene.locs ?? []).filter((l) => visible.get(l.id)).map((l) => ({ id: l.loc, tile: locTiles.get(l.id)!, shape: 10, rotation: l.rotation ?? 0, seq: null, scale: S })),
+      ];
       const objs: ObjView[] = (scene.items ?? []).filter((it) => visible.get(it.id)).map((it) => ({
         item: it.item, tile: tileOf(it.at), height: (it.height ?? 96) * K, spin: (it.spin ?? 32) / C, scale: (it.scale ?? 128) * K, ...(it.flat ? { flat: true } : {}),
       }));
@@ -737,9 +850,15 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
         sprite: p.sprite, frames: p.frames ?? [0], frameMs: p.frameMs ?? 100, once: !!p.once, startCycle: (shownAt.get(p.id) ?? abs(0, n)) * C,
         tile: p.at ? tileOf(p.at) : null, on: p.on ? keyOf.get(p.on)! : null, scale: K,
       }));
+      // Overhead prayers over each shown actor's head, then the click crosses on the floor.
+      for (const a of actors) {
+        const o = visible.get(a.id) ? act.get(a.id)!.overhead : null;
+        if (o) sprites.push({ sprite: HEADICONS_PRAYER, frames: [overheadFrame(o)], frameMs: 100, once: false, startCycle: 0, tile: null, on: keyOf.get(a.id)!, scale: K });
+      }
+      sprites.push(...clicks);
       const b = act.get('boss');
       last = {
-        tick, actors: views, projectiles, mapAnims, locs, objs, sprites, marks,
+        tick, actors: views, projectiles, mapAnims, locs, objs, sprites, marks, ground: groundView,
         boss: { actionSeq: b?.seq ?? null, spotAnims: b?.spots ?? [], facing: fixed ? null : faceKey(b?.face) },
       };
       return last;

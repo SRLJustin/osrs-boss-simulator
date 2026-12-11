@@ -87,7 +87,7 @@ export interface Normals {
   readonly face: Int32Array;
 }
 
-/** ModelDefinition.computeNormals. renderType bit 0: 0 smooth, 1 flat. */
+/** ModelDefinition.computeNormals. Render type: 0 smooth (vertex normals), 1 flat (a face normal), 2 and up neither (the client's rule). */
 export function computeNormals(
   vx: Int32Array, vy: Int32Array, vz: Int32Array,
   fa: Int32Array, fb: Int32Array, fc: Int32Array,
@@ -112,7 +112,7 @@ export function computeNormals(
     nx = Math.trunc((nx * 256) / len);
     ny = Math.trunc((ny * 256) / len);
     nz = Math.trunc((nz * 256) / len);
-    const type = renderTypes ? renderTypes[f]! & 1 : 0;
+    const type = renderTypes ? renderTypes[f]! : 0;
     if (type === 0) {
       for (const v of [a, b, c]) {
         const o = v * 4;
@@ -121,7 +121,7 @@ export function computeNormals(
         vertex[o + 2] = vertex[o + 2]! + nz;
         vertex[o + 3] = vertex[o + 3]! + 1;
       }
-    } else {
+    } else if (type === 1) {
       face[f * 3] = nx;
       face[f * 3 + 1] = ny;
       face[f * 3 + 2] = nz;
@@ -186,7 +186,7 @@ export function lightModel(m: ModelData, p: LightParams, opts: LightOptions = {}
     return Math.trunc(d / ((k >> 1) + k)) + p.ambient;
   };
   for (let f = 0; f < fc; f++) {
-    let type = m.faceRenderTypes ? m.faceRenderTypes[f]! & 1 : 0;
+    let type = m.faceRenderTypes ? m.faceRenderTypes[f]! : 0;
     const alpha = m.faceAlphas ? m.faceAlphas[f]! : 0;
     if (alpha === 254) type = 3;
     if (alpha === 255) type = 2;

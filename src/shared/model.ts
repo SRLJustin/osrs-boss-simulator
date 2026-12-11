@@ -13,7 +13,7 @@ export interface ModelData {
   readonly faceC: Int32Array;
   /** Packed HSL per face (6 hue, 3 sat, 7 lum). */
   readonly faceColors: Uint16Array;
-  /** bit 0 flat, bit 1 textured (type2/old); null = all 0. */
+  /** 0 smooth, 1 flat, 2 never drawn, 3 flat at colour 128 (the client's lighting rule; old-format texture flags are moved out on decode); null = all 0. */
   readonly faceRenderTypes: Int8Array | null;
   /** 0..11 per face; null = use modelPriority for all. */
   readonly facePriorities: Int8Array | null;

@@ -104,6 +104,8 @@ export interface AssetManifest {
   readonly kits?: readonly number[];
   readonly models?: readonly number[];
   readonly regions?: readonly number[];
+  /** Regions whose floor alone is needed (stage scene ground): the map square, floor configs and overlay textures, no loc models. */
+  readonly floors?: readonly number[];
   /**
    * Map squares built in code (the boss select floor): mapSquare() serves them like decoded regions, and their floor and loc
    * configs, models and textures load as a region's do.

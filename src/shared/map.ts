@@ -45,3 +45,10 @@ export function tileIndex(plane: number, x: number, y: number): number {
 export function regionIdOf(x: number, y: number): number {
   return ((x >> 6) << 8) | (y >> 6);
 }
+
+/** Regions under a rectangle of tiles no wider or taller than a region (its four corners' regions). */
+export function regionsUnder(from: { readonly x: number; readonly y: number }, w: number, h: number): number[] {
+  const out = new Set<number>();
+  for (const x of [from.x, from.x + w - 1]) for (const y of [from.y, from.y + h - 1]) out.add(regionIdOf(x, y));
+  return [...out];
+}

@@ -13,6 +13,8 @@ export interface EmbedQuery {
   readonly fit: RingFit;
   /** `solo=1`: only the front slot is on the stage from the start (as sim:solo). */
   readonly solo: boolean;
+  /** `preload=1`: sim:ready waits for the host's sim:preload and everything it names (docs/embed.md "Preload"). */
+  readonly preload: boolean;
 }
 
 const NPC_KEY = /^npc:(\d{1,7})$/;
@@ -25,7 +27,7 @@ export function npcSlotId(key: string): number | null {
 
 /**
  * `embed=stage` with `bosses=<key,key,...>` and `npcs=<id,id,...>` (each id read as `npc:<id>`, after the bosses),
- * `front=<key>`, `fit=front` and `solo=1`; null without embed=stage. A key is a known encounter id or `npc:<digits>`; anything else and
+ * `front=<key>`, `fit=front`, `solo=1` and `preload=1`; null without embed=stage. A key is a known encounter id or `npc:<digits>`; anything else and
  * repeats are dropped.
  */
 export function parseEmbed(search: string, known: readonly string[]): EmbedQuery | null {
@@ -34,7 +36,7 @@ export function parseEmbed(search: string, known: readonly string[]): EmbedQuery
   const list = (name: string): string[] => (q.get(name) ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const keys = [...list('bosses'), ...list('npcs').map((id) => `npc:${id}`)];
   const ids = [...new Set(keys.filter((k) => known.includes(k) || npcSlotId(k) !== null))];
-  return { bosses: ids.length ? ids : null, front: q.get('front'), fit: q.get('fit') === 'front' ? 'front' : 'ring', solo: q.get('solo') === '1' };
+  return { bosses: ids.length ? ids : null, front: q.get('front'), fit: q.get('fit') === 'front' ? 'front' : 'ring', solo: q.get('solo') === '1', preload: q.get('preload') === '1' };
 }
 
 /** The stage entry of a cache npc slot: no fight, no setup, only what the ring and its dock DOM read. */
@@ -56,7 +58,9 @@ export type EmbedCommand =
   /** A scene (stageScene.ts parseScene checks it) or null to clear it. */
   | { readonly type: 'sim:scene'; readonly scene: unknown }
   /** CSS px of the frame the host covers on each side: the camera centres the front slot in the rest. */
-  | { readonly type: 'sim:inset'; readonly inset: Inset };
+  | { readonly type: 'sim:inset'; readonly inset: Inset }
+  /** With `preload=1`: every scene the host will send (each checked by parseScene), loaded before sim:ready. */
+  | { readonly type: 'sim:preload'; readonly scenes: readonly unknown[] };
 
 /** Frame edges a host covers, CSS px. */
 export interface Inset {
@@ -95,5 +99,43 @@ export function embedCommand(data: unknown): EmbedCommand | null {
   if (d?.type === 'sim:solo') return { type: 'sim:solo', on: !!d.on };
   if (d?.type === 'sim:empty') return { type: 'sim:empty', on: !!d.on };
   if (d?.type === 'sim:scene' && 'scene' in d) return { type: 'sim:scene', scene: d.scene ?? null };
+  if (d?.type === 'sim:preload') {
+    const scenes = (d as { scenes?: unknown }).scenes;
+    return { type: 'sim:preload', scenes: Array.isArray(scenes) ? scenes.filter((x) => x !== null && x !== undefined) : [] };
+  }
   return null;
+}
+
+/** A sim:progress sum over several require() calls (see createLoadSum). */
+export interface LoadSum {
+  update(key: string, done: number, total: number): void;
+  readonly loaded: number;
+  readonly total: number;
+}
+
+/**
+ * Load progress over several require() calls (sim:progress): each call's latest done / total under its own key,
+ * summed. Neither sum ever goes down; the share can, when a later call adds to the total.
+ */
+export function createLoadSum(): LoadSum {
+  const calls = new Map<string, { done: number; total: number }>();
+  let loaded = 0, total = 0;
+  return {
+    update(key, done, t) {
+      const c = calls.get(key) ?? { done: 0, total: 0 };
+      c.done = Math.max(c.done, done);
+      c.total = Math.max(c.total, t, c.done);
+      calls.set(key, c);
+      let l = 0, s = 0;
+      for (const x of calls.values()) (l += x.done), (s += x.total);
+      loaded = Math.max(loaded, l);
+      total = Math.max(total, s, loaded);
+    },
+    get loaded() {
+      return loaded;
+    },
+    get total() {
+      return total;
+    },
+  };
 }

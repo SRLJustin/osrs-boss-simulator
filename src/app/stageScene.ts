@@ -41,6 +41,8 @@ export interface SceneActor {
   readonly beside?: string;
   /** Overhead prayer icon over its head from each loop start; a step's `overhead` changes it. */
   readonly overhead?: SceneOverhead;
+  /** Stands on open floor of the boss's arena (arena=1): moved to the nearest free floor tile to `at`; not with path or beside. */
+  readonly floor?: boolean;
   readonly hidden?: boolean;
 }
 
@@ -59,8 +61,33 @@ export interface SceneItem {
   readonly scale?: number;
   /** Lies flat as an item on the ground (no inventory icon tilt); default false. */
   readonly flat?: boolean;
+  /** Stands on open floor of the boss's arena (arena=1): moved to the nearest free floor tile to `at`; default false. */
+  readonly floor?: boolean;
+  /** Thrown onto its tile every loop and lit by a loot beam ("Drops" in docs/embed.md); implies `floor`. */
+  readonly drop?: SceneDrop;
   readonly hidden?: boolean;
 }
+
+/** A loot drop: hidden until `at`, thrown in an arc onto the item's tile, a bounce, its beam, then a fade. */
+export interface SceneDrop {
+  /** Loop tick it is thrown on. */
+  readonly at: number;
+  /** Thrown from: 'boss' (default, out of the front boss's middle) or a scene tile. */
+  readonly from?: 'boss' | SceneAt;
+  /** Ticks in the air; default 2. */
+  readonly ticks?: number;
+  /** Ticks it lies there after landing before it fades; default up to the loop's end less the fade. */
+  readonly hold?: number;
+  /** Ticks of its fade; default 2. */
+  readonly fade?: number;
+  /** A loot beam: rgb 0..255 and its height in units (at the scene's scale; default 704). */
+  readonly beam?: { readonly colour: readonly [number, number, number]; readonly height?: number };
+  /** A spotanim played on its tile as it lands. */
+  readonly spot?: number;
+}
+
+/** Drop defaults: ticks in the air, fade ticks, beam height (units) and the arc's apex (units), own values by eye. */
+export const DROP_DEFAULTS = { ticks: 2, fade: 2, beamHeight: 704, apex: 160 } as const;
 
 export interface SceneLoc {
   readonly id: string;
@@ -269,6 +296,8 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
     if (a.seq !== undefined && !isId(a.seq)) return err(`${w}: seq is a seq id`);
     if (a.spot !== undefined && !spotOk(a.spot)) return err(`${w}: spot is { id, height }`);
     if (a.overhead !== undefined && !isOverhead(a.overhead)) return err(`${w}: overhead is a headicon name`);
+    if (a.floor !== undefined && typeof a.floor !== 'boolean') return err(`${w}: floor is a boolean`);
+    if (a.floor && (a.path !== undefined || a.beside !== undefined)) return err(`${w}: floor is not with path or beside`);
     if (a.path !== undefined) {
       const p = a.path;
       if (!Array.isArray(p) || p.length < 2 || p.length > SCENE_LIMITS.path || !p.every(isAt)) return err(`${w}: path is 2..${SCENE_LIMITS.path} tiles`);
@@ -290,6 +319,22 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
     }
     if (it.scale !== undefined && (it.scale as number) <= 0) return err(`${w}: scale is above 0`);
     if (it.flat !== undefined && typeof it.flat !== 'boolean') return err(`${w}: flat is a boolean`);
+    if (it.floor !== undefined && typeof it.floor !== 'boolean') return err(`${w}: floor is a boolean`);
+    if (it.drop !== undefined) {
+      const d = it.drop;
+      const ticks = (v: unknown, lo: number): boolean => v === undefined || (Number.isInteger(v) && (v as number) >= lo && (v as number) <= L);
+      const byte = (v: unknown): boolean => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 255;
+      if (!isObj(d) || !(Number.isInteger(d.at) && (d.at as number) >= 0 && (d.at as number) < L)) return err(`${w}: drop.at is 0..loop-1`);
+      if (d.from !== undefined && d.from !== 'boss' && !isAt(d.from)) return err(`${w}: drop.from is 'boss' or [x, y]`);
+      if (!ticks(d.ticks, 1) || !ticks(d.hold, 0) || !ticks(d.fade, 0)) return err(`${w}: drop ticks, hold and fade are whole ticks within the loop`);
+      if ((d.at as number) + ((d.ticks as number | undefined) ?? DROP_DEFAULTS.ticks) > L) return err(`${w}: drop lands after the loop ends`);
+      if (d.spot !== undefined && !isId(d.spot)) return err(`${w}: drop.spot is a spotanim id`);
+      if (d.beam !== undefined) {
+        const b = d.beam;
+        if (!isObj(b) || !(Array.isArray(b.colour) && b.colour.length === 3 && b.colour.every(byte))) return err(`${w}: drop.beam.colour is [r, g, b] 0..255`);
+        if (b.height !== undefined && !(Number.isInteger(b.height) && (b.height as number) > 0 && (b.height as number) <= 4096)) return err(`${w}: drop.beam.height is 1..4096`);
+      }
+    }
   }
   for (const [i, l] of (locs as unknown[]).entries()) {
     const w = `locs[${i}]`;
@@ -421,7 +466,10 @@ export function sceneManifest(s: StageScene, kits: readonly number[], bas?: (wea
     if (a.seq !== undefined) seqs.add(a.seq);
     if (a.spot) spots.add(a.spot.id);
   }
-  for (const i of s.items ?? []) objs.add(i.item);
+  for (const i of s.items ?? []) {
+    objs.add(i.item);
+    if (i.drop?.spot !== undefined) spots.add(i.drop.spot);
+  }
   const sprites = new Set((s.sprites ?? []).map((p) => p.sprite));
   if ((s.actors ?? []).some((a) => a.overhead)) sprites.add(HEADICONS_PRAYER);
   for (const st of s.steps ?? []) {
@@ -465,6 +513,32 @@ export interface SceneAnchor {
   readonly scale: number;
   /** Footprint size (tiles) row 0 stands clear of, about the slot's centre; default `size` (a fixed scene: the biggest slot's). */
   readonly clear?: number;
+  /** The boss model's height, units: a drop from 'boss' sets off from about its middle; default 256. */
+  readonly top?: number;
+  /** Whether a world tile is open floor of the boss's arena (arenaFloor); absent = no arena, `floor` props keep `at`. */
+  readonly floor?: (t: Tile) => boolean;
+}
+
+/** How far (scene tiles) a `floor` prop is moved at most looking for open floor. */
+export const FLOOR_REACH = 4;
+
+/**
+ * The scene tile nearest `want` whose footprint is open (`open`), moving it at most FLOOR_REACH tiles and never
+ * behind the slot's front row (y under 0) unless `want` is; nearest first, ties toward the viewer, then the right
+ * side of `want` (the hero text is on the left). `want` itself when nothing near is open.
+ */
+export function floorSpot(want: SceneAt, open: (at: SceneAt) => boolean): SceneAt {
+  const out: { at: SceneAt; d: number }[] = [];
+  const floorY = Math.min(0, want[1]);
+  for (let dx = -FLOOR_REACH; dx <= FLOOR_REACH; dx++) {
+    for (let dy = -FLOOR_REACH; dy <= FLOOR_REACH; dy++) {
+      const at: SceneAt = [want[0] + dx, want[1] + dy];
+      if (at[1] < floorY || Math.abs(at[0]) > SCENE_LIMITS.reach || Math.abs(at[1]) > SCENE_LIMITS.reach) continue;
+      out.push({ at, d: dx * dx + dy * dy - dy * 0.01 - dx * 0.001 });
+    }
+  }
+  out.sort((a, b) => a.d - b.d);
+  return out.find((c) => open(c.at))?.at ?? want;
 }
 
 /**
@@ -854,14 +928,32 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
     return { x, y, plane: t.plane };
   };
   // Npcs and locs stand with their footprint's centre on their scene tile (a place: SW tile); an actor `beside` one stands at its edge.
+  // Floor props (arena=1): each moved to the nearest open floor its footprint fits (`side` world tiles about its
+  // scene tile), clear of the floor props placed before it.
+  const taken = new Set<string>();
+  const onFloor = (at: SceneAt, use: boolean | undefined, n: number): SceneAt => {
+    const open = anchor.floor;
+    if (!use || !open || placeTile) return at;
+    const side = Math.max(1, Math.round(n * K));
+    const foot = (a: SceneAt): Tile[] => {
+      const sw = sceneTile(anchor, a, K, side, side), out: Tile[] = [];
+      for (let x = 0; x < side; x++) for (let y = 0; y < side; y++) out.push({ x: sw.x + x, y: sw.y + y, plane: sw.plane });
+      return out;
+    };
+    const got = floorSpot(at, (a) => foot(a).every((t) => !taken.has(`${t.x},${t.y}`) && open(t)));
+    for (const t of foot(got)) taken.add(`${t.x},${t.y}`);
+    return got;
+  };
   const tiles = new Map<string, Tile>();
   const feet = new Map<string, { tile: Tile; w: number; h: number }>();
   for (const a of actors) {
     const n = a.npc !== undefined ? Math.max(1, defs.npc(a.npc)?.size ?? 1) : 1;
-    const tile = footTile(a.at, n, n);
+    const tile = footTile(onFloor(a.at, a.floor, n), n, n);
     tiles.set(a.id, tile);
     feet.set(a.id, { tile, w: n, h: n });
   }
+  // Items on their tiles (a `floor` or `drop` one on open arena floor), after the floor actors took theirs.
+  const itemTiles = new Map((scene.items ?? []).map((it) => [it.id, tileOf(onFloor(it.at, it.floor || !!it.drop, 1))]));
   // A loc's footprint in the world: its def size turned by its map rotation, then by the place's turn.
   const locFoot = (id: number, at: SceneAt, r: number | undefined): { tile: Tile; w: number; h: number } => {
     const d = defs.loc?.(id), odd = ((r ?? 0) & 1) === 1;
@@ -1155,9 +1247,38 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
         ...decorViews,
         ...(scene.locs ?? []).filter((l) => visible.get(l.id)).map((l) => ({ id: l.loc, tile: locTiles.get(l.id)!, shape: 10, rotation: rot(l.rotation), seq: null, scale: S })),
       ];
-      const objs: ObjView[] = (scene.items ?? []).filter((it) => visible.get(it.id)).map((it) => ({
-        item: it.item, tile: tileOf(it.at), height: (it.height ?? 96) * K, spin: (it.spin ?? 32) / C, scale: (it.scale ?? 128) * K, ...(it.flat ? { flat: true } : {}),
-      }));
+      const objs: ObjView[] = [];
+      for (const [j, it] of (scene.items ?? []).entries()) {
+        if (!visible.get(it.id)) continue;
+        const tile = itemTiles.get(it.id)!;
+        const view = { item: it.item, tile, height: (it.height ?? 96) * K, spin: (it.spin ?? 32) / C, scale: (it.scale ?? 128) * K, ...(it.flat ? { flat: true } : {}) };
+        const d = it.drop;
+        if (!d) {
+          objs.push(view);
+          continue;
+        }
+        // The latest throw at or before now (this loop's, else the last loop's while it still shows).
+        const m = abs(d.at, n) <= tick ? n : n - 1;
+        if (m < 0) continue;
+        const t = abs(d.at, m), air = d.ticks ?? DROP_DEFAULTS.ticks, fade = d.fade ?? DROP_DEFAULTS.fade;
+        const hold = d.hold ?? Math.max(0, L - d.at - air - fade);
+        const end = t + air + hold + fade;
+        if (tick >= end) continue;
+        const from = d.from === undefined || d.from === 'boss'
+          ? { x: anchor.tile.x + anchor.size / 2, y: anchor.tile.y + anchor.size / 2 } : scenePoint(anchor, d.from, K);
+        const fromHeight = d.from === undefined || d.from === 'boss' ? (anchor.top ?? 256) * 0.5 : view.height;
+        objs.push({
+          ...view,
+          drop: {
+            from, fromHeight, startCycle: t * C, landCycle: (t + air) * C, fadeCycle: (t + air + hold) * C, endCycle: end * C,
+            apex: DROP_DEFAULTS.apex * K, scale: view.scale,
+            ...(d.beam ? { beam: { colour: d.beam.colour, height: (d.beam.height ?? DROP_DEFAULTS.beamHeight) * K } } : {}),
+          },
+        });
+        if (d.spot !== undefined && tick >= t + air) {
+          mapAnims.push({ id: SCENE_NPC_KEY * 2 + m * SCENE_LIMITS.items + j, spotAnimId: d.spot, tile, height: 0, startCycle: (t + air) * C, scale: S });
+        }
+      }
       const sprites: SceneSpriteView[] = (scene.sprites ?? []).filter((p) => visible.get(p.id)).map((p) => ({
         sprite: p.sprite, frames: p.frames ?? [0], frameMs: p.frameMs ?? 100, once: !!p.once, startCycle: (shownAt.get(p.id) ?? abs(0, n)) * C,
         tile: p.at ? tileOf(p.at) : null, on: p.on ? keyOf.get(p.on)! : null, scale: K,

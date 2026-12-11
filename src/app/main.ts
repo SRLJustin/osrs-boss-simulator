@@ -4,7 +4,7 @@
 // The boss select screen is the phase still named 'lobby' in code.
 
 import {
-  DEFAULT_CACHE_ID, carryPoint, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, TILE_UNITS, fightOptions, startOptions, trackDevicePixels,
+  DEFAULT_CACHE_ID, carryPoint, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, TILE_UNITS, fightOptions, regionsUnder, startOptions, trackDevicePixels,
   type ActorView, type CollisionMap, type GroundView, type CombatEvent, type ScreenPoint, type Encounter, type EncounterInfo, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
   type ActorAnchor, type ActorKey, type AddonFight, type RenderOptions, type RunSummary, type Settings, type StageCarry, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
 } from '../shared';
@@ -34,7 +34,7 @@ import {
   createScenePlayer, parseScene, placeOrientation, FRONT_SCENE_SHARE, SCENE_SPLAT_CYCLES, sceneManifest, sceneProps, sceneScale, spriteFrameAt,
   type SceneAnchor, type SceneDefs, type SceneFrame, type StageScene,
 } from './stageScene';
-import { arenaOf, arenaOffset, type StageArena } from './stageArena';
+import { arenaFloor, arenaOf, arenaOffset, type StageArena } from './stageArena';
 import { ORBIT_DISTANCE } from '../render/camera';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
 import { createOverlayLayer, drawOverlayText, type GroundMark } from './overlayLayer';
@@ -489,6 +489,22 @@ async function boot(): Promise<void> {
     }
     return stageArenas[i]!;
   };
+  // Each slot's open arena floor for a scene's floor props (arenaFloor), built once its map squares are in.
+  const arenaFloors = new Map<number, (t: Tile) => boolean>();
+  const floorOf = (i: number): { floor?: (t: Tile) => boolean } => {
+    const a = arenaAt(i);
+    if (!a) return {};
+    let f = arenaFloors.get(i);
+    if (!f) {
+      const squares = regionsUnder(a.place.from, a.place.w, a.place.h).map((r) => assets.mapSquare(r));
+      if (squares.some((q) => !q)) return {};
+      const known = squares.filter((q) => !!q);
+      const m = lobbyModels[i]!;
+      f = arenaFloor(a, m.spawn, known, buildCollision(known, (id) => assets.loc(id)).flags);
+      arenaFloors.set(i, f);
+    }
+    return { floor: f };
+  };
   // The arena's share now (0..1), eased toward shown or not, so a scene's own ground taking over never cuts.
   let arenaFade = 0;
   const ARENA_FADE_MS = 150;
@@ -790,7 +806,8 @@ async function boot(): Promise<void> {
       const m = lobbyModels[i]!;
       return {
         tile: m.spawn.tile, size: m.spawn.size, orientation: m.spawn.orientation, key: `n${i}`, attackSeq: m.info.showcase?.seqs[0] ?? -1,
-        scale: sceneScaleOf(m), clear: sceneClear(m),
+        scale: sceneScaleOf(m), clear: sceneClear(m), top: m.extent.top,
+        ...(stageScene && !stageScene.fixed && !stageScene.ground && !fitEmpty ? floorOf(i) : {}),
       };
     };
     if (stageScene?.fixed) {

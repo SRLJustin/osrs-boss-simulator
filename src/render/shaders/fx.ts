@@ -11,7 +11,8 @@
 // width share). uMode 4: the
 // shaft, a quad through the axis (normal: across -1..1, up 0..1) shaped soft and narrowing upward, added on.
 // uMode 5: a glint, a screen-facing quad (normal: corner, half size px; uPx = 2 / viewport) drawn as a soft round speck,
-// added on. Both carry colour in rgb and brightness in alpha.
+// added on. Both carry colour in rgb and brightness in alpha. uMode 6: a stage scene drop's loot beam (fx.ts
+// emitBeam), a soft column faded out up top, added on.
 
 export const FX_VERT = `#version 300 es
 precision highp float;
@@ -36,7 +37,8 @@ void main() {
     p.xy += aNormal.xy * aNormal.z * uPx * p.w;
     gl_Position = p;
   } else {
-    if (uMode == 4) vClip = aNormal.xy;
+    if (uMode == 4 || uMode == 6) vClip = aNormal.xy;
+    if (uMode == 6) vWorld = vec3(aNormal.z, aPos.y, aPos.x + aPos.z);
     gl_Position = uViewProj * vec4(aPos, 1.0);
   }
 }
@@ -137,6 +139,18 @@ void main() {
     float r2 = dot(vClip, vClip);
     float g = exp(-r2 * 5.0) * (1.0 - smoothstep(0.55, 1.0, sqrt(r2)));
     outColor = vec4(vColor.rgb * (vColor.a * g), 1.0);
+  } else if (uMode == 6) {
+    // A loot beam (vWorld.x = its height in units): a thin pale core in a wider soft glow, solid off the floor and
+    // fading out up top, brighter at its foot, with faint mist drifting up through it.
+    float x = vClip.x;
+    float up = vClip.y;
+    float core = exp(-x * x * 40.0);
+    float glow = exp(-x * x * 4.0);
+    float body = smoothstep(0.0, 0.03, up) * (1.0 - smoothstep(0.1, 1.0, up));
+    float foot = exp(-up * 12.0) * glow;
+    float mist = 0.65 + 0.7 * fbm(vec2(x * 1.3 + vWorld.z / 400.0, up * vWorld.x / 160.0 - uTime * 0.45));
+    float a = ((0.36 * core + 0.4 * glow) * body * mist + 0.35 * foot) * vColor.a;
+    outColor = vec4(mix(vColor.rgb, vec3(1.0), 0.3 * core) * a, 1.0);
   } else {
     float sc = vColor.r / 1000.0;
     vec2 drift = vec2(uTime * vColor.b, uTime * vColor.b * 0.23);

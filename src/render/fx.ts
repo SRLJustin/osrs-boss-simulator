@@ -219,6 +219,20 @@ export function emitShaft(w: FxWriter, s: LobbyStand, weight: number, rx: number
 }
 
 /**
+ * A drop's loot beam (src/render/drop.ts): one rectangle `height` units up from the ground point (x, y, z), `hw`
+ * half wide, facing the eye (`rx`, `rz` as emitShaft). Normal = (across -1..1, up 0..1, height units); colour rgb
+ * 0..1 and its light in alpha (the fx shader's mode 6 shapes it).
+ */
+export function emitBeam(
+  w: FxWriter, x: number, y: number, z: number, height: number, hw: number, light: number, rx: number, rz: number, rgb: readonly [number, number, number],
+): void {
+  for (const [cx, cy] of CORNERS) {
+    const up = (cy + 1) / 2;
+    w.push(x + rx * hw * cx, y - height * up, z + rz * hw * cx, cx, up, height, rgb[0], rgb[1], rgb[2], light);
+  }
+}
+
+/**
  * `count` glints of a sparkleField over a stand as screen-facing quads (mode 5): position the glint, normal =
  * (corner x, corner y, half size px), colour rgb and brightness times `weight` in alpha.
  */

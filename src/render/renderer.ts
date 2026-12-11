@@ -13,7 +13,7 @@ import { DynamicEmitter, type Placement } from './dynamic';
 import { PickBuffer } from './pick';
 import {
   FX_FLOATS, FxWriter, REFLECTION, SPARKLE, SPARKLE_FLOATS, SPOTLIGHT, STAGE_CLIP_Y, STAGE_FOG, emitBackdrop, emitFloor, emitFogSheets, emitShaft,
-  emitSparkles, sparkleField, spotColor, stageFogColor, type LobbyStage,
+  emitBeam, emitSparkles, sparkleField, spotColor, stageFogColor, type LobbyStage,
 } from './fx';
 import { cos14, sin14 } from './trig';
 import { ICON_BRIGHTNESS, ICON_H, ICON_W, iconRgba, rasterIcon, stackDef } from './icon';
@@ -21,6 +21,7 @@ import type { LitModel } from './lighting';
 import { ModelStore } from './models';
 import { createPalette } from './palette';
 import { actionFrame, applyFrame, applyInterleaved, lerpPose, newPose, resetPose, seqFrameAt, spotDone, turnPose, type Pose } from './pose';
+import { DROP, dropPose } from './drop';
 import { projectileAt } from './projectile';
 import { buildStaticScene, locCentre, type StaticScene } from './scene';
 import { buildGroundPatch, emitGroundPatch, type GroundPatch } from './stageGround';
@@ -318,7 +319,12 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
   const spotRgb: [number, number, number] = [0, 0, 0];
   /** The lit stands this frame: x, z, radius, weight each (uSpotA / uSpotB), and the dyn fx ranges. */
   const spot = new Float32Array(8);
-  let shaftVerts = 0, glintVerts = 0;
+  let shaftVerts = 0, glintVerts = 0, beamVerts = 0;
+  // Drop loot beams this frame (stage scene objs): ground x / y / z, height, half width, light, rgb each.
+  const BEAM_FLOATS = 9, MAX_BEAMS = 16;
+  const beams = new Float32Array(MAX_BEAMS * BEAM_FLOATS);
+  const beamRgb: [number, number, number] = [0, 0, 0];
+  let beamCount = 0;
   let lobby: { readonly stage: LobbyStage; readonly ranges: FxRanges } | null = null;
   /** Backdrop uniforms as drawn (eased toward `backWant`; backdropTarget layout) and the last frame's time. */
   const backNow = new Float32Array(7), backWant = new Float32Array(7);
@@ -671,18 +677,43 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         emitter.emit(m, pose, at, view, opaque, alpha, null, -1);
       }
 
-      // Floating item models (stage embed scenes): pitched as their icon (xan2d), turning about the vertical.
+      // Floating item models (stage embed scenes): pitched as their icon (xan2d), turning about the vertical. A drop
+      // flies its arc to the tile, lands and lights its loot beam (dropPose; the beams are drawn with the spot fx).
+      beamCount = 0;
       for (const o of snap.objs ?? []) {
         const def = assets.obj(o.item);
         const m = def && models.obj(o.item);
         if (!def || !m) continue;
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
-        const [x, z] = carried(o, (o.tile.x - bx) * TILE_UNITS + 64, (o.tile.y - by) * TILE_UNITS + 64);
+        const k = o.drop ? o.scale / Math.max(1, o.drop.scale) : 1;
+        const pose = o.drop ? dropPose(o.drop, o.height, frame.cycle, k) : null;
+        if (o.drop && !pose) continue;
+        let lx = (o.tile.x - bx) * TILE_UNITS + 64, lz = (o.tile.y - by) * TILE_UNITS + 64;
+        if (pose && pose.along < 1) {
+          const fx = (o.drop!.from.x - bx) * TILE_UNITS, fz = (o.drop!.from.y - by) * TILE_UNITS;
+          lx = fx + (lx - fx) * pose.along;
+          lz = fz + (lz - fz) * pose.along;
+        }
+        const [x, z] = carried(o, lx, lz);
+        const ground = groundAt(x, z, o.tile.plane);
         const at: Placement = {
-          x, y: groundAt(x, z, o.tile.plane) - o.height, z, orientation: (o.spin * frame.cycle) % 2048, pitch: o.flat ? 0 : def.xan2d & 2047,
-          scaleXZ: o.scale, scaleY: o.scale, tint: null, textureColor, textureLayer,
+          x, y: ground - (pose ? pose.height : o.height), z, orientation: (o.spin * frame.cycle) % 2048, pitch: o.flat ? 0 : def.xan2d & 2047,
+          scaleXZ: o.scale, scaleY: o.scale, tint: null, textureColor, textureLayer, ...(pose?.transparency ? { transparency: pose.transparency } : {}),
         };
         emitter.emit(m, posed(m, null, -1, frame.cycle, false), at, view, opaque, alpha, null, -1);
+        const b = o.drop?.beam;
+        if (b && pose && pose.beam > 0.002 && beamCount < MAX_BEAMS) {
+          const q = beamCount++ * BEAM_FLOATS;
+          beams[q] = x;
+          beams[q + 1] = ground;
+          beams[q + 2] = z;
+          beams[q + 3] = b.height * k * pose.rise;
+          beams[q + 4] = DROP.width * (o.scale / 128);
+          beams[q + 5] = pose.beam;
+          beams[q + 6] = b.colour[0] / 255;
+          beams[q + 7] = b.colour[1] / 255;
+          beams[q + 8] = b.colour[2] / 255;
+        }
       }
 
       for (const ma of snap.mapAnims) {
@@ -976,7 +1007,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
    */
   function buildSpots(): void {
     spot.fill(0);
-    shaftVerts = glintVerts = 0;
+    shaftVerts = glintVerts = beamVerts = 0;
     if (!lobby) return;
     const stands = lobby.stage.stands, sp = renderer.stageSpots;
     fxDyn.reset();
@@ -1002,6 +1033,15 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       if (pass === 0) shaftVerts = fxDyn.count;
     }
     glintVerts = fxDyn.count - shaftVerts;
+    // Then the drops' loot beams (mode 6).
+    for (let i = 0; i < beamCount; i++) {
+      const q = i * BEAM_FLOATS;
+      beamRgb[0] = beams[q + 6]!;
+      beamRgb[1] = beams[q + 7]!;
+      beamRgb[2] = beams[q + 8]!;
+      emitBeam(fxDyn, beams[q]!, beams[q + 1]!, beams[q + 2]!, beams[q + 3]!, beams[q + 4]!, beams[q + 5]!, rx, rz, beamRgb);
+    }
+    beamVerts = fxDyn.count - shaftVerts - glintVerts;
     if (fxDyn.count > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, fxDynBuf);
       gl.bufferData(gl.ARRAY_BUFFER, fxDyn.floats(), gl.STREAM_DRAW);
@@ -1009,11 +1049,11 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
   }
 
   /**
-   * The shafts (mode 4) and glints (mode 5) added onto the frame, depth tested (the boss hides what is behind it),
+   * The shafts (mode 4), glints (mode 5) and drop loot beams (mode 6) added onto the frame, depth tested (the boss hides what is behind it),
    * no depth writes. Leaves blending off.
    */
   function drawSpotFx(vp: Float32Array): void {
-    if (shaftVerts + glintVerts === 0) return;
+    if (shaftVerts + glintVerts + beamVerts === 0) return;
     useFx(vp, 4);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
@@ -1023,6 +1063,10 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       gl.uniform1i(fxMode, 5);
       gl.uniform2f(fxPx, 2 / Math.max(1, view.width), 2 / Math.max(1, view.height));
       gl.drawArrays(gl.TRIANGLES, shaftVerts, glintVerts);
+    }
+    if (beamVerts > 0) {
+      gl.uniform1i(fxMode, 6);
+      gl.drawArrays(gl.TRIANGLES, shaftVerts + glintVerts, beamVerts);
     }
     gl.disable(gl.BLEND);
     gl.enable(gl.CULL_FACE);

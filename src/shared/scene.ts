@@ -224,6 +224,26 @@ export interface ObjView {
   readonly scale: number;
   /** Lies flat as the game draws an item on the ground; absent = tilted as its inventory icon (xan2d). */
   readonly flat?: boolean;
+  /** Thrown onto `tile` and lit by a loot beam (stage scene drops, docs/embed.md); absent = it just stands there. */
+  readonly drop?: ObjDrop;
+}
+
+/** A drop's flight, landing, beam and fade, in client cycles (pose: `dropPose`, src/render/drop.ts). */
+export interface ObjDrop {
+  /** World point (fractional tiles) it is thrown from, and its height there (units). */
+  readonly from: { readonly x: number; readonly y: number };
+  readonly fromHeight: number;
+  /** Thrown, lands, starts to fade, gone (nothing drawn before the throw or after the fade). */
+  readonly startCycle: number;
+  readonly landCycle: number;
+  readonly fadeCycle: number;
+  readonly endCycle: number;
+  /** The arc's top over the straight line, units. */
+  readonly apex: number;
+  /** The view's `scale` as built: a spawn look scales `scale`, and the bounce, bob and beam follow by the ratio. */
+  readonly scale: number;
+  /** A loot beam rising from it once it lands: rgb 0..255 and its height (units at `scale`); absent = none. */
+  readonly beam?: { readonly colour: readonly [number, number, number]; readonly height: number };
 }
 
 /**

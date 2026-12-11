@@ -3,7 +3,7 @@
 
 import { createCollisionMap, createEngine, createItemTables } from '../engine';
 import { NO_ASSETS } from '../engine/state';
-import { REGION_SIZE, startOptions, type Encounter, type PlaceRect, type Tile } from '../shared';
+import { REGION_SIZE, regionIdOf, startOptions, tileIndex, type Encounter, type MapSquare, type PlaceRect, type Tile } from '../shared';
 
 /** Tiles of arena drawn past the boss's footprint on each side (own value: a room round it, cheap to build and draw). */
 export const ARENA_REACH = 7;
@@ -92,4 +92,73 @@ export function arenaOf(enc: Encounter): StageArena | null {
     tile: found.tile, size: found.size,
     view: sideOf(found.tile, found.size, start),
   };
+}
+
+/** A ring slot's footprint and facing (the world the arena is drawn into). */
+export interface ArenaSlot {
+  readonly tile: Tile;
+  readonly size: number;
+  /** JAU11, the slot's own facing (the room is turned by it less `view` quarter turns). */
+  readonly orientation: number;
+}
+
+/**
+ * The map point (fractional tiles) of the arena under a world point of the stage, as the patch is drawn in main.ts
+ * (`ringSnapshot`): the boss's footprint centre on the slot's, the room turned by the slot's facing less `view`.
+ */
+export function arenaMapPoint(a: StageArena, slot: ArenaSlot, x: number, y: number): { x: number; y: number } {
+  const o = (slot.orientation - a.view * 512) & 2047, ang = (o * Math.PI) / 1024, s = Math.sin(ang), c = Math.cos(ang);
+  const X = x - (slot.tile.x + slot.size / 2), Y = y - (slot.tile.y + slot.size / 2);
+  return { x: a.tile.x + a.size / 2 + X * c - Y * s, y: a.tile.y + a.size / 2 + X * s + Y * c };
+}
+
+/** Map ground higher than the boss's by more than this (units) stands up from the stage floor: not floor to drop on. */
+const RAISED = 40;
+/** Points of a world tile tested against the map: its centre and four inner corners this far from it (tiles). */
+const PROBE = 0.35;
+
+/**
+ * Whether a world tile of the stage is open arena floor: every probe point of it on a map tile of the patch with
+ * no collision on the boss's plane (no wall, object or blocked floor), drawn floor (terrain or a loc on it) and not
+ * raised over the boss's ground. A scene's `floor` props stand only on such tiles (docs/embed.md "Arenas").
+ */
+export function arenaFloor(
+  a: StageArena, slot: ArenaSlot, squares: readonly MapSquare[], flags: (x: number, y: number, plane: number) => number,
+): (t: Tile) => boolean {
+  const byRegion = new Map(squares.map((q) => [q.regionId, q]));
+  const at = (x: number, y: number): { q: MapSquare; lx: number; ly: number } | null => {
+    const q = byRegion.get(regionIdOf(x, y));
+    return q ? { q, lx: x - q.baseX, ly: y - q.baseY } : null;
+  };
+  const top = Math.max(...(a.place.planes ?? [a.place.from.plane]), a.tile.plane);
+  const located = new Set<string>();
+  for (const q of squares) for (const l of q.locs) if (l.plane <= top + 1) located.add(`${l.x},${l.y}`);
+  // The drawn plane of a tile: a bridge column's data is a plane up.
+  const planeOf = (m: { q: MapSquare; lx: number; ly: number }, p: number): number =>
+    p < 3 && (m.q.settings[tileIndex(1, m.lx, m.ly)]! & 2) === 2 ? p + 1 : p;
+  const heightAt = (x: number, y: number): number | null => {
+    const m = at(x, y);
+    return m ? m.q.heights[tileIndex(planeOf(m, a.tile.plane), m.lx, m.ly)]! : null;
+  };
+  const ref = heightAt(a.tile.x + (a.size >> 1), a.tile.y + (a.size >> 1)) ?? 0;
+  const p = a.place;
+  const open = (x: number, y: number): boolean => {
+    if (x < p.from.x || y < p.from.y || x >= p.from.x + p.w || y >= p.from.y + p.h) return false;
+    if (flags(x, y, a.tile.plane) !== 0) return false;
+    const m = at(x, y);
+    if (!m) return false;
+    let drawn = located.has(`${x},${y}`);
+    for (let z = 0; z <= top && !drawn; z++) {
+      const i = tileIndex(z, m.lx, m.ly);
+      drawn = m.q.underlays[i]! > 0 || m.q.overlays[i]! !== 0;
+    }
+    if (!drawn) return false;
+    const h = heightAt(x, y);
+    return h !== null && h >= ref - RAISED;
+  };
+  const probes = [[0, 0], [-PROBE, -PROBE], [PROBE, -PROBE], [-PROBE, PROBE], [PROBE, PROBE]] as const;
+  return (t) => probes.every(([dx, dy]) => {
+    const m = arenaMapPoint(a, slot, t.x + 0.5 + dx, t.y + 0.5 + dy);
+    return open(Math.floor(m.x), Math.floor(m.y));
+  });
 }

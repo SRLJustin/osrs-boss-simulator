@@ -194,10 +194,12 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
       path?: [[0, 0], [1, 0], [1, 1], [0, 1]], // walks the loop (neighbouring tiles; runs when scale > 1)
       beside?: '<loc or actor>' | 'boss', // stands next to that prop and faces it (below); not with path
       overhead?: 'melee' | 'missiles' | 'magic' | ..., // overhead prayer icon (below)
+      floor?: true,         // on open arena floor (Arenas, below); not with path or beside
       hidden?: true },
     { id: 'pet', npc: 12159, at: [2, 0] },
   ],
-  items?: [{ id, item, at, height?: 96, spin?: 32 /* JAU11 a tick */, scale?: 128, flat?: false, hidden? }],  // up to 16
+  items?: [{ id, item, at, height?: 96, spin?: 32 /* JAU11 a tick */, scale?: 128, flat?: false, floor?: false, hidden?,
+    drop?: { at: 2, from?: 'boss' | [x, y], ticks?: 2, hold?, fade?: 2, beam?: { colour: [r, g, b], height?: 704 }, spot? } }],  // up to 16 (Drops, below)
   locs?: [{ id, loc, at, rotation?: 0..3, hidden? }],                                          // up to 8
   sprites?: [{ id, sprite, frames?: [0], frameMs?: 100, once?: false, at | on: '<actor>', hidden? }], // up to 48
   steps?: [                 // up to 240
@@ -282,6 +284,21 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
   px per unit at the scene over `SPRITE_PX_PER_UNIT` (0.5, a player about 100 px tall at the default zoom; own
   value), in half steps, never under 1x. A head icon or click cross so keeps its size next to the player at any zoom.
 
+### Drops
+An item with `drop` is a loot drop that plays once a loop (`src/app/stageScene.ts` builds it, `dropPose` in
+`src/render/drop.ts` poses it per frame): hidden until loop tick `at`, then thrown in an arc (`DROP_DEFAULTS.apex`,
+160 units over the straight line, times the scene's scale) from `from` onto its own tile over `ticks` ticks. From
+`'boss'` (the default) it sets off out of the front boss's footprint centre at half its model's height (the boss
+hides its first few frames: it pops out of it); from a scene tile, at the item's own `height`. It lands at its
+`height` with one small bounce, then bobs a few units over it while it turns at its `spin`. With `beam` a loot
+beam rises from its tile as it lands: a soft column facing the eye, `colour` tinted with a pale core, solid off
+the floor and fading out over its `height` (units, times the scene's scale), brighter at its foot, faint mist
+drifting up through it, its light pulsing gently (a 2 s cycle, `DROP` in `src/render/drop.ts`), added onto the
+frame after the alpha pass and depth tested (fx mode 6, `emitBeam` in `src/render/fx.ts`). After `hold` ticks on
+the ground (default: up to the loop's end less the fade) item and beam fade out over `fade` ticks, and the next
+loop throws it again (a hold past the loop's end shows until that next throw). `spot` plays a spotanim on its tile
+as it lands. A drop always stands on open floor (`floor`, below). All render only, nothing in the engine.
+
 ### Scenery
 A scene can stand on real ground instead of the bare stage, with a few locs round it. Neither counts in the
 `fit=front` camera fit, and the default stage has none.
@@ -335,6 +352,15 @@ glass would hide them); the light is the real slopes' either way.
   fight on is plane 1 (bridge tiles over plane 0's own floor). Drawing only up to the boss's plane showed plane 0's
   floor under the bridge (a bright teal slab) where the platform is.
 
+- `floor: true` on an actor or item (implied by `drop`) stands it on open arena floor: when the arena is drawn
+  (`arena=1`, a scene with no `ground`, not `fixed`, not empty) it is moved from its `at` to the nearest scene
+  tile (at most `FLOOR_REACH`, 4, away; never behind the slot's front row; ties toward the viewer, then to the
+  right) whose world footprint (its size times the scene's scale) is open floor and not taken by a floor prop
+  placed before it (actors first, then items, in list order; `floorSpot`). Open floor (`arenaFloor` in
+  `src/app/stageArena.ts`): five points of each world tile (centre and inner corners) mapped back onto the map the
+  way the patch is drawn (`arenaMapPoint`) each land on a tile of the patch with no collision on the boss's plane
+  (no wall, object or blocked floor), with drawn floor (terrain, or any loc on it) and no higher than the boss's
+  ground by over 40 units. With nothing open near, it keeps its `at`; with no arena every prop keeps its `at`.
 - Where the boss stands comes from the encounter itself: it is started with its default options and first preset
   on an open map with no game data and run up to 20 ticks: the boss-flagged npc, else the lobby npc, else its
   camera target (the Great Olm), else the middle of the npcs up by then (the Nylocas' pillars). Its planes are the

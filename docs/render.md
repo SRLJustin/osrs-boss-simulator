@@ -190,7 +190,10 @@ alpha pass per level per zone with temp (dynamic) alpha models interleaved by po
   `NEAREST_MIPMAP_LINEAR` min with anisotropy >= 1, else `NEAREST` (default level 1). WebGL2 supports
   texture arrays; `EXT_texture_filter_anisotropic` is common.
 - Animation: direction 1 -> v -= 1, 3 -> v += 1, 2 -> u -= 1, 4 -> u += 1, times speed;
-  `uv += (gameCycle & 127) * dir * speed / 128`.
+  `uv += gameCycle * dir * speed / 128` [RL TextureManager.computeTextureAnimations, vert.glsl]. The sim passes
+  the cycle mod 128 (the shift wraps whole repeats) and adds it in the vertex shader per layer (`uTexAnim`,
+  `textureAnimation` in `src/render/textures.ts`): the fire cape's lava (texture 40, direction 1, speed 2) runs
+  down the cape once every 1.28 s.
 - Lighting of textured faces (default "bright textures" off): `colour = tex * (light / 127)` where light is
   the 2..126 value from section 4.2; HSL tint is not applied.
 - UV modes: a face with `textureCoords[f] == -1` maps its own vertices to (0,0), (1,0), (0,1). Otherwise
@@ -201,7 +204,7 @@ alpha pass per level per zone with temp (dynamic) alpha models interleaved by po
   and makes UVs camera-dependent. Static scene models use `project = false` [RL SceneUploader.java line 661].
   UVs are stored as `(int)(u * 256)` in shorts; the shader divides by 256.
 - Implemented (`src/render/textures.ts`) for dynamic models, static locs and textured overlays: 8 mips,
-  `NEAREST_MIPMAP_LINEAR` + anisotropy, alpha test on mip 0; no uv animation, no camera projection of UVs
+  `NEAREST_MIPMAP_LINEAR` + anisotropy, alpha test on mip 0, uv animation; no camera projection of UVs
   yet. Black texels are transparent only on textures not flagged opaque (215 is opaque and near black) -
   inferred from the CPU rasteriser's opaque flag, UNVERIFIED.
 - Jad models 9319/33012 and projectile models 9337-9339 carry no texture faces (texfaces 0) [CACHE]. Fight

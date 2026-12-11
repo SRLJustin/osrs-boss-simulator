@@ -285,6 +285,57 @@ describe('stage scene timeline', () => {
     expect(p.frame(12).projectiles).toEqual([]);
   });
 
+  it('fades from a given transparency: a body fading in when shown', () => {
+    const s: StageScene = { loop: 10, actors: [{ id: 'g', npc: 9856, at: [0, 0] }], steps: [{ at: 2, actor: 'g', fade: { from: 255, to: 0, ticks: 2 } }] };
+    expect(error(s)).toBe('');
+    expect(error({ ...s, steps: [{ at: 2, actor: 'g', fade: { from: 256, to: 0, ticks: 2 } }] })).toMatch(/fade/);
+    expect(createScenePlayer(s, SOUTH, DEFS, 0).frame(3).actors[0]!.transparency).toEqual({ from: 255, to: 0, startCycle: 2 * C, endCycle: 4 * C });
+  });
+
+  it('moves an actor to a tile from its step, running two tiles a tick, and starts the next loop where it stood', () => {
+    const s: StageScene = {
+      loop: 10, actors: [{ id: 'me', player: [], at: [0, 0], face: 'boss' }],
+      steps: [{ at: 2, actor: 'me', move: { to: [3, 0], run: true } }, { at: 6, actor: 'me', move: { to: [0, 0] } }],
+    };
+    expect(error(s)).toBe('');
+    const p = createScenePlayer(s, SOUTH, DEFS, 0);
+    const at = (t: number) => p.frame(t).actors[0]!;
+    expect(at(1)).toMatchObject({ tile: sceneTile(SOUTH, [0, 0]), moveMode: 'none', facing: 'n4' });
+    expect(at(2)).toMatchObject({ tile: sceneTile(SOUTH, [2, 0]), prevTile: sceneTile(SOUTH, [0, 0]), moveMode: 'run', facing: null });
+    expect(at(2).steps).toEqual([sceneTile(SOUTH, [1, 0]), sceneTile(SOUTH, [2, 0])]);
+    expect(at(3)).toMatchObject({ tile: sceneTile(SOUTH, [3, 0]), moveMode: 'run' });
+    expect(at(4)).toMatchObject({ tile: sceneTile(SOUTH, [3, 0]), moveMode: 'none', facing: 'n4' });
+    // Walking back one tile a tick.
+    expect(at(6)).toMatchObject({ tile: sceneTile(SOUTH, [2, 0]), moveMode: 'walk' });
+    expect(at(8).tile).toEqual(sceneTile(SOUTH, [0, 0]));
+    expect(at(10).tile).toEqual(sceneTile(SOUTH, [0, 0]));
+    expect(error({ ...s, steps: [{ at: 1, actor: 'boss', move: { to: [1, 0] } }] })).toMatch(/move/);
+    expect(error({ ...s, steps: [{ at: 1, move: { to: [1, 0] } }] })).toMatch(/actor/);
+  });
+
+  it('draws tile markers counting down to their last tick, then clears them', () => {
+    const s: StageScene = { loop: 10, steps: [{ at: 1, marks: { tiles: [[0, 0], [1, 1]], ticks: 3 } }] };
+    expect(error(s)).toBe('');
+    const p = createScenePlayer(s, SOUTH, DEFS, 0);
+    expect(p.frame(0).marks).toEqual([]);
+    expect(p.frame(1).marks).toEqual([
+      { tile: sceneTile(SOUTH, [0, 0]), size: 1, count: 3, colour: [255, 90, 30] },
+      { tile: sceneTile(SOUTH, [1, 1]), size: 1, count: 3, colour: [255, 90, 30] },
+    ]);
+    expect(p.frame(3).marks.map((m) => m.count)).toEqual([1, 1]);
+    expect(p.frame(4).marks).toEqual([]);
+    expect(error({ loop: 10, steps: [{ at: 1, marks: { tiles: [], ticks: 3 } }] })).toMatch(/marks/);
+    expect(error({ loop: 10, steps: [{ at: 1, marks: { tiles: [[0, 0]], ticks: 3, colour: [300, 0, 0] } }] })).toMatch(/marks/);
+  });
+
+  it('flies a projectile from a tile to a tile with no actor', () => {
+    const s: StageScene = { loop: 10, steps: [{ at: 1, projectile: { id: 1357, from: [1, 0], to: [0, 0], ticks: 4, startHeight: 1000, endHeight: 0 } }] };
+    expect(error(s)).toBe('');
+    const pr = createScenePlayer(s, SOUTH, DEFS, 0).frame(2).projectiles[0]!;
+    expect(pr).toMatchObject({ source: null, target: null, sourceTile: sceneTile(SOUTH, [1, 0]), targetTile: sceneTile(SOUTH, [0, 0]), startHeight: 1000, endHeight: 0, endCycle: 5 * C });
+    expect(error({ loop: 10, steps: [{ at: 1, projectile: { id: 1, to: [0, 0], ticks: 1 } }] })).toMatch(/from/);
+  });
+
   it('drops spotanims from before an actor is shown again', () => {
     const s: StageScene = {
       loop: 10,

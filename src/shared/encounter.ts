@@ -116,9 +116,12 @@ export interface ShowcaseInfo {
   readonly seqs: readonly number[];
   /** Camera pitch on it, JAU14 (else from its shape, ringPitch in src/app/ring.ts). */
   readonly pitch?: number;
-  /** Stage embed: the seq it appears with (its own skeleton, at most 3 s); absent = it rises out of the floor. */
+  /**
+   * The boss's own spawn seq (its skeleton, at most 3 s). The stage embed does not play it: every slot pops in and
+   * out the same way (docs/embed.md "Spawn and despawn").
+   */
   readonly spawn?: number;
-  /** Stage embed: the seq it leaves with (cut at 2 s, fading out); absent = it sinks into the floor. */
+  /** The boss's own despawn (often death) seq; not played by the stage embed either. */
   readonly despawn?: number;
 }
 

@@ -51,6 +51,8 @@ export type EmbedCommand =
   | { readonly type: 'sim:hold'; readonly on: boolean }
   /** Only the front slot on the stage, the others despawn; a select then swaps it in place. */
   | { readonly type: 'sim:solo'; readonly on: boolean }
+  /** No slot on the stage (every one despawns), only the scene; off spawns the front slot (all of them unless solo) back. */
+  | { readonly type: 'sim:empty'; readonly on: boolean }
   /** A scene (stageScene.ts parseScene checks it) or null to clear it. */
   | { readonly type: 'sim:scene'; readonly scene: unknown }
   /** CSS px of the frame the host covers on each side: the camera centres the front slot in the rest. */
@@ -91,6 +93,7 @@ export function embedCommand(data: unknown): EmbedCommand | null {
   if (d?.type === 'sim:select' && typeof d.id === 'string') return { type: 'sim:select', id: d.id };
   if (d?.type === 'sim:hold') return { type: 'sim:hold', on: !!d.on };
   if (d?.type === 'sim:solo') return { type: 'sim:solo', on: !!d.on };
+  if (d?.type === 'sim:empty') return { type: 'sim:empty', on: !!d.on };
   if (d?.type === 'sim:scene' && 'scene' in d) return { type: 'sim:scene', scene: d.scene ?? null };
   return null;
 }

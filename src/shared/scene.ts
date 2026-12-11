@@ -131,10 +131,8 @@ export interface ActorView {
   readonly overheadText?: string;
   /** False for npcs the player cannot attack (the glyph, some adds); absent = attackable. */
   readonly attackable?: boolean;
-  /** Drawn size of its model and spotanims, 128 = 1x (stage embed scenes only, never the engine's); absent = 128. */
+  /** Drawn size of its model and spotanims about its feet, 128 = 1x (stage embed scenes and spawn / despawn only, never the engine's); absent = 128. */
   readonly scale?: number;
-  /** Units its model is drawn below the ground (stage embed spawn / despawn, never the engine's); absent = 0. */
-  readonly lift?: number;
 }
 
 /** Hitsplat kinds by look (cache HITSPLAT configs map to these). */
@@ -207,10 +205,10 @@ export interface LocView {
   readonly seq: SeqPlay | null;
   /** Whole-model transparency 0 opaque .. 255 invisible (the boss select ring's fade), absent = opaque. */
   readonly transparency?: number;
-  /** Drawn size, 128 = 1x (stage embed scenes only); absent = 128. */
+  /** Drawn size, 128 = 1x (stage embed scenes and spawn / despawn only); absent = 128. */
   readonly scale?: number;
-  /** Units its model is drawn below the ground (stage embed spawn / despawn); absent = 0. */
-  readonly lift?: number;
+  /** HSL tint as ActorView.tint (stage embed spawn / despawn only); absent = none. */
+  readonly tint?: ActorView['tint'];
 }
 
 /** An item's model floating over a tile and turning (stage embed scenes, docs/embed.md); render only. */

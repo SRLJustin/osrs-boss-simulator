@@ -35,6 +35,9 @@ uniform float uClipY;
 // Boss select spotlight (fx.ts SPOTLIGHT): a lit stand's axis x / z, radius and brightness gain (0 = off).
 uniform vec4 uSpotA;
 uniform vec4 uSpotB;
+// Animated textures (render.md 6): per layer uv per client cycle in 1/128ths, and the cycle mod 128.
+uniform vec2 uTexAnim[64];
+uniform float uTexCycle;
 
 out vec4 vColor;
 out vec4 vReflect;
@@ -96,6 +99,12 @@ void main() {
   // aTex.x = texture array layer + 1 (0 = untextured); aTex.yz = uv * 256. Textured faces carry a light level.
   vTex = aTex.x;
   vUv = vec2(aTex.yz) / 256.0;
+#ifdef GL1
+  int layer = int(aTex.x + 0.5) - 1;
+#else
+  int layer = aTex.x - 1;
+#endif
+  if (layer >= 0) vUv += uTexCycle * uTexAnim[layer] / 128.0;
   vLit = 1.0 + spotLift(uSpotA, aPos.xz) + spotLift(uSpotB, aPos.xz);
   float d = length(aPos.xz - uEye.xz);
   vFog = uFogDepth > 0.0 ? clamp((d - uFogStart) / uFogDepth, 0.0, 1.0) : 0.0;

@@ -57,6 +57,7 @@ The sim acts only on messages whose `event.source` is `window.parent`:
 |---|---|
 | `{ type: 'sim:select', id }` | turn the ring to that slot (an encounter id or `npc:<id>`) the short way (`__sim.select`; more than 3 slots fades through); while solo, swap the one slot in place instead (below) |
 | `{ type: 'sim:solo', on }` | `__sim.solo(on)`: on = only the front slot stays on the stage, the others despawn; off = they spawn again |
+| `{ type: 'sim:empty', on }` | `__sim.empty(on)`: on = every slot despawns and only the scene (if any) stays; off = the front slot spawns again (every slot unless solo). A select while empty moves the ring at once with nothing drawn (as a solo swap) |
 | `{ type: 'sim:hold', on }` | `__sim.hold(on)`: no showcase seqs while on |
 | `{ type: 'sim:scene', scene }` | set or replace the scene (below); `scene: null` clears it |
 | `{ type: 'sim:inset', left?, right?, top?, bottom? }` | CSS px of the frame the host covers on each side (a panel over the frame); the stage is the rest, so the front slot is fitted and centred there. A missing or bad value is 0; each axis keeps at least 0.3 of the frame (`insetStage` in `src/app/embed.ts`). The camera eases to the new fit. Send it again whenever the covered area changes |
@@ -71,27 +72,33 @@ It posts to the parent with target origin `'*'` (the messages carry no private d
 
 ## Spawn and despawn
 A slot never pops onto or off the stage: it spawns and despawns (`src/app/presence.ts`, the `presence` parts of
-`src/app/main.ts`). That happens on the first load of a slot, on `sim:solo` on / off and on a solo swap; a slot
-coming into view during a turn spawns only the first time (once loaded it stays on the ring, faded by its distance).
+`src/app/main.ts`). That happens on the first load of a slot, on `sim:solo` / `sim:empty` on / off and on a solo
+swap; a slot coming into view during a turn spawns only the first time (once loaded it stays on the ring, faded by
+its distance).
 
-- A boss with its own seqs plays them: `EncounterInfo.showcase.spawn` / `despawn` (`STAGE_SEQ` in its
-  `data.ts`, cache seqs of the lobby npc's own skeleton, `SIM_NET=1 npx vitest run src/content/showcase.net.test.ts`
-  checks them). A spawn seq is at most 3 s (a longer one is left out); a despawn seq (often the death seq) is cut at
-  1.5 s, fading out over its last 0.4 s.
-- Without one (and every `npc:<id>` slot) it rises out of the floor in 1 s, eased, fading in, in a summoning ring
-  (spotanim 481), and sinks back in 0.9 s, fading out, in a puff of smoke (spotanim 188). The spotanims are drawn on
-  the slot's middle tile at (footprint tiles / 4) times their cache size, at least 1x, and play to their end. Faces below the
-  stage floor are not drawn there, nor their mirror images (`STAGE_CLIP_Y` in `src/render/fx.ts`).
-- A slot waits, not drawn, until its spawn / despawn seqs, the two spotanims and its showcase seqs are loaded, then
-  spawns; on a cold first load the stage shows its floor until then. The front boss plays no showcase seqs until it
-  has spawned.
-- A spawn cut short by a despawn (or the other way round) starts from where the model is.
+- Every slot looks the same, boss or `npc:<id>` (a boss's own `showcase.spawn` / `despawn` seqs are not played):
+  - spawn: the model grows from nothing to full size about its feet in 12 client cycles (0.24 s), eased out
+    (cubic), starting at a full glow that cools to none over 20 cycles (0.4 s);
+  - despawn: at full size it heats up to the full glow over 7 cycles, then shrinks into its feet over 10 cycles,
+    eased in (cubic): 0.34 s in all.
+- The glow is an HSL tint toward lightness 127 at up to 64 of 128 (`PRESENCE.glow`, the client's recolour rule,
+  docs/render.md 3.5), hue and saturation kept: a lighter, hotter model with its shading kept. Textured faces take
+  no tint, as in the client. Size and glow ride on `ActorView.scale` / `tint` (`LocView.scale` / `tint` for a boss
+  drawn as a loc); nothing else on the stage changes.
+- A slot waits, not drawn, until its showcase seqs are loaded, then spawns; on a cold first load the stage shows its
+  floor until then. The front boss plays no showcase seqs until it has spawned.
+- A spawn cut short by a despawn (or the other way round) starts from the model's size and glow at that moment.
 - Solo swap: `sim:select` while solo is taken at once and never waits; the front slot despawns, then, with nothing
   left on the stage and the new slot loaded, the ring is at the new slot with no turn or fade (`RingTurn.cut`) and it
   spawns there. Another select meanwhile just changes where it goes; `sim:selected` comes when the new slot rests.
   `sim:solo` off during a swap turns the ring to the asked slot as usual.
-- `__sim.ring` has `solo`, `soloNext` (the slot a swap goes to, -1 = none) and `presence` (each slot's state:
-  `hidden`, `waiting`, `spawning`, `shown`, `despawning`).
+- Empty (`sim:empty`): no slot is wanted. A select cuts the ring the same way and nothing spawns there until empty
+  is off. With `fit=front` and a scene set, the camera frames the scene alone (the slot counts as a point,
+  `EMPTY_SLOT` in `src/app/main.ts`) and eases back to the slot's own fit when empty goes off. Scene steps on
+  `'boss'` are ignored while empty (its seqs, spotanims and facing have no model to play on); a projectile from or
+  to `'boss'` still flies from or to the slot's tile.
+- `__sim.ring` has `solo`, `empty`, `soloNext` (the slot a swap goes to, -1 = none) and `presence` (each slot's
+  state: `hidden`, `waiting`, `spawning`, `shown`, `despawning`).
 
 ## Scenes
 A scene is a small play a host sets with `sim:scene`: players in plain cache outfits, npcs, floating item models,
@@ -148,8 +155,11 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
   sprites?: [{ id, sprite, frames?: [0], frameMs?: 100, once?: false, at | on: '<actor>', hidden? }], // up to 48
   steps?: [                 // up to 240
     { at: 0, actor: 'me' | 'boss', seq?: 10092 | 'attack', spot?: { id, height }, face?,
-      projectile?: { id, to: '<actor>' | 'boss', ticks: 1..20, startHeight?: 172, endHeight?: 124, slope?: 16 },
-      fade?: { to: 0..255, ticks } },
+      projectile?: { id, to: '<actor>' | 'boss' | [x, y], ticks: 1..20, startHeight?: 172, endHeight?: 124, slope?: 16 },
+      fade?: { from?: 0, to: 0..255, ticks },
+      move?: { to: [x, y], run?: false } },  // a scene actor (not 'boss', not one with a path)
+    { at: 1, projectile: { id, from: [x, y], to: [x, y] | '<actor>', ticks } },  // no actor: flies from a tile
+    { at: 1, marks: { tiles: [[0, 0], [1, 0]], ticks: 3, colour?: [255, 90, 30] } }, // up to 16 tiles
     { at: 2, mapAnim: { id, at, height? } },
     { at: 4, show: ['<prop id>'], hide: ['<prop id>'] },
   ],
@@ -173,7 +183,17 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
   actor = a shot that falls onto it, as Ice Barrage's 368). A seq keeps playing until another starts; the last seq
   of the loop before carries into the next loop until it is replaced. A spotanim plays its frames once, as the
   client's do (its seq's frameStep never replays it). Showing a hidden actor again starts it afresh (no seq,
-  spotanim or fade from before its show).
+  spotanim or fade from before its show). A seq whose last frame is held for long (a death seq) leaves the body
+  on it until another seq or a new show. `fade.from` (default 0) is where the fade starts: `from: 255, to: 0` fades
+  an actor in.
+- A projectile step with no actor flies from the scene tile `from`; `to` may be a scene tile as well as an actor.
+  Heights are then scaled with the scene.
+- `move` walks the actor from where it stands (one tile a tick; two with `run`, or always two in a scaled scene)
+  along the client's straight-then-diagonal line to the tile (`lineTiles` / `moveAt`); while it moves it faces its
+  steps, then its `face` again. Every loop starts it back on its own `at`, so a scene moves it back itself.
+- `marks`: tile markers with a countdown, from the step's tick for `ticks` ticks: each scene tile's footprint
+  (`scale` world tiles a side) outlined and filled translucent in `colour` on the overlay layer, under the sprites,
+  with the ticks left in its middle (`ticks` on the first, 1 on the last; gone after it). Moved with a fixed scene.
 - `show` / `hide` hold from their tick to the end of the loop; every loop starts from each prop's own `hidden`.
   A `once` sprite plays its frames from each show, then draws nothing.
 - Sprites are drawn on the overlay layer at the scene's scale: on the floor centred on the tile, or over an

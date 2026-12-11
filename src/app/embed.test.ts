@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INSET_KEEP, NO_INSET, embedCommand, insetStage, npcSlotId, npcSlotInfo, parseEmbed } from './embed';
+import { INSET_KEEP, NO_INSET, createLoadSum, embedCommand, insetStage, npcSlotId, npcSlotInfo, parseEmbed } from './embed';
 
 const KNOWN = ['jad', 'zuk', 'verzik', 'sol'];
 
@@ -26,6 +26,12 @@ describe('stage embed query', () => {
     expect(parseEmbed('?embed=stage', KNOWN)?.solo).toBe(false);
     expect(parseEmbed('?embed=stage&solo=yes', KNOWN)?.solo).toBe(false);
     expect(parseEmbed('?embed=stage&bosses=jad,zuk&solo=1', KNOWN)?.solo).toBe(true);
+  });
+
+  it('waits for a preload only with preload=1', () => {
+    expect(parseEmbed('?embed=stage', KNOWN)?.preload).toBe(false);
+    expect(parseEmbed('?embed=stage&preload=yes', KNOWN)?.preload).toBe(false);
+    expect(parseEmbed('?embed=stage&bosses=jad&preload=1', KNOWN)?.preload).toBe(true);
   });
 });
 
@@ -68,6 +74,13 @@ describe('stage embed messages', () => {
     expect(embedCommand('sim:select')).toBeNull();
   });
 
+  it('reads sim:preload scenes as a list, dropping null entries, a missing or bad list as none', () => {
+    const scene = { loop: 4 };
+    expect(embedCommand({ type: 'sim:preload', scenes: [scene, null, 3] })).toEqual({ type: 'sim:preload', scenes: [scene, 3] });
+    expect(embedCommand({ type: 'sim:preload' })).toEqual({ type: 'sim:preload', scenes: [] });
+    expect(embedCommand({ type: 'sim:preload', scenes: 'x' })).toEqual({ type: 'sim:preload', scenes: [] });
+  });
+
   it('passes a scene through whole, fixed included (parseScene checks it)', () => {
     const scene = { loop: 4, fixed: true, actors: [{ id: 'fan', player: [1163], at: [0, 0] }] };
     expect(embedCommand({ type: 'sim:scene', scene })).toEqual({ type: 'sim:scene', scene });
@@ -86,5 +99,21 @@ describe('stage embed messages', () => {
     const s = insetStage(1000, 600, { left: 0, right: 5000, top: 0, bottom: 0 });
     expect(s.x).toBe(0);
     expect(s.w).toBeCloseTo(1000 * INSET_KEEP, 6);
+  });
+});
+
+describe('stage embed load progress', () => {
+  it('sums each load latest counts and never goes down', () => {
+    const p = createLoadSum();
+    p.update('boot', 0, 10);
+    p.update('boot', 4, 10);
+    expect([p.loaded, p.total]).toEqual([4, 10]);
+    p.update('scene', 1, 5);
+    expect([p.loaded, p.total]).toEqual([5, 15]);
+    p.update('boot', 3, 8);
+    expect([p.loaded, p.total]).toEqual([5, 15]);
+    p.update('boot', 10, 10);
+    p.update('scene', 5, 5);
+    expect([p.loaded, p.total]).toEqual([15, 15]);
   });
 });

@@ -21,12 +21,15 @@ glints, the fog and backdrop, and the front boss's showcase seqs, with no contro
 - `fit=front`: each slot gets its own camera instead of the one camera (below). Any other value or none = the one
   camera.
 - `solo=1`: only the front slot is on the stage from the start, as after `sim:solo` on (below).
+- `preload=1`: `sim:ready` waits for the host's `sim:preload` and everything it names, and for a still stage
+  ("Preload", below). Without it `sim:ready` comes on the first rest, as before.
 - `front=<id>`: the first front boss (an encounter id or an `npc:<id>` key); default the first on the ring. localStorage `sim.bossSelect` is neither
   read nor written.
 
 ## What changes
-- No loading screen: no title, progress bar or note, only the page's black backdrop until the stage draws. A
-  failed load is logged to the console and `sim:ready` never comes, so a host keeps the frame hidden until it does.
+- No loading screen: no title, progress bar or note, only the page's black backdrop until the stage draws. The host
+  draws its own from `sim:progress`. A failed load or renderer start (no WebGL) posts `sim:error` and `sim:ready`
+  never comes, so a host keeps the frame hidden until it does.
 - Every DOM control is hidden (Menu, hero text and its buttons, previous / next, the portrait dock) and the
   dock portraits are never drawn. Clicks, the wheel and the keys do nothing.
 - The stage is the whole viewport less any `sim:inset` (below). The camera is the usual one: one fit for every
@@ -51,7 +54,9 @@ glints, the fog and backdrop, and the front boss's showcase seqs, with no contro
 - The `window.__sim` hooks work as usual; a fight started through `__sim.start` loads its assets then.
 
 ## Messages
-The sim acts only on messages whose `event.source` is `window.parent`:
+The sim acts only on messages whose `event.source` is `window.parent`. It listens from the start of its boot
+and posts `sim:hello` then; commands that come before the stage exists are kept and run in order once it does, so
+a host may send its first select, scene, inset and so on as soon as it has the hello.
 
 | From host | Does |
 |---|---|
@@ -60,6 +65,7 @@ The sim acts only on messages whose `event.source` is `window.parent`:
 | `{ type: 'sim:empty', on }` | `__sim.empty(on)`: on = every slot despawns and only the scene (if any) stays; off = the front slot spawns again (every slot unless solo). A select while empty moves the ring at once with nothing drawn (as a solo swap) |
 | `{ type: 'sim:hold', on }` | `__sim.hold(on)`: no showcase seqs while on |
 | `{ type: 'sim:scene', scene }` | set or replace the scene (below); `scene: null` clears it |
+| `{ type: 'sim:preload', scenes: [scene, ...] }` | with `preload=1`: load every slot's showcase seqs and every listed scene's assets before `sim:ready` (below); only the first one counts. A scene `parseScene` refuses is logged and skipped |
 | `{ type: 'sim:inset', left?, right?, top?, bottom? }` | CSS px of the frame the host covers on each side (a panel over the frame); the stage is the rest, so the front slot is fitted and centred there. A missing or bad value is 0; each axis keeps at least 0.3 of the frame (`insetStage` in `src/app/embed.ts`). The camera eases to the new fit. Send it again whenever the covered area changes |
 
 It posts to the parent with target origin `'*'` (the messages carry no private data); a host should still check
@@ -67,8 +73,27 @@ It posts to the parent with target origin `'*'` (the messages carry no private d
 
 | To host | When |
 |---|---|
-| `{ type: 'sim:ready', bosses: [ids] }` | once, the first time the ring rests (the ring's slot keys in order, dropped npc ids left out) |
+| `{ type: 'sim:hello' }` | once, at the start of boot, when the sim listens |
+| `{ type: 'sim:progress', loaded, total }` | while it loads (at most every 100 ms): files loaded and known so far, over the boot load and with `preload=1` the preload and any scene asked before ready. Neither count goes down; `total` grows as later loads learn their lists, so a host shows the largest share it has seen |
+| `{ type: 'sim:error', message }` | the boot load failed or the renderer could not start; no `sim:ready` will come |
+| `{ type: 'sim:ready', bosses: [ids] }` | once: the first time the ring rests, or with `preload=1` as below (the ring's slot keys in order, dropped npc ids left out) |
 | `{ type: 'sim:selected', id }` | a turn settles on a new front boss |
+
+## Preload
+With `preload=1` a host can keep its whole page behind one loading screen and show the stage exactly as it will
+stay. `sim:ready` then comes on the first frame where all of these hold:
+
+- `sim:preload` came and its loads are done: every slot's showcase seqs (so no slot waits to spawn later and no
+  camera refits on a seq loading) and every listed scene's models, seqs, items and defs (so a later `sim:scene`
+  shows at once);
+- no `sim:scene` is still loading;
+- the ring rests, no solo swap is under way, no slot is spawning or despawning, and the front slot stands
+  (spawned in full) unless the stage is empty;
+
+and on that frame the camera is snapped to its fit (insets included), so nothing moves after the host shows the
+frame. A host sends `sim:preload` and its first slide's select / scene / solo / empty / inset right after
+`sim:hello`. Nothing is drawn while the page is hidden, so a hidden tab never readies; a host timing a stall
+should not count hidden time. Without a `sim:preload` a `preload=1` frame never readies.
 
 ## Spawn and despawn
 A slot never pops onto or off the stage: it spawns and despawns (`src/app/presence.ts`, the `presence` parts of

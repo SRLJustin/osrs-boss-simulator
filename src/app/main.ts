@@ -4,7 +4,7 @@
 // The boss select screen is the phase still named 'lobby' in code.
 
 import {
-  DEFAULT_CACHE_ID, carryPoint, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, fightOptions, startOptions, trackDevicePixels,
+  DEFAULT_CACHE_ID, carryPoint, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, TILE_UNITS, fightOptions, startOptions, trackDevicePixels,
   type ActorView, type CollisionMap, type CombatEvent, type ScreenPoint, type Encounter, type EncounterInfo, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
   type ActorAnchor, type ActorKey, type AddonFight, type RenderOptions, type RunSummary, type Settings, type StageCarry, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
 } from '../shared';
@@ -76,6 +76,12 @@ const EMBED_FILL = 0.85;
  */
 const EMPTY_STAND: LobbyExtent = { radius: 64, top: 240 };
 const EMPTY_PITCH = ringPitch(EMPTY_STAND);
+/**
+ * Embed scene sprites (head icons, click crosses) are the game's 1x sprites beside models drawn this many px per
+ * unit: the default zoom (scale 512 per 334 px of viewport, eye 2048 out, src/render/camera.ts) in a game view about
+ * 670 px tall, where a player stands about 100 px. Own value, by eye.
+ */
+const SPRITE_PX_PER_UNIT = 0.5;
 /** Spotlight weight on a portrait card's boss (the ring's front boss gets 1). Own value. */
 const PORTRAIT_SPOT = 0.5;
 
@@ -578,6 +584,7 @@ async function boot(): Promise<void> {
       ? {
         ...s, actors: [...actors, ...sf.actors], locs: [...locs, ...sf.locs], objs: sf.objs,
         projectiles: [...s.projectiles, ...sf.projectiles], mapAnims: [...s.mapAnims, ...sf.mapAnims],
+        ...(sf.ground ? { grounds: [sf.ground] } : {}),
       }
       : { ...s, actors, locs };
     ringMemo = { s, v: drawnVersion, sf, out };
@@ -1213,17 +1220,19 @@ async function boot(): Promise<void> {
       onTick(phase === 'countdown' ? [] : input.take(boundary, settings.get().simulation.inputLagMs));
     }
   };
-  // Scene sprites (click crosses on the floor, head icons over an actor) on the overlay layer, at 1x like the client.
+  // Scene sprites (click crosses on the floor, head icons over an actor) on the overlay layer, sized to the scene's
+  // models as the game's 1x sprites are to its (SPRITE_PX_PER_UNIT); `ref` is a tile the size is measured at.
   const spriteCtx: {
     list: SceneFrame['sprites'] | null; marks: SceneFrame['marks'] | null; anchors: ReadonlyMap<string, ActorAnchor>; cycle: number; carry: StageCarry | undefined;
+    ref: Tile | null;
   } = {
-    list: null, marks: null, anchors: new Map(), cycle: 0, carry: undefined,
+    list: null, marks: null, anchors: new Map(), cycle: 0, carry: undefined, ref: null,
   };
   /** A fixed scene's carry this frame: its views moved from its origin slot to the camera's focus. */
   const fixedCarry = (tick: number): StageCarry | undefined => {
     if (!scenePlay || !stageScene?.fixed) return undefined;
     const sf = scenePlay.player.frame(tick);
-    if (sceneCarried?.sf !== sf) sceneCarried = { sf, views: new Set<object>([...sf.actors, ...sf.locs, ...sf.objs, ...sf.projectiles, ...sf.mapAnims]) };
+    if (sceneCarried?.sf !== sf) sceneCarried = { sf, views: new Set<object>([...sf.actors, ...sf.locs, ...sf.objs, ...sf.projectiles, ...sf.mapAnims, ...(sf.ground ? [sf.ground] : [])]) };
     return { ...sceneCarry(ring, scenePlay.origin, turn.u), views: sceneCarried.views };
   };
   const drawSceneSprites = (g: CanvasRenderingContext2D): void => {
@@ -1251,13 +1260,21 @@ async function boot(): Promise<void> {
       g.font = `bold ${px}px sans-serif`;
       drawOverlayText(g, String(mk.count), mid.x, mid.y + px * 0.35, '#ffffff');
     }
-    // Scaled with the scene, pixels kept square.
+    // Px per unit at the scene now: a sprite keeps the size it has next to a model in the game window.
+    const ref = spriteCtx.ref, lo = ref && floor(ref.x + 0.5, ref.y + 0.5, ref.plane);
+    const hi = ref && lo && (() => {
+      const [px, py] = c ? carryPoint(c, ref.x + 0.5, ref.y + 0.5) : [ref.x + 0.5, ref.y + 0.5];
+      return renderer.projectAbove({ x: px - 0.5, y: py - 0.5, plane: ref.plane }, TILE_UNITS);
+    })();
+    const zoom = lo && hi ? Math.abs(lo.y - hi.y) / TILE_UNITS / SPRITE_PX_PER_UNIT : 1;
+    // Pixels kept square, in half steps.
     g.imageSmoothingEnabled = false;
     for (const sv of spriteCtx.list ?? []) {
       const f = spriteFrameAt(sv, spriteCtx.cycle);
       const img = f < 0 ? null : overlaySprites.frame(sv.sprite, f);
       if (!img) continue;
-      const w = img.width * sv.scale, h = img.height * sv.scale;
+      const k = Math.max(1, Math.round(sv.scale * zoom * 2) / 2);
+      const w = img.width * k, h = img.height * k;
       if (sv.on) {
         const a = spriteCtx.anchors.get(sv.on);
         if (a?.visible) g.drawImage(img, Math.round(a.head.x - w / 2), Math.round(a.head.y - h - 2), w, h);
@@ -1291,6 +1308,7 @@ async function boot(): Promise<void> {
       spriteCtx.anchors = res.anchors;
       spriteCtx.cycle = cycle;
       spriteCtx.carry = carry;
+      spriteCtx.ref = sf?.actors[0]?.tile ?? null;
       overlayLayer.draw(snapshot, res.anchors, select ? [] : groundMarks(snapshot), !select, sprites?.length || sf?.marks.length ? drawSceneSprites : null);
       ui.update({ snapshot, frame: res, now, cycle, fps: limiter.fps });
     }
@@ -1388,7 +1406,7 @@ async function boot(): Promise<void> {
       await assets.require(sceneManifest(scene, me.kits.filter((k) => k >= 0)), key ? tracked(`${key}:a`) : undefined);
       // Npc stand seqs and runtime loc models / anims come with their defs above.
       const npcs = (scene.actors ?? []).flatMap((a) => (a.npc === undefined ? [] : [a.npc]));
-      const locDefs = (scene.locs ?? []).flatMap((l) => assets.loc(l.loc) ?? []);
+      const locDefs = [...(scene.locs ?? []), ...(scene.decor ?? [])].flatMap((l) => assets.loc(l.loc) ?? []);
       await assets.require({
         seqs: [...npcs.map((id) => assets.npc(id)?.standSeq ?? -1), ...locDefs.map((d) => d.anim)].filter((s) => s >= 0),
         models: locDefs.flatMap((d) => d.models.map((m) => m.model)),

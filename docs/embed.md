@@ -178,6 +178,7 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
       spot?: { id, height },// played at every loop start
       path?: [[0, 0], [1, 0], [1, 1], [0, 1]], // walks the loop (neighbouring tiles; runs when scale > 1)
       beside?: '<loc or actor>', // stands next to that prop and faces it (below); not with path
+      overhead?: 'melee' | 'missiles' | 'magic' | ..., // overhead prayer icon (below)
       hidden?: true },
     { id: 'pet', npc: 12159, at: [2, 0] },
   ],
@@ -188,12 +189,15 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
     { at: 0, actor: 'me' | 'boss', seq?: 10092 | 'attack', spot?: { id, height }, face?,
       projectile?: { id, to: '<actor>' | 'boss' | [x, y], ticks: 1..20, startHeight?: 172, endHeight?: 124, slope?: 16 },
       fade?: { from?: 0, to: 0..255, ticks },
-      move?: { to: [x, y], run?: false } },  // a scene actor (not 'boss', not one with a path)
+      move?: { to: [x, y], run?: false, click?: true },  // a scene actor (not 'boss', not one with a path)
+      overhead?: 'magic' | null },  // a scene actor's overhead icon from here on
     { at: 1, projectile: { id, from: [x, y], to: [x, y] | '<actor>', ticks } },  // no actor: flies from a tile
     { at: 1, marks: { tiles: [[0, 0], [1, 0]], ticks: 3, colour?: [255, 90, 30] } }, // up to 16 tiles
     { at: 2, mapAnim: { id, at, height? } },
     { at: 4, show: ['<prop id>'], hide: ['<prop id>'] },
   ],
+  ground?: { from: [x, y, plane], size: [w, h], at?: [0, 0], fade?: 3 },  // floor from the map (Scenery, below)
+  decor?: [{ loc, at, rotation?: 0, scale?: 128 }],                        // up to 24 (Scenery, below)
 }
 ```
 
@@ -219,6 +223,12 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
   an actor in.
 - A projectile step with no actor flies from the scene tile `from`; `to` may be a scene tile as well as an actor.
   Heights are then scaled with the scene.
+- `move` also plays the game's yellow walk click cross (sprite 299, frames 0-3, 100 ms each, then gone) on the
+  tile it goes to, starting 10 client cycles before the step's tick (the click comes before the step). `click: false`
+  draws none.
+- `overhead` puts a prayer icon over the actor's head as the game draws one (the headicon sprite 440, frame by name
+  as the engine's npc headicons, `OVERHEAD_FRAME`; `'missiles'` is `'ranged'`). The actor's own holds from each
+  loop start; a step's `overhead` changes it to the end of the loop, `null` clears it. The boss takes none.
 - `move` walks the actor from where it stands (one tile a tick; two with `run`, or always two in a scaled scene)
   along the client's straight-then-diagonal line to the tile (`lineTiles` / `moveAt`); while it moves it faces its
   steps, then its `face` again. Every loop starts it back on its own `at`, so a scene moves it back itself.
@@ -227,7 +237,26 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
   with the ticks left in its middle (`ticks` on the first, 1 on the last; gone after it). Moved with a fixed scene.
 - `show` / `hide` hold from their tick to the end of the loop; every loop starts from each prop's own `hidden`.
   A `once` sprite plays its frames from each show, then draws nothing.
-- Sprites are drawn on the overlay layer at the scene's scale: on the floor centred on the tile, or over an
-  actor's head.
+- Sprites are drawn on the overlay layer, on the floor centred on the tile or over an actor's head, sized to the
+  scene's models as the game's 1x sprites are to its own: their pixels times the scene's scale times the stage's
+  px per unit at the scene over `SPRITE_PX_PER_UNIT` (0.5, a player about 100 px tall at the default zoom; own
+  value), in half steps, never under 1x. A head icon or click cross so keeps its size next to the player at any zoom.
+
+### Scenery
+A scene can stand on real ground instead of the bare stage, with a few locs round it. Neither counts in the
+`fit=front` camera fit, and the default stage has none.
+
+- `ground`: the floor of the cache map's tiles `w` x `h` (2..48 each) from SW tile `from` (world x, y, plane), with
+  that map's ground decoration (shape 22 locs: many floors, the Chambers of Xeric's for one, are drawn by them), its
+  centre on scene tile `at`, each tile `scale` world tiles, turned with the slot (the patch's north away from the
+  viewer). Heights are flattened (the light keeps their slopes) and it sits just over the stage glass, under every
+  model and ground spotanim. Its edge is an ellipse inside the rectangle: see-through at the rim, solid `fade` tiles
+  in, and darkening from the middle out (`GROUND` in `src/render/stageGround.ts`), so it fades into the backdrop
+  with no hard edge. Built once per patch from the map squares (`buildGroundPatch`), drawn each frame in the
+  dynamic stream (`emitGroundPatch`), carried with a fixed scene. Its regions load as a floor (`AssetManifest.floors`:
+  the map square, floor configs, overlay textures and its ground decoration's models; no other loc models).
+- `decor`: locs (shape 10) placed like `locs` (footprint centre on `at`, `rotation`), `scale` 128 = their cache
+  size times the scene's. They cannot be named, hidden or stood beside.
+- A host keeps decor clear of the actors and of whatever it draws over the frame.
 - Ids are not checked against the cache; one with no def draws nothing. `SIM_NET=1 npx vitest run
   src/app/stageScene.net.test.ts` loads every id of the sample scene.

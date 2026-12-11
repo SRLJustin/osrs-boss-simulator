@@ -81,6 +81,8 @@ type Decoders = typeof DECODERS;
 type DefOf<G extends keyof Decoders> = ReturnType<Decoders[G]>;
 
 const valid = (id: number): boolean => id >= 0 && id !== 0xffff;
+/** Loc shape of ground decoration (floor planes, cracks, flowers): the part of a map's locs a floor load brings. */
+const GROUND_DECOR_SHAPE = 22;
 
 function addRetextures(out: Set<number>, r: Recolor | null): void {
   if (r) for (const t of r.replace) if (valid(t)) out.add(t);
@@ -291,10 +293,12 @@ export class CacheAssetsImpl implements Assets {
     if (manifest.objs?.length) groups.add(ConfigGroup.Obj);
     if (manifest.kits?.length) groups.add(ConfigGroup.Identkit);
     if (regionIds.length) [ConfigGroup.Underlay, ConfigGroup.Overlay, ConfigGroup.Loc].forEach((g) => groups.add(g));
+    const floorIds = manifest.floors ?? [];
+    if (floorIds.length) groups.add(ConfigGroup.Underlay).add(ConfigGroup.Overlay).add(ConfigGroup.Loc);
     if (manifest.locs?.length) groups.add(ConfigGroup.Loc).add(ConfigGroup.Seq);
     if (manifest.hitsplats) groups.add(ConfigGroup.Hitsplat);
     if (manifest.healthbars) groups.add(ConfigGroup.Healthbar);
-    await Promise.all([all(groups, (g) => this.config(g)), all(manifest.regions ?? [], (r) => this.loadRegion(r))]);
+    await Promise.all([all(groups, (g) => this.config(g)), all([...(manifest.regions ?? []), ...floorIds], (r) => this.loadRegion(r))]);
 
     // 2. Walk defs to models, seqs and textures.
     const models = new Set<number>(manifest.models ?? []);
@@ -348,6 +352,20 @@ export class CacheAssetsImpl implements Assets {
       for (const o of sq.overlays) {
         const t = o > 0 ? this.overlay(o - 1)?.texture : undefined;
         if (t !== undefined && t >= 0) textures.add(t);
+      }
+    }
+    // A floor: its overlay textures and its ground decoration (shape 22: floor planes, cracks, flowers).
+    for (const r of floorIds) {
+      const sq = this.squares.get(r);
+      for (const o of new Set(sq?.overlays ?? [])) {
+        const t = o > 0 ? this.overlay(o - 1)?.texture : undefined;
+        if (t !== undefined && t >= 0) textures.add(t);
+      }
+      for (const id of new Set((sq?.locs ?? []).filter((l) => l.shape === GROUND_DECOR_SHAPE).map((l) => l.id))) {
+        const loc = this.loc(id);
+        if (!loc) continue;
+        addAll(models, loc.models.map((m) => m.model));
+        addRetextures(textures, loc.retexture);
       }
     }
 

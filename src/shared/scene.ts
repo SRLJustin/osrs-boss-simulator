@@ -227,6 +227,26 @@ export interface ObjView {
 }
 
 /**
+ * A patch of a map square's floor drawn flat round a point (stage embed scene `ground`, docs/embed.md): the tiles
+ * `w` x `h` from SW tile `from` of the cache map, turned and scaled about the patch centre, fading out at its edge.
+ */
+export interface GroundView {
+  readonly from: Tile;
+  readonly w: number;
+  readonly h: number;
+  /** World tile point (fractional) the patch centre sits on. */
+  readonly x: number;
+  readonly y: number;
+  readonly plane: number;
+  /** JAU11: the patch's east runs to the viewer's right of a slot facing this way, its north away from the viewer. */
+  readonly orientation: number;
+  /** World tiles per patch tile. */
+  readonly scale: number;
+  /** Width of the soft edge, patch tiles. */
+  readonly fade: number;
+}
+
+/**
  * Overlay item kinds, added by an add-on through declaration merging
  * (`interface AddonOverlayItems { name: { kind: 'name'; ... } }`). None in this repository.
  */
@@ -326,6 +346,8 @@ export interface WorldSnapshot {
   readonly locs?: readonly LocView[];
   /** Floating item models (stage embed scenes only, never the engine's); absent = none. */
   readonly objs?: readonly ObjView[];
+  /** Ground patches copied from the map (stage embed scenes only); absent = none. */
+  readonly grounds?: readonly GroundView[];
   /** Static map locs removed at runtime, as locKey(tile, shape); absent = none. */
   readonly removedLocs?: readonly string[];
   /** Locs the encounter made clickable (EncounterContext.setLocClickable): their def ops go in the world menu. */

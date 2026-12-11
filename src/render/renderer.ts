@@ -23,6 +23,7 @@ import { createPalette } from './palette';
 import { actionFrame, applyFrame, applyInterleaved, lerpPose, newPose, resetPose, seqFrameAt, spotDone, turnPose, type Pose } from './pose';
 import { projectileAt } from './projectile';
 import { buildStaticScene, locCentre, type StaticScene } from './scene';
+import { buildGroundPatch, emitGroundPatch, type GroundPatch } from './stageGround';
 import { SkeletalAnimator } from './skeletal';
 import { TextureArray } from './textures';
 import { FRAG, VERT } from './shaders/main';
@@ -380,6 +381,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
   let lastBase = { x: 0, y: 0 };
 
   const textureColor = (id: number): number => assets.texture(id)?.averageHsl ?? 0;
+  // Stage scene ground patches by what they copy, built once their map squares are loaded (stageGround.ts).
+  const grounds = new Map<string, GroundPatch>();
 
   const target = gl2 ? createSceneTarget(gl2) : createCanvasTarget(gl);
   /** MSAA samples for the option: 'auto' = 4 unless software rendering (render.md 12.5: fill rate); none on WebGL1. */
@@ -595,6 +598,20 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       const wantHulls = [...hulls.keys()];
       hulls.clear();
       for (const k of wantHulls) if (points.has(k)) hulls.set(k, null);
+
+      // Ground first: its see-through rim is drawn before every other alpha face.
+      for (const g of snap.grounds ?? []) {
+        const key = `${g.from.x},${g.from.y},${g.from.plane},${g.w},${g.h},${g.fade}`;
+        let patch = grounds.get(key);
+        if (!patch) {
+          const built = buildGroundPatch(g, (r) => assets.mapSquare(r), assets, (id, rot) => models.loc(id, 22, rot));
+          if (!built) continue;
+          grounds.set(key, (patch = built));
+        }
+        const [x, z] = carried(g, (g.x - bx0) * TILE_UNITS, (g.y - by0) * TILE_UNITS);
+        const o = carry?.views.has(g) ? (g.orientation + turnBy) & 2047 : g.orientation;
+        emitGroundPatch(patch, x, z, o, g.scale, opaque, alpha, textureLayer, textureColor);
+      }
 
       for (const a of snap.actors) {
         const p = points.get(a.key)!;

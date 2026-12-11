@@ -99,10 +99,11 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
       seq?: 808,            // looped while it stands (a player's stand seq, an npc's base seq)
       spot?: { id, height },// played at every loop start
       path?: [[0, 0], [1, 0], [1, 1], [0, 1]], // walks the loop (neighbouring tiles; runs when scale > 1)
+      beside?: '<loc or actor>', // stands next to that prop and faces it (below); not with path
       hidden?: true },
     { id: 'pet', npc: 12159, at: [2, 0] },
   ],
-  items?: [{ id, item, at, height?: 96, spin?: 32 /* JAU11 a tick */, scale?: 128, hidden? }],  // up to 16
+  items?: [{ id, item, at, height?: 96, spin?: 32 /* JAU11 a tick */, scale?: 128, flat?: false, hidden? }],  // up to 16
   locs?: [{ id, loc, at, rotation?: 0..3, hidden? }],                                          // up to 8
   sprites?: [{ id, sprite, frames?: [0], frameMs?: 100, once?: false, at | on: '<actor>', hidden? }], // up to 48
   steps?: [                 // up to 240
@@ -115,6 +116,15 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
 }
 ```
 
+- An npc or loc bigger than one tile stands with its footprint's centre on its `at` (a loc's size from its def,
+  turned by `rotation`), to within half a tile: footprints stay on whole world tiles while the scene's axes follow
+  the slot's facing.
+- `beside` stands the actor as the game does to work on a loc or hit an npc: on the world tile next to that prop's
+  footprint (scaled with the scene, about its centre), on the side its own `at` is on, never diagonal, facing the
+  footprint's centre unless `face` is set (`besideTile`). A numeric `face` is a world orientation, so it points
+  another way on every slot; `beside` or an actor id does not.
+- An item is its inventory model with the obj's resize: `scale: 128` is the size the game draws it on the ground.
+  `flat: true` lays it as a ground item (no tilt); without it the model is tilted as its inventory icon (`xan2d`).
 - A player wears each item in the slot of its `wearPos1`; the body kits its items cover are dropped, as the
   client does. Movement seqs are the default human ones (808 stand, 819 walk, 824 run).
 - `seq: 'attack'` on the boss is the front boss's first showcase seq; a boss drawn as a loc (the Olm) plays it on

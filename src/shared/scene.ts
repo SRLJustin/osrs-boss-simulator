@@ -220,6 +220,8 @@ export interface ObjView {
   readonly spin: number;
   /** 128 = the cache size. */
   readonly scale: number;
+  /** Lies flat as the game draws an item on the ground; absent = tilted as its inventory icon (xan2d). */
+  readonly flat?: boolean;
 }
 
 /**

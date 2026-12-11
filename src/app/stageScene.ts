@@ -32,6 +32,11 @@ export interface SceneActor {
   readonly spot?: SceneSpot;
   /** Walks this tile loop one tile a tick (neighbouring tiles, the last next to the first); `at` is ignored. */
   readonly path?: readonly SceneAt[];
+  /**
+   * A loc or another actor (an npc) this one works on: it stands on the tile next to that prop's footprint, on the
+   * side toward its own `at`, facing it unless `face` is set. Not with `path`.
+   */
+  readonly beside?: string;
   readonly hidden?: boolean;
 }
 
@@ -43,8 +48,10 @@ export interface SceneItem {
   readonly height?: number;
   /** Turn speed, JAU11 per tick (2048 = a whole turn); default 32. */
   readonly spin?: number;
-  /** Model scale, 128 = the cache size; default 128. */
+  /** Model scale, 128 = the cache size, as the game draws it on the ground; default 128. */
   readonly scale?: number;
+  /** Lies flat as an item on the ground (no inventory icon tilt); default false. */
+  readonly flat?: boolean;
   readonly hidden?: boolean;
 }
 
@@ -182,6 +189,7 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
       if (it[k] !== undefined && !(Number.isInteger(it[k]) && Math.abs(it[k] as number) <= 2048)) return err(`${w}: ${k} is a whole number`);
     }
     if (it.scale !== undefined && (it.scale as number) <= 0) return err(`${w}: scale is above 0`);
+    if (it.flat !== undefined && typeof it.flat !== 'boolean') return err(`${w}: flat is a boolean`);
   }
   for (const [i, l] of (locs as unknown[]).entries()) {
     const w = `locs[${i}]`;
@@ -207,6 +215,13 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
   const isActor = (v: unknown, boss: boolean): boolean => typeof v === 'string' && ((boss && v === 'boss') || ids.get(v) === 'actor');
   const faceOk = (f: unknown): boolean => f === undefined || f === 'viewer' || isActor(f, true) || (Number.isInteger(f) && (f as number) >= 0 && (f as number) < 2048);
   for (const [i, a] of (actors as Record<string, unknown>[]).entries()) if (!faceOk(a.face) || a.face === a.id) return err(`actors[${i}]: face is viewer, boss, another actor or 0..2047`);
+  const besideOf = new Map((actors as Record<string, unknown>[]).map((a) => [a.id, a.beside]));
+  for (const [i, a] of (actors as Record<string, unknown>[]).entries()) {
+    if (a.beside === undefined) continue;
+    const kind = typeof a.beside === 'string' ? ids.get(a.beside) : undefined;
+    if ((kind !== 'loc' && kind !== 'actor') || a.beside === a.id || besideOf.get(a.beside) !== undefined) return err(`actors[${i}]: beside names a loc or another actor that stands on its own`);
+    if (a.path !== undefined) return err(`actors[${i}]: beside and path do not mix`);
+  }
   for (const [i, s] of (sprites as Record<string, unknown>[]).entries()) if (s.on !== undefined && !isActor(s.on, true)) return err(`sprites[${i}]: on names no actor`);
   for (const [i, s] of (steps as unknown[]).entries()) {
     const w = `steps[${i}]`;
@@ -327,7 +342,7 @@ export const PLAYER_TOP = 200;
  * World tile of a scene offset at `k` world tiles per scene tile: x to the viewer's right, y toward the viewer,
  * y 0 = the row just in front of the slot.
  */
-export function sceneTile(a: Pick<SceneAnchor, 'tile' | 'size' | 'orientation'>, at: SceneAt, k = 1): Tile {
+export function sceneTile(a: Pick<SceneAnchor, 'tile' | 'size' | 'orientation'>, at: SceneAt, k = 1, w = 1, h = w): Tile {
   const ang = (a.orientation * Math.PI) / 1024;
   // Facing vector (0 = south) and the viewer's right, who looks back along it.
   const fx = -Math.sin(ang), fy = -Math.cos(ang);
@@ -335,8 +350,29 @@ export function sceneTile(a: Pick<SceneAnchor, 'tile' | 'size' | 'orientation'>,
   const cx = a.tile.x + a.size / 2, cy = a.tile.y + a.size / 2;
   const d = a.size / 2 + k / 2 + at[1] * k;
   const x = at[0] * k;
-  // At 1x a tile centre on the cardinal facings (x.5): floor is its tile.
-  return { x: Math.floor(cx + fx * d + rx * x), y: Math.floor(cy + fy * d + ry * x), plane: a.tile.plane };
+  // The SW tile of a w x h footprint whose centre is nearest the point (size 1: the tile under it).
+  return { x: Math.floor(cx + fx * d + rx * x - w / 2 + 0.5), y: Math.floor(cy + fy * d + ry * x - h / 2 + 0.5), plane: a.tile.plane };
+}
+
+/**
+ * Where an actor stands to work on a footprint (SW `foot`, `w` x `h` world tiles, drawn `k` times bigger about its
+ * centre) as in the game: on the tile next to its edge, on the side toward `want` (the actor's own tile), and the
+ * orientation (JAU11) facing the footprint's centre.
+ */
+export function besideTile(foot: Tile, w: number, h: number, k: number, want: Tile): { tile: Tile; orientation: number } {
+  const cx = foot.x + w / 2, cy = foot.y + h / 2;
+  const hx = (w * k) / 2, hy = (h * k) / 2;
+  const px = want.x + 0.5, py = want.y + 0.5;
+  const dx = px - cx, dy = py - cy;
+  const clamp = (v: number, c: number, half: number): number => Math.min(c + Math.max(0, half - k / 2), Math.max(c - Math.max(0, half - k / 2), v));
+  // The side the actor's own tile is furthest out on, edge distances scaled by the footprint's half sizes.
+  const onX = Math.abs(dx) / hx >= Math.abs(dy) / hy;
+  const x = onX ? cx + Math.sign(dx || -1) * (hx + k / 2) : clamp(px, cx, hx);
+  const y = onX ? clamp(py, cy, hy) : cy + Math.sign(dy || -1) * (hy + k / 2);
+  const tile = { x: Math.floor(x), y: Math.floor(y), plane: foot.plane };
+  // JAU11: 0 south, 512 west, 1024 north, 1536 east.
+  const orientation = Math.round((Math.atan2(-(cx - tile.x - 0.5), -(cy - tile.y - 0.5)) * 1024) / Math.PI) & 2047;
+  return { tile, orientation };
 }
 
 /** A sprite to draw this frame: over an actor's head or centred on a tile, frames timed from `startCycle`. */
@@ -368,6 +404,8 @@ export interface SceneFrame {
 export interface SceneDefs {
   obj(id: number): Pick<ObjDef, 'wearPos1' | 'wearPos2' | 'wearPos3'> | undefined;
   npc(id: number): { readonly size: number; readonly standSeq: number; readonly name: string } | undefined;
+  /** A loc's footprint in tiles; absent or unknown = 1 x 1. */
+  loc?(id: number): { readonly sizeX: number; readonly sizeY: number } | undefined;
   /** Default kits by body part and the wear position each sits under (the engine's). */
   readonly kits: readonly number[];
   readonly kitWearPos: readonly number[];
@@ -432,8 +470,31 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
   const K = scene.scale ?? anchor.scale, S = K * 128;
   const tileOf = (at: SceneAt): Tile => sceneTile(anchor, at, K);
   const up = (id: string, h: number): number => (id === 'boss' ? h : h * K);
+  // Npcs and locs stand with their footprint's centre on their scene tile; an actor `beside` one stands at its edge.
   const tiles = new Map<string, Tile>();
-  for (const a of actors) tiles.set(a.id, tileOf(a.at));
+  const feet = new Map<string, { tile: Tile; w: number; h: number }>();
+  for (const a of actors) {
+    const n = a.npc !== undefined ? Math.max(1, defs.npc(a.npc)?.size ?? 1) : 1;
+    const tile = sceneTile(anchor, a.at, K, n);
+    tiles.set(a.id, tile);
+    feet.set(a.id, { tile, w: n, h: n });
+  }
+  const locTiles = new Map<string, Tile>();
+  for (const l of scene.locs ?? []) {
+    const d = defs.loc?.(l.loc), odd = ((l.rotation ?? 0) & 1) === 1;
+    const w = Math.max(1, (odd ? d?.sizeY : d?.sizeX) ?? 1), h = Math.max(1, (odd ? d?.sizeX : d?.sizeY) ?? 1);
+    const tile = sceneTile(anchor, l.at, K, w, h);
+    locTiles.set(l.id, tile);
+    feet.set(l.id, { tile, w, h });
+  }
+  const besideFace = new Map<string, number>();
+  for (const a of actors) {
+    const f = a.beside !== undefined ? feet.get(a.beside) : undefined;
+    if (!f) continue;
+    const b = besideTile(f.tile, f.w, f.h, K, tiles.get(a.id)!);
+    tiles.set(a.id, b.tile);
+    besideFace.set(a.id, b.orientation);
+  }
   tiles.set('boss', anchor.tile);
   const looks = new Map<string, PlayerAppearance>();
   for (const a of actors) if (a.player) looks.set(a.id, sceneAppearance(a.player, defs, a.seq ?? PLAYER_SEQS.stand));
@@ -473,7 +534,7 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
       };
       for (const a of actors) {
         const st = stateOf(a.id);
-        st.face = a.face;
+        st.face = a.face ?? besideFace.get(a.id);
         if (a.spot) st.spots.push({ spotAnimId: a.spot.id, height: up(a.id, a.spot.height), startCycle: abs(0, n) * C });
       }
       const projectiles: ProjectileView[] = [], mapAnims: MapAnimView[] = [];
@@ -532,9 +593,9 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
           ...(st.fade ? { transparency: st.fade } : {}),
         });
       }
-      const locs: LocView[] = (scene.locs ?? []).filter((l) => visible.get(l.id)).map((l) => ({ id: l.loc, tile: tileOf(l.at), shape: 10, rotation: l.rotation ?? 0, seq: null, scale: S }));
+      const locs: LocView[] = (scene.locs ?? []).filter((l) => visible.get(l.id)).map((l) => ({ id: l.loc, tile: locTiles.get(l.id)!, shape: 10, rotation: l.rotation ?? 0, seq: null, scale: S }));
       const objs: ObjView[] = (scene.items ?? []).filter((it) => visible.get(it.id)).map((it) => ({
-        item: it.item, tile: tileOf(it.at), height: (it.height ?? 96) * K, spin: (it.spin ?? 32) / C, scale: (it.scale ?? 128) * K,
+        item: it.item, tile: tileOf(it.at), height: (it.height ?? 96) * K, spin: (it.spin ?? 32) / C, scale: (it.scale ?? 128) * K, ...(it.flat ? { flat: true } : {}),
       }));
       const sprites: SceneSpriteView[] = (scene.sprites ?? []).filter((p) => visible.get(p.id)).map((p) => ({
         sprite: p.sprite, frames: p.frames ?? [0], frameMs: p.frameMs ?? 100, once: !!p.once, startCycle: (shownAt.get(p.id) ?? abs(0, n)) * C,

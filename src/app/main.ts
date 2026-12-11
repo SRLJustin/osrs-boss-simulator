@@ -180,7 +180,7 @@ async function boot(): Promise<void> {
   let stageScene: StageScene | null = null;
   let scenePlay: { front: number; player: ReturnType<typeof createScenePlayer> } | null = null;
   let sceneAsks = 0;
-  const sceneDefs: SceneDefs = { obj: (id) => assets.obj(id), npc: (id) => assets.npc(id), kits: me.kits, kitWearPos: KIT_WEARPOS };
+  const sceneDefs: SceneDefs = { obj: (id) => assets.obj(id), npc: (id) => assets.npc(id), loc: (id) => assets.loc(id), kits: me.kits, kitWearPos: KIT_WEARPOS };
   // Embed fit=front: each slot's own camera, so its scene is scaled against that slot alone; otherwise one camera
   // framed on the tallest boss, and the scene with it.
   const fit = embed?.fit ?? 'ring';

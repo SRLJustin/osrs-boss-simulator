@@ -3,7 +3,7 @@ import { CYCLES_PER_TICK } from '../shared';
 import { embedCommand } from './embed';
 import { SAMPLE_SCENE } from './stageScene.sample';
 import {
-  FRONT_SCENE_SHARE, PLAYER_SEQS, PLAYER_TOP, SCENE_LIMITS, sceneProps, createScenePlayer, parseScene, sceneAppearance, sceneManifest, sceneScale, sceneTile, spriteFrameAt, walkTiles,
+  FRONT_SCENE_SHARE, PLAYER_SEQS, besideTile, PLAYER_TOP, SCENE_LIMITS, sceneProps, createScenePlayer, parseScene, sceneAppearance, sceneManifest, sceneScale, sceneTile, spriteFrameAt, walkTiles,
   type SceneAnchor, type SceneDefs, type StageScene,
 } from './stageScene';
 
@@ -103,6 +103,38 @@ describe('stage scene placement', () => {
     expect(sceneTile(north, [2, 0])).toEqual({ x: 99, y: 103, plane: 0 });
     // Facing east (1536), a size 2 slot.
     expect(sceneTile({ ...SOUTH, size: 2, orientation: 1536 }, [0, 1])).toEqual({ x: 103, y: 101, plane: 0 });
+  });
+
+  it('centres a bigger footprint on its scene tile', () => {
+    expect(sceneTile(SOUTH, [0, 0], 1, 3)).toEqual({ x: 100, y: 98, plane: 0 });
+    expect(sceneTile(SOUTH, [0, 0], 1, 1, 2)).toEqual({ x: 101, y: 99, plane: 0 });
+  });
+
+  it('stands a worker on the tile next to a footprint, facing its centre', () => {
+    const t = (x: number, y: number) => ({ x, y, plane: 0 });
+    // A 3x3 at 100,98 and a worker wanting the tile two west of its centre: the tile at its west edge, facing east.
+    expect(besideTile(t(100, 98), 3, 3, 1, t(99, 99))).toEqual({ tile: t(99, 99), orientation: 1536 });
+    // Wanting a far corner: still along the edge, never diagonal.
+    expect(besideTile(t(100, 98), 3, 3, 1, t(90, 106)).tile).toEqual(t(99, 100));
+    // From the south: the row under it, facing north.
+    expect(besideTile(t(100, 98), 1, 1, 1, t(100, 90))).toEqual({ tile: t(100, 97), orientation: 1024 });
+    // Scaled 2x about its centre, a 1x1 at 100,98 covers 99.5..101.5: a 2x worker centres a tile out (98.5).
+    expect(besideTile(t(100, 98), 1, 1, 2, t(95, 98)).tile).toEqual(t(98, 98));
+  });
+
+  it('puts an actor beside its loc and faces it, refusing a bad beside', () => {
+    const s: StageScene = {
+      loop: 2,
+      actors: [{ id: 'me', player: [1163], at: [-3, 0], beside: 'rock' }],
+      locs: [{ id: 'rock', loc: 7, at: [0, 0] }],
+    };
+    expect(parseScene(s)).toEqual({ scene: s });
+    const f = createScenePlayer(s, SOUTH, { ...DEFS, loc: () => ({ sizeX: 3, sizeY: 3 }) }, 0).frame(0);
+    expect(f.locs[0]!.tile).toEqual({ x: 100, y: 98, plane: 0 });
+    expect(f.actors[0]).toMatchObject({ tile: { x: 99, y: 99, plane: 0 }, orientation: 1536 });
+    expect(error({ ...s, actors: [{ ...s.actors![0]!, beside: 'me' }] })).toMatch(/beside/);
+    expect(error({ ...s, actors: [{ ...s.actors![0]!, beside: 'nothing' }] })).toMatch(/beside/);
+    expect(error({ ...s, actors: [{ ...s.actors![0]!, path: [[0, 1], [1, 1]] }] })).toMatch(/beside and path/);
   });
 
   it('spreads a scaled scene: k world tiles per scene tile, the front row k tiles deep', () => {

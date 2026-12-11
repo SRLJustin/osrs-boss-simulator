@@ -649,7 +649,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
         const x = (o.tile.x - bx) * TILE_UNITS + 64, z = (o.tile.y - by) * TILE_UNITS + 64;
         const at: Placement = {
-          x, y: groundAt(x, z, o.tile.plane) - o.height, z, orientation: (o.spin * frame.cycle) % 2048, pitch: def.xan2d & 2047,
+          x, y: groundAt(x, z, o.tile.plane) - o.height, z, orientation: (o.spin * frame.cycle) % 2048, pitch: o.flat ? 0 : def.xan2d & 2047,
           scaleXZ: o.scale, scaleY: o.scale, tint: null, textureColor, textureLayer,
         };
         emitter.emit(m, posed(m, null, -1, frame.cycle, false), at, view, opaque, alpha, null, -1);

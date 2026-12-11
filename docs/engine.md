@@ -488,7 +488,9 @@ Encounter API (`src/shared/encounter.ts`; tests `src/engine/encounterapi.test.ts
   when prayerTick is the cast tick.
 - `ctx.setNpcOverhead` also takes the combined headicons `'ranged_magic'`, `'ranged_melee'`, `'magic_melee'` and
   `'ranged_magic_melee'` (headicons_prayer sprite 440 frames 6-9, checked by eye on the live cache 2026-12-10); the
-  Kalphite Queen's grounded form shows `'ranged_magic'`. Display only, as before.
+  Kalphite Queen's grounded form shows `'ranged_magic'`. Display only, as before. The curses `'wrath'`,
+  `'soul_split'` and `'deflect_melee'` are frames 10, 11 and 15 of the same sprite (the headicon Nex's npc defs
+  11282 / 11280 / 11281 carry, cache op 102).
 
 ## 17. Player status effects from an encounter
 
@@ -597,8 +599,12 @@ no extra rng is drawn.
 - `ctx.giveItem(objId, qty)` (stacks when the obj def is stackable; false and nothing given without room) and
   `ctx.takeItem(objId, qty)` (returns how many). An item with no item row is fine in the inventory: the encounter
   handles its ops (`onPacket` on `inv`) and lists it in `assets().objs` for its name and icon.
-- Not added: ground items (the fight renderer draws no objs), camera shake and screen darkening (no hook in the
-  fight renderer), custom hitsplat kinds (the hitsplat sprites cover damage, block, heal, poison, venom, burn,
+- `ctx.setScreenDarkness(level)`: black over the 3D view, opacity 0 (none) .. 255, under health bars, splats and
+  headicons. The snapshot carries it as `screenDarkness` only while above 0; it lives outside `World`, so replay
+  hashes do not see it. The ui eases toward it 1 per 20 ms, as the game's darkness layer steps its transparency
+  (clientscript 5312, one unit per run).
+- Not added: ground items (the fight renderer draws no objs), camera shake (no hook in the fight renderer), custom
+  hitsplat kinds (the hitsplat sprites cover damage, block, heal, poison, venom, burn,
   bleed only), demonbane weapon bonuses (no demonbane weapon is modelled), attacking a loc (stand an attackable
   npc on it, as the Great Olm does), per-npc special attack drain rules (`modifyPlayerAttack` sees the spec and
   `setNpcDefence` sets the result).

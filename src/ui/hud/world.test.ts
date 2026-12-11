@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, type ActorAnchor, type MenuEntry, type Renderer } fro
 import { fakeSnapshot } from '../dev/fakes';
 import type { SpriteCache } from '../draw/sprites';
 import type { TextRenderer } from '../draw/text';
-import { createWorldOverlay, defenceColor, defenceText, healthRatio, tooltipRect, tooltipText } from './world';
+import { createWorldOverlay, defenceColor, easeDarkness, defenceText, healthRatio, tooltipRect, tooltipText } from './world';
 
 /** A 2D context that records the calls the test cares about and ignores the rest. */
 function recordingCtx(log: string[]): CanvasRenderingContext2D {
@@ -45,6 +45,32 @@ describe('world overlay', () => {
     expect(log.indexOf('text 37')).toBeGreaterThan(2);
     expect(log.indexOf('text 37')).toBeLessThan(restore);
     expect(hover).toBeGreaterThan(restore);
+  });
+
+  it('screen darkness eases 1 per 20 ms toward the target, drawn over the view under the splats', () => {
+    expect(easeDarkness(0, 205, 100)).toBe(5);
+    expect(easeDarkness(200, 205, 1000)).toBe(205);
+    expect(easeDarkness(205, 0, 40)).toBe(203);
+    expect(easeDarkness(3, 0, 1000)).toBe(0);
+    const log: string[] = [];
+    const ctx = recordingCtx(log);
+    const fills: string[] = [];
+    (ctx as unknown as { fillRect: (...a: number[]) => void }).fillRect = (...a: number[]) => void fills.push(`${ctx.fillStyle} ${a.join(',')}`);
+    const renderer = { projectTile: () => null } as unknown as Renderer;
+    const sprites = new Proxy({}, { get: () => () => null }) as unknown as SpriteCache;
+    const text = { draw: () => {}, width: () => 0 } as unknown as TextRenderer;
+    const world = createWorldOverlay(renderer, sprites, text);
+    const snap = { ...fakeSnapshot(), screenDarkness: 128 };
+    const args = {
+      snapshot: snap, anchors: new Map(), cycle: snap.cycleBase, settings: DEFAULT_SETTINGS, hoverTile: null, mouse: null,
+      hoverEntries: [], menuOpen: false, clip: { x: 4, y: 4, w: 512, h: 334 },
+    };
+    // A frame steps at most a second (50).
+    world.draw(ctx, { ...args, now: 10_000 });
+    expect(fills.at(-1)).toBe(`rgba(0,0,0,${50 / 256}) 4,4,512,334`);
+    world.draw(ctx, { ...args, now: 11_000 });
+    world.draw(ctx, { ...args, now: 11_000 + 20 * 28 });
+    expect(fills.at(-1)).toBe('rgba(0,0,0,0.5) 4,4,512,334');
   });
 });
 

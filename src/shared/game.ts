@@ -36,11 +36,13 @@ export function protectionFor(style: CombatStyle): Prayer | null {
 
 /**
  * Overhead icon shown above a player (appearance values: 0 melee, 1 ranged, 2 magic) or an npc; the combined
- * ones are npc headicons only (the Kalphite Queen's grounded form: 'ranged_magic').
+ * ones are npc headicons only (the Kalphite Queen's grounded form: 'ranged_magic'), as are the curses Nex wears
+ * (wrath, soul split, deflect melee).
  */
 export type OverheadIcon =
   | 'melee' | 'ranged' | 'magic' | 'retribution' | 'smite' | 'redemption'
-  | 'ranged_magic' | 'ranged_melee' | 'magic_melee' | 'ranged_magic_melee';
+  | 'ranged_magic' | 'ranged_melee' | 'magic_melee' | 'ranged_magic_melee'
+  | 'wrath' | 'soul_split' | 'deflect_melee';
 
 /** Equipment slots (ux.md 3 paper doll). */
 export const EQUIP_SLOTS = [

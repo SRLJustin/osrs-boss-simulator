@@ -12,7 +12,7 @@ import {
   MAGE_NO_PROJ_TICKS, MAGES, MAX_HIT, MSG, NEX_FLIGHT, NEX_HEIGHTS, NEXT_PHASE_DELAY, NPC, PHASE_FIRST, PHASE_SPECIALS, PHASES,
   PLAYER_START, PRAYED_KEEP, PRISON, REAVER_DESPAWN, REAVER_FIRST, REAVER_FLIGHT, REAVER_REACH, SACRIFICE, SAY, SEQ, SIPHON, SMASH,
   SOUL_SPLIT_DELAY, SOUND, SOUND_DELAY, SPECIAL_RECOVER, SPOT, THRESHOLD, WRATH, WRATH_BOLTS, WRATH_CLOUDS, WRATH_SLOPE,
-  ZAROS_EXTRA, ZAROS_HEAL, MAGE_FLIGHT, failSay, hitTicks, mageFlightEnd, mageSpawn, nexFlightEnd, nexSpawn, reaverSpawn,
+  ZAROS_EXTRA, ZAROS_HEAL, MAGE_FLIGHT, FORM_ICON, darknessLevel, failSay, hitTicks, mageFlightEnd, mageSpawn, nexFlightEnd, nexSpawn, reaverSpawn,
   type Curse, type MageId, type Phase, type Special,
 } from './data';
 
@@ -203,6 +203,13 @@ export function createFight(ctx: EncounterContext): NexInstance {
     s.darkCharge = 0;
     s.engulfed = false;
     c.message(MSG.recede);
+    c.setScreenDarkness(0);
+  }
+
+  /** A form change; the headicon is the one the form's npc def carries. */
+  function form(c: EncounterContext, npcId: number) {
+    c.transformNpc(nex, { npcId });
+    c.setNpcOverhead(nex, FORM_ICON[npcId] ?? null);
   }
 
   function startPhase(c: EncounterContext, p: Phase) {
@@ -378,7 +385,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
   function setCurse(c: EncounterContext, curse: Curse) {
     if (curse === s.curse) return;
     s.curse = curse;
-    c.transformNpc(nex, { npcId: curse === 'soulSplit' ? NPC.soulSplit : curse === 'deflect' ? NPC.deflect : NPC.nex });
+    form(c, curse === 'soulSplit' ? NPC.soulSplit : curse === 'deflect' ? NPC.deflect : NPC.nex);
     c.soundAt(centreOf(nex), SOUND.curse[0], SOUND.curse[1]);
   }
 
@@ -614,7 +621,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
     const t0 = c.now;
     s.wrathTick = t0;
     killReavers(c, false);
-    c.transformNpc(nex, { npcId: NPC.dying });
+    form(c, NPC.dying);
     c.say(nex, SAY.wrath);
     at(c, t0 + WRATH.seq, (x) => x.playSeq(refOf(nex), SEQ.death));
     at(c, t0 + WRATH.cloud, (x) => {
@@ -658,6 +665,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
       // Embrace Darkness: the charge builds within 2 tiles of her centre; engulfed at 8, then a hit each tick at 8+.
       if (s.darkUntil >= c.now) {
         const near = cheb(centreOf(n), p.tile) <= DARKNESS.reach;
+        c.setScreenDarkness(darknessLevel(cheb(centreOf(n), p.tile)));
         s.darkCharge = near ? Math.min(DARKNESS.cap, s.darkCharge + 1) : Math.max(0, s.darkCharge - 1);
         if (s.darkCharge >= DARKNESS.engulf) {
           if (!s.engulfed) {
@@ -861,7 +869,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
     MAGES.forEach((m, k) => {
       if (k >= i && !s.mages.has(m)) spawnMage(c, m);
     });
-    if (nex.spawn.npcId !== NPC.nex) c.transformNpc(nex, { npcId: NPC.nex });
+    if (nex.spawn.npcId !== NPC.nex) form(c, NPC.nex);
     s.curse = 'none';
     c.setNpcAttackable(nex, true);
     c.moveNpc(nex, CENTRE_SW, 'teleport');
@@ -889,7 +897,7 @@ export function createFight(ctx: EncounterContext): NexInstance {
       });
     });
     at(c, t0 + INTRO.fill, (x) => {
-      x.transformNpc(nex, { npcId: NPC.nex });
+      form(x, NPC.nex);
       x.setNpcAttackable(nex, true);
       x.setTarget(nex, PLAYER);
       x.face(nex, PLAYER);

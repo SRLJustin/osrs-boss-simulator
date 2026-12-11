@@ -12,7 +12,7 @@ import { loadout } from '../../engine/enginetest';
 import {
   ATTACK_SPEED, CENTRE_SW, CHOKE, CONTAIN, DARKNESS, DRAG, FLY, MELEE_RUN, POISON, TURMOIL, DASH_ENDS, IMMUNE_MARGIN, INTRO, INTRO_IMMUNE, LOC, MAGE_TILES, MAGES, MSG, NEX_HP, NPC,
   PHASE_FIRST, PLANE, PLAYER_START, PRISON, SACRIFICE, SAY, SEQ, SIPHON, SOUND, SPECIAL_RECOVER, SPOT, THRESHOLD, WRATH, WRATH_BOLTS,
-  ZAROS_HEAL, failSay, hitTicks, mageFlightEnd, nexFlightEnd,
+  ZAROS_HEAL, darknessLevel, failSay, hitTicks, mageFlightEnd, nexFlightEnd,
 } from './data';
 import { createFight, inDashStrip, type NexInstance } from './fight';
 import { nexEncounter } from '.';
@@ -252,8 +252,11 @@ describe('Nex: thresholds and mages (W, R6 headbars)', () => {
     const r = start({ startPhase: 'Zaros' });
     expect(r.s().nex.hp).toBe(THRESHOLD[3] + ZAROS_HEAL);
     const forms: number[] = [];
+    const icons = new Map<number, string | null>();
     runN(r, 60, () => {
       forms.push(r.s().nex.spawn.npcId);
+      const view = r.engine.snapshot().actors.find((a) => a.key === `n${r.s().nex.index}`)!;
+      icons.set(r.s().nex.spawn.npcId, view.overhead);
       return [];
     });
     const zaros = r.s().actions.filter((a) => a.phase === 'zaros');
@@ -263,7 +266,20 @@ describe('Nex: thresholds and mages (W, R6 headbars)', () => {
     // Each curse lasts four attacks of 4 ticks.
     const from = forms.indexOf(NPC.soulSplit);
     expect(forms.indexOf(NPC.deflect) - from).toBe(4 * ATTACK_SPEED);
+    // Each form shows the headicon its npc def carries (C op 102).
+    expect(Object.fromEntries(icons)).toEqual({ [NPC.nex]: null, [NPC.soulSplit]: 'soul_split', [NPC.deflect]: 'deflect_melee' });
   });
+
+  it('wrath: form 11282 wears the wrath headicon', () => {
+    const r = start({ intro: false });
+    let icon: string | null | undefined;
+    runN(r, 12000, () => {
+      const s = r.s();
+      if (s.wrathTick !== null && icon === undefined) icon = r.engine.snapshot().actors.find((a) => a.key === `n${s.nex.index}`)?.overhead;
+      return fightOn(r, true)();
+    });
+    expect(icon).toBe('wrath');
+  }, 60_000);
 });
 
 /** The player kept on one tile: east of her footprint (2 from her centre) or on the west bridge (10 from it). */
@@ -317,6 +333,24 @@ describe('Nex: specials (R6-R8)', () => {
     expect(dark.map((h) => h.tick)).toEqual(Array.from({ length: DARKNESS.end - DARKNESS.engulf - 1 }, (_, i) => t0 + DARKNESS.engulf + 1 + i));
     expect(dark.every((h) => h.damage >= DARKNESS.minHit && h.damage <= DARKNESS.maxHit)).toBe(true);
     expect(ticksOf(r, MSG.recede).filter(first)).toEqual([t0 + DARKNESS.end]);
+  });
+
+  it('Embrace Darkness dims the screen by the distance to her centre from +1, clear again with the recede', () => {
+    expect([0, 2, 3, 7, 10, 14].map(darknessLevel)).toEqual([205, 205, 195, 115, 55, 55]);
+    for (const [tile, dist] of [[NEXT_TO, 2], [WEST, 10]] as const) {
+      const r = start({ startPhase: 'Shadow' });
+      const shade = new Map<number, number | undefined>();
+      runN(r, 80, () => {
+        r.ctx().placePlayer(tile);
+        shade.set(r.engine.world.tick, r.engine.snapshot().screenDarkness);
+        return [];
+      });
+      const t0 = r.s().actions.find((a) => a.kind === 'darkness')!.tick;
+      // shade[t] = the snapshot after tick t.
+      expect(shade.get(t0)).toBeUndefined();
+      for (let t = t0 + 1; t < t0 + DARKNESS.end; t++) expect(shade.get(t)).toBe(darknessLevel(dist));
+      expect(shade.get(t0 + DARKNESS.end)).toBeUndefined();
+    }
   });
 
   it('Blood Sacrifice: cast at +6, the hit when the projectile lands, her next action +10', () => {
@@ -506,6 +540,11 @@ describe('Nex: full fights', () => {
     expect(MAGES.every((m) => r.s().mages.get(m)!.dead)).toBe(true);
     expect(r.s().wonTick! - r.s().wrathTick!).toBe(WRATH.hit);
   }, 60_000);
+
+  it('is tagged Available: the curse headicons and the darkness screen are in', () => {
+    expect(nexEncounter.info.tags).toContain('Available');
+    expect(nexEncounter.info.tags).not.toContain('Unfinished');
+  });
 
   it('death with Invincible off', () => {
     const r = start({ intro: false, invincible: false });

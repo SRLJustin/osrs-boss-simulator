@@ -132,6 +132,13 @@ every tick at 8 or more hits 9-17 through prayer. It ends at +31 with "The darkn
 Umbra dies (23 of the other 24, the last on the next phase's say); her next special (+24) does not end it. Every engulf and darkness splat in R6 t250, t2062,
 t4402, R7 t223, t3545, R8 t1180 fits (R7 t3545: in from +8, out two ticks at +15 / +16, engulfed +19).
 
+The screen: from +1 every tick the game runs clientscript 5313 with 20 per tile of Chebyshev distance from the player's
+tile at the tick start to her centre, held to 50..200, and 255 with "The darkness recedes." [R6-R10 707 ticks: 613
+exact, the rest one tile off, the recorder's tile lagging]. 5313 stores it in varc 550; 5312, on godwars_overlay's
+DARKNESS component (a filled black rectangle over the view, transparency 255 at load), steps that component's
+transparency 1 toward varc 550 per run [clientscripts and interface 406 of the 2026-12-11 live game cache]. The sim
+draws black at opacity 255 - that value (`setScreenDarkness`), eased 1 per client cycle (20 ms).
+
 ### 5.2 Blood Siphon
 
 Player hits that land +2..+9 heal her instead [R6-R8 43 siphons: 0 damage and 36 heal splats on +2..+6, 7 damage and 11
@@ -146,6 +153,9 @@ and sound 5206 at +2, its hp (150 in all four) healed at +3, gone +5.
 
 - Soul split (11280) from her first Zaros attack (+4..7), deflect melee (11281) four attacks later, none (11278) four
   after that, repeating [W; R6 16-tick steps, 37 of 37]; each change with sound 5214 (range 15) on her centre [R7 39].
+- Headicons: each form's npc def carries its curse [C op 102, all headicons_prayer sprite 440]: 11280 soul split
+  frame 11, 11281 deflect melee frame 15, 11282 wrath frame 10 (checked by eye); 11278 none. The sim sets the icon with
+  every form change.
 - Soul split: each of her hits that lands sends projectile 2009 from the player (cycles 0 -> 60, heights 120 -> 190) and
   heals her the damage the tick after [R6-R8 131 projectiles; 6 -> 7, 7 -> 8, 11 -> 12, 13 -> 15].
 - Wrath [R6-R8 36]: at 0 hp "Taste my wrath!" and form 11282; +1 death seq 9184; +4 the cloud 2013 on her centre, sounds
@@ -189,6 +199,8 @@ Each line says what would settle it.
 - Blood Sacrifice's prayer drain (a third, W) and its 50 max (the infobox says 80; recorded hits 24-34 settle neither).
   An official-world failed sacrifice with prayer readings.
 - Fumus' poison for 4 (W infobox only; no recorded onset from him).
+- The darkness screen: how often the game's layer steps (here 1 per 20 ms) and whether it covers hitsplats and
+  headicons (here under them). The layer's timer listener in the cache, or a video of the fight.
 
 Team scaling (all UNVERIFIED, the fight is solo): the reaver count (one solo and duo [R6-R8 43 of 43], up to eight with
 team size [W]), Nex's retargeting and the "lowest defence roll" pick for Choke and Blood Sacrifice [W], the virus
@@ -197,14 +209,10 @@ spreading between players, the 3x3 splash of her blood barrage, breaking a teamm
 
 ## 9. Needs from the engine
 
-- Curse headicons (soul split, deflect melee, wrath): her forms 11280 / 11281 / 11282 carry the icon in the game, but
-  `setNpcOverhead` has only the standard prayer icons and the npc decoder reads no headicon, so the Zaros curses show
-  no icon (the rules run).
-- The Embrace Darkness screen dimming: the game sets a brightness each tick from the player's distance to her centre
-  (20 per tile, 50..200, 255 when it recedes) [R7 t223..t254]; the renderer has no hook for it, so the scene stays lit
-  (the darkness hits run).
-
-These two keep the encounter tagged Unfinished: a player cannot see which curse is up or how close the darkness is.
+None. The curse headicons (6) and the Embrace Darkness screen (5.1) are in, so the encounter is tagged Available; the
+open detail is the UNVERIFIED list in 8. Still UNVERIFIED there: the darkness layer's easing rate (5312 is taken to run
+once per client cycle; its listener was not traced) and whether the game draws it over hitsplats and headicons (the
+sim draws it under them).
 
 ## 10. Recording search
 

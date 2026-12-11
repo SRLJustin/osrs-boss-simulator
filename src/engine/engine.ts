@@ -626,6 +626,9 @@ export const createEngine: CreateEngine = (opts = {}) => {
     setBossBarExtra(extra) {
       bossBarExtra = extra;
     },
+    setScreenDarkness(level) {
+      screenDarkness = Math.max(0, Math.min(255, Math.round(level)));
+    },
     heal(npc, amount, showSplat) {
       const n = findNpc(npc.index);
       if (!n || n.dead) return;
@@ -699,6 +702,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
   let speedDelta = 0;
   let varbits = new Map<number, number>();
   let bossBarExtra: { readonly value: number; readonly max: number } | null = null;
+  let screenDarkness = 0;
 
   function pushProjectile(p: Omit<Parameters<EncounterContext['projectileToTile']>[0], 'targetTile'>, target: ActorKey | null, targetTile: Tile): void {
     log.projectiles.push({
@@ -812,7 +816,8 @@ export const createEngine: CreateEngine = (opts = {}) => {
     const from = tick === 1 ? s.cycleBase - CYCLES_PER_TICK : s.cycleBase;
     const sounds = run ? [...s.sounds, ...frameSounds(s, run.assets, from)] : s.sounds;
     const clickable = opLocs.size > 0 ? { opLocs: [...opLocs.values()] } : {};
-    return { ...s, bossBar, sounds, overlay: overlayNow(), locs: [...dynLocs.values()], removedLocs: [...removedLocs], ...clickable };
+    const dark = screenDarkness > 0 ? { screenDarkness } : {};
+    return { ...s, bossBar, sounds, overlay: overlayNow(), locs: [...dynLocs.values()], removedLocs: [...removedLocs], ...clickable, ...dark };
   }
 
   // ---- player helpers ----
@@ -2387,6 +2392,7 @@ export const createEngine: CreateEngine = (opts = {}) => {
       speedDelta = 0;
       varbits = new Map();
       bossBarExtra = null;
+      screenDarkness = 0;
       npcs = [];
       nextNpcIndex = 0;
       npcHits = [];

@@ -16,6 +16,7 @@ const SPLAT_SLOTS: readonly (readonly [number, number])[] = [[0, 0], [0, -20], [
 const OVERHEAD_LABEL: Readonly<Record<NonNullable<ActorView['overhead']>, string>> = {
   melee: 'Me', ranged: 'Ra', magic: 'Ma', retribution: 'Re', smite: 'Sm', redemption: 'Rd',
   ranged_magic: 'RM', ranged_melee: 'RMe', magic_melee: 'MMe', ranged_magic_melee: 'All',
+  wrath: 'Wr', soul_split: 'SS', deflect_melee: 'DMe',
 };
 
 export interface ClickCross {
@@ -69,6 +70,7 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
   let splats: HitsplatView[] = [];
   let crosses: ClickCross[] = [];
   let pending: { tile: Tile; tick: number } | null = null;
+  let dark = { shown: 0, at: 0 };
 
   const quadFor = (tile: Tile, size: number): TileQuad | null => {
     if (size <= 1) return renderer.projectTile(tile);
@@ -186,6 +188,13 @@ export function createWorldOverlay(renderer: Renderer, sprites: SpriteCache, tex
         ctx.beginPath();
         ctx.rect(a.clip.x, a.clip.y, a.clip.w, a.clip.h);
         ctx.clip();
+      }
+      // Over the scene, under bars, splats and icons.
+      dark = { shown: easeDarkness(dark.shown, snap.screenDarkness ?? 0, Math.min(1000, a.now - dark.at)), at: a.now };
+      if (dark.shown > 0) {
+        const r = a.clip ?? { x: 0, y: 0, w: ctx.canvas.width, h: ctx.canvas.height };
+        ctx.fillStyle = `rgba(0,0,0,${dark.shown / 256})`;
+        ctx.fillRect(r.x, r.y, r.w, r.h);
       }
       if (p.tileGrid.on && me) {
         ctx.save();
@@ -313,6 +322,15 @@ function drawTooltip(ctx: CanvasRenderingContext2D, text: TextRenderer, tip: str
 
 /** Client cycle, ms. */
 const CLIENT_CYCLE_MS = 20;
+
+/**
+ * Screen darkness shown after `ms` more: the game's darkness layer steps its transparency 1 toward the server's
+ * value per run of its handler (clientscript 5312), taken here as once per client cycle.
+ */
+export function easeDarkness(shown: number, target: number, ms: number): number {
+  const step = Math.max(0, ms) / CLIENT_CYCLE_MS;
+  return shown < target ? Math.min(target, shown + step) : Math.max(target, shown - step);
+}
 /** Click cross: +20 per client cycle, gone at 400, frame state / 100 (+4 for red). */
 const CROSS_STEP = 20;
 const CROSS_END = 400;

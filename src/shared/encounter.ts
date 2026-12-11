@@ -320,6 +320,11 @@ export interface EncounterContext {
   fadeNpc(npc: NpcState, from: number, to: number, delayCycles: number, durationCycles: number): void;
   /** A second bar under the boss bar (Ocellus' charge meter), null = none. */
   setBossBarExtra(extra: { readonly value: number; readonly max: number } | null): void;
+  /**
+   * Black over the 3D view (under the HUD): opacity 0 (none) .. 255, the client easing to it 1 per client cycle.
+   * The game's value is a transparency, 255 - this (Nex's Embrace Darkness). Shown only; not in hashed state.
+   */
+  setScreenDarkness(level: number): void;
 }
 
 /** Per-npc AI, called in npc index order in the npc phase. */

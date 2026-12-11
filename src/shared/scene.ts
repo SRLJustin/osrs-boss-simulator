@@ -293,6 +293,8 @@ export interface WorldSnapshot {
   readonly destination: Tile | null;
   readonly hud: PlayerHud;
   readonly bossBar: BossBar | null;
+  /** Target opacity (1..255) of the black over the 3D view (EncounterContext.setScreenDarkness); absent = none. */
+  readonly screenDarkness?: number;
   /** Overlay items for this tick (the add-on's, docs/addons.md); absent = none. */
   readonly overlay?: readonly OverlayItem[];
   /** Locs added at runtime; absent = none. */

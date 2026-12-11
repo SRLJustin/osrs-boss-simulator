@@ -51,7 +51,7 @@ export const nexEncounter: Encounter = {
     name: 'Nex',
     subtitle: 'The Ancient Prison',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Nex',
-    tags: ['Boss', 'Unfinished'],
+    tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.nex,
     showcase: { seqs: [SEQ.melee, SEQ.cast, SEQ.smash, SEQ.turmoil] },
     options: OPTIONS,

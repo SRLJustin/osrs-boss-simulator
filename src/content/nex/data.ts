@@ -5,7 +5,7 @@
 // Fumus 15365819, Umbra 15365825, Cruor 15365818, Glacies 15365820, Blood Reaver 15423769). Ticks "+n" count from
 // the say or seq that starts the action. UNVERIFIED = neither a recording nor the wiki gives the number.
 
-import type { NpcCombat, NpcSpawn, Tile } from '../../shared';
+import type { NpcCombat, NpcSpawn, OverheadIcon, Tile } from '../../shared';
 
 /** The chamber, map square 45,81 (C); plane 0. */
 export const REGION = 11601;
@@ -22,6 +22,11 @@ export const NPC = {
   nex: 11278, spawning: 11279, soulSplit: 11280, deflect: 11281, dying: 11282,
   fumus: 11283, umbra: 11284, cruor: 11285, glacies: 11286, reaver: 11294,
 } as const;
+
+/** Headicon each form's npc def carries (C op 102, all in headicons_prayer 440: frames 11, 15, 10). */
+export const FORM_ICON: { readonly [id: number]: OverheadIcon } = {
+  [NPC.soulSplit]: 'soul_split', [NPC.deflect]: 'deflect_melee', [NPC.dying]: 'wrath',
+};
 
 /** Nex seqs (C, all of the stand seq's framemap 1980; R ids on each action). */
 export const SEQ = {
@@ -293,8 +298,19 @@ export const SMASH = { burst: 4 } as const;
  * "The darkness starts to engulf you!" (no hit that tick), after that every tick at 8 or more hits 9-17 through prayer
  * (R6 t250, t2062, t4402, R7 t223, t3545, R8 t1180: every engulf and splat fits). It ends at +31 "The darkness recedes."
  * (13 of 37) or on the tick Umbra dies (23 of the other 24; the last on the next phase's say).
+ * Screen: from +1 each tick sets the darkness layer's transparency to 20 per tile of Chebyshev distance from the
+ * player's tile at the tick start to her centre, held to 50..200, and 255 (clear) with the recede (R6-R10 707 ticks,
+ * 613 exact, the rest one tile off; the layer is godwars_overlay's black DARKNESS rectangle, live-cache
+ * clientscripts 5313 / 5312).
  */
-export const DARKNESS = { reach: 2, engulf: 8, cap: 9, minHit: 9, maxHit: 17, end: 31 } as const;
+export const DARKNESS = {
+  reach: 2, engulf: 8, cap: 9, minHit: 9, maxHit: 17, end: 31, transPerTile: 20, transMin: 50, transMax: 200,
+} as const;
+
+/** Black opacity (255 - the game's transparency) of the Embrace Darkness screen at a distance from her centre. */
+export function darknessLevel(distance: number): number {
+  return 255 - Math.max(DARKNESS.transMin, Math.min(DARKNESS.transMax, DARKNESS.transPerTile * distance));
+}
 
 /**
  * Blood Sacrifice (R6-R8 27): mark +0, at +6 the player escapes when 7 or more tiles from her footprint (edge to edge)

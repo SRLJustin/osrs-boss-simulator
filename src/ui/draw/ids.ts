@@ -107,7 +107,9 @@ export const COMBAT_STYLE_ICONS: Readonly<Record<string, { readonly icons: reado
 
 /**
  * Overhead prayer icons: headicons_prayer frames 0-5, checked by eye on cache 2746; the combined npc icons 6-9
- * (ranged + magic, ranged + melee, magic + melee, all three) checked by eye on the 2026-12-10 live cache.
+ * (ranged + magic, ranged + melee, magic + melee, all three) checked by eye on the 2026-12-10 live cache. The
+ * curses are the frames Nex's npc defs name (op 102: 11282 wrath 10, 11280 soul split 11, 11281 deflect melee 15),
+ * checked by eye on the DEFAULT_CACHE_ID sheet.
  */
 export const HEADICONS_PRAYER = 440;
 export const OVERHEAD_FRAME: Readonly<Record<OverheadIcon, number>> = {
@@ -121,6 +123,9 @@ export const OVERHEAD_FRAME: Readonly<Record<OverheadIcon, number>> = {
   ranged_melee: 7,
   magic_melee: 8,
   ranged_magic_melee: 9,
+  wrath: 10,
+  soul_split: 11,
+  deflect_melee: 15,
 };
 
 /**

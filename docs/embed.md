@@ -76,8 +76,21 @@ the `sim:scene` branch and `ringSnapshot` in `src/app/main.ts`; sample `src/app/
 - The scene is checked first (`parseScene`); a scene it refuses is logged to the console and changes nothing.
   Its assets then load; the scene shown until then stays (a newer `sim:scene` wins over a slower one).
 - It plays once the ring rests, from that tick, in front of whichever boss is at the front; a turn hides it and
-  the next rest starts it again from its `start` tick. While a scene is set the front boss plays no showcase seqs
+  the next rest starts it again from its `start` tick (unless `fixed`, below). While a scene is set the front boss plays no showcase seqs
   of its own, only the scene's.
+- `fixed: true` keeps the scene in front of the stage while the ring turns behind it (a crowd that stays while
+  the bosses swap). It starts at once, is never hidden by a turn and never restarted by `sim:select`: its loop
+  runs on. It is placed once in front of the front slot of the moment, with row 0 clear of the biggest ring
+  slot's footprint (so it stands the same distance out for every boss), and each frame it is drawn moved and
+  turned with the camera's focus (`sceneCarry` in `src/app/ring.ts`, `FrameInput.carry` in the renderer), so at
+  every rest it stands where it stood in front of the first boss. Its scale is one for every slot: the scene's
+  `scale`, else `sceneScale` of the tallest ring boss (with `fit=front` at `FRONT_SCENE_SHARE`). `'boss'` in its
+  steps and projectiles is the front boss: when a turn settles the new front boss takes over (its own first
+  showcase seq for `seq: 'attack'`). Facing `'boss'` is the angle toward where the front boss stands; the boss
+  faces no scene actor (it keeps facing out). With `fit=front` each slot's camera still frames that slot's boss
+  with the scene's props where the fixed scene stands. The scene's models stand outside the ring, nearer the
+  camera than the turning bosses, so they draw in front of them by depth. A far jump (more than 3 slots) fades the
+  whole stage, scene included.
 - The views are built once per tick and the ring snapshot is reused between ticks, so frames add no allocation;
   nothing is drawn while the page is hidden.
 
@@ -94,6 +107,7 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
   loop: 16,                 // ticks, 1..300
   start?: 0,                // the loop tick it opens on
   scale?: 2,                // world tiles per scene tile, 1..6
+  fixed?: false,            // true = stays in front of the stage while the ring turns (above)
   actors?: [                // up to 32
     { id: 'me', player: [1163, 1127, 1079], at: [0, 0], face?: 'viewer' | 'boss' | '<actor>' | 0..2047,
       seq?: 808,            // looped while it stands (a player's stand seq, an npc's base seq)

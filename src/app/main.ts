@@ -4,9 +4,9 @@
 // The boss select screen is the phase still named 'lobby' in code.
 
 import {
-  DEFAULT_CACHE_ID, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, fightOptions, startOptions, trackDevicePixels,
+  DEFAULT_CACHE_ID, carryPoint, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, fightOptions, startOptions, trackDevicePixels,
   type CollisionMap, type CombatEvent, type Encounter, type EncounterInfo, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
-  type ActorAnchor, type ActorKey, type AddonFight, type RenderOptions, type RunSummary, type Settings, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
+  type ActorAnchor, type ActorKey, type AddonFight, type RenderOptions, type RunSummary, type Settings, type StageCarry, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
 } from '../shared';
 // The build's add-on, or null (docs/addons.md): the one place it is imported; everything else gets it passed in.
 import addon from 'sim:addon';
@@ -27,10 +27,10 @@ import {
 } from './lobby';
 import {
   PITCH, RING_ENVELOPE_FILL, RING_ZOOM, blendView, cameraYaw, createRingTurn, crowdAt, crowdFades, groupStep, drawnSlots, frontView,
-  partsBox, ringFocus, ringView, ringViews, slotOf, spotlights, type ModelInBox, type RingView,
+  partsBox, ringFocus, ringView, sceneCarry, ringViews, slotOf, spotlights, type ModelInBox, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
-import { createScenePlayer, parseScene, FRONT_SCENE_SHARE, sceneManifest, sceneProps, sceneScale, spriteFrameAt, type SceneDefs, type SceneFrame, type StageScene } from './stageScene';
+import { createScenePlayer, parseScene, FRONT_SCENE_SHARE, sceneManifest, sceneProps, sceneScale, spriteFrameAt, type SceneAnchor, type SceneDefs, type SceneFrame, type StageScene } from './stageScene';
 import { ORBIT_DISTANCE } from '../render/camera';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
 import { createOverlayLayer, type GroundMark } from './overlayLayer';
@@ -178,14 +178,20 @@ async function boot(): Promise<void> {
   // Embed scenes (docs/embed.md "Scenes"): the scene loaded and shown (the showcase seqs hold while one is set), its
   // player on the front slot once the ring rests, and a count of asks so a slow load never replaces a newer scene.
   let stageScene: StageScene | null = null;
-  let scenePlay: { front: number; player: ReturnType<typeof createScenePlayer> } | null = null;
+  // A fixed scene (scene.fixed) is placed once in front of slot `origin` and carried with the camera from there.
+  let scenePlay: { front: number; origin: number; player: ReturnType<typeof createScenePlayer> } | null = null;
+  let sceneCarried: { sf: SceneFrame; views: Set<object> } | null = null;
   let sceneAsks = 0;
   const sceneDefs: SceneDefs = { obj: (id) => assets.obj(id), npc: (id) => assets.npc(id), loc: (id) => assets.loc(id), kits: me.kits, kitWearPos: KIT_WEARPOS };
   // Embed fit=front: each slot's own camera, so its scene is scaled against that slot alone; otherwise one camera
   // framed on the tallest boss, and the scene with it.
   const fit = embed?.fit ?? 'ring';
+  // A fixed scene has one scale for every slot: against the tallest ring boss in either mode.
   const sceneScaleOf = (m: ShowcaseModel): number => stageScene?.scale
-    ?? (fit === 'front' ? sceneScale(m.extent.top, FRONT_SCENE_SHARE) : sceneScale(Math.max(...lobbyModels.map((x) => x.extent.top))));
+    ?? (fit === 'front' && !stageScene?.fixed ? sceneScale(m.extent.top, FRONT_SCENE_SHARE)
+      : sceneScale(Math.max(...lobbyModels.map((x) => x.extent.top)), fit === 'front' ? FRONT_SCENE_SHARE : 0.5));
+  // A fixed scene stands clear of the biggest ring slot's footprint, the same place in front of every slot.
+  const sceneClear = (m: ShowcaseModel): number => (stageScene?.fixed ? Math.max(...lobbyModels.map((x) => x.spawn.size)) : m.spawn.size);
   const driver: ShowcaseDriver = {
     get focus() {
       return performer;
@@ -525,7 +531,7 @@ async function boot(): Promise<void> {
       // fit=front: each slot's own fit on its measured model, its scene's props included.
       views = ringViews(fit, lobbyModels.map((m, i) => ({
         extent: m.extent, pitch: m.pitch, model: modelIn[i],
-        props: fit === 'front' && stageScene ? sceneProps(stageScene, m.spawn.size, sceneScaleOf(m), (id) => assets.npc(id)?.size ?? 1) : undefined,
+        props: fit === 'front' && stageScene ? sceneProps(stageScene, sceneClear(m), sceneScaleOf(m), (id) => assets.npc(id)?.size ?? 1) : undefined,
       })), stage, w, h, embed ? RING_ENVELOPE_FILL * EMBED_FILL : RING_ENVELOPE_FILL);
       crowd = fit === 'front' ? crowdFades(ring.slots, lobbyModels.map((m) => m.extent), modelIn, views, stage, w, h) : [];
       // A new size snaps the camera; new insets or a refit ease to it.
@@ -552,17 +558,28 @@ async function boot(): Promise<void> {
       toHost(told < 0 ? { type: 'sim:ready', bosses: lobbyModels.map((m) => m.info.id) } : { type: 'sim:selected', id: lobbyModels[front]!.info.id });
       told = front;
     }
-    // A scene plays in front of the front slot once the ring rests there, from that tick; none while it turns.
-    if (stageScene && turn.settled) {
+    // A scene plays in front of the front slot once the ring rests there, from that tick; none while it turns. A
+    // fixed one starts at once, keeps its loop through turns and takes each new front boss as 'boss' on a rest.
+    const anchorOf = (i: number): SceneAnchor => {
+      const m = lobbyModels[i]!;
+      return {
+        tile: m.spawn.tile, size: m.spawn.size, orientation: m.spawn.orientation, key: `n${i}`, attackSeq: m.info.showcase?.seqs[0] ?? -1,
+        scale: sceneScaleOf(m), clear: sceneClear(m),
+      };
+    };
+    if (stageScene?.fixed) {
+      if (!scenePlay) {
+        void warm(lobbyModels[front]!);
+        scenePlay = { front, origin: front, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
+      } else if (turn.settled && scenePlay.front !== front) {
+        void warm(lobbyModels[front]!);
+        scenePlay.front = front;
+        scenePlay.player.bind(anchorOf(front));
+      }
+    } else if (stageScene && turn.settled) {
       if (scenePlay?.front !== front) {
-        const m = lobbyModels[front]!;
-        void warm(m);
-        scenePlay = {
-          front,
-          player: createScenePlayer(stageScene, {
-            tile: m.spawn.tile, size: m.spawn.size, orientation: m.spawn.orientation, key: `n${front}`, attackSeq: m.info.showcase?.seqs[0] ?? -1, scale: sceneScaleOf(m),
-          }, sceneDefs, engine.world.tick),
-        };
+        void warm(lobbyModels[front]!);
+        scenePlay = { front, origin: front, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
       }
     } else scenePlay = null;
     renderer.stageFocus = front;
@@ -1057,7 +1074,16 @@ async function boot(): Promise<void> {
     }
   };
   // Scene sprites (click crosses on the floor, head icons over an actor) on the overlay layer, at 1x like the client.
-  const spriteCtx: { list: SceneFrame['sprites'] | null; anchors: ReadonlyMap<string, ActorAnchor>; cycle: number } = { list: null, anchors: new Map(), cycle: 0 };
+  const spriteCtx: { list: SceneFrame['sprites'] | null; anchors: ReadonlyMap<string, ActorAnchor>; cycle: number; carry: StageCarry | undefined } = {
+    list: null, anchors: new Map(), cycle: 0, carry: undefined,
+  };
+  /** A fixed scene's carry this frame: its views moved from its origin slot to the camera's focus. */
+  const fixedCarry = (tick: number): StageCarry | undefined => {
+    if (!scenePlay || !stageScene?.fixed) return undefined;
+    const sf = scenePlay.player.frame(tick);
+    if (sceneCarried?.sf !== sf) sceneCarried = { sf, views: new Set<object>([...sf.actors, ...sf.locs, ...sf.objs, ...sf.projectiles, ...sf.mapAnims]) };
+    return { ...sceneCarry(ring, scenePlay.origin, turn.u), views: sceneCarried.views };
+  };
   const drawSceneSprites = (g: CanvasRenderingContext2D): void => {
     // Scaled with the scene, pixels kept square.
     g.imageSmoothingEnabled = false;
@@ -1070,7 +1096,9 @@ async function boot(): Promise<void> {
         const a = spriteCtx.anchors.get(sv.on);
         if (a?.visible) g.drawImage(img, Math.round(a.head.x - w / 2), Math.round(a.head.y - h - 2), w, h);
       } else if (sv.tile) {
-        const p = renderer.projectAbove(sv.tile, 0);
+        const c = spriteCtx.carry;
+        const [x, y] = c ? carryPoint(c, sv.tile.x + 0.5, sv.tile.y + 0.5) : [sv.tile.x + 0.5, sv.tile.y + 0.5];
+        const p = renderer.projectAbove({ x: x - 0.5, y: y - 0.5, plane: sv.tile.plane }, 0);
         if (p) g.drawImage(img, Math.round(p.x - w / 2), Math.round(p.y - h / 2), w, h);
       }
     }
@@ -1087,12 +1115,14 @@ async function boot(): Promise<void> {
       // Drawn time on the engine's timeline: countdown ticks advance the clock but not the engine.
       const { cycle, alpha } = frameTime(clock, snapshot.cycleBase, now);
       const focus = phase === 'replay' ? watching?.free ?? undefined : select ? ringFocus(ring, turn.u) : undefined;
-      const res = renderer.render({ snapshot: select ? ringSnapshot(snapshot) : snapshot, now, cycle, alpha, focus });
+      const carry = select ? fixedCarry(snapshot.tick) : undefined;
+      const res = renderer.render({ snapshot: select ? ringSnapshot(snapshot) : snapshot, now, cycle, alpha, focus, carry });
       if (fitBoss && !select) fitBossStep(sized.w / sized.dpr, sized.h / sized.dpr);
       const sprites = select && scenePlay ? scenePlay.player.frame(snapshot.tick).sprites : null;
       spriteCtx.list = sprites;
       spriteCtx.anchors = res.anchors;
       spriteCtx.cycle = cycle;
+      spriteCtx.carry = carry;
       overlayLayer.draw(snapshot, res.anchors, select ? [] : groundMarks(snapshot), !select, sprites?.length ? drawSceneSprites : null);
       ui.update({ snapshot, frame: res, now, cycle, fps: limiter.fps });
     }

@@ -2,7 +2,7 @@
 // built per arena; actors, spotanims and projectiles posed on the CPU and streamed per frame.
 
 import {
-  TILE_UNITS, transparencyAt,
+  TILE_UNITS, carryPoint, carryTurn, transparencyAt,
   type ActorAnchor, type ActorKey, type ActorView, type Assets, type CreateRenderer, type FrameData, type FrameInput,
   type FrameResult, type Framemap,
   type LocalPoint, type NpcDef, type PickResult, type RenderOptions, type Renderer, type SceneSpec, type ScreenPoint, type SeqDef,
@@ -560,10 +560,18 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       const bx0 = scene ? scene.grid.baseX : snap.baseX, by0 = scene ? scene.grid.baseY : snap.baseY;
       // Client motion per cycle: waypoints at the client's speeds, facing, turning, movement seqs.
       motion.update(snap, frame.cycle, bx0, by0, moverInfo);
+      // A carried view (stage embed fixed scene) moves after motion: local units -> world tiles -> carried -> back.
+      const carry = frame.carry;
+      const turnBy = carry ? carryTurn(carry) : 0;
+      const carried = (v: object, x: number, z: number): [number, number] => {
+        if (!carry || !carry.views.has(v)) return [x, z];
+        const [cx, cy] = carryPoint(carry, x / TILE_UNITS + bx0, z / TILE_UNITS + by0);
+        return [(cx - bx0) * TILE_UNITS, (cy - by0) * TILE_UNITS];
+      };
       const points = new Map<ActorKey, [number, number, number]>();
       for (const a of snap.actors) {
         const mv = motion.get(a.key);
-        const [x, z] = forcedPoint(a, frame.cycle, bx0, by0) ?? (mv ? [mv.x, mv.y] : actorPoint(a, snap, frame.alpha));
+        const [x, z] = carried(a, ...(forcedPoint(a, frame.cycle, bx0, by0) ?? (mv ? [mv.x, mv.y] : actorPoint(a, snap, frame.alpha))));
         points.set(a.key, [x, groundAt(x, z, a.tile.plane), z]);
       }
       const local = snap.actors.find((a) => a.key === snap.localPlayer);
@@ -593,7 +601,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         const def = npcDef(a);
         const m = a.kind === 'npc' && a.npcId != null ? models.npc(a.npcId) : a.appearance ? models.player(a.appearance) : null;
         const mv = motion.get(a.key);
-        const orientation = mv ? mv.current : a.orientation;
+        const orientation = carry?.views.has(a) ? ((mv ? mv.current : a.orientation) + turnBy) & 2047 : mv ? mv.current : a.orientation;
         let top = -2 * TILE_UNITS;
         if (m) {
           const seqs = moveSeqs(a, def);
@@ -635,9 +643,10 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         const m = def && models.loc(l.id, l.shape, l.rotation);
         if (!def || !m) continue;
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
-        const [x, z] = locCentre(l.tile.x, l.tile.y, l.shape, l.rotation, def.sizeX, def.sizeY, bx, by);
+        const [x, z] = carried(l, ...locCentre(l.tile.x, l.tile.y, l.shape, l.rotation, def.sizeX, def.sizeY, bx, by));
         const pose = posed(m, l.seq, l.seq ? -1 : def.anim, frame.cycle, false, false, l.rotation);
-        const at: Placement = { x, y: groundAt(x, z, l.tile.plane), z, orientation: l.orientation ?? 0, pitch: 0, scaleXZ: l.scale ?? 128, scaleY: l.scale ?? 128, tint: null, textureColor, textureLayer, transparency: l.transparency ?? 0 };
+        const lo = carry?.views.has(l) ? ((l.orientation ?? 0) + turnBy) & 2047 : l.orientation ?? 0;
+        const at: Placement = { x, y: groundAt(x, z, l.tile.plane), z, orientation: lo, pitch: 0, scaleXZ: l.scale ?? 128, scaleY: l.scale ?? 128, tint: null, textureColor, textureLayer, transparency: l.transparency ?? 0 };
         emitter.emit(m, pose, at, view, opaque, alpha, null, -1);
       }
 
@@ -647,7 +656,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         const m = def && models.obj(o.item);
         if (!def || !m) continue;
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
-        const x = (o.tile.x - bx) * TILE_UNITS + 64, z = (o.tile.y - by) * TILE_UNITS + 64;
+        const [x, z] = carried(o, (o.tile.x - bx) * TILE_UNITS + 64, (o.tile.y - by) * TILE_UNITS + 64);
         const at: Placement = {
           x, y: groundAt(x, z, o.tile.plane) - o.height, z, orientation: (o.spin * frame.cycle) % 2048, pitch: o.flat ? 0 : def.xan2d & 2047,
           scaleXZ: o.scale, scaleY: o.scale, tint: null, textureColor, textureLayer,
@@ -657,7 +666,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
 
       for (const ma of snap.mapAnims) {
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
-        const x = (ma.tile.x - bx) * TILE_UNITS + 64, z = (ma.tile.y - by) * TILE_UNITS + 64;
+        const [x, z] = carried(ma, (ma.tile.x - bx) * TILE_UNITS + 64, (ma.tile.y - by) * TILE_UNITS + 64);
         if (ma.endCycle !== undefined && frame.cycle >= ma.endCycle) continue;
         queueSpot(instances, ma.spotAnimId, ma.startCycle, frame.cycle, x, groundAt(x, z, ma.tile.plane) - ma.height, z, 0, 0, ma.endCycle !== undefined, ma.scale);
       }
@@ -665,7 +674,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       for (const pr of snap.projectiles) {
         const bx = scene ? scene.grid.baseX : snap.baseX, by = scene ? scene.grid.baseY : snap.baseY;
         const tileCentre = (t: Tile): [number, number, number] => {
-          const x = (t.x - bx) * TILE_UNITS + 64, z = (t.y - by) * TILE_UNITS + 64;
+          // A carried projectile's tile ends move with it; an actor end is that actor's (carried or not) point.
+          const [x, z] = carried(pr, (t.x - bx) * TILE_UNITS + 64, (t.y - by) * TILE_UNITS + 64);
           return [x, groundAt(x, z, t.plane), z];
         };
         const s = (pr.source && points.get(pr.source)) || tileCentre(pr.sourceTile);

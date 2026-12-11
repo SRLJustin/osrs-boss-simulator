@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CYCLES_PER_TICK } from '../shared';
+import { CYCLES_PER_TICK, carryPoint, carryTurn } from '../shared';
 import { embedCommand } from './embed';
+import { ringLayout, sceneCarry } from './ring';
 import { SAMPLE_SCENE } from './stageScene.sample';
 import {
   FRONT_SCENE_SHARE, PLAYER_SEQS, besideTile, PLAYER_TOP, SCENE_LIMITS, sceneProps, createScenePlayer, parseScene, sceneAppearance, sceneManifest, sceneScale, sceneTile, spriteFrameAt, walkTiles,
@@ -309,5 +310,74 @@ describe('stage scene timeline', () => {
     expect(spriteFrameAt(s, 115)).toBe(7);
     expect(spriteFrameAt(s, 120)).toBe(-1);
     expect(spriteFrameAt({ ...s, once: false }, 120)).toBe(4);
+  });
+});
+
+describe('fixed stage scenes', () => {
+  const FIXED: StageScene = {
+    loop: 8, fixed: true,
+    actors: [{ id: 'fan', player: [1163], at: [-1, 0], face: 'boss' }, { id: 'cheer', player: [1163], at: [1, 0] }],
+    steps: [
+      { at: 0, actor: 'boss', seq: 'attack' },
+      { at: 2, actor: 'fan', projectile: { id: 368, to: 'boss', ticks: 2 } },
+    ],
+  };
+
+  it('reads fixed as a boolean only', () => {
+    expect(parseScene({ loop: 2, fixed: true })).toEqual({ scene: { loop: 2, fixed: true } });
+    expect(error({ loop: 2, fixed: 1 })).toMatch(/fixed/);
+    expect(embedCommand({ type: 'sim:scene', scene: FIXED })).toEqual({ type: 'sim:scene', scene: FIXED });
+  });
+
+  it('stands row 0 clear of the anchor\'s clear size rather than its own', () => {
+    expect(sceneTile({ ...SOUTH, clear: 7 }, [0, 0])).toEqual({ x: 101, y: 97, plane: 0 });
+    expect(sceneTile({ ...SOUTH, clear: 3 }, [0, 0])).toEqual(sceneTile(SOUTH, [0, 0]));
+  });
+
+  it('faces the boss by a fixed angle toward the anchor, and the boss faces no scene actor', () => {
+    const f = createScenePlayer(FIXED, SOUTH, DEFS, 0).frame(0);
+    const fan = f.actors[0]!;
+    expect(fan.facing).toBeNull();
+    // At (100,99), the boss centre (101.5,101.5) is north and a little east.
+    expect(fan.orientation).toBeGreaterThan(1024);
+    expect(fan.orientation).toBeLessThan(1280);
+    expect(f.boss.facing).toBeNull();
+    // Not fixed: the boss is a facing key.
+    expect(createScenePlayer({ ...FIXED, fixed: false }, SOUTH, DEFS, 0).frame(0).actors[0]!.facing).toBe('n4');
+  });
+
+  it('bind makes a new ring boss the scene\'s boss without restarting the loop', () => {
+    const p = createScenePlayer(FIXED, SOUTH, DEFS, 0);
+    const before = p.frame(3);
+    expect(before.boss.actionSeq).toEqual({ seqId: 555, startCycle: 0 });
+    expect(before.projectiles[0]!.target).toBe('n4');
+    p.bind({ key: 'n7', attackSeq: 777 });
+    const after = p.frame(3);
+    expect(after).not.toBe(before);
+    expect(after.boss.actionSeq).toEqual({ seqId: 777, startCycle: 0 });
+    expect(after.projectiles[0]!.target).toBe('n7');
+    // Same place and loop tick.
+    expect(after.actors.map((a) => a.tile)).toEqual(before.actors.map((a) => a.tile));
+    expect(after.projectiles[0]!.startCycle).toBe(before.projectiles[0]!.startCycle);
+  });
+
+  it('a carry draws the origin slot\'s front at the camera focus\'s front, turned with it', () => {
+    const ring = ringLayout(['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, group: 'g', size: 3, radius: 300 })), 6464, 6464);
+    const front = (i: number, d: number): [number, number] => {
+      const s = ring.slots[i]!, a = (s.orientation * Math.PI) / 1024;
+      return [s.cx - Math.sin(a) * d, s.cy - Math.cos(a) * d];
+    };
+    for (const j of [0, 1, 3]) {
+      const c = sceneCarry(ring, 1, j);
+      const [x, y] = carryPoint(c, ...front(1, 4));
+      const [ex, ey] = front(j, 4);
+      expect(x).toBeCloseTo(ex, 1);
+      expect(y).toBeCloseTo(ey, 1);
+      expect(((ring.slots[1]!.orientation + carryTurn(c)) % 2048 + 2048) % 2048).toBeCloseTo(ring.slots[j]!.orientation, -1);
+    }
+    // Identity on the origin, and mid-turn the scene keeps its distance from the focus (a rigid move).
+    expect(sceneCarry(ring, 1, 1).turn).toBe(0);
+    const mid = sceneCarry(ring, 1, 1.5), [mx, my] = carryPoint(mid, ...front(1, 4));
+    expect(Math.hypot(mx - mid.to.x, my - mid.to.y)).toBeCloseTo(4, 6);
   });
 });

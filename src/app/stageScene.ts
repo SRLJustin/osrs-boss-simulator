@@ -109,6 +109,12 @@ export interface StageScene {
   readonly start?: number;
   /** World tiles per scene tile, 1..6: positions, models, spotanims and heights grow with it; default the stage's own (sceneScale). */
   readonly scale?: number;
+  /**
+   * Stays in front of the stage while the ring turns behind it: placed once round the stage front (clear of the
+   * biggest ring slot), moved with the camera, never hidden or restarted by a turn; 'boss' is whichever boss is at
+   * the front. Default false: in front of the front slot, hidden during a turn, restarted on each rest.
+   */
+  readonly fixed?: boolean;
   readonly actors?: readonly SceneActor[];
   readonly items?: readonly SceneItem[];
   readonly locs?: readonly SceneLoc[];
@@ -138,6 +144,7 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
   const L = loop as number;
   if (data.start !== undefined && !(Number.isInteger(data.start) && (data.start as number) >= 0 && (data.start as number) < L)) return err('start: 0..loop-1');
   if (data.scale !== undefined && !(Number.isInteger(data.scale) && (data.scale as number) >= 1 && (data.scale as number) <= SCENE_LIMITS.scale)) return err(`scale: 1..${SCENE_LIMITS.scale}`);
+  if (data.fixed !== undefined && typeof data.fixed !== 'boolean') return err('fixed: a boolean');
   const list = (key: string, max: number): unknown[] | string => {
     const v = data[key];
     if (v === undefined) return [];
@@ -292,6 +299,8 @@ export interface SceneAnchor {
   readonly attackSeq: number;
   /** World tiles per scene tile when the scene sets no scale: the stage's own (sceneScale). */
   readonly scale: number;
+  /** Footprint size (tiles) row 0 stands clear of, about the slot's centre; default `size` (a fixed scene: the biggest slot's). */
+  readonly clear?: number;
 }
 
 /**
@@ -342,13 +351,13 @@ export const PLAYER_TOP = 200;
  * World tile of a scene offset at `k` world tiles per scene tile: x to the viewer's right, y toward the viewer,
  * y 0 = the row just in front of the slot.
  */
-export function sceneTile(a: Pick<SceneAnchor, 'tile' | 'size' | 'orientation'>, at: SceneAt, k = 1, w = 1, h = w): Tile {
+export function sceneTile(a: Pick<SceneAnchor, 'tile' | 'size' | 'orientation' | 'clear'>, at: SceneAt, k = 1, w = 1, h = w): Tile {
   const ang = (a.orientation * Math.PI) / 1024;
   // Facing vector (0 = south) and the viewer's right, who looks back along it.
   const fx = -Math.sin(ang), fy = -Math.cos(ang);
   const rx = -fy, ry = fx;
   const cx = a.tile.x + a.size / 2, cy = a.tile.y + a.size / 2;
-  const d = a.size / 2 + k / 2 + at[1] * k;
+  const d = (a.clear ?? a.size) / 2 + k / 2 + at[1] * k;
   const x = at[0] * k;
   // The SW tile of a w x h footprint whose centre is nearest the point (size 1: the tile under it).
   return { x: Math.floor(cx + fx * d + rx * x - w / 2 + 0.5), y: Math.floor(cy + fy * d + ry * x - h / 2 + 0.5), plane: a.tile.plane };
@@ -459,7 +468,11 @@ export const SCENE_NPC_KEY = 100000;
  * Plays a scene in front of an anchor from engine tick `t0`: `frame(tick)` builds that tick's views, once per tick
  * (the same object for the same tick, so a frame loop reads it without allocating).
  */
-export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: SceneDefs, t0: number): { frame(tick: number): SceneFrame } {
+export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: SceneDefs, t0: number): {
+  frame(tick: number): SceneFrame;
+  /** A fixed scene: 'boss' is now this ring boss (the scene keeps its place and loop). */
+  bind(boss: Pick<SceneAnchor, 'key' | 'attackSeq'>): void;
+} {
   const L = scene.loop;
   const start = scene.start ?? 0;
   const actors = scene.actors ?? [], steps = scene.steps ?? [];
@@ -503,11 +516,23 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
   // A scaled player runs (two tiles a tick), so its stride keeps up with its size.
   const stride = K > 1 ? 2 : 1;
   const ordered = steps.map((s, i) => ({ s, i })).sort((x, y) => x.s.at - y.s.at || x.i - y.i);
-  const seqOf = (s: SceneStep): number => (s.seq === 'attack' ? anchor.attackSeq : (s.seq as number));
+  let attackSeq = anchor.attackSeq;
+  const seqOf = (s: SceneStep): number => (s.seq === 'attack' ? attackSeq : (s.seq as number));
   const C = CYCLES_PER_TICK;
+  // A fixed scene is moved with the camera at draw time and the boss is not: facing the boss is a fixed angle toward
+  // the anchor's centre (where every front boss stands), and the boss faces no scene actor.
+  const fixed = !!scene.fixed;
+  const cx = anchor.tile.x + anchor.size / 2, cy = anchor.tile.y + anchor.size / 2;
+  const towardBoss = (t: Tile, size: number): number =>
+    Math.round((Math.atan2(-(cx - t.x - size / 2), -(cy - t.y - size / 2)) * 1024) / Math.PI) & 2047;
 
   let last: SceneFrame | null = null;
   return {
+    bind(boss) {
+      keyOf.set('boss', boss.key);
+      attackSeq = boss.attackSeq;
+      last = null;
+    },
     frame(tick: number): SceneFrame {
       if (last && last.tick === tick) return last;
       const rel = Math.max(0, tick - t0) + start;
@@ -566,15 +591,17 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
           }
         }
       }
-      const faceKey = (f: string | number | undefined): ActorKey | null => (typeof f === 'string' && f !== 'viewer' ? keyOf.get(f) ?? null : null);
-      const faceAngle = (f: string | number | undefined): number => (typeof f === 'number' ? f : anchor.orientation);
+      const faceKey = (f: string | number | undefined): ActorKey | null =>
+        (typeof f === 'string' && f !== 'viewer' && !(fixed && f === 'boss') ? keyOf.get(f) ?? null : null);
+      const faceAngle = (f: string | number | undefined, t: Tile, size: number): number =>
+        (typeof f === 'number' ? f : fixed && f === 'boss' ? towardBoss(t, size) : anchor.orientation);
       const views: ActorView[] = [];
       for (const a of actors) {
         if (!visible.get(a.id)) continue;
         const st = act.get(a.id)!;
         const key = keyOf.get(a.id)!;
         const path = paths.get(a.id);
-        let tile = tiles.get(a.id)!, prev = tile, steps: Tile[] | undefined, orientation = faceAngle(st.face);
+        let tile = tiles.get(a.id)!, prev = tile, steps: Tile[] | undefined, orientation = faceAngle(st.face, tile, a.npc !== undefined ? defs.npc(a.npc)?.size ?? 1 : 1);
         if (path) {
           const i = (rel * stride) % path.length;
           tile = path[i]!;
@@ -604,7 +631,7 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
       const b = act.get('boss');
       last = {
         tick, actors: views, projectiles, mapAnims, locs, objs, sprites,
-        boss: { actionSeq: b?.seq ?? null, spotAnims: b?.spots ?? [], facing: faceKey(b?.face) },
+        boss: { actionSeq: b?.seq ?? null, spotAnims: b?.spots ?? [], facing: fixed ? null : faceKey(b?.face) },
       };
       return last;
     },

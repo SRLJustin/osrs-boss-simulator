@@ -58,6 +58,11 @@ describe('stage embed messages', () => {
     expect(embedCommand('sim:select')).toBeNull();
   });
 
+  it('passes a scene through whole, fixed included (parseScene checks it)', () => {
+    const scene = { loop: 4, fixed: true, actors: [{ id: 'fan', player: [1163], at: [0, 0] }] };
+    expect(embedCommand({ type: 'sim:scene', scene })).toEqual({ type: 'sim:scene', scene });
+  });
+
   it('reads sim:inset as px per side, anything not a finite number as 0, negatives as 0', () => {
     expect(embedCommand({ type: 'sim:inset', right: 320 })).toEqual({ type: 'sim:inset', inset: { left: 0, right: 320, top: 0, bottom: 0 } });
     expect(embedCommand({ type: 'sim:inset', left: -5, top: '10', bottom: Infinity, right: 12.5 })).toEqual({

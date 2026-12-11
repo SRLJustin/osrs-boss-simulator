@@ -130,6 +130,15 @@ export function ringFocus(l: RingLayout, u: number): { x: number; y: number } {
   return { x: l.cx + ox * p.dist, y: l.cy + oy * p.dist };
 }
 
+/**
+ * Embed fixed scene: the carry that draws a scene placed in front of slot `origin` in front of the camera's focus
+ * at u instead (moved to the focus, turned by the ring angle between them). Identity at u = origin.
+ */
+export function sceneCarry(l: RingLayout, origin: number, u: number): { from: { x: number; y: number }; to: { x: number; y: number }; turn: number } {
+  const s = l.slots[origin]!;
+  return { from: { x: s.cx, y: s.cy }, to: ringFocus(l, u), turn: ringPoint(l, u).angle - s.angle };
+}
+
 /** Camera yaw (JAU14) that looks in at the ring from outside at a ring angle: straight at a boss's front. */
 export function yawAt(angle: number): number {
   return ((Math.round((-angle * JAU14) / TAU) % JAU14) + JAU14) % JAU14;

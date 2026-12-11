@@ -551,6 +551,25 @@ describe('stage scene clicks, overheads and scenery', () => {
     expect(error({ ...s, steps: [{ at: 1, hit: { amount: 1 } }] })).toMatch(/actor/);
   });
 
+  it('stands an actor beside the boss at melee distance, again beside a fixed scene\'s new boss of another size', () => {
+    const s: StageScene = { loop: 4, fixed: true, actors: [{ id: 'm', player: [], at: [0, 0], beside: 'boss' }, { id: 'r', player: [], at: [2, 1] }] };
+    expect(error(s)).toBe('');
+    const big: SceneAnchor = { ...SOUTH, clear: 5 };
+    const p = createScenePlayer(s, big, DEFS, 0);
+    // The size 3 boss covers 100..102 x 100..102; the actor's own tile is south of it, so it stands on y 99.
+    expect(p.frame(0).actors[0]!.tile).toEqual({ x: 101, y: 99, plane: 0 });
+    expect(p.frame(0).actors[0]!.orientation).toBe(1024);
+    // A size 1 boss on the same centre (101, 101): the tile south of it.
+    p.bind({ key: 'n7', attackSeq: 1, size: 1 });
+    expect(p.frame(1).actors[0]!.tile).toEqual({ x: 101, y: 100, plane: 0 });
+    // A size 5 boss (99..103): further out.
+    p.bind({ key: 'n8', attackSeq: 1, size: 5 });
+    expect(p.frame(2).actors[0]!.tile).toEqual({ x: 101, y: 98, plane: 0 });
+    // The other actor keeps its place.
+    expect(p.frame(2).actors[1]!.tile).toEqual(sceneTile(big, [2, 1]));
+    expect(error({ ...s, actors: [{ id: 'm', player: [], at: [0, 0], beside: 'nobody' }] })).toMatch(/beside/);
+  });
+
   it('sets a projectile off its delay in client cycles after the step\'s tick', () => {
     const s: StageScene = {
       loop: 10, actors: [{ id: 'me', player: [], at: [0, 0] }],

@@ -177,7 +177,7 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
       seq?: 808,            // looped while it stands (a player's stand seq, an npc's base seq)
       spot?: { id, height },// played at every loop start
       path?: [[0, 0], [1, 0], [1, 1], [0, 1]], // walks the loop (neighbouring tiles; runs when scale > 1)
-      beside?: '<loc or actor>', // stands next to that prop and faces it (below); not with path
+      beside?: '<loc or actor>' | 'boss', // stands next to that prop and faces it (below); not with path
       overhead?: 'melee' | 'missiles' | 'magic' | ..., // overhead prayer icon (below)
       hidden?: true },
     { id: 'pet', npc: 12159, at: [2, 0] },
@@ -209,7 +209,9 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
 - `beside` stands the actor as the game does to work on a loc or hit an npc: on the world tile next to that prop's
   footprint (scaled with the scene, about its centre), on the side its own `at` is on, never diagonal, facing the
   footprint's centre unless `face` is set (`besideTile`). A numeric `face` is a world orientation, so it points
-  another way on every slot; `beside` or an actor id does not.
+  another way on every slot; `beside` or an actor id does not. `beside: 'boss'` is melee distance from the front
+  boss: the tile next to its footprint (its own size, never scaled), about the slot's centre. In a `fixed` scene it
+  is placed again for each new front boss's size (a size 1 boss and a size 5 one put it 2 tiles apart).
 - An item is its inventory model with the obj's resize: `scale: 128` is the size the game draws it on the ground.
   `flat: true` lays it as a ground item (no tilt); without it the model is tilted as its inventory icon (`xan2d`).
 - A player wears each item in the slot of its `wearPos1`; the body kits its items cover are dropped, as the

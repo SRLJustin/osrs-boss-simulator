@@ -35,7 +35,8 @@ export interface SceneActor {
   readonly path?: readonly SceneAt[];
   /**
    * A loc or another actor (an npc) this one works on: it stands on the tile next to that prop's footprint, on the
-   * side toward its own `at`, facing it unless `face` is set. Not with `path`.
+   * side toward its own `at`, facing it unless `face` is set. Not with `path`. 'boss': next to the front boss
+   * (melee distance), moved when a fixed scene's boss changes size.
    */
   readonly beside?: string;
   /** Overhead prayer icon over its head from each loop start; a step's `overhead` changes it. */
@@ -307,7 +308,7 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
   for (const [i, a] of (actors as Record<string, unknown>[]).entries()) {
     if (a.beside === undefined) continue;
     const kind = typeof a.beside === 'string' ? ids.get(a.beside) : undefined;
-    if ((kind !== 'loc' && kind !== 'actor') || a.beside === a.id || besideOf.get(a.beside) !== undefined) return err(`actors[${i}]: beside names a loc or another actor that stands on its own`);
+    if (a.beside !== 'boss' && ((kind !== 'loc' && kind !== 'actor') || a.beside === a.id || besideOf.get(a.beside) !== undefined)) return err(`actors[${i}]: beside names boss, a loc or another actor that stands on its own`);
     if (a.path !== undefined) return err(`actors[${i}]: beside and path do not mix`);
   }
   for (const [i, s] of (sprites as Record<string, unknown>[]).entries()) if (s.on !== undefined && !isActor(s.on, true)) return err(`sprites[${i}]: on names no actor`);
@@ -678,7 +679,7 @@ export const SCENE_NPC_KEY = 100000;
 export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: SceneDefs, t0: number): {
   frame(tick: number): SceneFrame;
   /** A fixed scene: 'boss' is now this ring boss (the scene keeps its place and loop). */
-  bind(boss: Pick<SceneAnchor, 'key' | 'attackSeq'>): void;
+  bind(boss: Pick<SceneAnchor, 'key' | 'attackSeq'> & { readonly size?: number }): void;
 } {
   const L = scene.loop;
   const start = scene.start ?? 0;
@@ -719,13 +720,27 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
     plane: anchor.tile.plane, orientation: anchor.orientation, scale: K, fade: gs.fade ?? 3,
   } : null;
   const besideFace = new Map<string, number>();
+  const own = new Map(tiles);
   for (const a of actors) {
     const f = a.beside !== undefined ? feet.get(a.beside) : undefined;
     if (!f) continue;
-    const b = besideTile(f.tile, f.w, f.h, K, tiles.get(a.id)!);
+    const b = besideTile(f.tile, f.w, f.h, K, own.get(a.id)!);
     tiles.set(a.id, b.tile);
     besideFace.set(a.id, b.orientation);
   }
+  // Beside the boss: next to the front boss's footprint (never scaled), about the slot's centre, where every front
+  // boss of a fixed scene stands; placed again when bind brings a boss of another size.
+  const bcx = anchor.tile.x + anchor.size / 2, bcy = anchor.tile.y + anchor.size / 2;
+  const besideBoss = (size: number): void => {
+    const foot = { x: Math.round(bcx - size / 2), y: Math.round(bcy - size / 2), plane: anchor.tile.plane };
+    for (const a of actors) {
+      if (a.beside !== 'boss') continue;
+      const b = besideTile(foot, size, size, 1, own.get(a.id)!);
+      tiles.set(a.id, b.tile);
+      besideFace.set(a.id, b.orientation);
+    }
+  };
+  besideBoss(anchor.size);
   tiles.set('boss', anchor.tile);
   const looks = new Map<string, PlayerAppearance>();
   for (const a of actors) if (a.player) looks.set(a.id, sceneAppearance(a.player, defs, a.seq ?? PLAYER_SEQS.stand));
@@ -760,6 +775,7 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
     bind(boss) {
       keyOf.set('boss', boss.key);
       attackSeq = boss.attackSeq;
+      if (boss.size !== undefined) besideBoss(boss.size);
       last = null;
     },
     frame(tick: number): SceneFrame {

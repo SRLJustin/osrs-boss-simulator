@@ -82,8 +82,9 @@ code).
   of one-row groups: 28 px cards at 1000x720 (dock 283 px), 36 px at 1280x720 (261 px), 48 px at 1600x900
   (309 px), 60 px at 1920x1080 (357 px), 86 px at 2560x1440 (573 px).
   The front boss's card is outlined; the dock and the ring stay in step both ways.
-  Resting the pointer on a card for 100 ms turns the ring to that boss (sweeping across turns nothing on the
-  way; a far one fades through); clicking a card opens its `Set up fight`.
+  Clicking a card turns the ring to that boss (a far one fades through); clicking the front boss's card opens
+  its `Set up fight`. Hovering a card selects nothing. Portraits are drawn from the steepest ring pitch
+  (`PITCH.high`), so the floor and its fog fill the card with no horizon band.
 - The front boss is kept across reloads (localStorage `sim.bossSelect`); the default is the first of the table.
 - `Menu` > `Encounters` and Ctrl+K open a list dialog: a boss list (with `Return to boss select`) and, per boss,
   `Configure` (opens the setup modal) and `Enter` (starts at once with the last setup).

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TOP_BAR_H } from '../hud/layout';
 import { savedBoss } from './bossSelect';
 import {
-  CHEVRON, CHEVRON_AT, DOCK, HERO, HOVER_INTENT_MS, chevronLayout, createHoverIntent, dockLayout, estimateLabel, stageLayout,
+  CHEVRON, CHEVRON_AT, DOCK, HERO, chevronLayout, dockLayout, estimateLabel, stageLayout,
   type DockGroupSpec, type DockLayout,
 } from './bossSelectLayout';
 
@@ -120,68 +120,6 @@ describe('boss select dock', () => {
       }
       expect(next.x - (prev.x + prev.w)).toBeGreaterThan(stage.w * 0.8);
     }
-  });
-});
-
-describe('dock hover intent', () => {
-  /** Hand-driven timers: `advance` runs what is due. */
-  const fakeTimers = () => {
-    let now = 0;
-    const due = new Map<number, { at: number; fn: () => void }>();
-    let id = 0;
-    return {
-      timers: {
-        set: (fn: () => void, ms: number) => (due.set(++id, { at: now + ms, fn }), id),
-        clear: (h: unknown) => void due.delete(h as number),
-      },
-      advance(ms: number) {
-        now += ms;
-        for (const [k, t] of [...due]) {
-          if (t.at <= now) {
-            due.delete(k);
-            t.fn();
-          }
-        }
-      },
-    };
-  };
-
-  it('turns to a card only once the pointer rests on it for HOVER_INTENT_MS', () => {
-    const t = fakeTimers(), fired: string[] = [];
-    const intent = createHoverIntent((id) => fired.push(id), t.timers);
-    intent.enter('zuk', 'jad');
-    t.advance(HOVER_INTENT_MS - 1);
-    expect(fired).toEqual([]);
-    t.advance(1);
-    expect(fired).toEqual(['zuk']);
-    t.advance(1000);
-    expect(fired).toEqual(['zuk']);
-  });
-
-  it('fires nothing while sweeping across the dock, only for the card it stops on', () => {
-    const t = fakeTimers(), fired: string[] = [];
-    const intent = createHoverIntent((id) => fired.push(id), t.timers);
-    for (const id of ['a', 'b', 'c', 'd']) {
-      intent.enter(id, 'jad');
-      t.advance(30);
-      intent.leave(id);
-    }
-    intent.enter('e', 'jad');
-    t.advance(HOVER_INTENT_MS);
-    expect(fired).toEqual(['e']);
-  });
-
-  it('does nothing on the front boss\'s own card, and leaving or cancelling drops a pending turn', () => {
-    const t = fakeTimers(), fired: string[] = [];
-    const intent = createHoverIntent((id) => fired.push(id), t.timers);
-    intent.enter('jad', 'jad');
-    t.advance(500);
-    intent.enter('zuk', 'jad');
-    intent.leave('olm');
-    t.advance(40);
-    intent.cancel();
-    t.advance(500);
-    expect(fired).toEqual([]);
   });
 });
 

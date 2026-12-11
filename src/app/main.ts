@@ -25,7 +25,7 @@ import {
   type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
 } from './lobby';
 import {
-  RING_ENVELOPE_FILL, RING_PITCH, RING_ZOOM, blendView, ringEnvelope, cameraYaw, createRingTurn, groupStep, drawnSlots, ringFocus, ringView, slotOf, spotlights, type RingView,
+  PITCH, RING_ENVELOPE_FILL, RING_PITCH, RING_ZOOM, blendView, ringEnvelope, cameraYaw, createRingTurn, groupStep, drawnSlots, ringFocus, ringView, slotOf, spotlights, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
 import { ORBIT_DISTANCE } from '../render/camera';
@@ -496,7 +496,7 @@ async function boot(): Promise<void> {
       // A faint still spotlight on the card's boss, no glints.
       renderer.stageSpots.set([i, PORTRAIT_SPOT, -1, 0]);
       renderer.stageSparkles = false;
-      const v = ringView(m.extent, m.extent, m.pitch, box, PORTRAIT, PORTRAIT, m.info.lobbyLocId === undefined ? PORTRAIT_FILL : PORTRAIT_LOC_FILL, { min: 0, max: Infinity });
+      const v = ringView(m.extent, m.extent, PITCH.high, box, PORTRAIT, PORTRAIT, m.info.lobbyLocId === undefined ? PORTRAIT_FILL : PORTRAIT_LOC_FILL, { min: 0, max: Infinity });
       c.distance = v.distance;
       c.zoomBy(RING_ZOOM - c.zoom);
       c.rotate(cameraYaw(ring, i) - c.yaw, v.pitch - c.pitch);

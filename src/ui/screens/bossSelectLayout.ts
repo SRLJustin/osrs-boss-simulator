@@ -2,7 +2,7 @@
 // bottom (every group and every boss card on screen at once, never scrolling: groups flow left to right and wrap
 // onto further lines, each a label over its square portrait cards in one or two rows, at the biggest card size
 // that fits), the hero text at the top left and the stage the front boss of the ring is fitted into (what the
-// text, the top bar and the dock leave free), the previous / next buttons at its sides, and the dock's hover intent.
+// text, the top bar and the dock leave free), and the previous / next buttons at its sides.
 
 import { TOP_BAR_H } from '../hud/layout';
 
@@ -151,47 +151,3 @@ export function chevronLayout(stage: Box): { prev: Box; next: Box } {
     next: { x: stage.x + stage.w - CHEVRON.inset - CHEVRON.w, y, w: CHEVRON.w, h: CHEVRON.h },
   };
 }
-
-/** How long the pointer rests on a card before the ring turns to it, ms. */
-export const HOVER_INTENT_MS = 100;
-
-/** Timer functions (setTimeout / clearTimeout; injected by tests). */
-export interface IntentTimers {
-  set(fn: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
-}
-
-/** Hover intent over the dock: a card fires once the pointer has rested on it for HOVER_INTENT_MS. */
-export interface HoverIntent {
-  /** The pointer entered a card; `current` is the front boss (resting on it fires nothing). */
-  enter(id: string, current: string): void;
-  /** The pointer left a card (cancels its pending intent only). */
-  leave(id: string): void;
-  cancel(): void;
-}
-
-/** Sweeping across the dock fires nothing on the way: only the card the pointer rests on. */
-export function createHoverIntent(fire: (id: string) => void, timers: IntentTimers, delay = HOVER_INTENT_MS): HoverIntent {
-  let pending: { id: string; handle: unknown } | null = null;
-  const cancel = (): void => {
-    if (pending) timers.clear(pending.handle);
-    pending = null;
-  };
-  return {
-    enter(id, current) {
-      cancel();
-      if (id === current) return;
-      const p = { id, handle: null as unknown };
-      p.handle = timers.set(() => {
-        if (pending === p) pending = null;
-        fire(id);
-      }, delay);
-      pending = p;
-    },
-    leave(id) {
-      if (pending?.id === id) cancel();
-    },
-    cancel,
-  };
-}
-

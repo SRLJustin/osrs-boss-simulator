@@ -3,14 +3,14 @@
 // portrait cards along the bottom grouped under the group names, every boss on screen at once (groups wrap onto
 // further lines, it never scrolls). The ring itself is the app's; the dock and the
 // hero follow its front boss (setFront). Geometry comes from bossSelectLayout.ts; the front boss is kept in
-// localStorage. Resting the pointer on a card for HOVER_INTENT_MS turns the ring to it; a click sets up its fight.
+// localStorage. A click on a card turns the ring to its boss; a click on the front boss's card sets up its fight.
+// Hovering a card does nothing.
 
 import { h } from './dom';
 import {
-  HOVER_INTENT_MS, chevronLayout, createHoverIntent, dockLayout, estimateLabel, stageLayout, type Box,
+  chevronLayout, dockLayout, estimateLabel, stageLayout, type Box,
 } from './bossSelectLayout';
 
-export { HOVER_INTENT_MS };
 
 /** One selectable boss. */
 export interface SelectEntry {
@@ -28,7 +28,7 @@ export interface SelectGroupView {
 }
 
 export interface BossSelectHandlers {
-  /** Turn the ring to a boss (a card hovered or clicked). */
+  /** Turn the ring to a boss (a card clicked). */
   focus(id: string): void;
   setup(id: string): void;
   quick(id: string): void;
@@ -67,7 +67,6 @@ export function createBossSelect(groups: readonly SelectGroupView[], handlers: B
   const entries = groups.flatMap((g) => g.entries.map((e) => ({ ...e, group: g.name })));
   const ids = entries.map((e) => e.id);
   let current = savedBoss(ids, () => localStorage.getItem(SELECTED_KEY));
-  const intent = createHoverIntent((id) => handlers.focus(id), { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) });
 
   // Hero: two stacked text layers cross-fade; the buttons stay put.
   const layer = (): { el: HTMLElement; kicker: HTMLElement; name: HTMLElement; detail: HTMLElement } => {
@@ -88,17 +87,14 @@ export function createBossSelect(groups: readonly SelectGroupView[], handlers: B
   const cards = entries.map((e) =>
     h('button', {
       class: e.unfinished ? 'rl-sel-card unfinished' : 'rl-sel-card', title: e.unfinished ? `${e.name} (unfinished)` : e.name,
-      'aria-label': `${e.name}: set up fight`,
-      onpointerenter: () => intent.enter(e.id, current),
-      onpointerleave: () => intent.leave(e.id),
+      'aria-label': e.name,
       onclick: () => {
-        intent.cancel();
-        handlers.focus(e.id);
-        handlers.setup(e.id);
+        if (e.id === current) handlers.setup(e.id);
+        else handlers.focus(e.id);
       },
     }),
   );
-  const dock = h('div', { class: 'rl-sel-dock', onpointerleave: () => intent.cancel() }, ...labels, ...cards);
+  const dock = h('div', { class: 'rl-sel-dock' }, ...labels, ...cards);
   // The root lets clicks on the stage through to the game canvas (inline beats the "#ui > *" rule).
   const el = h('div', { class: 'rl-sel', style: 'pointer-events:none' }, hero, prev, next, dock);
 
@@ -157,7 +153,6 @@ export function createBossSelect(groups: readonly SelectGroupView[], handlers: B
     },
     show(on) {
       el.style.display = on ? '' : 'none';
-      if (!on) intent.cancel();
     },
   };
 }

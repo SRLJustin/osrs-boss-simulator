@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { MapSquare } from '../shared';
-import { buildGroundPatch, emitGroundPatch, GROUND, groundRegions } from './stageGround';
+import { regionsUnder, type MapSquare } from '../shared';
+import { buildGroundPatch, emitGroundPatch, GROUND } from './stageGround';
 import { VertexWriter, WORDS } from './vertices';
 
 // One region of plain underlay 1 at plane 0 (world 3200..3263, 3200..3263), heights flat.
@@ -18,8 +18,8 @@ const VIEW = { from: { x: 3210, y: 3210, plane: 0 }, w: 8, h: 6, fade: 2 };
 
 describe('stage scene ground', () => {
   it('names the regions a patch reads', () => {
-    expect(groundRegions({ x: 3210, y: 3210 }, 8, 6)).toEqual([12850]);
-    expect(groundRegions({ x: 3260, y: 3210 }, 8, 6)).toEqual([12850, 13106]);
+    expect(regionsUnder({ x: 3210, y: 3210 }, 8, 6)).toEqual([12850]);
+    expect(regionsUnder({ x: 3260, y: 3210 }, 8, 6)).toEqual([12850, 13106]);
   });
 
   it('needs its squares loaded, then builds the floor about its centre, see-through and darker toward the rim', () => {

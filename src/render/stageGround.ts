@@ -2,7 +2,7 @@
 // terrain's own colours and light (terrain.ts) and drawn flat each frame where the scene stands, turned with its
 // slot. Its edge fades out (vertex alpha) and darkens toward the backdrop, so the patch has no hard border.
 
-import { TILE_UNITS, regionIdOf, type GroundView, type MapSquare } from '../shared';
+import { TILE_UNITS, regionsUnder, type GroundView, type MapSquare } from '../shared';
 import { shade, type LitModel } from './lighting';
 import { emitStatic } from './scene';
 import { buildGrid, emitTerrain, type TerrainDefs } from './terrain';
@@ -37,13 +37,6 @@ export interface GroundPatch {
   readonly alpha: Uint8Array;
 }
 
-/** Regions a patch reads (its SW tile to its NE tile). */
-export function groundRegions(from: { x: number; y: number }, w: number, h: number): number[] {
-  const out = new Set<number>();
-  for (const x of [from.x, from.x + w - 1]) for (const y of [from.y, from.y + h - 1]) out.add(regionIdOf(x, y));
-  return [...out];
-}
-
 const smooth = (a: number, b: number, t: number): number => {
   const k = Math.max(0, Math.min(1, (t - a) / Math.max(1e-6, b - a)));
   return k * k * (3 - 2 * k);
@@ -60,7 +53,7 @@ export function buildGroundPatch(
   decor: (id: number, rotation: number) => LitModel | null = () => null,
 ): GroundPatch | null {
   const squares: MapSquare[] = [];
-  for (const r of groundRegions(g.from, g.w, g.h)) {
+  for (const r of regionsUnder(g.from, g.w, g.h)) {
     const s = square(r);
     if (!s) return null;
     squares.push(s);

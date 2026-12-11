@@ -4,11 +4,10 @@
 // and validate, the asset list, and a player that turns an engine tick into that tick's scene views.
 
 import {
-  CYCLES_PER_TICK, stepDirection,
+  CYCLES_PER_TICK, regionsUnder, stepDirection,
   type ActorKey, type ActorSpotAnim, type ActorView, type AssetManifest, type GroundView, type LocView, type MapAnimView, type ObjDef,
   type ObjView, type OverheadIcon, type PlayerAppearance, type ProjectileView, type SeqPlay, type Tile, type TransparencyFade,
 } from '../shared';
-import { groundRegions } from '../render/stageGround';
 import { CROSS, HEADICONS_PRAYER, OVERHEAD_FRAME } from '../ui/draw/ids';
 
 /** A tile offset from the scene origin: x tiles to the viewer's right, y tiles toward the viewer. */
@@ -374,7 +373,7 @@ export function sceneManifest(s: StageScene, kits: readonly number[]): AssetMani
   return {
     npcs: [...npcs], objs: [...objs], seqs: [...seqs], spotAnims: [...spots], kits: [...kits],
     locs: [...new Set([...(s.locs ?? []), ...(s.decor ?? [])].map((l) => l.loc))], sprites: [...sprites],
-    ...(g ? { floors: groundRegions({ x: g.from[0], y: g.from[1] }, g.size[0], g.size[1]) } : {}),
+    ...(g ? { floors: regionsUnder({ x: g.from[0], y: g.from[1] }, g.size[0], g.size[1]) } : {}),
   };
 }
 

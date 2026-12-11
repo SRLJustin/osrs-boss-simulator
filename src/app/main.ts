@@ -659,14 +659,16 @@ async function boot(): Promise<void> {
     if (arena && opacityOf[ai]! > 0 && (!alk || alk.visible)) {
       const m = lobbyModels[ai]!, k = (alk ? alk.scale : 1) * arenaFade;
       if (k > 0) {
-        // The patch centre off the boss's, turned with the slot as the patch is drawn (emitGroundPatch), scaled with it.
-        const [dx, dy] = arenaOffset(arena), a = (m.spawn.orientation * Math.PI) / 1024, s = Math.sin(a), c = Math.cos(a);
+        // The room turned so its players' side (arena.view) faces the viewer: the room turns, the boss keeps facing
+        // out. The patch centre off the boss's, turned with it as the patch is drawn (emitGroundPatch), scaled with it.
+        const o = (m.spawn.orientation - arena.view * 512) & 2047;
+        const [dx, dy] = arenaOffset(arena), a = (o * Math.PI) / 1024, s = Math.sin(a), c = Math.cos(a);
         grounds.push({
           from: arena.place.from, w: arena.place.w, h: arena.place.h,
           x: m.spawn.tile.x + m.spawn.size / 2 + k * (dy * s + dx * c), y: m.spawn.tile.y + m.spawn.size / 2 + k * (dy * c - dx * s),
-          plane: m.spawn.tile.plane, orientation: m.spawn.orientation, scale: k, fade: ARENA_FADE_TILES, locs: true, planes: arena.place.planes,
-          // Nothing of the room between the viewer and the boss's middle row (pillars, rocks, walls there hide it).
-          cut: { x: arena.tile.x, y: arena.tile.y + (arena.size >> 1), view: 0, objects: true },
+          plane: m.spawn.tile.plane, orientation: o, scale: k, fade: ARENA_FADE_TILES, locs: true, planes: arena.place.planes,
+          // Nothing of the room between the viewer and the boss's middle row or column (pillars, rocks, walls there hide it).
+          cut: { x: arena.tile.x + (arena.size >> 1), y: arena.tile.y + (arena.size >> 1), view: arena.view, objects: true },
         });
       }
     }

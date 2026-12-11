@@ -17,6 +17,18 @@ export interface StageArena {
   readonly place: PlaceRect;
   readonly tile: Tile;
   readonly size: number;
+  /** The room's side the viewer looks from (0 south, 1 west, 2 north, 3 east): the players' side of the boss. */
+  readonly view: number;
+}
+
+/**
+ * The side of a footprint (SW `boss`, `size`) a tile stands on: 0 south, 1 west, 2 north, 3 east, by the larger of
+ * its two offsets from the footprint's centre; south when it stands on the centre.
+ */
+export function sideOf(boss: Tile, size: number, p: Tile): number {
+  const dx = p.x + 0.5 - (boss.x + size / 2), dy = p.y + 0.5 - (boss.y + size / 2);
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 3 : 1;
+  return dy > 0 ? 2 : 0;
 }
 
 /** Map tiles from the boss's footprint centre to the patch's centre (0, 0 unless a region edge cut the patch). */
@@ -27,8 +39,8 @@ export function arenaOffset(a: StageArena): [number, number] {
 /**
  * The boss's place in its fight: the encounter started with its default options and first preset on an open map,
  * no game data, run up to ARENA_TICKS ticks: the boss-flagged npc, else the lobby npc, else its camera target (the
- * Great Olm), else the middle of the npcs up by the last tick. Null when the fight cannot start like that or has no
- * regions.
+ * Great Olm), else the middle of the npcs up by the last tick. The viewer looks from the side of it the fight puts
+ * the player on at the start (`view`). Null when the fight cannot start like that or has no regions.
  */
 export function arenaOf(enc: Encounter): StageArena | null {
   const info = enc.info;
@@ -40,9 +52,11 @@ export function arenaOf(enc: Encounter): StageArena | null {
   const x0 = Math.min(...xs), y0 = Math.min(...ys);
   const collision = createCollisionMap(x0, y0, Math.max(...xs) - x0 + REGION_SIZE, Math.max(...ys) - y0 + REGION_SIZE);
   let found: { tile: Tile; size: number } | null = null;
+  let start: Tile = { x: 0, y: 0, plane: 0 };
   try {
     const engine = createEngine();
     engine.start({ encounter: enc, options, loadout, collision, items: createItemTables(), assets: NO_ASSETS, seed: 1 });
+    start = engine.world.player.tile;
     for (let t = 0; t <= ARENA_TICKS && !found; t++) {
       if (t > 0) engine.runTick([]);
       const live = engine.world.npcs.filter((n) => !n.dead);
@@ -75,5 +89,6 @@ export function arenaOf(enc: Encounter): StageArena | null {
   return {
     place: { from: { x: fx, y: fy, plane }, w, h, planes: under },
     tile: found.tile, size: found.size,
+    view: sideOf(found.tile, found.size, start),
   };
 }

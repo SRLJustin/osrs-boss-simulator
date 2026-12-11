@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENCOUNTERS } from '../content';
-import { arenaOf } from './stageArena';
+import { arenaOf, sideOf } from './stageArena';
 
 describe('stage boss arenas', () => {
   it('finds where each boss stands in its own fight, round its footprint', () => {
@@ -19,6 +19,25 @@ describe('stage boss arenas', () => {
       expect(p.planes ?? [], e.info.id).toContain(p.from.plane);
     }
     expect(none).toEqual([]);
+  });
+
+  it('takes the side a tile stands on by its larger offset from the footprint centre', () => {
+    const b = { x: 10, y: 10, plane: 0 };
+    expect(sideOf(b, 3, { x: 11, y: 5, plane: 0 })).toBe(0);
+    expect(sideOf(b, 3, { x: 4, y: 12, plane: 0 })).toBe(1);
+    expect(sideOf(b, 3, { x: 11, y: 20, plane: 0 })).toBe(2);
+    expect(sideOf(b, 3, { x: 20, y: 9, plane: 0 })).toBe(3);
+    expect(sideOf(b, 3, { x: 11, y: 11, plane: 0 })).toBe(0);
+  });
+
+  it('looks from the players\' side of the room', () => {
+    const view = (id: string): number | undefined => arenaOf(ENCOUNTERS.find((e) => e.info.id === id)!)?.view;
+    // Zebak in his pool west of the platform, the Olm on the west wall, the Wardens with the players north of them.
+    expect(view('zebak')).toBe(3);
+    expect(view('olm')).toBe(3);
+    expect(view('wardens')).toBe(2);
+    expect(view('vorkath')).toBe(0);
+    expect(view('graardor')).toBe(1);
   });
 
   it('puts the Wardens in their P3 / P4 room', () => {

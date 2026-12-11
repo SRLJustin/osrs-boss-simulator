@@ -319,10 +319,13 @@ A scene can stand on real ground instead of the bare stage, with a few locs roun
 With `arena=1` a boss slot stands in the arena of its own fight (`src/app/stageArena.ts`): the map round where the
 boss stands at the start of its fight, built as a real place (`ground.place` above: floor, walls and locs,
 flattened, every plane up to the boss's) 7 tiles past its footprint each side (`ARENA_REACH`) and kept inside the
-fight's own regions, centred under the boss (off centre where a region edge cut it), the map's north away from
-the viewer, its rim faded into the stage. Every wall and standing loc south of the boss's middle row (between it
-and the viewer: pillars, rocks, walls) is left out, so nothing of the room hides the boss; flat locs (a floor laid as
-locs, `GROUND.flatTop`) stay.
+fight's own regions, centred under the boss (off centre where a region edge cut it), its rim faded into the
+stage. The room is turned so the viewer looks from the players' side: the side of the boss's footprint the fight
+puts the player on at its start (`view`, by the larger of the two offsets from the footprint's centre: 0 south, 1
+west, 2 north, 3 east), so the Olm is at its wall and Zebak in his pool with the room in front. The boss keeps
+facing out of its slot; the room turns under it (the cardinal turn plus the slot's own). Every wall and standing
+loc nearer the viewer than the boss's middle row or column (pillars, rocks, walls) is left out, so nothing of the
+room hides the boss; flat locs (a floor laid as locs, `GROUND.flatTop`) stay.
 
 - Where the boss stands comes from the encounter itself: it is started with its default options and first preset
   on an open map with no game data and run up to 20 ticks: the boss-flagged npc, else the lobby npc, else its

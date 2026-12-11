@@ -176,3 +176,6 @@ export function minionSpawn(kind: MinionKind, tile: Tile): NpcSpawn {
   const m = MINION[kind];
   return { npcId: m.npcId, name: m.name, combatLevel: m.combatLevel, tile, size: 1, standSeq: m.standSeq, walkSeq: m.walkSeq, orientation: 0, combat: m.combat };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 8310 MIMIC_DEATH). */
+export const STAGE_SEQ = { despawn: 8310 } as const;

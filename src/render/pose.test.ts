@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FrameData, Framemap, SeqDef } from '../shared';
 import { itemLight, lightModel } from './lighting';
 import { transformModel } from './models';
-import { actionFrame, applyFrame, applyInterleaved, lerpPose, newPose, seqFrameAt, skeletalFrameAt, turnPose } from './pose';
+import { actionFrame, applyFrame, applyInterleaved, lerpPose, newPose, seqFrameAt, skeletalFrameAt, spotDone, turnPose } from './pose';
 import { testModel } from './testModel';
 
 function seq(lengths: number[], frameStep = -1, maxLoops = 99): SeqDef {
@@ -66,6 +66,18 @@ const frame = (labels: number[], d: [number, number, number][]): FrameData => ({
   id: 1, framemapId: 1, labels: Int32Array.from(labels),
   dx: Int32Array.from(d.map((v) => v[0])), dy: Int32Array.from(d.map((v) => v[1])), dz: Int32Array.from(d.map((v) => v[2])),
   showing: false,
+});
+
+describe('spotDone', () => {
+  it('ends a spotanim after one pass of its frames, frameStep and maxLoops ignored', () => {
+    // Blood Barrage impact 377 plays seq 1967: 14 frames, 55 cycles, frameStep 13, maxLoops 99.
+    const blood = seq([1, 4, 4, 4, 3, 3, 3, 4, 4, 4, 4, 4, 6, 7], 13, 99);
+    expect(spotDone(blood, 54)).toBe(false);
+    expect(spotDone(blood, 55)).toBe(true);
+    // As an action seq it would loop its tail.
+    expect(seqFrameAt(blood, 60, false).done).toBe(false);
+    expect(spotDone(seq([]), 0)).toBe(true);
+  });
 });
 
 describe('applyFrame (ModelDefinition.animate)', () => {

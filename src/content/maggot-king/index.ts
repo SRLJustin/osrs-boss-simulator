@@ -2,7 +2,7 @@
 // maggotKingEncounter.
 
 import { SETUP_OPTIONS, type Encounter } from '../../shared';
-import { LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { POISON_IMMUNE_OPTION, createFight } from './fight';
 import { PRESETS } from './presets';
 
@@ -17,7 +17,7 @@ export const maggotKingEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Maggot_King',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.king,
-    showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.screech, SEQ.slam] },
+    showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.screech, SEQ.slam], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

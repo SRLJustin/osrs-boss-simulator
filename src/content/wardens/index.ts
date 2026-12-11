@@ -1,7 +1,7 @@
 // Wardens P3 and P4, Tombs of Amascut (docs/bosses/wardens.md), solo. The content module's export: wardensEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { COLLAPSE_SOUNDS, LOC, NPC, PLANE, RAID_LEVELS, REGION, SEQ, SIDES, INVOCATIONS, SOUND, SPOT, STAGES, STAND } from './data';
+import { STAGE_SEQ, COLLAPSE_SOUNDS, LOC, NPC, PLANE, RAID_LEVELS, REGION, SEQ, SIDES, INVOCATIONS, SOUND, SPOT, STAGES, STAND } from './data';
 import { createFight, INVOCATION_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -36,7 +36,7 @@ export const wardensEncounter: Encounter = {
     wikiUrl: "https://oldschool.runescape.wiki/w/Tumeken's_Warden",
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.Tumeken.warden,
-    showcase: { seqs: [SEQ.slamWest[0], SEQ.slamCentre[0], SEQ.slamEast[0]] },
+    showcase: { seqs: [SEQ.slamWest[0], SEQ.slamCentre[0], SEQ.slamEast[0]], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'stage', section: 'preparation', label: 'Stage', help: 'Whole fight: P3, then P4 from the enrage at 5%, as in game. Phase 3 ends at the enrage; Phase 4 starts at it.', choices: [...STAGES], default: 'Whole fight' },

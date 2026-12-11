@@ -17,6 +17,7 @@ Specs and research behind the sim. Numbers in the code cite these files by secti
 - [skeletal.md](skeletal.md) - skeletal animation and the effects Sol and Ocellus use.
 - [facing.md](facing.md) - how actors turn, and where the sim differs.
 - [ux.md](ux.md) - what the player sees and does; [setup-ui.md](setup-ui.md) - the setup screen.
+- [embed.md](embed.md) - the stage embed mode: the boss select stage framed by a host page.
 - [replay.md](replay.md) - fight recordings: re-simulation, controls, the saved list, export and import.
 
 ## Bosses

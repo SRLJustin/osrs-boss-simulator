@@ -167,3 +167,6 @@ export function timerHp(age: number, lifetime: number): number {
 
 /** Age of the burrow seq: base + 3 [R242 spawn t802, base 1084, burrow t1889]. */
 export const burrowAge = (lifetime: number): number => lifetime + WAKE - HOLD_FROM + 1 + HOLD_TICKS + ZERO_TICKS;
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 12482 CRAB_BOSS_DEATH). */
+export const STAGE_SEQ = { despawn: 12482 } as const;

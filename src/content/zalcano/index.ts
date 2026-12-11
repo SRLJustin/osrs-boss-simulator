@@ -1,7 +1,7 @@
 // Zalcano, the demon in the prison under Prifddinas (docs/bosses/zalcano.md). The content module's export: zalcanoEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { ITEM, LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, ITEM, LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { LEVEL_CHOICES, LEVEL_OPTION, SUPPLY_CHOICES, SUPPLY_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -41,7 +41,7 @@ export const zalcanoEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Zalcano',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.zalcano,
-    showcase: { seqs: [SEQ.rockfall, SEQ.symbols, SEQ.formation, SEQ.golem] },
+    showcase: { seqs: [SEQ.rockfall, SEQ.symbols, SEQ.formation, SEQ.golem], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

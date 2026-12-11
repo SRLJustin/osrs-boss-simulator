@@ -130,6 +130,15 @@ export function ringFocus(l: RingLayout, u: number): { x: number; y: number } {
   return { x: l.cx + ox * p.dist, y: l.cy + oy * p.dist };
 }
 
+/**
+ * Embed fixed scene: the carry that draws a scene placed in front of slot `origin` in front of the camera's focus
+ * at u instead (moved to the focus, turned by the ring angle between them). Identity at u = origin.
+ */
+export function sceneCarry(l: RingLayout, origin: number, u: number): { from: { x: number; y: number }; to: { x: number; y: number }; turn: number } {
+  const s = l.slots[origin]!;
+  return { from: { x: s.cx, y: s.cy }, to: ringFocus(l, u), turn: ringPoint(l, u).angle - s.angle };
+}
+
 /** Camera yaw (JAU14) that looks in at the ring from outside at a ring angle: straight at a boss's front. */
 export function yawAt(angle: number): number {
   return ((Math.round((-angle * JAU14) / TAU) % JAU14) + JAU14) % JAU14;
@@ -211,6 +220,8 @@ export interface RingTurn {
   step(delta: number, now: number): void;
   /** Turn to a slot the short way round; a far one fades through. */
   jump(index: number, now: number): void;
+  /** Be at a slot at once, at rest, no turn or fade (the stage embed's solo swap, while the stage is empty). */
+  cut(index: number, now: number): void;
   /** Advance to `now`. */
   update(now: number): void;
 }
@@ -272,6 +283,14 @@ export function createRingTurn(n: number, start = 0, now = 0, fadeIn = false): R
       }
       T = to;
     },
+    cut(index, t) {
+      advance(t);
+      if (n === 0) return;
+      u = T = near(index);
+      v = 0;
+      warp = null;
+      level = 1;
+    },
     update: advance,
   };
 }
@@ -316,24 +335,187 @@ export const CYLINDER_SEGMENTS = 64;
  * renderer's (50 units above the feet, on the axis). The camera orbits that axis, so this is the same at every yaw.
  */
 export function cylinderBox(e: LobbyExtent, pitch: number, distance: number, w: number, h: number, zoom = RING_ZOOM): Rect {
+  return partsBox([{ x: 0, z: 0, radius: e.radius, top: e.top }], pitch, distance, w, h, zoom);
+}
+
+/** A standing cylinder at (x, z) units from the front slot's axis, seen from its front: x to the viewer's right, z toward the viewer. */
+export interface FitPart extends LobbyExtent {
+  readonly x: number;
+  readonly z: number;
+}
+
+/** Depth (units) a point must be in front of the eye to count in partsBox (the renderer's near limit). */
+const NEAR = 50;
+
+/**
+ * Screen box (CSS px, no lens shift) of several cylinders, the camera looking straight in at the axis (yaw 0 = from
+ * the south). Each side line is clipped at NEAR, so a tall neighbour reaching over a low camera is boxed by the part
+ * in front of it; nothing in front = an empty box at the origin.
+ */
+export function partsBox(parts: readonly FitPart[], pitch: number, distance: number, w: number, h: number, zoom = RING_ZOOM): Rect {
   const cam = new OrbitCamera();
   cam.pitch = pitch;
   cam.zoom = zoom;
   cam.distance = distance;
   cam.setFocus({ x: 0, y: -50, z: 0 });
   const v = cam.view(w, h);
-  const t = new Float64Array(3);
-  const r = e.radius / Math.cos(Math.PI / CYLINDER_SEGMENTS);
+  const lo = new Float64Array(3), hi = new Float64Array(3);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let i = 0; i < CYLINDER_SEGMENTS; i++) {
-    const a = (i / CYLINDER_SEGMENTS) * TAU, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    for (const y of [0, -e.top]) {
-      toView(v, x, y, z, t);
-      const px = v.cx + (t[0]! * v.scale) / t[2]!, py = v.cy + (t[1]! * v.scale) / t[2]!;
-      x0 = Math.min(x0, px), y0 = Math.min(y0, py), x1 = Math.max(x1, px), y1 = Math.max(y1, py);
+  const add = (vx: number, vy: number, d: number): void => {
+    const px = v.cx + (vx * v.scale) / d, py = v.cy + (vy * v.scale) / d;
+    x0 = Math.min(x0, px), y0 = Math.min(y0, py), x1 = Math.max(x1, px), y1 = Math.max(y1, py);
+  };
+  for (const p of parts) {
+    const r = p.radius / Math.cos(Math.PI / CYLINDER_SEGMENTS);
+    for (let i = 0; i < CYLINDER_SEGMENTS; i++) {
+      // The eye is south (-z) of the focus at yaw 0, so "toward the viewer" is -z.
+      const a = (i / CYLINDER_SEGMENTS) * TAU, x = p.x + Math.cos(a) * r, z = -p.z + Math.sin(a) * r;
+      toView(v, x, 0, z, lo);
+      toView(v, x, -p.top, z, hi);
+      const [dl, dh] = [lo[2]!, hi[2]!];
+      if (dl >= NEAR) add(lo[0]!, lo[1]!, dl);
+      if (dh >= NEAR) add(hi[0]!, hi[1]!, dh);
+      if ((dl >= NEAR) !== (dh >= NEAR)) {
+        const k = (NEAR - dl) / (dh - dl);
+        add(lo[0]! + (hi[0]! - lo[0]!) * k, lo[1]! + (hi[1]! - lo[1]!) * k, NEAR);
+      }
     }
   }
-  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  return x0 <= x1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
+}
+
+/**
+ * Stage embed `fit=front` size rule, shares of the stage (own values, by eye): the front model's drawn height is
+ * `height` of the stage's height, unless its width would pass `width` of the stage's width (then it is that wide);
+ * with a scene the model and its props together stay inside `parts` of each side.
+ */
+export const FRONT_FIT = { height: 0.55, width: 0.7, parts: 0.9 } as const;
+/** fit=front camera distance range: nearer than the ring's, so a small npc still reaches FRONT_FIT. */
+export const FRONT_DISTANCE = { min: 300, max: RING_DISTANCE.max } as const;
+
+/**
+ * Where a slot's drawn model sits inside its stand cylinder's screen box, as shares of that box (x0 left, y0 top;
+ * 0..1). The cylinder covers every frame of the stand seq and is loose round most models (Kree'arra's model is about
+ * half its height); measured once on the drawn model (main.ts measureModels). WHOLE_BOX = the cylinder itself.
+ */
+export interface ModelInBox {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+export const WHOLE_BOX: ModelInBox = { x0: 0, y0: 0, x1: 1, y1: 1 };
+
+/** The part of a box `m` covers. */
+export const subBox = (b: Rect, m: ModelInBox): Rect => ({ x: b.x + b.w * m.x0, y: b.y + b.h * m.y0, w: b.w * (m.x1 - m.x0), h: b.h * (m.y1 - m.y0) });
+
+const union = (a: Rect, b: Rect): Rect => {
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+};
+
+/**
+ * The front slot's model box (`model` of its cylinder's box) and the box of it with its props, at a distance. Screen
+ * px, no lens shift.
+ */
+export function frontBoxes(parts: readonly FitPart[], pitch: number, distance: number, w: number, h: number, model: ModelInBox = WHOLE_BOX): { model: Rect; all: Rect } {
+  const m = subBox(partsBox(parts.slice(0, 1), pitch, distance, w, h), model);
+  return { model: m, all: parts.length > 1 ? union(m, partsBox(parts.slice(1), pitch, distance, w, h)) : m };
+}
+
+/**
+ * A slot's own camera for `fit=front`: its parts (its stand cylinder, then any scene props) at its pitch, the
+ * nearest distance at which the model box keeps FRONT_FIT (height share, width cap, props inside `parts`), within
+ * FRONT_DISTANCE; the lens shift centres the model and props on the stage. Fitted by height, not by the limiting
+ * side, so a wide stage and a tall one draw the boss at the same share of the height.
+ */
+export function frontView(parts: readonly FitPart[], pitch: number, stage: Rect, w: number, h: number, model: ModelInBox = WHOLE_BOX): RingView {
+  const over = (d: number): number => {
+    const b = frontBoxes(parts, pitch, d, w, h, model);
+    return Math.max(
+      b.model.h / (FRONT_FIT.height * stage.h), b.model.w / (FRONT_FIT.width * stage.w),
+      b.all.w / (FRONT_FIT.parts * stage.w), b.all.h / (FRONT_FIT.parts * stage.h),
+    );
+  };
+  let lo = 30, hi = 60000;
+  for (let k = 0; k < 50; k++) {
+    const mid = (lo + hi) / 2;
+    if (over(mid) > 1) lo = mid;
+    else hi = mid;
+  }
+  const distance = Math.min(FRONT_DISTANCE.max, Math.max(FRONT_DISTANCE.min, hi));
+  const b = frontBoxes(parts, pitch, distance, w, h, model).all;
+  return { pitch, distance, shiftX: stage.x + stage.w / 2 - (b.x + b.w / 2), shiftY: stage.y + stage.h / 2 - (b.y + b.h / 2) };
+}
+
+/** fit=front: a neighbour whose drawn box covers more than `from` of the stage fades, gone at `to`. Own values. */
+export const FRONT_CROWD = { from: 0.2, to: 0.3 } as const;
+
+/**
+ * fit=front: each neighbour's opacity factor (0..1) while the ring rests on slot f, `out[f][j]` (1 for the front
+ * slot and for slots more than RING_REACH away): a close camera on a small boss can put a big neighbour's model
+ * across a large part of the stage. A neighbour's box is its model box (`models[j]`, else its cylinder) seen
+ * from slot f's view, its share of the stage area clipped to the stage.
+ */
+export function crowdFades(
+  slots: readonly Pick<RingSlot, 'cx' | 'cy' | 'angle'>[], extents: readonly LobbyExtent[], models: readonly (ModelInBox | undefined)[],
+  views: readonly RingView[], stage: Rect, w: number, h: number,
+): number[][] {
+  const n = slots.length;
+  return slots.map((s, f) => {
+    const row = new Array<number>(n).fill(1);
+    const v = views[f];
+    if (!v) return row;
+    const [ox, oy] = outward(s.angle);
+    for (let d = -RING_REACH; d <= RING_REACH; d++) {
+      const j = (((f + d) % n) + n) % n;
+      if (d === 0 || j === f) continue;
+      const o = slots[j]!, e = extents[j]!;
+      const dx = (o.cx - s.cx) * TILE_UNITS, dy = (o.cy - s.cy) * TILE_UNITS;
+      // x to the viewer's right, z toward the viewer (the viewer is outside the ring, looking in).
+      const part = { x: dx * -oy + dy * ox, z: dx * ox + dy * oy, radius: e.radius, top: e.top };
+      const raw = subBox(partsBox([part], v.pitch, v.distance, w, h), models[j] ?? WHOLE_BOX);
+      const x0 = Math.max(stage.x, raw.x + v.shiftX), x1 = Math.min(stage.x + stage.w, raw.x + raw.w + v.shiftX);
+      const y0 = Math.max(stage.y, raw.y + v.shiftY), y1 = Math.min(stage.y + stage.h, raw.y + raw.h + v.shiftY);
+      const cover = x1 > x0 && y1 > y0 ? ((x1 - x0) * (y1 - y0)) / (stage.w * stage.h) : 0;
+      row[j] = Math.min(row[j]!, 1 - Math.min(1, Math.max(0, (cover - FRONT_CROWD.from) / (FRONT_CROWD.to - FRONT_CROWD.from))));
+    }
+    return row;
+  });
+}
+
+/** A neighbour's fit=front fade at u: the two rest values either side, eased as the camera is. */
+export function crowdAt(fades: readonly (readonly number[])[], u: number, j: number): number {
+  const n = fades.length;
+  if (n === 0) return 1;
+  const k = Math.floor(u), t = ease(u - k);
+  const a = fades[((k % n) + n) % n]![j] ?? 1, b = fades[(((k + 1) % n) + n) % n]![j] ?? 1;
+  return a + (b - a) * t;
+}
+
+/** How the ring's camera is fitted: one camera for every slot (the boss select, the default) or each slot's own (embed `fit=front`). */
+export type RingFit = 'ring' | 'front';
+
+/** A slot the ring camera fits: its stand cylinder and pitch, and for `front` its scene props (FitPart, slot axis at 0). */
+export interface FitSlot {
+  readonly extent: LobbyExtent;
+  readonly pitch: number;
+  readonly props?: readonly FitPart[];
+  /** `front`: where its drawn model sits in the cylinder's box (WHOLE_BOX until measured). */
+  readonly model?: ModelInBox;
+}
+
+/**
+ * The camera per slot. `ring`: one view on the envelope of every slot at RING_PITCH, the same for all, so stepping
+ * between bosses never changes the zoom (`fill` = that envelope's share). `front`: each slot's own frontView.
+ */
+export function ringViews(fit: RingFit, slots: readonly FitSlot[], stage: Rect, w: number, h: number, fill = RING_ENVELOPE_FILL): RingView[] {
+  if (fit === 'front') {
+    return slots.map((s) => frontView([{ x: 0, z: 0, radius: s.extent.radius, top: s.extent.top }, ...(s.props ?? [])], s.pitch, stage, w, h, s.model));
+  }
+  const all = ringEnvelope(slots.map((s) => s.extent));
+  const view = ringView(all, all, RING_PITCH, stage, w, h, fill);
+  return slots.map(() => view);
 }
 
 const fillOf = (b: Rect, stage: Rect): number => Math.max(b.w / stage.w, b.h / stage.h);

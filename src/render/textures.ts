@@ -2,10 +2,11 @@
 // on first use. WebGL1 (render.md 12.6): the layers are cells of one 8x8 TEXTURE_2D atlas. Brightness is applied in the shader; RGB 0 / palette index 0 texels are transparent unless the
 // texture is flagged opaque (215 is: its sprite is near-black throughout).
 
-import type { Assets } from '../shared';
+import type { Assets, TextureDef } from '../shared';
 
 export const TEXTURE_SIZE = 128;
-const MAX_LAYERS = 64;
+/** Layers; the main shader's uTexAnim array has this many entries. */
+export const MAX_LAYERS = 64;
 const MIP_LEVELS = 8;
 /** WebGL1 atlas cells per row (8 x 8 = MAX_LAYERS). */
 export const ATLAS_COLUMNS = 8;
@@ -35,6 +36,21 @@ export function texturePixels(assets: Assets, textureId: number): Uint8Array | n
   return out;
 }
 
+/**
+ * A texture's uv motion per client cycle in 1/128ths of a repeat (render.md 6, as RuneLite's TextureManager):
+ * direction 1 = v down, 2 = u down, 3 = v up, 4 = u up, times the speed; anything else is still.
+ */
+export function textureAnimation(def: Pick<TextureDef, 'animDirection' | 'animSpeed'>): [number, number] {
+  const s = def.animSpeed;
+  switch (def.animDirection) {
+    case 1: return [0, -s];
+    case 2: return [-s, 0];
+    case 3: return [0, s];
+    case 4: return [s, 0];
+    default: return [0, 0];
+  }
+}
+
 /** Top-left texel of a layer's WebGL1 atlas cell (shaders/main.ts layerTexel reads the same cell). */
 export function atlasCell(layer: number): [number, number] {
   return [(layer % ATLAS_COLUMNS) * TEXTURE_SIZE, Math.floor(layer / ATLAS_COLUMNS) * TEXTURE_SIZE];
@@ -47,6 +63,8 @@ export class TextureArray {
   readonly target: number;
   private readonly layers = new Map<number, number>();
   private readonly missing = new Set<number>();
+  /** Per layer the uv moved per client cycle in 1/128ths of a repeat (u, v): textureAnimation. */
+  readonly anim = new Float32Array(MAX_LAYERS * 2);
 
   /** `gl2` null = WebGL1 (atlas). */
   constructor(
@@ -109,6 +127,7 @@ export class TextureArray {
       g.texSubImage2D(g.TEXTURE_2D, 0, x, y, TEXTURE_SIZE, TEXTURE_SIZE, g.RGBA, g.UNSIGNED_BYTE, px);
     }
     this.layers.set(id, layer);
+    [this.anim[layer * 2], this.anim[layer * 2 + 1]] = textureAnimation(this.assets.texture(id)!);
     return layer;
   }
 

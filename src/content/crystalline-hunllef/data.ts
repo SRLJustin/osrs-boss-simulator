@@ -199,3 +199,6 @@ export function armourTier(worn: { readonly head?: number; readonly body?: numbe
 
 /** Death: seq 8421, then 8422 three ticks later, the run won after four (completion messages) [REC t775 -> 778 -> 779, t1428 -> 1431 -> 1432]. */
 export const DEATH = { second: 3, won: 4 } as const;
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 8753 HUNLLEF_SPAWN, 8421 HUNLLEF_DEATH_PART_A). */
+export const STAGE_SEQ = { spawn: 8753, despawn: 8421 } as const;

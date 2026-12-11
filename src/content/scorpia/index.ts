@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { NPC, PLANE, REGION, SEQ, SPOT } from './data';
+import { STAGE_SEQ, NPC, PLANE, REGION, SEQ, SPOT } from './data';
 import { ANTIPOISON_OPTION, createFight, OFFSPRING_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -54,7 +54,7 @@ export const scorpiaEncounter: Encounter = {
     tags: ['Boss', 'Unfinished'],
     lobbyNpcId: NPC.scorpia,
     // Her one attack seq (the tail strike); she has no other attack.
-    showcase: { seqs: [SEQ.attack] },
+    showcase: { seqs: [SEQ.attack], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

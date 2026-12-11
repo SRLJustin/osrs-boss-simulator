@@ -81,6 +81,22 @@ export function seqLength(seq: SeqDef): number {
   return seq.animMayaId >= 0 ? Math.max(1, seq.mayaEnd - seq.mayaStart) : seq.frameLengths.length;
 }
 
+/** Cycles of one pass through a seq: its frame lengths, or one cycle per skeletal frame. */
+export function seqCycles(seq: SeqDef): number {
+  if (seq.animMayaId >= 0) return seqLength(seq);
+  let total = 0;
+  for (let i = 0; i < seq.frameLengths.length; i++) total += frameLen(seq, i);
+  return total;
+}
+
+/**
+ * A spotanim on an actor or a tile has ended: the client drops it once its frames run past
+ * the end, whatever its seq's frameStep / maxLoops (those loop actor seqs only). Looping spotanims are timed apart.
+ */
+export function spotDone(seq: SeqDef, elapsed: number): boolean {
+  return elapsed >= seqCycles(seq);
+}
+
 /**
  * The action seq's frame to draw, or null to fall back to the movement seq. A dead actor holds the last frame
  * of its (death) seq once it ends instead of popping back to the stand pose.

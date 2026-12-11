@@ -2,7 +2,7 @@
 // The content module's export: moonsEncounter.
 
 import { SETUP_OPTIONS, type AssetManifest, type Encounter, type EncounterOptions } from '../../shared';
-import { BLOOD_SIGILS, LOC, MOONS, MOON_OPTION, NPC, SEQ, SOUND_IDS, SPOT } from './data';
+import { STAGE_SEQ, BLOOD_SIGILS, LOC, MOONS, MOON_OPTION, NPC, SEQ, SOUND_IDS, SPOT } from './data';
 import { createFight, readMoon } from './fight';
 import { PRESETS } from './presets';
 
@@ -23,7 +23,7 @@ export const moonsEncounter: Encounter = {
     // 13011's def has no stand seq and size 1: stand her as the fight does, on the wire id 13016's size and stand.
     lobbyStand: { size: 5, standSeq: SEQ.blood.stand },
     // Blood Moon combo (standard attack), magic (jaguar drain), melee: skeleton 2244 like her stand seq 10999.
-    showcase: { seqs: [SEQ.blood.combo, SEQ.blood.magic, SEQ.blood.melee] },
+    showcase: { seqs: [SEQ.blood.combo, SEQ.blood.magic, SEQ.blood.melee], ...STAGE_SEQ },
     options: [...SETUP_OPTIONS],
     presets: [...PRESETS.blood, ...PRESETS.blue, ...PRESETS.eclipse],
     practice: [

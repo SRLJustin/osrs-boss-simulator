@@ -221,3 +221,6 @@ export function altarSpawn(side: Side, awake: boolean): NpcSpawn {
     orientation: 0, combat: ALTAR_COMBAT, attackable: awake, freezable: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 4681 DEMON_UPDATE_APPEAR, 4677 DEMON_UPDATE_DEATH). */
+export const STAGE_SEQ = { spawn: 4681, despawn: 4677 } as const;

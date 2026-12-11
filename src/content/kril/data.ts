@@ -210,3 +210,6 @@ export function guardSpawn(id: number, name: string, level: number, tile: Tile, 
     orientation: 0, combat, blocksNpcs: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 6949 GODWARS_ZAMORAK_DEATH). */
+export const STAGE_SEQ = { despawn: 6949 } as const;

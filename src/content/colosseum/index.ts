@@ -4,7 +4,7 @@ import {
   INVENTORY_SIZE, SETUP_OPTIONS, type AssetManifest, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
 import { solEncounter } from '../sol';
-import { BEES_ID, BEES_SEQ, JAVELIN, LAST_WAVE, MANTICORE, MINIMUS, MONSTERS, REGION, SAND_LOC, SHAMAN, SHOCKWAVE, SPOT, WARBAND } from './data';
+import { STAGE_SEQ, BEES_ID, BEES_SEQ, JAVELIN, LAST_WAVE, MANTICORE, MINIMUS, MONSTERS, REGION, SAND_LOC, SHAMAN, SHOCKWAVE, SPOT, WARBAND } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -51,7 +51,7 @@ export const colosseumEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Fortis_Colosseum',
     tags: ['Minigame', 'Available'],
     lobbyNpcId: MONSTERS.minotaur.npcId,
-    showcase: { seqs: [MONSTERS.minotaur.seq.attack!, MONSTERS.minotaur.seq.extra!] },
+    showcase: { seqs: [MONSTERS.minotaur.seq.attack!, MONSTERS.minotaur.seq.extra!], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: 'offers', section: 'preparation', label: 'Modifier offers', help: 'Before each wave Minimus offers three modifiers; take one from the Actions menu. Off = the waves run with no modifiers.', default: true },

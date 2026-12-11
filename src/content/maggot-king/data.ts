@@ -192,3 +192,6 @@ export const MESSAGES = {
   poisonErodes: 'The poison erodes your immunity!', // R (13 times)
   sticky: 'The sticky acid hampers your ability to attack!', // R (6 times)
 } as const;
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 13936 NPC_MAGGOT_KING_DEATH_01). */
+export const STAGE_SEQ = { despawn: 13936 } as const;

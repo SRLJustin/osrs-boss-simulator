@@ -274,3 +274,6 @@ export function hopTo(sw: Tile, p: Tile): Tile {
   }
   return T(clamp(sw.x + sx, ARENA.x0, ARENA.x1 - SIZE.boss + 1), clamp(sw.y + sy, ARENA.y0, ARENA.y1 - SIZE.boss + 1));
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 14782 DREADNOTH_DEATH01). */
+export const STAGE_SEQ = { despawn: 14782 } as const;

@@ -186,3 +186,6 @@ export const NEXT_TURN_AFTER = { sweep: ATTACK_SPEED - 1, smite: ATTACK_SPEED - 
 
 export const SPECIALS = ['blast', 'sweep', 'smite'] as const;
 export type SpecialName = (typeof SPECIALS)[number];
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 3321 NPC_MAD_ANGEL_SPAWN, 14448 NPC_MAD_ANGEL_ATTACK_DEATH). */
+export const STAGE_SEQ = { spawn: 3321, despawn: 14448 } as const;

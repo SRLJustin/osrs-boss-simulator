@@ -310,3 +310,6 @@ export function swordSpawn(tile: Tile): NpcSpawn {
 export function fixtureSpawn(npcId: number, tile: Tile, size: number, standSeq: number, orientation = 0): NpcSpawn {
   return { npcId, name: '', combatLevel: 0, tile, size, standSeq, walkSeq: standSeq, orientation, combat: FIXTURE_COMBAT, attackable: false, blocksNpcs: false, freezable: false };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 14689 NPC_EZEKIEL_DEATH01). */
+export const STAGE_SEQ = { despawn: 14689 } as const;

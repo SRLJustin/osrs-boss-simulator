@@ -1,7 +1,7 @@
 // Doom of Mokhaiotl, delves 1-8 (docs/bosses/doom.md). The content module's export: doomEncounter.
 
 import { SETUP_OPTIONS, type AssetManifest, type Encounter, type EncounterOptions } from '../../shared';
-import { LOC, NPC, PLAYER_SHOVE_SEQ, SEQ, SOUND, SPOT, regionFor } from './data';
+import { STAGE_SEQ, LOC, NPC, PLAYER_SHOVE_SEQ, SEQ, SOUND, SPOT, regionFor } from './data';
 import { createFight } from './fight';
 import { PRESETS } from './presets';
 
@@ -34,7 +34,7 @@ export const doomEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl',
     tags: ['Boss', 'Delve', 'Available'],
     lobbyNpcId: NPC.doom,
-    showcase: { seqs: [SEQ.orb, SEQ.rockThrow, SEQ.tongue] },
+    showcase: { seqs: [SEQ.orb, SEQ.rockThrow, SEQ.tongue], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

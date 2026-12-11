@@ -1,7 +1,7 @@
 // Scurrius, the Rat King (docs/bosses/scurrius.md). The content module's export: scurriusEncounter.
 
 import { SETUP_OPTIONS, type AssetManifest, type Encounter } from '../../shared';
-import { AREA_SOUND, LAIRS, LAIR_OPTION, NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, AREA_SOUND, LAIRS, LAIR_OPTION, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 import { PRESETS } from './presets';
 
@@ -13,7 +13,7 @@ export const scurriusEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Scurrius',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.solo,
-    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.stomp] },
+    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.stomp], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

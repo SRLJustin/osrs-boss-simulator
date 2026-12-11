@@ -1,7 +1,7 @@
 // The Giant Mole, Mole Hole under Falador Park (docs/bosses/giant-mole.md). The content module's export: giantMoleEncounter.
 
 import { SETUP_OPTIONS, type AssetManifest, type Encounter } from '../../shared';
-import { AREA_SOUND, NPC, PLANE, REGIONS, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, AREA_SOUND, NPC, PLANE, REGIONS, SEQ, SOUND, SPOT } from './data';
 import { BABIES_OPTION, BURROW_OPTION, LIGHTS, LIGHT_OPTION, createFight } from './fight';
 import { PRESETS } from './presets';
 
@@ -13,7 +13,7 @@ export const giantMoleEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Giant_Mole',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.mole,
-    showcase: { seqs: [SEQ.attack, SEQ.burrowDown, SEQ.burrowUp] },
+    showcase: { seqs: [SEQ.attack, SEQ.burrowDown, SEQ.burrowUp], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

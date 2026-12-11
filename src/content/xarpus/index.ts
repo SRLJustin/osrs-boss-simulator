@@ -1,7 +1,7 @@
 // Xarpus, Theatre of Blood room 5 (docs/bosses/xarpus.md). The content module's export: xarpusEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { LOC, MODES, NPC, PARTY_LABELS, PLANE, REGION, SEQ, SOUND, SPOT, type Mode } from './data';
+import { STAGE_SEQ, LOC, MODES, NPC, PARTY_LABELS, PLANE, REGION, SEQ, SOUND, SPOT, type Mode } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -45,7 +45,7 @@ export const xarpusEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Xarpus',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.Normal.combat,
-    showcase: { seqs: [SEQ.spit] },
+    showcase: { seqs: [SEQ.spit], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'mode', section: 'preparation', label: 'Mode', help: 'Normal, Hard or Entry mode numbers.', choices: [...MODES], default: 'Normal' },

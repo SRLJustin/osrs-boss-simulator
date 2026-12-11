@@ -4,7 +4,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { BOSS, PLANE, SEQ, SOUND, SPOT, WEB_LOC } from './data';
+import { STAGE_SEQ, BOSS, PLANE, SEQ, SOUND, SPOT, WEB_LOC } from './data';
 import { BOSS_OPTION, createFight, LINGS_OPTION, readOptions } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -47,7 +47,7 @@ export const venenatisEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Venenatis',
     tags: ['Boss', 'Wilderness'],
     lobbyNpcId: BOSS.Venenatis.npc,
-    showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.melee] },
+    showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.melee], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

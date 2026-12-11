@@ -2,7 +2,7 @@
 // export: skeletalMysticsEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
 import { CM_OPTION, COUNT_CHOICES, COUNT_OPTION, CURSE_OPTION, MELEE_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -33,7 +33,7 @@ export const skeletalMysticsEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Skeletal_Mystic',
     tags: ['Raid', 'Available'],
     lobbyNpcId: NPC.a,
-    showcase: { seqs: [SEQ.cast, SEQ.melee] },
+    showcase: { seqs: [SEQ.cast, SEQ.melee], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: CM_OPTION, section: 'preparation', label: 'Challenge Mode', help: 'Challenge Mode stats: 240 hitpoints and higher levels.', default: false },

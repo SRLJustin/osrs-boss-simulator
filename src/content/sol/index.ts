@@ -2,6 +2,7 @@
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
 import {
+  STAGE_SEQ,
   BEES_ID, BEES_SEQ, CRYSTAL_ID, CRYSTAL_SEQ, GIB_ID, LOC, REGION, SEATED_ID, SEQ, SOL_ID, SOUND, SPOT, TIERS, TOTEM_ID, TOTEM_SEQ,
 } from './data';
 import { createFight } from './fight';
@@ -45,7 +46,7 @@ export const solEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Sol_Heredit',
     tags: ['Boss', 'Available'],
     lobbyNpcId: SOL_ID,
-    showcase: { seqs: [SEQ.spear, SEQ.shield, SEQ.grapple, SEQ.tripleShort] },
+    showcase: { seqs: [SEQ.spear, SEQ.shield, SEQ.grapple, SEQ.tripleShort], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: 'intro', section: 'preparation', label: 'Throne jump', help: 'Sol jumps from his throne and lands 6 ticks later; off = he starts in the arena.', default: true },

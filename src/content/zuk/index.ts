@@ -2,6 +2,7 @@
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
 import {
+  STAGE_SEQ,
   GLYPH_ID, HURKOT_ID, HURKOT_SEQ, JAD_ID, JAD_SEQ, LOC_ADD, MEJJAK_ID, MEJJAK_SEQ, REGION, SEQ, SOUND, SPOT, XIL_ID, XIL_SEQ, ZEK_ID, ZEK_SEQ,
   ZUK_ID,
 } from './data';
@@ -42,7 +43,7 @@ export const zukEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/TzKal-Zuk',
     tags: ['Boss', 'Available'],
     lobbyNpcId: ZUK_ID,
-    showcase: { seqs: [SEQ.attack, SEQ.spawn] },
+    showcase: { seqs: [SEQ.attack, SEQ.spawn], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: 'cutscene', section: 'preparation', label: 'Wave start messages', default: true },

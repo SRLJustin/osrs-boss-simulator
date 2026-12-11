@@ -181,3 +181,6 @@ export function healerSpawn(tile: Tile): NpcSpawn {
     combat: HEALER_COMBAT,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 2654 LORDMAGMUS_DEATH). */
+export const STAGE_SEQ = { despawn: 2654 } as const;

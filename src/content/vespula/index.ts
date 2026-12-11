@@ -1,7 +1,7 @@
 // Vespula, Chambers of Xeric, solo normal mode (docs/bosses/vespula.md). The content module's export: vespulaEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { BLOSSOM, LOC, NPC, REGION, PLANE, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, BLOSSOM, LOC, NPC, REGION, PLANE, SEQ, SOUND, SPOT } from './data';
 import { MODES, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -38,7 +38,7 @@ export const vespulaEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Vespula',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.flying,
-    showcase: { seqs: [SEQ.sting, SEQ.rangedFlying, SEQ.defendFlying] },
+    showcase: { seqs: [SEQ.sting, SEQ.rangedFlying, SEQ.defendFlying], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'mode', section: 'preparation', label: 'Mode', help: 'Normal, or Challenge Mode: stronger Vespula, portal and soldiers, slower grub drain.', choices: MODES, default: 'Normal' },

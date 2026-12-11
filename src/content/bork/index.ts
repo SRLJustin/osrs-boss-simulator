@@ -2,7 +2,7 @@
 // borkEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { NAPALM_VOICES, NPC, OIL_LOC, REGION, SEQ, SHOT_SYNTH, SOUND, SPOT } from './data';
+import { STAGE_SEQ, NAPALM_VOICES, NPC, OIL_LOC, REGION, SEQ, SHOT_SYNTH, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -44,7 +44,7 @@ export const borkEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Bork',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.bork,
-    showcase: { seqs: [SEQ.gong, SEQ.stompIn, SEQ.stomp, SEQ.stun] },
+    showcase: { seqs: [SEQ.gong, SEQ.stompIn, SEQ.stomp, SEQ.stun], ...STAGE_SEQ },
     options: [...SETUP_OPTIONS],
     presets: PRESETS,
     practice: [

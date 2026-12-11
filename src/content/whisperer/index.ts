@@ -2,7 +2,7 @@
 // Awakened is the default variant, Normal (post-quest) the other.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { FRAGMENT, LOC, MODE_OPTION, NPC, REGION, SEQ, SHADOW_REGION, SOUND, SPOT } from './data';
+import { STAGE_SEQ, FRAGMENT, LOC, MODE_OPTION, NPC, REGION, SEQ, SHADOW_REGION, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -37,7 +37,7 @@ export const whispererEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/The_Whisperer',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.melee, SEQ.ranged[0], SEQ.magic[0], SEQ.leeches] },
+    showcase: { seqs: [SEQ.melee, SEQ.ranged[0], SEQ.magic[0], SEQ.leeches], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
     ],

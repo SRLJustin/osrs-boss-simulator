@@ -2,7 +2,7 @@
 // The content module's export: ocellusEncounter.
 
 import { INVENTORY_SIZE, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 import { OPTION_DEFS, P1_ONLY, P4_ONLY, PHASE_OPTION } from './options';
 import { p4RoomLocIds } from './room';
@@ -72,7 +72,7 @@ export const ocellusEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Ocellus',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.p1,
-    showcase: { seqs: [SEQ.volley, SEQ.charge, SEQ.explode, SEQ.expend] },
+    showcase: { seqs: [SEQ.volley, SEQ.charge, SEQ.explode, SEQ.expend], ...STAGE_SEQ },
     options: OPTION_DEFS,
     presets: SETUPS,
     practice: [

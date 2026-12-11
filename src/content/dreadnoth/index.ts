@@ -1,7 +1,7 @@
 // Dreadnoth the Jellied, The Fractured Archive (docs/bosses/dreadnoth.md). The content module's export: dreadnothEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { DAMAGE_TILE, JELLY_SEQ, NPC, PLANE, REGION, SEQ, SOUND, SPOT, SYNTH } from './data';
+import { STAGE_SEQ, DAMAGE_TILE, JELLY_SEQ, NPC, PLANE, REGION, SEQ, SOUND, SPOT, SYNTH } from './data';
 import { ENRAGE_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -50,7 +50,7 @@ export const dreadnothEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Dreadnoth_the_Jellied',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.melee, SEQ.slam, SEQ.hop] },
+    showcase: { seqs: [SEQ.melee, SEQ.slam, SEQ.hop], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: ENRAGE_OPTION, section: 'mechanics', label: 'Start at the enrage', help: 'He starts at 25% health and hops onto you every 8 ticks.', default: false },

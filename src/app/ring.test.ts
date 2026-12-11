@@ -7,7 +7,7 @@ import { LOBBY_BASE, LOBBY_ORDER, LOBBY_SIZE, RING_CENTRE, selectGroups, showcas
 import { EXTENT, SIZE } from './lobbyExtents.fixture';
 import {
   RING, RING_DISTANCE, RING_ENVELOPE_FILL, RING_FILL, RING_PITCH, ringEnvelope, SWING_MIN_SCALE, blendView, cameraYaw, createRingTurn, cylinderBox, fitDistance, groupStep,
-  RING_REACH, RING_ZOOM, drawnSlots, ringFocus, ringLayout, ringPitch, ringPoint, ringView, slotDistance, slotOf, slotOpacity, spotlights, yawAt, type RingView,
+  FRONT_DISTANCE, FRONT_FIT, RING_REACH, RING_ZOOM, WHOLE_BOX, crowdAt, crowdFades, drawnSlots, frontBoxes, partsBox, ringViews, subBox, ringFocus, ringLayout, ringPitch, ringPoint, ringView, slotDistance, slotOf, slotOpacity, spotlights, yawAt, type RingView,
 } from './ring';
 
 const def = (size: number): NpcDef => ({ size, standSeq: 1, walkSeq: -1, name: 'n', combatLevel: 1 }) as unknown as NpcDef;
@@ -102,6 +102,22 @@ describe('ring layout', () => {
     expect(ringLayout([{ id: 'a', group: 'g', size: 3, radius: 200 }], 100, 100).slots).toHaveLength(1);
     const two = ringLayout([{ id: 'a', group: 'g', size: 3, radius: 200 }, { id: 'b', group: 'h', size: 5, radius: 300 }], 100, 100);
     expect(Math.hypot(two.slots[0]!.cx - two.slots[1]!.cx, two.slots[0]!.cy - two.slots[1]!.cy) * 128).toBeGreaterThan(500);
+  });
+
+  it('lays out a subset ring (stage embed) in the asked order, spaced and grouped like the full ring', () => {
+    const sub = showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => def(SIZE[id]!), (i) => EXTENT[i.lobbyNpcId], ['zuk', 'nope', 'jad', 'verzik']);
+    expect(sub.ring.slots.map((s) => s.id)).toEqual(['zuk', 'jad', 'verzik']);
+    expect(sub.models.map((m) => m.group)).toEqual(['Inferno and Fight Caves', 'Inferno and Fight Caves', 'Theatre of Blood']);
+    expect(sub.ring.groupStarts).toEqual([0, 2]);
+    expect(groupStep(sub.ring, 0, 1)).toBe(2);
+    const s = sub.ring.slots, m = sub.models;
+    for (let i = 0; i < s.length; i++) {
+      const j = (i + 1) % s.length;
+      const d = Math.hypot(s[i]!.cx - s[j]!.cx, s[i]!.cy - s[j]!.cy) * 128;
+      const gap = RING.gap + (s[i]!.group !== s[j]!.group ? RING.groupGap : 0);
+      // Tile rounding moves each centre at most half a tile each way.
+      expect(d).toBeGreaterThan(m[i]!.extent.radius + m[j]!.extent.radius + gap - 128 * Math.SQRT2);
+    }
   });
 
   it('steps Up / Down to the first boss of the previous / next group', () => {
@@ -227,6 +243,16 @@ describe('ring turn', () => {
     for (const k of ['grab', 'drag', 'release', 'dragging']) expect(k in r, k).toBe(false);
   });
 
+  it('cuts to a slot at once, at rest, with no fade, even mid-turn or mid-fade', () => {
+    const r = createRingTurn(n, 4, 0);
+    r.jump(20, 0);
+    run(r, 0, 100);
+    r.cut(25, 100);
+    expect([((r.u % n) + n) % n, r.target, r.settled, r.speed, r.opacity]).toEqual([25, 25, true, 0, 1]);
+    r.cut(3, 116);
+    expect([r.target, r.settled]).toEqual([3, true]);
+  });
+
   it('eases a step to the next slot without overshooting it', () => {
     const r = createRingTurn(n, 10, 0);
     r.step(-1, 0);
@@ -336,6 +362,90 @@ describe('ring turn', () => {
 
 describe('ring camera', () => {
   const { models } = registered();
+
+  it('without fit=front every slot gets the one envelope view, whatever the slots and scene props', () => {
+    const slots = models.map((m) => ({ extent: m.extent, pitch: m.pitch, props: [{ x: 0, z: 900, radius: 64, top: 200 }] }));
+    for (const [w, h] of SIZES) {
+      const stage = stageAt(w, h);
+      const all = ringEnvelope(models.map((m) => m.extent));
+      const one = ringView(all, all, RING_PITCH, stage, w, h, RING_ENVELOPE_FILL);
+      const views = ringViews('ring', slots, stage, w, h);
+      expect(views).toHaveLength(models.length);
+      for (const v of views) expect(v).toEqual(one);
+    }
+  });
+
+  // The host frames fit=front is used in: the launcher's stage, wide, square-ish tall, full HD, and two extremes;
+  // each also with a panel over a quarter of its right side (sim:inset).
+  const FRAMES: readonly (readonly [number, number])[] = [[700, 380], [1280, 800], [1064, 1050], [1920, 1080], [2400, 600], [500, 1000]];
+  // Measured model boxes in their cylinders (main.ts measureModels), from the cylinder itself to wide-and-short and tall-and-thin.
+  const MODELS = [undefined, { x0: 0.27, y0: 0.17, x1: 0.73, y1: 0.82 }, { x0: 0.29, y0: 0.32, x1: 0.71, y1: 0.86 }, { x0: 0, y0: 0.5, x1: 1, y1: 1 }, { x0: 0.45, y0: 0, x1: 0.55, y1: 1 }];
+  const box = (v: RingView, m: { extent: LobbyExtent; model?: (typeof MODELS)[number] }, w: number, h: number) => {
+    const b = subBox(cylinderBox(m.extent, v.pitch, v.distance, w, h), m.model ?? WHOLE_BOX);
+    return { ...b, x: b.x + v.shiftX, y: b.y + v.shiftY };
+  };
+
+  it('fit=front draws every front model FRONT_FIT.height of the stage height, never past FRONT_FIT.width of its width, centred, at any aspect', () => {
+    for (const [w, h] of FRAMES) {
+      for (const stage of [{ x: 0, y: 0, w, h }, { x: 0, y: 0, w: Math.round(w * 0.75), h }]) {
+        const slots = models.flatMap((m) => MODELS.map((model) => ({ extent: m.extent, pitch: m.pitch, model, id: m.info.id })));
+        const views = ringViews('front', slots, stage, w, h);
+        slots.forEach((s, i) => {
+          const v = views[i]!, b = box(v, s, w, h), what = `${s.id} ${w}x${h} stage ${stage.w}`;
+          expect(v.pitch).toBe(s.pitch);
+          expect(b.w / stage.w, what).toBeLessThanOrEqual(FRONT_FIT.width + 1e-3);
+          expect(b.h / stage.h, what).toBeLessThanOrEqual(FRONT_FIT.height + 1e-3);
+          // Height-fitted unless the width cap or the nearest camera stops it first.
+          if (v.distance > FRONT_DISTANCE.min) expect(Math.max(b.h / stage.h / FRONT_FIT.height, b.w / stage.w / FRONT_FIT.width), what).toBeCloseTo(1, 2);
+          expect(b.x + b.w / 2, what).toBeCloseTo(stage.x + stage.w / 2, 0);
+          expect(b.y + b.h / 2, what).toBeCloseTo(stage.y + stage.h / 2, 0);
+        });
+      }
+    }
+    // A wide frame and a tall one draw a boss at the same share of the height (the fit is not by the limiting side).
+    const m = models.find((x) => x.info.id === 'duke')!, slot = { extent: m.extent, pitch: m.pitch, model: MODELS[1] };
+    const share = ([w, h]: readonly [number, number]) => box(ringViews('front', [slot], { x: 0, y: 0, w, h }, w, h)[0]!, slot, w, h).h / h;
+    expect(share([1920, 1080])).toBeCloseTo(FRONT_FIT.height, 2);
+    expect(share([1064, 1050])).toBeCloseTo(FRONT_FIT.height, 2);
+    const small = models.reduce((a, x) => (x.extent.top < a.extent.top ? x : a));
+    const big = models.reduce((a, x) => (x.extent.top > a.extent.top ? x : a));
+    const views = ringViews('front', [small, big].map((x) => ({ extent: x.extent, pitch: x.pitch })), { x: 0, y: 0, w: 960, h: 480 }, 960, 480);
+    expect(views[0]!.distance).toBeLessThan(views[1]!.distance);
+  });
+
+  it('fit=front fades a neighbour whose box covers more than FRONT_CROWD of the stage, and none that are small or far', () => {
+    const w = 960, h = 480, stage = { x: 0, y: 0, w, h };
+    // A tiny slot with a tall pillar 3 tiles behind it and another far to the side, all facing south (angle 0:
+    // toward the viewer is -y).
+    const slots = [{ cx: 0, cy: 3, angle: 0 }, { cx: 0, cy: 0, angle: 0 }, { cx: 30, cy: 3, angle: 0 }];
+    const extents = [{ radius: 300, top: 3000 }, { radius: 64, top: 120 }, { radius: 300, top: 3000 }];
+    const views = ringViews('front', extents.map((e) => ({ extent: e, pitch: 1500 })), stage, w, h);
+    const fades = crowdFades(slots, extents, [], views, stage, w, h);
+    // Resting on the tiny one: the pillar behind it covers the stage and fades out, the far one is off the stage.
+    expect(fades[1]![1]).toBe(1);
+    expect(fades[1]![0]).toBe(0);
+    expect(fades[1]![2]).toBe(1);
+    // Resting on a pillar: the tiny one is small on screen, never faded.
+    expect(fades[0]![1]).toBe(1);
+    // Between rests the fade eases from one rest's value to the next.
+    expect(crowdAt(fades, 1, 0)).toBe(0);
+    expect(crowdAt(fades, 0, 0)).toBe(1);
+    expect(crowdAt(fades, 0.5, 0)).toBeCloseTo(0.5, 5);
+  });
+
+  it('fit=front widens a slot\'s fit for its scene props and keeps them inside FRONT_FIT.parts of the stage', () => {
+    const w = 960, h = 480, stage = { x: 0, y: 0, w, h };
+    const extent = { radius: 200, top: 400 }, pitch = 1600;
+    const props = [{ x: -900, z: 256, radius: 64, top: 200 }, { x: 900, z: 640, radius: 64, top: 200 }];
+    const [bare, withProps] = [ringViews('front', [{ extent, pitch }], stage, w, h)[0]!, ringViews('front', [{ extent, pitch, props }], stage, w, h)[0]!];
+    expect(withProps.distance).toBeGreaterThan(bare.distance);
+    const b = frontBoxes([{ x: 0, z: 0, ...extent }, ...props], pitch, withProps.distance, w, h).all;
+    expect(Math.max(b.w / w, b.h / h)).toBeCloseTo(FRONT_FIT.parts, 2);
+    // A prop toward the viewer draws lower on the screen than the slot's own feet.
+    const feet = partsBox([{ x: 0, z: 0, radius: 1, top: 1 }], pitch, withProps.distance, w, h);
+    const near = partsBox([{ x: 0, z: 640, radius: 1, top: 1 }], pitch, withProps.distance, w, h);
+    expect(near.y).toBeGreaterThan(feet.y);
+  });
 
   it('fits one view on the envelope of every boss, so stepping between bosses never changes the zoom', () => {
     const all = ringEnvelope(models.map((m) => m.extent));

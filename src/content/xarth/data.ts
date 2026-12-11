@@ -292,3 +292,6 @@ export function rubbleSpawn(at: Tile): NpcSpawn {
     orientation: 0, combat: { ...CORPSE_COMBAT, hitpoints: 1 }, attackable: false, blocksNpcs: false, freezable: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 14995 XARTH_DEATH_01). */
+export const STAGE_SEQ = { despawn: 14995 } as const;

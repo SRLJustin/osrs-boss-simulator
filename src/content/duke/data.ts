@@ -267,3 +267,6 @@ export function ventSpawn(tile: Tile): NpcSpawn {
 export function orbSpawn(tile: Tile): NpcSpawn {
   return { npcId: NPC.orb, name: 'Orb of Darkness', combatLevel: 0, tile, size: 1, standSeq: SEQ.orbStand, walkSeq: SEQ.orbWalk, orientation: 0, combat: PROP, attackable: false, blocksNpcs: false };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 10179 NPC_DUKE_SUCELLUS01_WAKE_UP_01, 10181 NPC_DUKE_SUCELLUS01_DEATH_01). */
+export const STAGE_SEQ = { spawn: 10179, despawn: 10181 } as const;

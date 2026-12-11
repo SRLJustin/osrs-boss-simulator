@@ -1,7 +1,7 @@
 // Brutus, the bull of the Lumbridge cow field (docs/bosses/brutus.md). The content module's export: brutusEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type AssetManifest, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { NPC, REGIONS, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, NPC, REGIONS, SEQ, SOUND, SPOT } from './data';
 import { FIRST_SPECIALS, FIRST_SPECIAL_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -50,7 +50,7 @@ export const brutusEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Brutus',
     tags: ['Boss'],
     lobbyNpcId: NPC.brutus,
-    showcase: { seqs: [SEQ.attack, SEQ.stomp, SEQ.charge] },
+    showcase: { seqs: [SEQ.attack, SEQ.stomp, SEQ.charge], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

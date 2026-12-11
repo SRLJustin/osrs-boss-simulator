@@ -126,3 +126,6 @@ export function bossSpawn(): NpcSpawn {
     standSeq: SEQ.stand, walkSeq: SEQ.walk, orientation: 0, combat: COMBAT, boss: true,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 3147 CHAOSELEMENTAL_DEATH). */
+export const STAGE_SEQ = { despawn: 3147 } as const;

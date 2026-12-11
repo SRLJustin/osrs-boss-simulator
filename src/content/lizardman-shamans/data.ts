@@ -199,3 +199,6 @@ export function spawnSpawn(tile: Tile): NpcSpawn {
     orientation: 0, combat: SPAWN_COMBAT, attackable: false, blocksNpcs: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7196 SHAY_LIZARD_WARRIOR_DEATH). */
+export const STAGE_SEQ = { despawn: 7196 } as const;

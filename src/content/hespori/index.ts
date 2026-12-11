@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { FLOWER_SEQ, LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, FLOWER_SEQ, LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight, ENTANGLE_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -50,7 +50,7 @@ export const hesporiEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Hespori',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.hespori,
-    showcase: { seqs: [SEQ.ranged, SEQ.magic] },
+    showcase: { seqs: [SEQ.ranged, SEQ.magic], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

@@ -5,7 +5,7 @@ import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EncounterVariant, type EquipSlot, type ItemStack,
   type Loadout, type Prayer,
 } from '../../shared';
-import { BROTHER, BROTHERS, NPC, PLANE, REGION, SOUND, SPOT, allSeqs, type BrotherId } from './data';
+import { STAGE_SEQ, BROTHER, BROTHERS, NPC, PLANE, REGION, SOUND, SPOT, allSeqs, type BrotherId } from './data';
 import { BROTHER_OPTION, DRAIN_OPTION, EFFECTS_OPTION, KILLED_CHOICES, KILLED_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -78,7 +78,7 @@ export const barrowsEncounter: Encounter = {
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.Dharok,
     // Dharok's only attack seq and his block (the brothers' seqs are all of the human skeleton).
-    showcase: { seqs: [BROTHER.Dharok.seq.attack, BROTHER.Dharok.seq.block] },
+    showcase: { seqs: [BROTHER.Dharok.seq.attack, BROTHER.Dharok.seq.block], ...STAGE_SEQ },
     options: OPTIONS,
     presets: BROTHERS.flatMap((b) => PRESETS_OF[b]),
     practice: [

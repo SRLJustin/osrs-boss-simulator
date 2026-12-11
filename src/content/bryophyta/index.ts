@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { BRYO_SEQ, GROWTHLING_SEQ, NPC, PRUNE, REGION, SOUND, SPAWN_SOUND, SPOT } from './data';
+import { STAGE_SEQ, BRYO_SEQ, GROWTHLING_SEQ, NPC, PRUNE, REGION, SOUND, SPAWN_SOUND, SPOT } from './data';
 import { GROWTHLINGS_OPTION, POISON_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -64,7 +64,7 @@ export const bryophytaEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Bryophyta',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.bryophyta,
-    showcase: { seqs: [BRYO_SEQ.melee, BRYO_SEQ.magic] },
+    showcase: { seqs: [BRYO_SEQ.melee, BRYO_SEQ.magic], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

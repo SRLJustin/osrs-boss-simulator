@@ -314,3 +314,6 @@ export function smorksSpawn(): NpcSpawn {
 export const TEAM_HP: Readonly<Record<number, readonly [number, number]>> = {
   1: [1500, 600], 2: [1500, 600], 3: [2390, 940], 4: [3090, 1220], 5: [3780, 1490], 6: [4470, 1760], 7: [5160, 2030], 8: [5850, 2300],
 };
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 14541 NPC_BORK_DEATH01). */
+export const STAGE_SEQ = { despawn: 14541 } as const;

@@ -1,7 +1,7 @@
 // The Mimic (docs/bosses/mimic.md). The content module's export: mimicEncounter.
 
 import { SETUP_OPTIONS, type AssetManifest, type Encounter } from '../../shared';
-import { NPC, PLANE, REGION, SEQ, SPOT } from './data';
+import { STAGE_SEQ, NPC, PLANE, REGION, SEQ, SPOT } from './data';
 import { createFight } from './fight';
 import { PRESETS } from './presets';
 
@@ -13,7 +13,7 @@ export const mimicEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/The_Mimic',
     tags: ['Boss', 'Unfinished'],
     lobbyNpcId: NPC.mimic,
-    showcase: { seqs: [SEQ.melee, SEQ.candy] },
+    showcase: { seqs: [SEQ.melee, SEQ.candy], ...STAGE_SEQ },
     options: [...SETUP_OPTIONS],
     presets: PRESETS,
     practice: [

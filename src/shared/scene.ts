@@ -131,6 +131,8 @@ export interface ActorView {
   readonly overheadText?: string;
   /** False for npcs the player cannot attack (the glyph, some adds); absent = attackable. */
   readonly attackable?: boolean;
+  /** Drawn size of its model and spotanims about its feet, 128 = 1x (stage embed scenes and spawn / despawn only, never the engine's); absent = 128. */
+  readonly scale?: number;
 }
 
 /** Hitsplat kinds by look (cache HITSPLAT configs map to these). */
@@ -163,6 +165,8 @@ export interface ProjectileView {
   readonly slope: number;
   /** Start offset toward the target, 128 = one tile. */
   readonly progress: number;
+  /** Drawn size, 128 = 1x (stage embed scenes only); absent = 128. */
+  readonly scale?: number;
 }
 
 /** A spotanim placed on a tile (mapanim). */
@@ -172,6 +176,8 @@ export interface MapAnimView {
   readonly tile: Tile;
   readonly height: number;
   readonly startCycle: Cycle;
+  /** Drawn size, 128 = 1x (stage embed scenes only); absent = 128. */
+  readonly scale?: number;
   /** Loops its seq until this cycle; absent = plays once. */
   readonly endCycle?: Cycle;
 }
@@ -199,6 +205,25 @@ export interface LocView {
   readonly seq: SeqPlay | null;
   /** Whole-model transparency 0 opaque .. 255 invisible (the boss select ring's fade), absent = opaque. */
   readonly transparency?: number;
+  /** Drawn size, 128 = 1x (stage embed scenes and spawn / despawn only); absent = 128. */
+  readonly scale?: number;
+  /** HSL tint as ActorView.tint (stage embed spawn / despawn only); absent = none. */
+  readonly tint?: ActorView['tint'];
+}
+
+/** An item's model floating over a tile and turning (stage embed scenes, docs/embed.md); render only. */
+export interface ObjView {
+  /** Obj id: its inventory model, recolours and resize. */
+  readonly item: number;
+  readonly tile: Tile;
+  /** Above the ground, units. */
+  readonly height: number;
+  /** Turn, JAU11 per client cycle (orientation = spin x cycle). */
+  readonly spin: number;
+  /** 128 = the cache size. */
+  readonly scale: number;
+  /** Lies flat as the game draws an item on the ground; absent = tilted as its inventory icon (xan2d). */
+  readonly flat?: boolean;
 }
 
 /**
@@ -299,6 +324,8 @@ export interface WorldSnapshot {
   readonly overlay?: readonly OverlayItem[];
   /** Locs added at runtime; absent = none. */
   readonly locs?: readonly LocView[];
+  /** Floating item models (stage embed scenes only, never the engine's); absent = none. */
+  readonly objs?: readonly ObjView[];
   /** Static map locs removed at runtime, as locKey(tile, shape); absent = none. */
   readonly removedLocs?: readonly string[];
   /** Locs the encounter made clickable (EncounterContext.setLocClickable): their def ops go in the world menu. */

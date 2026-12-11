@@ -67,7 +67,11 @@ export interface GroundMark {
 
 export interface OverlayLayer {
   /** Ground markers draw first, under the overlay items; `items` false draws only those. */
-  draw(snapshot: WorldSnapshot, anchors: ReadonlyMap<string, ActorAnchor>, marks?: readonly GroundMark[], items?: boolean): void;
+  /** `extra` draws last (stage embed scene sprites); null = nothing. */
+  draw(
+    snapshot: WorldSnapshot, anchors: ReadonlyMap<string, ActorAnchor>, marks?: readonly GroundMark[], items?: boolean,
+    extra?: ((g: CanvasRenderingContext2D) => void) | null,
+  ): void;
   clear(): void;
 }
 
@@ -99,15 +103,15 @@ export function createOverlayLayer(
   });
 
   return {
-    draw(snap, anchors, marks = [], withItems = true) {
+    draw(snap, anchors, marks = [], withItems = true, extra = null) {
       const items = withItems && addon?.drawOverlay ? snap.overlay ?? [] : [];
       const said = withItems ? snap.actors.filter((a) => a.overheadText) : [];
-      if (!drawn && items.length === 0 && said.length === 0 && marks.length === 0) return;
+      if (!drawn && items.length === 0 && said.length === 0 && marks.length === 0 && !extra) return;
       const dpr = fit();
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, canvas.width, canvas.height);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawn = items.length > 0 || said.length > 0 || marks.length > 0;
+      drawn = items.length > 0 || said.length > 0 || marks.length > 0 || !!extra;
       if (!drawn) return;
       g.font = FONT;
       for (const m of marks) {
@@ -135,6 +139,7 @@ export function createOverlayLayer(
         const an = anchors.get(a.key);
         if (an?.visible) drawOverlayText(g, a.overheadText!, an.head.x, an.head.y - 6, OVERHEAD_YELLOW);
       }
+      extra?.(g);
     },
     clear() {
       if (!drawn) return;

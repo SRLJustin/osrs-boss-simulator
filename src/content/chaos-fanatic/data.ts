@@ -122,3 +122,6 @@ export function bossSpawn(): NpcSpawn {
     standSeq: SEQ.stand, walkSeq: SEQ.walk, orientation: 1536, combat: COMBAT, boss: true,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 803 HUMAN_SMOKEPUFF_TELE_APPEAR, 804 HUMAN_SMOKEPUFF_TELE_DISAPPEAR). */
+export const STAGE_SEQ = { spawn: 803, despawn: 804 } as const;

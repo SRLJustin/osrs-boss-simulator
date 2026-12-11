@@ -145,3 +145,6 @@ export function gorillaSpawn(tile: Tile, prayer: GorillaStyle): NpcSpawn {
     standSeq: SEQ.stand, walkSeq: SEQ.walk, orientation: 0, combat: COMBAT, boss: true,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7229 DEMONIC_GORILLA_DEATH). */
+export const STAGE_SEQ = { despawn: 7229 } as const;

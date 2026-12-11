@@ -196,3 +196,6 @@ export function largeSpawn(tile: Tile, orientation: number, hp?: number): NpcSpa
     ...(hp !== undefined ? { hp } : {}),
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7426 DOHGADYLE_DEATH). */
+export const STAGE_SEQ = { despawn: 7426 } as const;

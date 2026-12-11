@@ -4,15 +4,15 @@
 // The boss select screen is the phase still named 'lobby' in code.
 
 import {
-  DEFAULT_CACHE_ID, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, fightOptions, startOptions, trackDevicePixels,
-  type CollisionMap, type CombatEvent, type Encounter, type EncounterInfo, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
-  type ActorKey, type AddonFight, type RenderOptions, type RunSummary, type Settings, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
+  DEFAULT_CACHE_ID, carryPoint, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, fightOptions, startOptions, trackDevicePixels,
+  type ActorView, type CollisionMap, type CombatEvent, type ScreenPoint, type Encounter, type EncounterInfo, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
+  type ActorAnchor, type ActorKey, type AddonFight, type RenderOptions, type RunSummary, type Settings, type StageCarry, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
 } from '../shared';
 // The build's add-on, or null (docs/addons.md): the one place it is imported; everything else gets it passed in.
 import addon from 'sim:addon';
 import { createAssets, loadItemIndex, synthesizeSound } from '../cache';
 import { createAudio } from '../audio';
-import { buildCollision, createCollisionMap, createEngine, createInputQueue, createItemTables, createTickClock, playerAssets } from '../engine';
+import { buildCollision, createCollisionMap, createEngine, createInputQueue, createItemTables, createTickClock, KIT_WEARPOS, playerAssets } from '../engine';
 import { createFrameLimiter, createRenderer, NO_WEBGL, standingExtent, yawToward, type SimSceneSpec } from '../render';
 import { createSettingsStore, createUi } from '../ui';
 import { ENCOUNTERS } from '../content';
@@ -20,20 +20,24 @@ import { ACHIEVEMENTS } from '../content/achievements';
 import { achievementStore, createTracker } from '../achievements';
 import type { AchievementOutcome } from '../shared/achievements';
 import { createLoadingScreen } from './loading';
+import { NO_INSET, embedCommand, insetStage, npcSlotId, npcSlotInfo, parseEmbed, type Inset } from './embed';
 import {
   LOBBY_BASE, LOBBY_LOADOUT, LOBBY_SIZE, lobbyLocOffset, showcaseEncounter, showcaseModels, showcaseScene,
   type LobbyExtent, type Rect, type ShowcaseDriver, type ShowcaseModel,
 } from './lobby';
 import {
-  PITCH, RING_ENVELOPE_FILL, RING_PITCH, RING_ZOOM, blendView, ringEnvelope, cameraYaw, createRingTurn, groupStep, drawnSlots, ringFocus, ringView, slotOf, spotlights, type RingView,
+  PITCH, RING_ENVELOPE_FILL, RING_ZOOM, blendView, cameraYaw, createRingTurn, crowdAt, crowdFades, groupStep, drawnSlots, frontView,
+  partsBox, ringFocus, ringView, sceneCarry, ringViews, slotOf, spotlights, type ModelInBox, type RingView,
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
+import { createScenePlayer, parseScene, FRONT_SCENE_SHARE, sceneManifest, sceneProps, sceneScale, spriteFrameAt, type SceneAnchor, type SceneDefs, type SceneFrame, type StageScene } from './stageScene';
 import { ORBIT_DISTANCE } from '../render/camera';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
-import { createOverlayLayer, type GroundMark } from './overlayLayer';
+import { createOverlayLayer, drawOverlayText, type GroundMark } from './overlayLayer';
 import { argbOf, cssOf, groundMarkerStore, visibleMarkers } from '../ui/settings/groundMarkers';
 import { bootManifest, fightManifest, manifestSounds, selectManifest } from './manifest';
 import { frameTime } from './timeline';
+import { PRESENCE, PRESENCE_SHOWN, createPresence, type PresenceLook } from './presence';
 import {
   createRecorder, createReplayBar, createReplayList, createReplayRunner, createReplayStore, decodeRecording, encodeRecording, freeCameraDrag,
   replayFileName, stateHash, withPractice, type Recorder, type Recording, type ReplayBar, type ReplayRunner,
@@ -59,6 +63,15 @@ const PORTRAIT = 192;
 const PORTRAIT_FILL = 0.8;
 /** A boss drawn as a lobby loc keeps the cylinder fit (no hull to measure): this share of the card, by eye. */
 const PORTRAIT_LOC_FILL = 1.2;
+/** Embed fit=front: square (px) each slot is drawn at once to measure its model in its cylinder (measureModels). */
+const MEASURE = 256;
+/**
+ * Stage embed: the one camera fit (RING_ENVELOPE_FILL) times this, pulling the ring back so the neighbours beside
+ * the front boss stay inside a host page's frame. Own value, by eye.
+ */
+const EMBED_FILL = 0.85;
+/** Embed sim:empty with fit=front: the slot's place in the camera fit, a point, so its scene alone is framed. */
+const EMPTY_SLOT: LobbyExtent = { radius: 64, top: 0 };
 /** Spotlight weight on a portrait card's boss (the ring's front boss gets 1). Own value. */
 const PORTRAIT_SPOT = 0.5;
 
@@ -75,7 +88,14 @@ async function boot(): Promise<void> {
   const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
   const overlay = document.getElementById('overlay') as HTMLCanvasElement;
   const root = document.getElementById('ui') as HTMLElement;
-  const loading = createLoadingScreen(document.body);
+  // Stage embed (docs/embed.md): only the ring, for a framing host page; no DOM, no fight assets at boot.
+  const embed = parseEmbed(location.search, ENCOUNTERS.map((e) => e.info.id));
+  // Embed: no loading screen (no title, bar or note), only the page backdrop until the stage draws.
+  const loading = createLoadingScreen(document.body, !!embed);
+  if (embed) root.style.display = 'none';
+  const onStage = embed?.bosses ? ENCOUNTERS.filter((e) => embed.bosses!.includes(e.info.id)) : ENCOUNTERS;
+  // Embed `npc:<id>` slots: any npc from the cache, on its def's model and stand seq.
+  const embedNpcs = (embed?.bosses ?? []).flatMap((k) => npcSlotId(k) ?? []);
 
   const settings = createSettingsStore('sim.settings', addon);
   const assets = createAssets({ cacheId: DEFAULT_CACHE_ID, baseUrl: DEFAULT_OPENRS2_BASE, concurrency: DEFAULT_FETCH_CONCURRENCY, useIndexedDb: true });
@@ -89,11 +109,16 @@ async function boot(): Promise<void> {
   // The player's kits and movement seqs come from the engine's appearance; a throwaway start reads them.
   engine.start({ encounter: showcaseEncounter([]), options: {}, loadout: LOBBY_LOADOUT, collision: createCollisionMap(0, 0, 0, 0), items, assets, seed: 1 });
   const me = engine.snapshot().actors.find((a) => a.kind === 'player')!.appearance!;
-  const manifest = bootManifest({ encounters: ENCOUNTERS, player: me, playerAssets: playerAssets(), itemIds: items.ids() });
+  // Embed: no fights, so no player or item assets behind the stage.
+  const manifest = embed ? {} : bootManifest({ encounters: ENCOUNTERS, player: me, playerAssets: playerAssets(), itemIds: items.ids() });
+  const stageManifest = selectManifest(onStage);
   try {
-    await assets.require(selectManifest(ENCOUNTERS), (p) => loading.progress('Loading game data', p));
+    await assets.require({ ...stageManifest, npcs: [...(stageManifest.npcs ?? []), ...embedNpcs] }, (p) => loading.progress('Loading game data', p));
     // Showcase bosses idle on their def's stand seq.
-    const idle = ENCOUNTERS.map((e) => e.info.lobbyStand?.standSeq ?? assets.npc(e.info.lobbyNpcId)?.standSeq ?? -1).filter((s) => s >= 0);
+    const idle = [
+      ...onStage.map((e) => e.info.lobbyStand?.standSeq ?? assets.npc(e.info.lobbyNpcId)?.standSeq ?? -1),
+      ...embedNpcs.map((id) => assets.npc(id)?.standSeq ?? -1),
+    ].filter((s) => s >= 0);
     await assets.require({ seqs: idle });
   } catch (e) {
     loading.error(String(e instanceof Error ? e.message : e));
@@ -101,19 +126,27 @@ async function boot(): Promise<void> {
   }
   // Every item from the cache (search, stats, names), kept in IndexedDB after the first build; on a failure
   // the offline preset tables stay.
-  try {
-    loading.progress('Building item list', { done: 0, total: 1, bytes: 0 });
-    items = createItemTables(await loadItemIndex(assets));
-  } catch (e) {
-    console.warn('[sim] item index', e);
+  if (!embed) {
+    try {
+      loading.progress('Building item list', { done: 0, total: 1, bytes: 0 });
+      items = createItemTables(await loadItemIndex(assets));
+    } catch (e) {
+      console.warn('[sim] item index', e);
+    }
   }
 
   // Boss select: every boss on one ring on the renderer's fx stage (no map), spaced and framed by its posed
   // bounding cylinder (its stand seq, and the lobby loc drawn over it).
-  const showcase = showcaseModels(ENCOUNTERS.map((e) => e.info), (id) => assets.npc(id), (info, spawn) => {
+  // Embed npc slots with no def or no model are dropped (sim:ready lists what is on the ring).
+  const npcInfos = embedNpcs.flatMap((id) => {
+    const def = assets.npc(id);
+    return def && def.models.length && standingExtent(assets, id) ? [npcSlotInfo(id, def.name)] : [];
+  });
+  const stageInfos = [...onStage.map((e) => e.info), ...npcInfos];
+  const showcase = showcaseModels(stageInfos, (id) => assets.npc(id), (info, spawn) => {
     const loc = info.lobbyLocId === undefined ? undefined : assets.loc(info.lobbyLocId);
     return standingExtent(assets, info.lobbyNpcId, info.lobbyLocId, loc && lobbyLocOffset(spawn, loc), [], info.lobbyStand?.standSeq);
-  });
+  }, embed?.bosses?.filter((k) => stageInfos.some((i) => i.id === k)) ?? undefined);
   const lobbyModels = showcase.models, ring = showcase.ring;
   const lobbyMap = createCollisionMap(LOBBY_BASE.x, LOBBY_BASE.y, LOBBY_SIZE, LOBBY_SIZE);
   const lobbySpec = showcaseScene(lobbyModels);
@@ -145,13 +178,31 @@ async function boot(): Promise<void> {
   };
   let performer = -1;
   let holdShow = false;
+  // Embed scenes (docs/embed.md "Scenes"): the scene loaded and shown (the showcase seqs hold while one is set), its
+  // player on the front slot once the ring rests, and a count of asks so a slow load never replaces a newer scene.
+  let stageScene: StageScene | null = null;
+  // A fixed scene (scene.fixed) is placed once in front of slot `origin` and carried with the camera from there.
+  let scenePlay: { front: number; origin: number; player: ReturnType<typeof createScenePlayer> } | null = null;
+  let sceneCarried: { sf: SceneFrame; views: Set<object> } | null = null;
+  let sceneAsks = 0;
+  const sceneDefs: SceneDefs = { obj: (id) => assets.obj(id), npc: (id) => assets.npc(id), loc: (id) => assets.loc(id), kits: me.kits, kitWearPos: KIT_WEARPOS };
+  // Embed fit=front: each slot's own camera, so its scene is scaled against that slot alone; otherwise one camera
+  // framed on the tallest boss, and the scene with it.
+  const fit = embed?.fit ?? 'ring';
+  // A fixed scene has one scale for every slot: against the tallest ring boss in either mode.
+  const sceneScaleOf = (m: ShowcaseModel): number => stageScene?.scale
+    ?? (fit === 'front' && !stageScene?.fixed ? sceneScale(m.extent.top, FRONT_SCENE_SHARE)
+      : sceneScale(Math.max(...lobbyModels.map((x) => x.extent.top)), fit === 'front' ? FRONT_SCENE_SHARE : 0.5));
+  // A fixed scene stands clear of the biggest ring slot's footprint, the same place in front of every slot.
+  const sceneClear = (m: ShowcaseModel): number => (stageScene?.fixed ? Math.max(...lobbyModels.map((x) => x.spawn.size)) : m.spawn.size);
   const driver: ShowcaseDriver = {
     get focus() {
       return performer;
     },
     cue: (t) => (performer < 0 ? CUE_NONE : seqr.step(t, seqDuration)),
   };
-  // The camera per slot at the current window size (the same view for every boss), redone when the size changes.
+  // The camera per slot at the current window size (the same view for every boss unless embed fit=front), redone
+  // when the size, a slot's fit or the scene changes.
   let views: RingView[] = [];
   let viewsKey = '', sizeKey = '';
 
@@ -344,13 +395,42 @@ async function boot(): Promise<void> {
     setup: (id) => setupFight(lobbyModels[indexOf(id)]!.info, false),
     quick: (id) => setupFight(lobbyModels[indexOf(id)]!.info, true),
     step: (d) => turn.step(d, performance.now()),
-  });
+  }, embed ? embed.front : undefined);
   // The ring's turn: steps and jumps, eased to rest (ring.ts).
   let turn = createRingTurn(n, indexOf(selectView.selected), performance.now());
   let front = indexOf(selectView.selected);
+  // Embed spawn / despawn (presence.ts): each slot pops up once its seqs are in, and shrinks away when it leaves.
+  // Solo: only the front slot is wanted; a select while solo despawns it, cuts the ring to the new slot while the
+  // stage is empty and spawns that one there. Empty: no slot is wanted; a select cuts the ring the same way.
+  const presence = embed ? createPresence(n) : null;
+  const looks: (PresenceLook | null)[] = new Array(n).fill(null);
+  const popTint = (lk: PresenceLook): ActorView['tint'] =>
+    lk.glow > 0 ? { ...PRESENCE.glow, amount: Math.round(lk.glow * PRESENCE.glow.amount) } : null;
+  let wasAnimating = false;
+  const inView = new Uint8Array(n);
+  let solo = embed?.solo ?? false;
+  let empty = false;
+  let soloNext = -1;
+  const presenceLoads = new Map<number, Promise<void>>();
+  const warmPresence = (i: number): Promise<void> => {
+    let p = presenceLoads.get(i);
+    if (p) return p;
+    // Its showcase seqs: they refit the camera (fit=front), which must not happen mid-spawn.
+    p = warm(lobbyModels[i]!).then(
+      () => presence?.ready(i),
+      (e: unknown) => {
+        console.warn('[sim] showcase seqs', lobbyModels[i]!.info.id, e);
+        presence?.ready(i);
+      },
+    );
+    presenceLoads.set(i, p);
+    return p;
+  };
   // Under the top bar and every layer the ui opens later.
   root.prepend(selectView.el);
+  // Embed: every DOM control is hidden from boot (root display none above); keys, wheel and clicks do nothing.
   ui.onSelectKey((k) => {
+    if (embed) return;
     const t = performance.now();
     if (k === 'enter') setupFight(lobbyModels[front]!.info, false);
     else if (k === 'left' || k === 'right') turn.step(k === 'left' ? -1 : 1, t);
@@ -370,7 +450,7 @@ async function boot(): Promise<void> {
     }
   };
   ui.onSelectPointer((e) => {
-    if (phase !== 'lobby') return;
+    if (phase !== 'lobby' || embed) return;
     if (e.kind === 'down') press = { x: e.x, y: e.y, t: e.t };
     else if (e.kind === 'up') {
       const p = press;
@@ -388,14 +468,24 @@ async function boot(): Promise<void> {
   let shown: number[] = [];
   const drawn: { index: number; opacity: number }[] = [];
   const opacityOf = new Float64Array(n);
+  const lastOpacity = new Float64Array(n);
+  /** Bumped when the drawn set or a fade changes: the ring snapshot is rebuilt only then or on a new tick. */
+  let drawnVersion = 0;
   const setDrawn = (list: readonly { index: number; opacity: number }[]): void => {
     opacityOf.fill(0);
     for (const d of list) opacityOf[d.index] = d.opacity;
+    let same = true;
+    for (let i = 0; i < n; i++) if (opacityOf[i] !== lastOpacity[i]) same = false;
+    if (same) return;
+    lastOpacity.set(opacityOf);
+    drawnVersion++;
     shown = list.map((d) => d.index);
   };
   /** Whole-model transparency (0..255) of a drawn model: its fade along the ring. */
   const fadeOf = (i: number): number => Math.round((1 - (opacityOf[i] ?? 0)) * 255);
   const locOwner = new Map<string, number>();
+  // The last ring snapshot and what it was built from: frames between ticks reuse it (no allocation).
+  let ringMemo: { s: WorldSnapshot; v: number; sf: SceneFrame | null; out: WorldSnapshot } | null = null;
   const ringSnapshot = (s: WorldSnapshot): WorldSnapshot => {
     if (locOwner.size === 0) {
       for (const l of s.locs ?? []) {
@@ -403,52 +493,106 @@ async function boot(): Promise<void> {
         if (i >= 0) locOwner.set(`${l.tile.x},${l.tile.y}`, i);
       }
     }
+    // The scene's views for this tick, and the front slot's seq, spotanims and facing from it.
+    const sf = scenePlay ? scenePlay.player.frame(s.tick) : null;
+    if (ringMemo && ringMemo.s === s && ringMemo.v === drawnVersion && ringMemo.sf === sf) return ringMemo.out;
+    const boss = sf && scenePlay ? scenePlay.front : -1;
     const actors: WorldSnapshot['actors'][number][] = [];
     for (const a of s.actors) {
       // The engine's player is never drawn; npc index = model index.
       const i = a.kind === 'npc' ? Number(a.key.slice(1)) : -1;
       if (i < 0 || !(opacityOf[i]! > 0)) continue;
       const t = fadeOf(i);
-      actors.push(t > 0 ? { ...a, transparency: { from: t, to: t, startCycle: 0, endCycle: 0 } } : a);
+      let v = t > 0 ? { ...a, transparency: { from: t, to: t, startCycle: 0, endCycle: 0 } } : a;
+      if (i === boss && sf) {
+        v = {
+          ...v, actionSeq: sf.boss.actionSeq ?? v.actionSeq, spotAnims: sf.boss.spotAnims.length ? [...v.spotAnims, ...sf.boss.spotAnims] : v.spotAnims,
+          facing: sf.boss.facing ?? v.facing,
+        };
+      }
+      // Spawning or despawning: sized about its feet and glowing (presence.ts).
+      const lk = looks[i];
+      if (lk && lk !== PRESENCE_SHOWN) v = { ...v, scale: lk.scale * 128, tint: popTint(lk) };
+      actors.push(v);
     }
     const locs: NonNullable<WorldSnapshot['locs']>[number][] = [];
     for (const l of s.locs ?? []) {
       const i = locOwner.get(`${l.tile.x},${l.tile.y}`) ?? -1;
       if (i < 0 || !(opacityOf[i]! > 0)) continue;
       const t = fadeOf(i);
-      locs.push(t > 0 ? { ...l, transparency: t } : l);
+      let v = t > 0 ? { ...l, transparency: t } : l;
+      // A boss drawn as a loc (the Olm) plays the scene's seqs on it.
+      if (i === boss && sf?.boss.actionSeq) v = { ...v, seq: sf.boss.actionSeq };
+      const lk = looks[i];
+      if (lk && lk !== PRESENCE_SHOWN) v = { ...v, scale: lk.scale * 128, tint: popTint(lk) };
+      locs.push(v);
     }
-    return { ...s, actors, locs };
+    const out: WorldSnapshot = sf
+      ? {
+        ...s, actors: [...actors, ...sf.actors], locs: [...locs, ...sf.locs], objs: sf.objs,
+        projectiles: [...s.projectiles, ...sf.projectiles], mapAnims: [...s.mapAnims, ...sf.mapAnims],
+      }
+      : { ...s, actors, locs };
+    ringMemo = { s, v: drawnVersion, sf, out };
+    return out;
   };
   let stage: Rect = { x: 0, y: 0, w: 1, h: 1 };
+  // Embed: frame edges the host covers (sim:inset), and with fit=front where each slot's model sits in its cylinder's
+  // box (measureModels) and each neighbour's fade per front slot (crowdFades).
+  let inset: Inset = NO_INSET;
+  const modelIn: (ModelInBox | undefined)[] = [];
+  let crowd: number[][] = [];
   // The camera's fit as drawn, eased toward the blend (a boss's seqs loading refits it): snapped on entering.
   const want = { pitch: 0, distance: 0, shiftX: 0, shiftY: 0 }, cam = { ...want };
   let camSnap = true;
   let lastFrame = performance.now();
+  /** Embed: the front boss last told to the host (-1 = not ready yet). The messages carry no data, so '*' is fine. */
+  let told = -1;
+  const toHost = (msg: object): void => {
+    if (window.parent !== window) window.parent.postMessage(msg, '*');
+  };
   /**
-   * Boss select camera for a viewport (CSS px): one fit for every boss (ringView on their envelope: pitch,
+   * Boss select camera for a viewport (CSS px): one fit for every boss (ringViews: ringView on their envelope, or each
+   * slot's own with embed fit=front: pitch,
    * distance, lens shift), worked out when the size changes; the yaw looks straight in at the ring's position.
    */
-  const ringCamera = (w: number, h: number, now: number): void => {
-    const key = `${w}x${h}`;
+  const ringCamera = (w: number, h: number, now: number, cycle: number): void => {
+    const size = `${w}x${h}`, key = `${size}:${inset.left},${inset.right},${inset.top},${inset.bottom}:${empty}`;
     if (key !== viewsKey) {
       viewsKey = key;
-      stage = selectView.layout(w, h);
-      // One view for every boss (the envelope of their stand cylinders): stepping never changes the zoom.
-      const all = ringEnvelope(lobbyModels.map((m) => m.extent));
-      const view = ringView(all, all, RING_PITCH, stage, w, h, RING_ENVELOPE_FILL);
-      views = lobbyModels.map(() => view);
-      if (key !== sizeKey) camSnap = true;
-      sizeKey = key;
+      // Embed: no dock or hero, the stage is the viewport less the host's insets.
+      stage = embed ? insetStage(w, h, inset) : selectView.layout(w, h);
+      // One view for every boss (the envelope of their stand cylinders): stepping never changes the zoom. Embed
+      // fit=front: each slot's own fit on its measured model, its scene's props included; an empty stage with a
+      // scene is fitted to the scene alone.
+      const sceneOnly = empty && fit === 'front' && !!stageScene;
+      views = ringViews(fit, lobbyModels.map((m, i) => ({
+        extent: sceneOnly ? EMPTY_SLOT : m.extent, pitch: m.pitch, model: sceneOnly ? undefined : modelIn[i],
+        props: fit === 'front' && stageScene ? sceneProps(stageScene, sceneClear(m), sceneScaleOf(m), (id) => assets.npc(id)?.size ?? 1) : undefined,
+      })), stage, w, h, embed ? RING_ENVELOPE_FILL * EMBED_FILL : RING_ENVELOPE_FILL);
+      crowd = fit === 'front' ? crowdFades(ring.slots, lobbyModels.map((m) => m.extent), modelIn, views, stage, w, h) : [];
+      // A new size snaps the camera; new insets or a refit ease to it.
+      if (size !== sizeKey) camSnap = true;
+      sizeKey = size;
     }
     turn.update(now);
+    // Solo swap: once nothing is left on the stage, the ring is at the new slot at once (no turn to see).
+    if (presence && soloNext >= 0) {
+      let clear = true;
+      for (let i = 0; i < n && clear; i++) clear = presence.state(i) === 'hidden' || presence.state(i) === 'waiting';
+      if (clear && presence.isReady(soloNext)) {
+        turn.cut(soloNext, now);
+        soloNext = -1;
+        camSnap = true;
+      }
+    }
     const f = slotOf(turn.u, n);
     if (f !== front) {
       front = f;
       selectView.setFront(lobbyModels[f]!.info.id);
     }
     // The selected boss performs at once, while the ring is still turning to it.
-    const rest = holdShow ? -1 : turn.target;
+    const rest = holdShow || stageScene || (presence && presence.state(turn.target) !== 'shown') ? -1 : turn.target;
     if (rest !== performer) {
       performer = rest;
       if (rest >= 0) {
@@ -456,14 +600,77 @@ async function boot(): Promise<void> {
         seqr.reset(lobbyModels[rest]!.info.showcase?.seqs ?? [], engine.world.tick * TICK_MS);
       }
     }
+    if (embed && turn.settled && front !== told) {
+      // The first rest is the ready message, later ones a settled turn.
+      toHost(told < 0 ? { type: 'sim:ready', bosses: lobbyModels.map((m) => m.info.id) } : { type: 'sim:selected', id: lobbyModels[front]!.info.id });
+      told = front;
+    }
+    // A scene plays in front of the front slot once the ring rests there, from that tick; none while it turns. A
+    // fixed one starts at once, keeps its loop through turns and takes each new front boss as 'boss' on a rest.
+    const anchorOf = (i: number): SceneAnchor => {
+      const m = lobbyModels[i]!;
+      return {
+        tile: m.spawn.tile, size: m.spawn.size, orientation: m.spawn.orientation, key: `n${i}`, attackSeq: m.info.showcase?.seqs[0] ?? -1,
+        scale: sceneScaleOf(m), clear: sceneClear(m),
+      };
+    };
+    if (stageScene?.fixed) {
+      if (!scenePlay) {
+        void warm(lobbyModels[front]!);
+        scenePlay = { front, origin: front, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
+      } else if (turn.settled && scenePlay.front !== front) {
+        void warm(lobbyModels[front]!);
+        scenePlay.front = front;
+        scenePlay.player.bind(anchorOf(front));
+      }
+    } else if (stageScene && turn.settled) {
+      if (scenePlay?.front !== front) {
+        void warm(lobbyModels[front]!);
+        scenePlay = { front, origin: front, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
+      }
+    } else scenePlay = null;
     renderer.stageFocus = front;
     renderer.stageFade = turn.opacity;
     spotlights(n, turn.u, renderer.stageSpots);
     renderer.stageSparkles = true;
-    setDrawn(drawnSlots(n, turn.u, drawn));
+    drawnSlots(n, turn.u, drawn);
+    // fit=front: a big neighbour crowding a close camera fades out (ring.ts crowdFades).
+    if (crowd.length) {
+      let k = 0;
+      for (const d of drawn) {
+        d.opacity *= crowdAt(crowd, turn.u, d.index);
+        if (d.opacity > 0) drawn[k++] = d;
+      }
+      drawn.length = k;
+    }
+    if (presence) {
+      inView.fill(0);
+      if (turn.opacity > 0) for (const d of drawn) inView[d.index] = 1;
+      let animating = false;
+      for (let i = 0; i < n; i++) {
+        const wanted = !empty && (!solo || (soloNext < 0 && i === turn.target));
+        if (wanted && inView[i] && !presence.isReady(i)) void warmPresence(i);
+        presence.sync(i, wanted, inView[i] === 1, cycle);
+        const lk = presence.look(i, cycle);
+        looks[i] = lk;
+        if (lk !== PRESENCE_SHOWN && lk.visible) animating = true;
+      }
+      let k = 0;
+      for (const d of drawn) {
+        const lk = looks[d.index]!;
+        if (!lk.visible || lk.scale <= 0) continue;
+        drawn[k++] = d;
+      }
+      drawn.length = k;
+      // A spawn or despawn changes every frame: the ring snapshot is rebuilt while any plays.
+      if (animating || wasAnimating) drawnVersion++;
+      wasAnimating = animating;
+    }
+    setDrawn(drawn);
     const dt = Math.max(0, now - lastFrame) / 1000;
     lastFrame = now;
-    const k = camSnap ? 1 : 1 - Math.exp(-dt / CAM_TAU);
+    // fit=front: a far jump cuts while the stage is faded out, so the camera cuts with it rather than easing in view.
+    const k = camSnap || (fit === 'front' && turn.opacity <= 0) ? 1 : 1 - Math.exp(-dt / CAM_TAU);
     camSnap = false;
     blendView(views, turn.u, want);
     cam.pitch += (want.pitch - cam.pitch) * k;
@@ -535,6 +742,45 @@ async function boot(): Promise<void> {
     sized = { w: 0, h: 0, dpr: 0 };
     resize();
     turn = createRingTurn(n, front, performance.now(), true);
+    camSnap = true;
+    viewsKey = '';
+  }
+
+  /**
+   * Embed fit=front: each slot drawn alone once from its front (stand pose, MEASURE px square, one task so no frame
+   * of it is shown), recording where its model's hull sits in its cylinder's screen box (modelIn). A lobby loc (the
+   * Olm, an invisible pick box for a hull) keeps the cylinder.
+   */
+  function measureModels(): void {
+    const box: Rect = { x: 0, y: 0, w: MEASURE, h: MEASURE };
+    const c = renderer.camera;
+    renderer.resize(MEASURE, MEASURE, 1);
+    renderer.stageFade = 1;
+    const snap = engine.snapshot();
+    for (const [i, m] of lobbyModels.entries()) {
+      if (m.info.lobbyLocId !== undefined) continue;
+      setDrawn([{ index: i, opacity: 1 }]);
+      renderer.stageFocus = i;
+      const cyl = [{ x: 0, z: 0, radius: m.extent.radius, top: m.extent.top }];
+      const v = frontView(cyl, m.pitch, box, MEASURE, MEASURE);
+      c.distance = v.distance;
+      c.zoomBy(RING_ZOOM - c.zoom);
+      c.rotate(cameraYaw(ring, i) - c.yaw, v.pitch - c.pitch);
+      c.setShift(v.shiftX, v.shiftY);
+      const key = `n${i}` as ActorKey;
+      renderer.actorHull(key, true);
+      renderer.render({ snapshot: ringSnapshot(snap), now: performance.now(), cycle: snap.cycleBase, alpha: 0, focus: ringFocus(ring, i) });
+      const hull = renderer.actorHull(key, true);
+      if (!hull || hull.length < 3) continue;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const p of hull) (x0 = Math.min(x0, p.x)), (y0 = Math.min(y0, p.y)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y));
+      const b = partsBox(cyl, v.pitch, v.distance, MEASURE, MEASURE);
+      const bx = b.x + v.shiftX, by = b.y + v.shiftY;
+      if (!(x1 - x0 > 2 && y1 - y0 > 2 && b.w > 0 && b.h > 0)) continue;
+      modelIn[i] = { x0: (x0 - bx) / b.w, y0: (y0 - by) / b.h, x1: (x1 - bx) / b.w, y1: (y1 - by) / b.h };
+    }
+    sized = { w: 0, h: 0, dpr: 0 };
+    resize();
     camSnap = true;
     viewsKey = '';
   }
@@ -897,19 +1143,85 @@ async function boot(): Promise<void> {
       onTick(phase === 'countdown' ? [] : input.take(boundary, settings.get().simulation.inputLagMs));
     }
   };
+  // Scene sprites (click crosses on the floor, head icons over an actor) on the overlay layer, at 1x like the client.
+  const spriteCtx: {
+    list: SceneFrame['sprites'] | null; marks: SceneFrame['marks'] | null; anchors: ReadonlyMap<string, ActorAnchor>; cycle: number; carry: StageCarry | undefined;
+  } = {
+    list: null, marks: null, anchors: new Map(), cycle: 0, carry: undefined,
+  };
+  /** A fixed scene's carry this frame: its views moved from its origin slot to the camera's focus. */
+  const fixedCarry = (tick: number): StageCarry | undefined => {
+    if (!scenePlay || !stageScene?.fixed) return undefined;
+    const sf = scenePlay.player.frame(tick);
+    if (sceneCarried?.sf !== sf) sceneCarried = { sf, views: new Set<object>([...sf.actors, ...sf.locs, ...sf.objs, ...sf.projectiles, ...sf.mapAnims]) };
+    return { ...sceneCarry(ring, scenePlay.origin, turn.u), views: sceneCarried.views };
+  };
+  const drawSceneSprites = (g: CanvasRenderingContext2D): void => {
+    // Tile markers first, on the floor: outline, see-through fill, the ticks left in the middle.
+    const c = spriteCtx.carry;
+    const floor = (x: number, y: number, plane: number): ScreenPoint | null => {
+      const [px, py] = c ? carryPoint(c, x, y) : [x, y];
+      return renderer.projectAbove({ x: px - 0.5, y: py - 0.5, plane }, 0);
+    };
+    for (const mk of spriteCtx.marks ?? []) {
+      const { x, y, plane } = mk.tile, s = mk.size;
+      const q = [floor(x, y, plane), floor(x + s, y, plane), floor(x + s, y + s, plane), floor(x, y + s, plane)];
+      if (q.some((p) => !p)) continue;
+      const [r, gr, b] = mk.colour;
+      g.beginPath();
+      q.forEach((p, i) => (i ? g.lineTo(p!.x, p!.y) : g.moveTo(p!.x, p!.y)));
+      g.closePath();
+      g.fillStyle = `rgba(${r},${gr},${b},0.28)`;
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = `rgb(${r},${gr},${b})`;
+      g.stroke();
+      const mid = floor(x + s / 2, y + s / 2, plane)!;
+      const px = Math.max(12, Math.min(36, Math.round(Math.hypot(q[1]!.x - q[0]!.x, q[1]!.y - q[0]!.y) * 0.45)));
+      g.font = `bold ${px}px sans-serif`;
+      drawOverlayText(g, String(mk.count), mid.x, mid.y + px * 0.35, '#ffffff');
+    }
+    // Scaled with the scene, pixels kept square.
+    g.imageSmoothingEnabled = false;
+    for (const sv of spriteCtx.list ?? []) {
+      const f = spriteFrameAt(sv, spriteCtx.cycle);
+      const img = f < 0 ? null : overlaySprites.frame(sv.sprite, f);
+      if (!img) continue;
+      const w = img.width * sv.scale, h = img.height * sv.scale;
+      if (sv.on) {
+        const a = spriteCtx.anchors.get(sv.on);
+        if (a?.visible) g.drawImage(img, Math.round(a.head.x - w / 2), Math.round(a.head.y - h - 2), w, h);
+      } else if (sv.tile) {
+        const c = spriteCtx.carry;
+        const [x, y] = c ? carryPoint(c, sv.tile.x + 0.5, sv.tile.y + 0.5) : [sv.tile.x + 0.5, sv.tile.y + 0.5];
+        const p = renderer.projectAbove({ x: x - 0.5, y: y - 0.5, plane: sv.tile.plane }, 0);
+        if (p) g.drawImage(img, Math.round(p.x - w / 2), Math.round(p.y - h / 2), w, h);
+      }
+    }
+    g.imageSmoothingEnabled = true;
+  };
   const frame = (now: number): void => {
     runDueTicks(now);
-    if (limiter.shouldRender(now)) {
+    // Embed: nothing is drawn while the page is hidden (ticks still run).
+    if (limiter.shouldRender(now) && !(embed && document.hidden)) {
       resize();
       const select = phase === 'lobby';
-      if (select) ringCamera(sized.w / sized.dpr, sized.h / sized.dpr, now);
       const snapshot = engine.snapshot();
       // Drawn time on the engine's timeline: countdown ticks advance the clock but not the engine.
       const { cycle, alpha } = frameTime(clock, snapshot.cycleBase, now);
+      if (select) ringCamera(sized.w / sized.dpr, sized.h / sized.dpr, now, cycle);
       const focus = phase === 'replay' ? watching?.free ?? undefined : select ? ringFocus(ring, turn.u) : undefined;
-      const res = renderer.render({ snapshot: select ? ringSnapshot(snapshot) : snapshot, now, cycle, alpha, focus });
+      const carry = select ? fixedCarry(snapshot.tick) : undefined;
+      const res = renderer.render({ snapshot: select ? ringSnapshot(snapshot) : snapshot, now, cycle, alpha, focus, carry });
       if (fitBoss && !select) fitBossStep(sized.w / sized.dpr, sized.h / sized.dpr);
-      overlayLayer.draw(snapshot, res.anchors, select ? [] : groundMarks(snapshot), !select);
+      const sf = select && scenePlay ? scenePlay.player.frame(snapshot.tick) : null;
+      const sprites = sf?.sprites ?? null;
+      spriteCtx.list = sprites;
+      spriteCtx.marks = sf?.marks ?? null;
+      spriteCtx.anchors = res.anchors;
+      spriteCtx.cycle = cycle;
+      spriteCtx.carry = carry;
+      overlayLayer.draw(snapshot, res.anchors, select ? [] : groundMarks(snapshot), !select, sprites?.length || sf?.marks.length ? drawSceneSprites : null);
       ui.update({ snapshot, frame: res, now, cycle, fps: limiter.fps });
     }
     requestAnimationFrame(frame);
@@ -920,16 +1232,100 @@ async function boot(): Promise<void> {
   void warm(lobbyModels[indexOf(selectView.selected)]!);
   // Portraits before the page hook appears, so a headless check waiting for it finds the dock drawn.
   startLobby();
-  await drawPortraits();
-  // Then the player's assets and every other boss's showcase seqs in the background, the seqs one boss at a
-  // time, so a boss performs the moment it is selected.
+  // Embed: no dock, so no portraits.
+  if (!embed) await drawPortraits();
+  else if (fit === 'front') measureModels();
+  // Then the player's assets (none in embed) and every other boss's showcase seqs in the background, the seqs
+  // one boss at a time, so a boss performs the moment it is selected.
   void (async () => {
     await loadPlayer();
-    for (const m of lobbyModels) {
-      await warm(m);
+    for (const [i, m] of lobbyModels.entries()) {
+      // Embed: with its spawn / despawn seqs, so a slot turned to later spawns without a wait.
+      await (presence ? warmPresence(i) : warm(m));
       await new Promise((r) => setTimeout(r, 60));
     }
   })();
+  /** Turn the ring to a boss the short way (far ones fade through); false for an id not on the ring. */
+  const selectBoss = (id: string): boolean => {
+    const i = lobbyModels.findIndex((m) => m.info.id === id);
+    if (i < 0) return false;
+    // Solo or empty: swap the one boss in place (despawn, cut, spawn); asking for the boss already there does nothing.
+    if (presence && (solo || empty)) {
+      if (soloNext >= 0 || i !== turn.target) soloNext = i;
+      void warmPresence(i);
+    } else turn.jump(i, performance.now());
+    return true;
+  };
+  /** Solo on: the other slots despawn. Off: they spawn again; a swap under way turns the ring there instead. */
+  const setSolo = (on: boolean): void => {
+    if (!presence || on === solo) return;
+    solo = on;
+    if (!on && soloNext >= 0) {
+      turn.jump(soloNext, performance.now());
+      soloNext = -1;
+    }
+  };
+  /** Empty on: every slot despawns, only the scene stays. Off: the front slot (every slot unless solo) spawns again. */
+  const setEmpty = (on: boolean): void => {
+    if (!presence || on === empty) return;
+    empty = on;
+    if (!on && !solo && soloNext >= 0) {
+      turn.jump(soloNext, performance.now());
+      soloNext = -1;
+    }
+  };
+  const turnBy = (steps: number): void => {
+    if (presence && (solo || empty)) selectBoss(lobbyModels[(((turn.target + Math.round(steps)) % n) + n) % n]!.info.id);
+    else turn.step(Math.round(steps), performance.now());
+  };
+  // Embed: the host drives the ring. Only the framing page is listened to; a host should check event.source on
+  // the sim's messages too.
+  if (embed) {
+    window.addEventListener('message', (e) => {
+      if (e.source !== window.parent || window.parent === window) return;
+      const c = embedCommand(e.data);
+      if (c?.type === 'sim:select') selectBoss(c.id);
+      else if (c?.type === 'sim:hold') holdShow = c.on;
+      else if (c?.type === 'sim:solo') setSolo(c.on);
+      else if (c?.type === 'sim:empty') setEmpty(c.on);
+      else if (c?.type === 'sim:scene') void setScene(c.scene);
+      else if (c?.type === 'sim:inset') inset = c.inset;
+    });
+  }
+
+  /** Set (after its assets load; the one shown stays until then), replace or clear (null) the embed scene. */
+  async function setScene(data: unknown): Promise<boolean> {
+    const ask = ++sceneAsks;
+    if (data === null) {
+      stageScene = null;
+      viewsKey = '';
+      scenePlay = null;
+      return true;
+    }
+    const r = parseScene(data);
+    if ('error' in r) {
+      console.warn('[sim] scene', r.error);
+      return false;
+    }
+    try {
+      await assets.require(sceneManifest(r.scene, me.kits.filter((k) => k >= 0)));
+      // Npc stand seqs and runtime loc models / anims come with their defs above.
+      const npcs = (r.scene.actors ?? []).flatMap((a) => (a.npc === undefined ? [] : [a.npc]));
+      const locDefs = (r.scene.locs ?? []).flatMap((l) => assets.loc(l.loc) ?? []);
+      await assets.require({
+        seqs: [...npcs.map((id) => assets.npc(id)?.standSeq ?? -1), ...locDefs.map((d) => d.anim)].filter((s) => s >= 0),
+        models: locDefs.flatMap((d) => d.models.map((m) => m.model)),
+      });
+    } catch (e) {
+      console.warn('[sim] scene assets', e);
+    }
+    if (ask !== sceneAsks) return false;
+    stageScene = r.scene;
+    // fit=front fits the scene's props too.
+    viewsKey = '';
+    scenePlay = null;
+    return true;
+  }
 
   // Read-only hook for the headless checks (docs/screens).
   (window as unknown as { __sim: unknown }).__sim = {
@@ -945,16 +1341,22 @@ async function boot(): Promise<void> {
     /** The front boss on the select screen. */
     get selected() { return selectView.selected; },
     /** Turn the ring to a boss as a dock card does (the short way; far ones fade through); false for an unknown id. */
-    select: (id: string) => {
-      const i = lobbyModels.findIndex((m) => m.info.id === id);
-      if (i >= 0) turn.jump(i, performance.now());
-      return i >= 0;
-    },
+    select: selectBoss,
     /** Turn the ring `steps` bosses (positive = next), as the arrow keys, the wheel and the side buttons do. */
-    turn: (steps: number) => turn.step(Math.round(steps), performance.now()),
+    turn: turnBy,
+    /** Embed: only the front slot on the stage (sim:solo). */
+    solo: setSolo,
+    /** Embed: no slot on the stage, the scene alone (sim:empty). */
+    empty: setEmpty,
     /** Hold the showcase still (no attack seqs) for still shots; idles still play. */
     hold: (on: boolean) => {
       holdShow = on;
+    },
+    /** Set, replace or clear (null) the embed scene as sim:scene does; resolves false for a scene it refused or a newer one won. */
+    setScene,
+    /** The scene playing: its views this tick, null when none is set or the ring is turning. */
+    get scene() {
+      return scenePlay ? scenePlay.player.frame(engine.world.tick) : null;
     },
     /**
      * The ring: position u (slots), front and target slot, settled, speed (slots per s), opacity, the
@@ -968,6 +1370,10 @@ async function boot(): Promise<void> {
         u: turn.u, front, id: m.info.id, target: turn.target, settled: turn.settled, speed: turn.speed,
         opacity: turn.opacity, shown: [...shown], slots: ring.slots, spots: [...renderer.stageSpots],
         camera: { yaw: c.yaw, pitch: c.pitch, distance: c.distance, zoom: c.zoom, shift: { x: v.cx - 0.5, y: v.cy - 0.5 } }, rect: stage,
+        // fit=front: each slot's fade at rest on the front slot (crowdFades), and each slot's model in its cylinder box.
+        crowd: crowd[front] ?? null, modelIn: [...modelIn],
+        // Embed: solo, the slot a solo swap goes to (-1 = none) and each slot's spawn state (presence.ts).
+        solo, empty, soloNext, presence: presence ? lobbyModels.map((_, i) => presence.state(i)) : null,
         seq: { performer, playing: seqr.playing, next: seqr.next, dueAt: seqr.dueAt, engineMs: engine.world.tick * TICK_MS, loaded: swingExtent.has(m.info.id) },
       };
     },

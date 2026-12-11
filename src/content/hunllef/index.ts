@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type ItemStack, type Loadout,
 } from '../../shared';
-import { ARMOUR, FLOOR_SOUND, LAND_SOUND, LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, ARMOUR, FLOOR_SOUND, LAND_SOUND, LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight, PROTECTION_CHOICES, PROTECTION_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -49,7 +49,7 @@ export const hunllefEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Corrupted_Hunllef',
     tags: ['Boss', 'Minigame', 'Available'],
     lobbyNpcId: NPC.ranged,
-    showcase: { seqs: [SEQ.attack, SEQ.special] },
+    showcase: { seqs: [SEQ.attack, SEQ.special], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

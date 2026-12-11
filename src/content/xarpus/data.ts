@@ -292,3 +292,6 @@ export function xarpusSpawn(mode: Mode, form: 'static' | 'feeding' | 'combat' | 
     freezable: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 8062 TOB_XARPUS_DEATH_A). */
+export const STAGE_SEQ = { despawn: 8062 } as const;

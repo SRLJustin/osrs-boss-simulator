@@ -2,7 +2,7 @@
 // shellbaneGryphonEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { NPC_ID, REGION, SEQ, SOUND, SPOT, STUN_SPOT, WHIRL_LOCS, WHIRL_SEQS } from './data';
+import { STAGE_SEQ, NPC_ID, REGION, SEQ, SOUND, SPOT, STUN_SPOT, WHIRL_LOCS, WHIRL_SEQS } from './data';
 import { createFight, HEAVY_OPTION, SHIELD_OPTION, SPECIALS_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -47,7 +47,7 @@ export const shellbaneGryphonEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Shellbane_gryphon',
     tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC_ID,
-    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.spit, SEQ.whirlwind] },
+    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.spit, SEQ.whirlwind], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

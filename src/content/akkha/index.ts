@@ -1,7 +1,7 @@
 // Akkha, Tombs of Amascut (docs/bosses/akkha.md). The content module's export: akkhaEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { ALL_NPCS, ALL_SEQS, ALL_SOUNDS, ALL_SPOTS, GLOW_LOCS, NPC, PLANES, REGION, SEQ } from './data';
+import { STAGE_SEQ, ALL_NPCS, ALL_SEQS, ALL_SOUNDS, ALL_SPOTS, GLOW_LOCS, NPC, PLANES, REGION, SEQ } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -43,7 +43,7 @@ export const akkhaEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Akkha',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.melee,
-    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.memory] },
+    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.memory], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'path', section: 'mechanics', label: 'Path level', help: 'More memory blast symbols every two levels; his hitpoints and damage grow with each.', choices: PATHS, default: '0' },

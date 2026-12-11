@@ -63,10 +63,12 @@ export function savedBoss(ids: readonly string[], read: () => string | null): st
   return v && ids.includes(v) ? v : ids[0] ?? '';
 }
 
-export function createBossSelect(groups: readonly SelectGroupView[], handlers: BossSelectHandlers): BossSelect {
+/** `start` (stage embed): begin on that boss (else the first) and keep nothing in localStorage. */
+export function createBossSelect(groups: readonly SelectGroupView[], handlers: BossSelectHandlers, start?: string | null): BossSelect {
   const entries = groups.flatMap((g) => g.entries.map((e) => ({ ...e, group: g.name })));
   const ids = entries.map((e) => e.id);
-  let current = savedBoss(ids, () => localStorage.getItem(SELECTED_KEY));
+  const remember = start === undefined;
+  let current = savedBoss(ids, () => (remember ? localStorage.getItem(SELECTED_KEY) : start));
 
   // Hero: two stacked text layers cross-fade; the buttons stay put.
   const layer = (): { el: HTMLElement; kicker: HTMLElement; name: HTMLElement; detail: HTMLElement } => {
@@ -124,7 +126,7 @@ export function createBossSelect(groups: readonly SelectGroupView[], handlers: B
       if (id === current || !ids.includes(id)) return;
       current = id;
       try {
-        localStorage.setItem(SELECTED_KEY, id);
+        if (remember) localStorage.setItem(SELECTED_KEY, id);
       } catch {
         // Not kept: fine.
       }

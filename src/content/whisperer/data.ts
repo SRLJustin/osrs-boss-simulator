@@ -386,3 +386,6 @@ export function soulSpawn(tile: Tile, shadow: boolean): NpcSpawn {
 }
 
 export const cheb = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 10260 NPC_WHISPERER_01_DEATH_01). */
+export const STAGE_SEQ = { despawn: 10260 } as const;

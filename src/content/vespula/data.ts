@@ -274,3 +274,6 @@ export function soldierSpawn(tile: Tile, combat: NpcCombat): NpcSpawn {
   const f = soldierForm(false);
   return spawn(f.npcId, 'Vespine soldier', tile, 3, f.standSeq, f.walkSeq, combat, { hp: combat.hitpoints, blocksNpcs: f.blocksNpcs, flying: f.flying });
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7459 VESPULA_DEATH_FLYING). */
+export const STAGE_SEQ = { despawn: 7459 } as const;

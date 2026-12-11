@@ -317,3 +317,6 @@ export function vineSpawn(tile: Tile): NpcSpawn {
     attackable: false, blocksNpcs: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 14755 NPC_ARCHIVE_GUARDIAN_SPAWN01, 14749 NPC_ARCHIVE_GUARDIAN_DEATH01). */
+export const STAGE_SEQ = { spawn: 14755, despawn: 14749 } as const;

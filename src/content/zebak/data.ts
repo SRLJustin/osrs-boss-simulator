@@ -480,3 +480,6 @@ export const ALL_SOUNDS: readonly number[] = [
 ];
 export const ALL_SEQS: readonly number[] = Object.values(SEQ);
 export const ALL_NPCS: readonly number[] = [NPC.head, NPC.tail, NPC.jug, NPC.rock, NPC.wave, NPC.cloud, NPC.thinCloud];
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 9634 NPC_ZEBAK01_DEATH). */
+export const STAGE_SEQ = { despawn: 9634 } as const;

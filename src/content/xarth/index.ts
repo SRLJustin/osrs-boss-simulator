@@ -1,7 +1,7 @@
 // Xarth, The Fractured Archive (docs/bosses/xarth.md). The content module's export: xarthEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { CORPSE_PILES, FIRE_LOC, NPC, PILLARS, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, CORPSE_PILES, FIRE_LOC, NPC, PILLARS, REGION, SEQ, SOUND, SPOT } from './data';
 import { PHASE2_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -47,7 +47,7 @@ export const xarthEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Xarth',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.magic, SEQ.ranged, SEQ.bind, SEQ.blast] },
+    showcase: { seqs: [SEQ.magic, SEQ.ranged, SEQ.bind, SEQ.blast], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: PHASE2_OPTION, section: 'mechanics', label: 'Start at phase 2', help: 'The pillars are down, the floor burns and corpses walk to him.', default: false },

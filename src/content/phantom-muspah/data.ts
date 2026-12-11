@@ -369,3 +369,6 @@ export function homingStep(from: Tile, to: Tile): Tile {
   if (Math.abs(dx) >= Math.abs(dy)) return { ...from, x: from.x + Math.sign(dx) };
   return { ...from, y: from.y + Math.sign(dy) };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 9938 NPC_MUSPAH_SPAWN_01, 9939 NPC_MUSPAH_DEATH_01). */
+export const STAGE_SEQ = { spawn: 9938, despawn: 9939 } as const;

@@ -267,3 +267,6 @@ export function wallSpawn(fire: boolean, tile: Tile): NpcSpawn {
     standSeq: -1, walkSeq: -1, orientation: 0, combat: WALL_COMBAT, blocksNpcs: false, freezable: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 11966 FIRE_GIANT_BRANDA_QUEEN_SPAWN01, 11992 FIRE_GIANT_BRANDA_QUEEN_DEATH01). */
+export const STAGE_SEQ = { spawn: 11966, despawn: 11992 } as const;

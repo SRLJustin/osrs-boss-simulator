@@ -272,3 +272,6 @@ export function bossForm(form: Style | 'spawning', hp: number): Omit<NpcSpawn, '
 export const TEAM_HIT = { nyloEvery: 2, nyloMax: 14, bossEvery: 4, bossMax: 50 } as const;
 
 export const cheb = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 8075 TOP_SPIDER_MELEE_SPAWN, 8005 TOP_SPIDER_MELEE_DEATH). */
+export const STAGE_SEQ = { spawn: 8075, despawn: 8005 } as const;

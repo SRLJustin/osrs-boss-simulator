@@ -184,3 +184,6 @@ export function guardSpawn(id: number, name: string, level: number, tile: Tile, 
     orientation: facing, combat, blocksNpcs: false, flying: true,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 6979 GODWARS_ARMADYL_AVATAR_DEATH). */
+export const STAGE_SEQ = { despawn: 6979 } as const;

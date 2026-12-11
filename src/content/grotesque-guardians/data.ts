@@ -286,3 +286,6 @@ const spawn = (npcId: number, name: string, combatLevel: number, tile: Tile, sta
 /** Levels [CACHE]: Dusk 248 (328 in P4), Dawn 228. Dawn is flying [W Dawn "Attribute"]. */
 export const duskSpawn = (): NpcSpawn => spawn(NPC.duskP1, 'Dusk', 248, SPAWN.dusk, DUSK_SEQ.stand, DUSK_SEQ.walk, DUSK_COMBAT);
 export const dawnSpawn = (tile: Tile = SPAWN.dawn): NpcSpawn => spawn(NPC.dawnP1, 'Dawn', 228, tile, DAWN_SEQ.stand, DAWN_SEQ.stand, DAWN_COMBAT, { flying: true });
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7789 GG_DUSK_SPAWN_JUMP, 7803 GG_DUSK_DEATH). */
+export const STAGE_SEQ = { spawn: 7789, despawn: 7803 } as const;

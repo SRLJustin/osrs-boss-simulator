@@ -1,7 +1,7 @@
 // Zulrah, Zulrah's Shrine (docs/bosses/zulrah.md). The content module's export: zulrahEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { BAS, CLOUD_LOC, NPC, PROJ, REGIONS, ROTATION_CHOICES, ROTATION_OPTION, SEQ, SOUND } from './data';
+import { STAGE_SEQ, BAS, CLOUD_LOC, NPC, PROJ, REGIONS, ROTATION_CHOICES, ROTATION_OPTION, SEQ, SOUND } from './data';
 import { CLOUDS_OPTION, SNAKELINGS_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -45,7 +45,7 @@ export const zulrahEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Zulrah',
     tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC.serpentine,
-    showcase: { seqs: [SEQ.spit, SEQ.tailLeft, SEQ.tailRight] },
+    showcase: { seqs: [SEQ.spit, SEQ.tailLeft, SEQ.tailRight], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: ROTATION_OPTION, section: 'mechanics', label: 'Rotation', help: 'Which of the four rotations the fight starts in (it picks another at random each time one ends).', choices: [...ROTATION_CHOICES], default: 'Random' },

@@ -231,3 +231,6 @@ export function iceSpawn(tile: Tile): NpcSpawn {
     orientation: 0, combat: ICE_COMBAT,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 11527 AMOXLIATL_SPAWN, 11532 AMOXLIATL_DEATH). */
+export const STAGE_SEQ = { spawn: 11527, despawn: 11532 } as const;

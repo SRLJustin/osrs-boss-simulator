@@ -5,7 +5,7 @@ import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack,
   type Loadout, type Prayer,
 } from '../../shared';
-import { AGGRO_MODES, NPC, REGION, SEQ, SOUND, SPIN_SEQ, SPOT } from './data';
+import { STAGE_SEQ, AGGRO_MODES, NPC, REGION, SEQ, SOUND, SPIN_SEQ, SPOT } from './data';
 import { AGGRO_OPTION, createFight, SPINOLYPS_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -58,7 +58,7 @@ export const dagannothKingsEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Dagannoth_Kings',
     tags: ['Boss'],
     lobbyNpcId: NPC.rex,
-    showcase: { seqs: [SEQ.rex, SEQ.prime, SEQ.supreme] },
+    showcase: { seqs: [SEQ.rex, SEQ.prime, SEQ.supreme], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

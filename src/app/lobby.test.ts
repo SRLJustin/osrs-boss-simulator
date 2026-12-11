@@ -63,6 +63,16 @@ describe('boss select groups', () => {
     ]);
     expect(groups.at(-1)!.tint).toEqual(MORE_TINT);
   });
+
+  it('with an order keeps only those ids in that order, a group per run of one group', () => {
+    const groups = selectGroups([{ id: 'other' }, { id: 'zuk' }, { id: 'jad' }, { id: 'sol' }], ['jad', 'sol', 'zuk', 'other', 'gone']);
+    expect(groups.map((g) => [g.name, g.items.map((i) => i.id)])).toEqual([
+      ['Inferno and Fight Caves', ['jad']],
+      ['Fortis Colosseum', ['sol']],
+      ['Inferno and Fight Caves', ['zuk']],
+      [MORE, ['other']],
+    ]);
+  });
 });
 
 describe('showcaseModels', () => {
@@ -91,8 +101,9 @@ describe('showcaseModels', () => {
 
   it('never scales a model: the renderer draws every npc at its def scale and the camera does the fitting', () => {
     const src = import.meta.glob<string>(['../render/renderer.ts', './lobby.ts', './ring.ts'], { query: '?raw', import: 'default', eager: true });
-    expect(src['../render/renderer.ts']).toContain('scaleXZ: def?.widthScale ?? 128, scaleY: def?.heightScale ?? 128');
-    expect(src['./lobby.ts']).not.toMatch(/scaleXZ|scaleY|heightScale/);
+    // Only a stage embed scene's own props carry a scale (ActorView.scale); ring bosses only while they spawn or despawn (main.ts).
+    expect(src['../render/renderer.ts']).toContain('scaleXZ: ((def?.widthScale ?? 128) * (a.scale ?? 128)) / 128, scaleY: ((def?.heightScale ?? 128) * (a.scale ?? 128)) / 128');
+    expect(src['./lobby.ts']).not.toMatch(/scaleXZ|scaleY|heightScale|scale:/);
     expect(src['./ring.ts']).not.toMatch(/scaleXZ|scaleY|heightScale/);
   });
 

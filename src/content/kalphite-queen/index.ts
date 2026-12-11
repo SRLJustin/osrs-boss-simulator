@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { AIR_SEQ, CRAWL_SEQ, LEGS, NPC, PLANE, REGION, SOUND, SPOT, START_MODES } from './data';
+import { STAGE_SEQ, AIR_SEQ, CRAWL_SEQ, LEGS, NPC, PLANE, REGION, SOUND, SPOT, START_MODES } from './data';
 import { createFight, START_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -57,7 +57,7 @@ export const kalphiteQueenEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Kalphite_Queen',
     tags: ['Boss'],
     lobbyNpcId: NPC.crawling,
-    showcase: { seqs: [CRAWL_SEQ.melee, CRAWL_SEQ.ranged, CRAWL_SEQ.magic] },
+    showcase: { seqs: [CRAWL_SEQ.melee, CRAWL_SEQ.ranged, CRAWL_SEQ.magic], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

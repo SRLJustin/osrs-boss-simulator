@@ -1,7 +1,7 @@
 // Araxxor, Morytania Spider Cave (docs/bosses/araxxor.md). The content module's export: araxxorEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { COLOURS, EGG_OPTION, NPC, POOL_LOC, REGIONS, SEQ, SOUND, SPOT, STYLES, STYLE_OPTION } from './data';
+import { STAGE_SEQ, COLOURS, EGG_OPTION, NPC, POOL_LOC, REGIONS, SEQ, SOUND, SPOT, STYLES, STYLE_OPTION } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -43,7 +43,7 @@ export const araxxorEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Araxxor',
     tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.ball, SEQ.spray] },
+    showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.ball, SEQ.spray], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: EGG_OPTION, section: 'mechanics', label: 'Eggs', help: 'The colour of the first egg to hatch, which also chooses his special: green the acid ball, white the acid spray, red the acid drip.', choices: [...COLOURS], default: 'Any' },

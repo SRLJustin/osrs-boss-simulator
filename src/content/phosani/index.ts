@@ -1,7 +1,7 @@
 // Phosani's Nightmare (docs/bosses/phosani.md). The content module's export: phosaniEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { NPC, PLANE, REGION, SEQ, SOUND, SPOT, FLOWER_LOC, FLOWER_SEQ, SPORE_LOC, SPORE_SEQ } from './data';
+import { STAGE_SEQ, NPC, PLANE, REGION, SEQ, SOUND, SPOT, FLOWER_LOC, FLOWER_SEQ, SPORE_LOC, SPORE_SEQ } from './data';
 import { createFight, WAKE_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -37,7 +37,7 @@ export const phosaniEncounter: Encounter = {
     wikiUrl: "https://oldschool.runescape.wiki/w/Phosani's_Nightmare",
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.forms[0]!.form,
-    showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.ranged, SEQ.spores] },
+    showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.ranged, SEQ.spores], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: WAKE_OPTION, section: 'mechanics', label: 'Wake-up countdown', help: 'She sleeps for the first 27 ticks, as when you arrive in her dream. Off: she wakes at once.', default: true },

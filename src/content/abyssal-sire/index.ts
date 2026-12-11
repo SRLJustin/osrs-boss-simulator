@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { MINION_SEQ, NPC, PLANE, REGION, SIRE_SEQ, SIRE_STAND, SOUND, SPOT, TENTACLE_SEQ, TENTACLE_STAND } from './data';
+import { STAGE_SEQ, MINION_SEQ, NPC, PLANE, REGION, SIRE_SEQ, SIRE_STAND, SOUND, SPOT, TENTACLE_SEQ, TENTACLE_STAND } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -45,7 +45,7 @@ export const abyssalSireEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Abyssal_Sire',
     tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC.wandering,
-    showcase: { seqs: [SIRE_SEQ.jab, SIRE_SEQ.flick, SIRE_SEQ.doubleFlick] },
+    showcase: { seqs: [SIRE_SEQ.jab, SIRE_SEQ.flick, SIRE_SEQ.doubleFlick], ...STAGE_SEQ },
     options: [...SETUP_OPTIONS],
     presets: PRESETS,
     practice: [

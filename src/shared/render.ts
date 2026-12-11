@@ -117,6 +117,32 @@ export interface FrameInput {
   readonly alpha: number;
   /** Camera focus in world tiles (fractional), the replay's free camera; absent = follow the local player. */
   readonly focus?: { readonly x: number; readonly y: number };
+  /** Stage embed fixed scene: its views drawn turned and moved with the camera (docs/embed.md); absent = none. */
+  readonly carry?: StageCarry;
+}
+
+/**
+ * A rigid move of some snapshot views, applied per frame at draw time: a point at `from` (world tiles) is drawn at
+ * `to`, everything turned about it by `turn`.
+ */
+export interface StageCarry {
+  readonly from: { readonly x: number; readonly y: number };
+  readonly to: { readonly x: number; readonly y: number };
+  /** Radians in the ring's angle sense (orientation JAU11 = angle * 1024 / pi), so JAU11 grows by turn * 1024 / pi. */
+  readonly turn: number;
+  /** The view objects it moves (actors, locs, objs, map anims; a projectile's tile ends). */
+  readonly views: ReadonlySet<object>;
+}
+
+/** Where a world point (tiles, fractional) is drawn under a carry. */
+export function carryPoint(c: Pick<StageCarry, 'from' | 'to' | 'turn'>, x: number, y: number): [number, number] {
+  const s = Math.sin(c.turn), k = Math.cos(c.turn), dx = x - c.from.x, dy = y - c.from.y;
+  return [c.to.x + dx * k + dy * s, c.to.y - dx * s + dy * k];
+}
+
+/** A carry's turn as JAU11 (whole units). */
+export function carryTurn(c: Pick<StageCarry, 'turn'>): number {
+  return Math.round((c.turn * 1024) / Math.PI);
 }
 
 /** The renderer. */

@@ -215,3 +215,6 @@ export function headTile(boss: Tile, target: Tile): Tile {
   const len = Math.hypot(target.x - cx, target.y - cy) || 1;
   return t(cx + Math.round((2 * (target.x - cx)) / len), cy + Math.round((2 * (target.y - cy)) / len));
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7949 DS2_VORKATH_DEATH). */
+export const STAGE_SEQ = { despawn: 7949 } as const;

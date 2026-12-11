@@ -187,3 +187,6 @@ export function crystalSpawn(corner: Corner): NpcSpawn {
     standSeq: -1, walkSeq: -1, orientation: 0, combat: CRYSTAL_COMBAT,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7408 VASA_SPAWN, 7415 VASA_DEATH). */
+export const STAGE_SEQ = { spawn: 7408, despawn: 7415 } as const;

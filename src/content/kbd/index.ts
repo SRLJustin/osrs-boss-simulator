@@ -1,7 +1,7 @@
 // King Black Dragon in his lair (docs/bosses/kbd.md). The content module's export: kbdEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { ANTIFIRE_CHOICES, ANTIFIRE_OPTION, ANTIPOISON_OPTION, NPC_ID, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, ANTIFIRE_CHOICES, ANTIFIRE_OPTION, ANTIPOISON_OPTION, NPC_ID, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -48,7 +48,7 @@ export const kbdEncounter: Encounter = {
     // Unfinished until the shocking breath's stat drain exists (docs/bosses/kbd.md 9).
     tags: ['Boss'],
     lobbyNpcId: NPC_ID,
-    showcase: { seqs: [SEQ.melee, SEQ.fire, SEQ.ice, SEQ.headbutt] },
+    showcase: { seqs: [SEQ.melee, SEQ.fire, SEQ.ice, SEQ.headbutt], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

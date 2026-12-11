@@ -212,3 +212,6 @@ export function bloatSpawn(mode: Mode, hitpoints: number, tile: Tile): NpcSpawn 
     standSeq: SEQ.ready, walkSeq: SEQ.walk, orientation: 0, combat: combat(hitpoints), boss: true, freezable: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 8085 TOB_BLOAT_DEATH). */
+export const STAGE_SEQ = { despawn: 8085 } as const;

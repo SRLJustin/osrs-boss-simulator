@@ -29,13 +29,20 @@ uniform float uFogDepth;
 // at the floor, falling to 1 / e over uReflectFalloff units below it.
 uniform vec4 uReflect;
 uniform float uReflectFalloff;
+// Boss select stage: faces below the floor by more than this are not drawn, nor their mirror images (a boss rising
+// out of the glass floor); off elsewhere (a huge value).
+uniform float uClipY;
 // Boss select spotlight (fx.ts SPOTLIGHT): a lit stand's axis x / z, radius and brightness gain (0 = off).
 uniform vec4 uSpotA;
 uniform vec4 uSpotB;
+// Animated textures (render.md 6): per layer uv per client cycle in 1/128ths, and the cycle mod 128.
+uniform vec2 uTexAnim[64];
+uniform float uTexCycle;
 
 out vec4 vColor;
 out vec4 vReflect;
 out float vBelow;
+out float vClip;
 out float vLit;
 #ifdef GL1
 out float vHsl;
@@ -81,6 +88,7 @@ void main() {
   if (uReflect.a > 0.0) wp.y = -wp.y;
   vReflect = uReflect;
   vBelow = uReflect.a > 0.0 ? wp.y / uReflectFalloff : 0.0;
+  vClip = aPos.y - uClipY;
   vec4 p = uViewProj * vec4(wp, 1.0);
   p.z += float(bias) / 128.0;
   gl_Position = p;
@@ -91,6 +99,12 @@ void main() {
   // aTex.x = texture array layer + 1 (0 = untextured); aTex.yz = uv * 256. Textured faces carry a light level.
   vTex = aTex.x;
   vUv = vec2(aTex.yz) / 256.0;
+#ifdef GL1
+  int layer = int(aTex.x + 0.5) - 1;
+#else
+  int layer = aTex.x - 1;
+#endif
+  if (layer >= 0) vUv += uTexCycle * uTexAnim[layer] / 128.0;
   vLit = 1.0 + spotLift(uSpotA, aPos.xz) + spotLift(uSpotB, aPos.xz);
   float d = length(aPos.xz - uEye.xz);
   vFog = uFogDepth > 0.0 ? clamp((d - uFogStart) / uFogDepth, 0.0, 1.0) : 0.0;
@@ -110,6 +124,7 @@ in vec4 vColor;
 // Mirror pass (from the vertex stage; uniforms there only, GL1 stages may differ in precision).
 in vec4 vReflect;
 in float vBelow;
+in float vClip;
 in float vLit;
 #ifdef GL1
 uniform sampler2D uPalette;
@@ -149,6 +164,7 @@ void main() {
   int vSmooth = int(vSmoothF + 0.5);
   int vTex = int(vTexF + 0.5);
 #endif
+  if (vClip > 0.0) discard;
   vec3 rgb;
   if (vTex > 0) {
     // render.md 6: texel ^ brightness * light / 127; RGB 0 texels are transparent.

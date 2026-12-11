@@ -8,7 +8,9 @@ export interface LoadingScreen {
   close(): void;
 }
 
-export function createLoadingScreen(parent: HTMLElement): LoadingScreen {
+/** A bare screen draws nothing (the page's own backdrop shows) and only logs a failure: for a framing host page. */
+export function createLoadingScreen(parent: HTMLElement, bare = false): LoadingScreen {
+  if (bare) return { progress() {}, error: (message) => console.warn('[sim] loading failed:', message), close() {} };
   const el = document.createElement('div');
   el.style.cssText =
     'position:absolute;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;' +

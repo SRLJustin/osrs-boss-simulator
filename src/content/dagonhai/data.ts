@@ -353,3 +353,6 @@ export function impSpawn(at: Tile): NpcSpawn {
     combat: IMP_COMBAT,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 14652 NPC_DAGONHAI_DEATH_01). */
+export const STAGE_SEQ = { despawn: 14652 } as const;

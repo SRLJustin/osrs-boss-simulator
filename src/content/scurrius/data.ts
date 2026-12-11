@@ -241,3 +241,6 @@ export function ratSpawn(tile: Tile): NpcSpawn {
     orientation: 0, combat: RAT_COMBAT,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 10686 NPC_RAT_BOSS_SPAWN_01, 10705 NPC_RAT_BOSS_DEATH_01). */
+export const STAGE_SEQ = { spawn: 10686, despawn: 10705 } as const;

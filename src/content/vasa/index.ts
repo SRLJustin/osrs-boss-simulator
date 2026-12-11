@@ -1,7 +1,7 @@
 // Vasa Nistirio, Chambers of Xeric, solo normal mode (docs/bosses/vasa.md). The content module's export: vasaEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type AssetManifest, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { LOC, NPC, PLAYER_TELE_SEQ, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, LOC, NPC, PLAYER_TELE_SEQ, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -34,7 +34,7 @@ export const vasaEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Vasa_Nistirio',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.walking,
-    showcase: { seqs: [SEQ.cast, SEQ.blast, SEQ.siphon] },
+    showcase: { seqs: [SEQ.cast, SEQ.blast, SEQ.siphon], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       mech('boulders', 'Boulders', 'A boulder at your tile every 3 ticks while he walks; it hits the 3x3 around it.'),

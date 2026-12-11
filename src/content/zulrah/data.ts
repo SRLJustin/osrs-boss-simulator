@@ -304,3 +304,6 @@ export function snakelingSpawn(kind: 'melee' | 'magic', tile: Tile): NpcSpawn {
     standSeq: BAS.snakelingStand, walkSeq: BAS.snakelingWalk, orientation: 0, combat: SNAKELING_COMBAT[kind],
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 5073 SNAKEBOSS_EMERGEFAST, 5072 SNAKEBOSS_SINKFAST). */
+export const STAGE_SEQ = { spawn: 5073, despawn: 5072 } as const;

@@ -186,3 +186,6 @@ export const TENTACLE_FORM = {
   npcId: NPC.tentacle, name: 'Enormous Tentacle', combatLevel: LEVEL.tentacle, size: SIZE.tentacle,
   standSeq: TENTACLE_SEQ.stand, walkSeq: TENTACLE_SEQ.stand, combat: TENTACLE_COMBAT,
 } as const;
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 3993 SWAN_QUEEN_DEATH). */
+export const STAGE_SEQ = { despawn: 3993 } as const;

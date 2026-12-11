@@ -571,3 +571,6 @@ export function ringTiles(sw: Tile, reach: number, from = 1): Tile[] {
 
 export const sameTile = (a: Tile, b: Tile): boolean => a.x === b.x && a.y === b.y && a.plane === b.plane;
 export const chebyshev = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 14813 NPC_OCELLUS_PHASE1_TELEPORT_IN, 14812 NPC_OCELLUS_PHASE1_TELEPORT_OUT). */
+export const STAGE_SEQ = { spawn: 14813, despawn: 14812 } as const;

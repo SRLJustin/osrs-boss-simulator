@@ -2,7 +2,7 @@
 // The content module's export: dukeEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { EYES, GAZE_SYNTH, NPC, POOL_LOC, REGION, SEQ, SOUND, SPOT, SYNTH } from './data';
+import { STAGE_SEQ, EYES, GAZE_SYNTH, NPC, POOL_LOC, REGION, SEQ, SOUND, SPOT, SYNTH } from './data';
 import { createFight, MODE_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -50,7 +50,7 @@ export const dukeEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Duke_Sucellus',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.awake,
-    showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.spit, SEQ.gaze] },
+    showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.spit, SEQ.gaze], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

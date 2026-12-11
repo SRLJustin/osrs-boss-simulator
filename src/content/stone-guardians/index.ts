@@ -1,7 +1,7 @@
 // Guardians, Chambers of Xeric, solo (docs/bosses/stone-guardians.md). The content module's export: stoneGuardiansEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { BLOCKERS, MINING_LEVELS, MODES, NPC, PLANE, REGION, ROCK, SEQ, SOUND } from './data';
+import { STAGE_SEQ, BLOCKERS, MINING_LEVELS, MODES, NPC, PLANE, REGION, ROCK, SEQ, SOUND } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -37,7 +37,7 @@ export const stoneGuardiansEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Guardian_(Chambers_of_Xeric)',
     tags: ['Raid'],
     lobbyNpcId: NPC.left,
-    showcase: { seqs: [SEQ.cleave, SEQ.stomp] },
+    showcase: { seqs: [SEQ.cleave, SEQ.stomp], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'mode', section: 'preparation', label: 'Mode', help: 'Challenge Mode statues have more hitpoints, hit harder and attack every 5 ticks.', choices: MODES, default: 'Normal' },

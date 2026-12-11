@@ -4,7 +4,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { DAWN_SEQ, DUSK_SEQ, NPC, PLANES, PLAYER_SEQ, REGION, ROCK_SHADOW, SOUND, SPHERE_LOCS, SPOT, STONE_SHADOW } from './data';
+import { STAGE_SEQ, DAWN_SEQ, DUSK_SEQ, NPC, PLANES, PLAYER_SEQ, REGION, ROCK_SHADOW, SOUND, SPHERE_LOCS, SPOT, STONE_SHADOW } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -46,7 +46,7 @@ export const grotesqueGuardiansEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Grotesque_Guardians',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.duskP1,
-    showcase: { seqs: [DUSK_SEQ.slash, DUSK_SEQ.p2Sweep, DUSK_SEQ.forcefield] },
+    showcase: { seqs: [DUSK_SEQ.slash, DUSK_SEQ.p2Sweep, DUSK_SEQ.forcefield], ...STAGE_SEQ },
     options: [...SETUP_OPTIONS],
     presets: PRESETS,
     practice: [

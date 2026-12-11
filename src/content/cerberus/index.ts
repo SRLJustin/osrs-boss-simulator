@@ -1,7 +1,7 @@
 // Cerberus, Cerberus' Lair under Taverley (docs/bosses/cerberus.md). The content module's export: cerberusEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { AREA_SOUND, FIREWALL_LOC, NPC, REGION, SEQ, SOUL_SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, AREA_SOUND, FIREWALL_LOC, NPC, REGION, SEQ, SOUL_SEQ, SOUND, SPOT } from './data';
 import { createFight, WARD_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -45,7 +45,7 @@ export const cerberusEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Cerberus',
     tags: ['Boss', 'Slayer'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.ranged, SEQ.bite, SEQ.howl, SEQ.lava] },
+    showcase: { seqs: [SEQ.ranged, SEQ.bite, SEQ.howl, SEQ.lava], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

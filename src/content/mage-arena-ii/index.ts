@@ -4,7 +4,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { BOSS, BOSS_KEYS, NPC, SEQ, SOUND, SPOT, type BossKey } from './data';
+import { STAGE_SEQ, BOSS, BOSS_KEYS, NPC, SEQ, SOUND, SPOT, type BossKey } from './data';
 import { BARRAGE_OPTION, BOSS_OPTION, createFight, GOD_SPELL_OPTION, readOptions, SPECIAL_OPTION, VARIANT } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -82,7 +82,7 @@ export const mageArenaIIEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Mage_Arena_II',
     tags: ['Boss', 'Unfinished'],
     lobbyNpcId: NPC.justiciar,
-    showcase: { seqs: [SEQ.zMagic, SEQ.zSlash, SEQ.zWave] },
+    showcase: { seqs: [SEQ.zMagic, SEQ.zSlash, SEQ.zWave], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

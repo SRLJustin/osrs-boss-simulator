@@ -358,3 +358,6 @@ export const tornadoSpawn = (tile: Tile): NpcSpawn => ({
   npcId: NPC.tornado, name: 'Tornado', combatLevel: 0, tile, size: 1, standSeq: SEQ.tornado, walkSeq: SEQ.tornado, orientation: 512,
   combat: NO_FIGHT, attackable: false, blocksNpcs: false, freezable: false,
 });
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 10291 NPC_LEVIATHAN_01_SPAWN, 10293 NPC_LEVIATHAN_01_DEATH). */
+export const STAGE_SEQ = { spawn: 10291, despawn: 10293 } as const;

@@ -339,3 +339,6 @@ export const MESSAGES = {
   complete: (ticks: number): string => `Challenge complete: The Wardens. Duration: ${Math.floor((ticks * 0.6) / 60)}:${String(Math.floor((ticks * 0.6) % 60)).padStart(2, '0')}`,
   p3Done: 'The Warden enrages: phase 3 complete.',
 } as const;
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 9662 NPC_WARDENS_DEATH01). */
+export const STAGE_SEQ = { despawn: 9662 } as const;

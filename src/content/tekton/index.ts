@@ -1,7 +1,7 @@
 // Tekton, Chambers of Xeric, solo (docs/bosses/tekton.md). The content module's export: tektonEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { ATTACK_SEQ, FORM_SEQ, LOBBY_NPC, LOC, MODES, NPC, PLANE, REGION, SEQ, SMASH, SPARK, SPOT } from './data';
+import { STAGE_SEQ, ATTACK_SEQ, FORM_SEQ, LOBBY_NPC, LOC, MODES, NPC, PLANE, REGION, SEQ, SMASH, SPARK, SPOT } from './data';
 import { createFight, MODE_OPTION, SPARKS_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -45,7 +45,7 @@ export const tektonEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Tekton',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: LOBBY_NPC,
-    showcase: { seqs: [ATTACK_SEQ.crush.normal, ATTACK_SEQ.slash.normal, ATTACK_SEQ.stab.normal] },
+    showcase: { seqs: [ATTACK_SEQ.crush.normal, ATTACK_SEQ.slash.normal, ATTACK_SEQ.stab.normal], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: MODE_OPTION, section: 'preparation', label: 'Mode', help: 'Challenge Mode: 450 hitpoints, higher levels and max hits; the timings are the same.', choices: MODES, default: 'Normal' },

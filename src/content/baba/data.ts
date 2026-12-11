@@ -399,3 +399,6 @@ export const ALL_SEQS: readonly number[] = Object.values(SEQ);
 export const ALL_SPOTS: readonly number[] = Object.values(SPOT);
 export const ALL_SOUNDS: readonly number[] = Object.values(SOUND).flatMap((v) => (typeof v === 'number' ? [v] : v.map((p) => p[0])));
 export const ALL_LOCS: readonly number[] = Object.values(LOC);
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 9752 NPC_MANDRILL_SPAWN01, 9754 NPC_MANDRILL_DESPAWN01). */
+export const STAGE_SEQ = { spawn: 9752, despawn: 9754 } as const;

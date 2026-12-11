@@ -178,3 +178,6 @@ export function bearSpawn(b: Bear): NpcSpawn {
     freezable: true,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 10016 NPC_CALLISTO_SPAWN01, 10017 NPC_CALLISTO_DEATH01). */
+export const STAGE_SEQ = { spawn: 10016, despawn: 10017 } as const;

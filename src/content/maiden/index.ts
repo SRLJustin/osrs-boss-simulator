@@ -1,7 +1,7 @@
 // The Maiden of Sugadinti, Theatre of Blood room 1 (docs/bosses/maiden.md). The content module's export: maidenEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { LOC, MODES, NPC, PARTY_LABELS, REGION, SEQ, SOUND, SPOT, type Mode } from './data';
+import { STAGE_SEQ, LOC, MODES, NPC, PARTY_LABELS, REGION, SEQ, SOUND, SPOT, type Mode } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -47,7 +47,7 @@ export const maidenEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/The_Maiden_of_Sugadinti',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.Normal.f100,
-    showcase: { seqs: [SEQ.attack, SEQ.blood] },
+    showcase: { seqs: [SEQ.attack, SEQ.blood], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'mode', section: 'preparation', label: 'Mode', help: 'Normal or Hard Mode.', choices: [...MODES], default: 'Normal' },

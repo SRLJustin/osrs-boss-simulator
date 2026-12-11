@@ -1,7 +1,7 @@
 // Vorkath, the post-quest dragon on Ungael (docs/bosses/vorkath.md). The content module's export: vorkathEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { ACID_LOC, ANTIFIRE_CHOICES, ANTIFIRE_OPTION, AREA_SOUND, NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, ACID_LOC, ANTIFIRE_CHOICES, ANTIFIRE_OPTION, AREA_SOUND, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -62,7 +62,7 @@ export const vorkathEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Vorkath',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.melee, SEQ.breath, SEQ.high], pitch: 1500 },
+    showcase: { seqs: [SEQ.melee, SEQ.breath, SEQ.high], pitch: 1500, ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

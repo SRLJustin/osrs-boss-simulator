@@ -1,7 +1,7 @@
 // The Pestilent Bloat, Theatre of Blood room 2 (docs/bosses/bloat.md). The content module's export: bloatEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { MODES, NPC, PARTY_LABELS, PLANES, REGION, SEQ, SOUND, SPOT, type Mode } from './data';
+import { STAGE_SEQ, MODES, NPC, PARTY_LABELS, PLANES, REGION, SEQ, SOUND, SPOT, type Mode } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -35,7 +35,7 @@ export const bloatEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Pestilent_Bloat',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.Normal,
-    showcase: { seqs: [SEQ.walk, SEQ.sleep] },
+    showcase: { seqs: [SEQ.walk, SEQ.sleep], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'mode', section: 'preparation', label: 'Mode', help: 'Normal or Hard mode: hard drops flesh all fight long and turns more often.', choices: [...MODES], default: 'Normal' },

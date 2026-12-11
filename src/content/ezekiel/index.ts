@@ -1,7 +1,7 @@
 // Ezekiel, The Fractured Archive (docs/bosses/ezekiel.md). The content module's export: ezekielEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { DODGE_SEQ, FALLEN_SEQ, NPC, REGION, SEQ, SEQ_POSE, SOUND, SPOT, VEE_SEQ } from './data';
+import { STAGE_SEQ, DODGE_SEQ, FALLEN_SEQ, NPC, REGION, SEQ, SEQ_POSE, SOUND, SPOT, VEE_SEQ } from './data';
 import { LAST_PHASE_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -56,7 +56,7 @@ export const ezekielEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Ezekiel',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.cleave, SEQ.magic, SEQ.special, SEQ.strengthen] },
+    showcase: { seqs: [SEQ.cleave, SEQ.magic, SEQ.special, SEQ.strengthen], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: LAST_PHASE_OPTION, section: 'mechanics', label: 'Start at his last phase', help: 'He starts a point under 34%: the middle 3x3 closes and the lightning begins.', default: false },

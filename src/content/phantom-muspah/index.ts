@@ -1,7 +1,7 @@
 // The Phantom Muspah, Ghorrock Dungeon (docs/bosses/phantom-muspah.md). The content module's export: phantomMuspahEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { START_FORM_CHOICES, START_FORM_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -54,7 +54,7 @@ export const phantomMuspahEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Phantom_Muspah',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.ranged,
-    showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.summon, SEQ.explosion] },
+    showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.summon, SEQ.explosion], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

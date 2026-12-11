@@ -4,7 +4,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { CONFUSION, DISCORD, MADNESS, NPC, REGION, REGION_EAST, SEQ, SOUND } from './data';
+import { STAGE_SEQ, CONFUSION, DISCORD, MADNESS, NPC, REGION, REGION_EAST, SEQ, SOUND } from './data';
 import { CONFUSION_OPTION, createFight, MADNESS_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -52,7 +52,7 @@ export const chaosElementalEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Chaos_Elemental',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.cast, SEQ.attack, SEQ.discord] },
+    showcase: { seqs: [SEQ.cast, SEQ.attack, SEQ.discord], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

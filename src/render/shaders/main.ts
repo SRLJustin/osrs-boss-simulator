@@ -29,6 +29,9 @@ uniform float uFogDepth;
 // at the floor, falling to 1 / e over uReflectFalloff units below it.
 uniform vec4 uReflect;
 uniform float uReflectFalloff;
+// Boss select stage: faces below the floor by more than this are not drawn, nor their mirror images (a boss rising
+// out of the glass floor); off elsewhere (a huge value).
+uniform float uClipY;
 // Boss select spotlight (fx.ts SPOTLIGHT): a lit stand's axis x / z, radius and brightness gain (0 = off).
 uniform vec4 uSpotA;
 uniform vec4 uSpotB;
@@ -36,6 +39,7 @@ uniform vec4 uSpotB;
 out vec4 vColor;
 out vec4 vReflect;
 out float vBelow;
+out float vClip;
 out float vLit;
 #ifdef GL1
 out float vHsl;
@@ -81,6 +85,7 @@ void main() {
   if (uReflect.a > 0.0) wp.y = -wp.y;
   vReflect = uReflect;
   vBelow = uReflect.a > 0.0 ? wp.y / uReflectFalloff : 0.0;
+  vClip = aPos.y - uClipY;
   vec4 p = uViewProj * vec4(wp, 1.0);
   p.z += float(bias) / 128.0;
   gl_Position = p;
@@ -110,6 +115,7 @@ in vec4 vColor;
 // Mirror pass (from the vertex stage; uniforms there only, GL1 stages may differ in precision).
 in vec4 vReflect;
 in float vBelow;
+in float vClip;
 in float vLit;
 #ifdef GL1
 uniform sampler2D uPalette;
@@ -149,6 +155,7 @@ void main() {
   int vSmooth = int(vSmoothF + 0.5);
   int vTex = int(vTexF + 0.5);
 #endif
+  if (vClip > 0.0) discard;
   vec3 rgb;
   if (vTex > 0) {
     // render.md 6: texel ^ brightness * light / 127; RGB 0 texels are transparent.

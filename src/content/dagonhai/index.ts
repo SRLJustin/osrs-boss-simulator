@@ -1,7 +1,7 @@
 // The Dagon'hai, The Fractured Archive (docs/bosses/dagonhai.md). The content module's export: dagonhaiEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -44,7 +44,7 @@ export const dagonhaiEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Dagon%27hai_Elder',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.elder,
-    showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.chargeIdle[0], SEQ.chargeBroken[0]] },
+    showcase: { seqs: [SEQ.ranged, SEQ.magic, SEQ.chargeIdle[0], SEQ.chargeBroken[0]], ...STAGE_SEQ },
     options: [...SETUP_OPTIONS],
     presets: PRESETS,
     practice: [

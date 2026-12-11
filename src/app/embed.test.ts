@@ -21,6 +21,12 @@ describe('stage embed query', () => {
     expect(parseEmbed('?embed=stage&fit=other', KNOWN)?.fit).toBe('ring');
     expect(parseEmbed('?embed=stage&bosses=jad&fit=front', KNOWN)?.fit).toBe('front');
   });
+
+  it('starts solo only with solo=1', () => {
+    expect(parseEmbed('?embed=stage', KNOWN)?.solo).toBe(false);
+    expect(parseEmbed('?embed=stage&solo=yes', KNOWN)?.solo).toBe(false);
+    expect(parseEmbed('?embed=stage&bosses=jad,zuk&solo=1', KNOWN)?.solo).toBe(true);
+  });
 });
 
 describe('stage embed npc slots', () => {
@@ -52,6 +58,8 @@ describe('stage embed messages', () => {
     expect(embedCommand({ type: 'sim:select', id: 'jad' })).toEqual({ type: 'sim:select', id: 'jad' });
     expect(embedCommand({ type: 'sim:hold', on: true })).toEqual({ type: 'sim:hold', on: true });
     expect(embedCommand({ type: 'sim:hold' })).toEqual({ type: 'sim:hold', on: false });
+    expect(embedCommand({ type: 'sim:solo', on: true })).toEqual({ type: 'sim:solo', on: true });
+    expect(embedCommand({ type: 'sim:solo', on: 0 })).toEqual({ type: 'sim:solo', on: false });
     expect(embedCommand({ type: 'sim:select', id: 3 })).toBeNull();
     expect(embedCommand({ type: 'sim:ready' })).toBeNull();
     expect(embedCommand(null)).toBeNull();

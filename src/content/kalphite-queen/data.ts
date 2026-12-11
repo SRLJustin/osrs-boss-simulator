@@ -184,3 +184,6 @@ export const OVERHEAD = { crawling: 'ranged_magic', airborne: 'melee' } as const
 export function crawlSpawn(tile: Tile, facing: number): NpcSpawn {
   return { ...CRAWL_FORM, name: 'Kalphite Queen', combatLevel: 333, tile, size: SIZE, orientation: facing, boss: true };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 6242 KALPHITE_UPDATE_QUEEN_DEATH). */
+export const STAGE_SEQ = { despawn: 6242 } as const;

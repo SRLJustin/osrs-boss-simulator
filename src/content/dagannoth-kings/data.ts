@@ -177,3 +177,6 @@ export function spinolypSpawn(tile: Tile): NpcSpawn {
     orientation: 0, combat: SPIN_COMBAT,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 2856 DAGANNOTH_MEGANOTH_DEATH). */
+export const STAGE_SEQ = { despawn: 2856 } as const;

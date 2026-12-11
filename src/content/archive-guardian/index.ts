@@ -2,7 +2,7 @@
 // export: archiveGuardianEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { MUSHROOM_LOC, MUSHROOM_SEQ, NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, MUSHROOM_LOC, MUSHROOM_SEQ, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -45,7 +45,7 @@ export const archiveGuardianEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Archive_Guardian',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.flying,
-    showcase: { seqs: [SEQ.rocks, SEQ.chase, SEQ.mushrooms] },
+    showcase: { seqs: [SEQ.rocks, SEQ.chase, SEQ.mushrooms], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
     ],

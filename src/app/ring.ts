@@ -220,6 +220,8 @@ export interface RingTurn {
   step(delta: number, now: number): void;
   /** Turn to a slot the short way round; a far one fades through. */
   jump(index: number, now: number): void;
+  /** Be at a slot at once, at rest, no turn or fade (the stage embed's solo swap, while the stage is empty). */
+  cut(index: number, now: number): void;
   /** Advance to `now`. */
   update(now: number): void;
 }
@@ -280,6 +282,14 @@ export function createRingTurn(n: number, start = 0, now = 0, fadeIn = false): R
         dest = to;
       }
       T = to;
+    },
+    cut(index, t) {
+      advance(t);
+      if (n === 0) return;
+      u = T = near(index);
+      v = 0;
+      warp = null;
+      level = 1;
     },
     update: advance,
   };

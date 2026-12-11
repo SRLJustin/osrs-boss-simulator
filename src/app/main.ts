@@ -4,7 +4,7 @@
 // The boss select screen is the phase still named 'lobby' in code.
 
 import {
-  DEFAULT_CACHE_ID, carryPoint, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, fightOptions, startOptions, trackDevicePixels,
+  CYCLE_MS, DEFAULT_CACHE_ID, carryPoint, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, fightOptions, startOptions, trackDevicePixels,
   type CollisionMap, type CombatEvent, type Encounter, type EncounterInfo, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
   type ActorAnchor, type ActorKey, type AddonFight, type RenderOptions, type RunSummary, type Settings, type StageCarry, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
 } from '../shared';
@@ -37,6 +37,7 @@ import { createOverlayLayer, type GroundMark } from './overlayLayer';
 import { argbOf, cssOf, groundMarkerStore, visibleMarkers } from '../ui/settings/groundMarkers';
 import { bootManifest, fightManifest, manifestSounds, selectManifest } from './manifest';
 import { frameTime } from './timeline';
+import { PRESENCE, PRESENCE_SHOWN, createPresence, type PresenceLook } from './presence';
 import {
   createRecorder, createReplayBar, createReplayList, createReplayRunner, createReplayStore, decodeRecording, encodeRecording, freeCameraDrag,
   replayFileName, stateHash, withPractice, type Recorder, type Recording, type ReplayBar, type ReplayRunner,
@@ -396,6 +397,42 @@ async function boot(): Promise<void> {
   // The ring's turn: steps and jumps, eased to rest (ring.ts).
   let turn = createRingTurn(n, indexOf(selectView.selected), performance.now());
   let front = indexOf(selectView.selected);
+  // Embed spawn / despawn (presence.ts): each slot appears with its spawn seq (or rises from the floor) once its seqs
+  // are in, and leaves with its despawn seq (or sinks). Solo: only the front slot is wanted; a select while solo
+  // despawns it, cuts the ring to the new slot while the stage is empty and spawns that one there.
+  const presence = embed ? createPresence(lobbyModels.map((m) => m.extent.top)) : null;
+  const looks: (PresenceLook | null)[] = new Array(n).fill(null);
+  // Each slot's rise / sink spotanim while its frames run (it outlasts a short rise), null = none.
+  const slotFx: ({ id: number; start: number; end: number } | null)[] = new Array(n).fill(null);
+  let wasAnimating = false;
+  const spotCycles = (id: number): number => {
+    const sp = assets.spotAnim(id), s = sp && sp.seq >= 0 ? assets.seq(sp.seq) : undefined;
+    return s ? Math.round(seqMs(s) / CYCLE_MS) : 0;
+  };
+  const inView = new Uint8Array(n);
+  let solo = embed?.solo ?? false;
+  let soloNext = -1;
+  const presenceLoads = new Map<number, Promise<void>>();
+  const warmPresence = (i: number): Promise<void> => {
+    let p = presenceLoads.get(i);
+    if (p) return p;
+    const sc = lobbyModels[i]!.info.showcase;
+    const ids = [sc?.spawn, sc?.despawn].filter((s): s is number => s !== undefined);
+    const of = (id: number | undefined): { id: number; cycles: number } | undefined => {
+      const s = id === undefined ? undefined : assets.seq(id);
+      return s && id !== undefined ? { id, cycles: Math.round(seqMs(s) / CYCLE_MS) } : undefined;
+    };
+    // Its showcase seqs too: they refit the camera (fit=front), which must not happen mid-spawn.
+    p = Promise.all([assets.require({ seqs: ids, spotAnims: [PRESENCE.riseSpot, PRESENCE.sinkSpot] }), warm(lobbyModels[i]!)]).then(
+      () => presence?.ready(i, { spawn: of(sc?.spawn), despawn: of(sc?.despawn) }),
+      (e: unknown) => {
+        console.warn('[sim] spawn seqs', lobbyModels[i]!.info.id, e);
+        presence?.ready(i, {});
+      },
+    );
+    presenceLoads.set(i, p);
+    return p;
+  };
   // Under the top bar and every layer the ui opens later.
   root.prepend(selectView.el);
   // Embed: every DOM control is hidden from boot (root display none above); keys, wheel and clicks do nothing.
@@ -480,6 +517,9 @@ async function boot(): Promise<void> {
           facing: sf.boss.facing ?? v.facing,
         };
       }
+      // Spawning or despawning: its seq over any other, or the rise / sink.
+      const lk = looks[i];
+      if (lk && lk !== PRESENCE_SHOWN) v = { ...v, actionSeq: lk.seq ?? v.actionSeq, lift: lk.lift || undefined };
       actors.push(v);
     }
     const locs: NonNullable<WorldSnapshot['locs']>[number][] = [];
@@ -490,7 +530,20 @@ async function boot(): Promise<void> {
       let v = t > 0 ? { ...l, transparency: t } : l;
       // A boss drawn as a loc (the Olm) plays the scene's seqs on it.
       if (i === boss && sf?.boss.actionSeq) v = { ...v, seq: sf.boss.actionSeq };
+      const lk = looks[i];
+      if (lk && lk !== PRESENCE_SHOWN) v = { ...v, seq: lk.seq ?? v.seq, lift: lk.lift || undefined };
       locs.push(v);
+    }
+    // The ring of a rise or the puff of a sink, on the slot's middle tile, sized to its footprint.
+    let puffs: WorldSnapshot['mapAnims'][number][] | null = null;
+    for (let i = 0; i < n; i++) {
+      const fx = slotFx[i];
+      if (!fx) continue;
+      const m = lobbyModels[i]!, h = Math.floor(m.spawn.size / 2);
+      (puffs ??= []).push({
+        id: -1 - i, spotAnimId: fx.id, tile: { x: m.spawn.tile.x + h, y: m.spawn.tile.y + h, plane: m.spawn.tile.plane },
+        height: 0, startCycle: fx.start, scale: Math.round(128 * Math.max(1, m.spawn.size * PRESENCE.spotPerTile)),
+      });
     }
     const out: WorldSnapshot = sf
       ? {
@@ -498,6 +551,7 @@ async function boot(): Promise<void> {
         projectiles: [...s.projectiles, ...sf.projectiles], mapAnims: [...s.mapAnims, ...sf.mapAnims],
       }
       : { ...s, actors, locs };
+    if (puffs) (out as { mapAnims: WorldSnapshot['mapAnims'] }).mapAnims = [...out.mapAnims, ...puffs];
     ringMemo = { s, v: drawnVersion, sf, out };
     return out;
   };
@@ -521,7 +575,7 @@ async function boot(): Promise<void> {
    * slot's own with embed fit=front: pitch,
    * distance, lens shift), worked out when the size changes; the yaw looks straight in at the ring's position.
    */
-  const ringCamera = (w: number, h: number, now: number): void => {
+  const ringCamera = (w: number, h: number, now: number, cycle: number): void => {
     const size = `${w}x${h}`, key = `${size}:${inset.left},${inset.right},${inset.top},${inset.bottom}`;
     if (key !== viewsKey) {
       viewsKey = key;
@@ -539,13 +593,23 @@ async function boot(): Promise<void> {
       sizeKey = size;
     }
     turn.update(now);
+    // Solo swap: once nothing is left on the stage, the ring is at the new slot at once (no turn to see).
+    if (presence && soloNext >= 0) {
+      let empty = true;
+      for (let i = 0; i < n && empty; i++) empty = presence.state(i) === 'hidden' || presence.state(i) === 'waiting';
+      if (empty && presence.isReady(soloNext)) {
+        turn.cut(soloNext, now);
+        soloNext = -1;
+        camSnap = true;
+      }
+    }
     const f = slotOf(turn.u, n);
     if (f !== front) {
       front = f;
       selectView.setFront(lobbyModels[f]!.info.id);
     }
     // The selected boss performs at once, while the ring is still turning to it.
-    const rest = holdShow || stageScene ? -1 : turn.target;
+    const rest = holdShow || stageScene || (presence && presence.state(turn.target) !== 'shown') ? -1 : turn.target;
     if (rest !== performer) {
       performer = rest;
       if (rest >= 0) {
@@ -595,6 +659,35 @@ async function boot(): Promise<void> {
         if (d.opacity > 0) drawn[k++] = d;
       }
       drawn.length = k;
+    }
+    if (presence) {
+      inView.fill(0);
+      if (turn.opacity > 0) for (const d of drawn) inView[d.index] = 1;
+      let animating = false;
+      for (let i = 0; i < n; i++) {
+        const wanted = !solo || (soloNext < 0 && i === turn.target);
+        if (wanted && inView[i] && !presence.isReady(i)) void warmPresence(i);
+        presence.sync(i, wanted, inView[i] === 1, cycle);
+        const lk = presence.look(i, cycle);
+        looks[i] = lk;
+        if (lk !== PRESENCE_SHOWN && lk.visible) animating = true;
+        if (lk.spot && slotFx[i]?.start !== lk.spot.startCycle) {
+          slotFx[i] = { id: lk.spot.id, start: lk.spot.startCycle, end: lk.spot.startCycle + spotCycles(lk.spot.id) };
+        }
+        if (slotFx[i] && cycle >= slotFx[i]!.end) slotFx[i] = null;
+        if (slotFx[i]) animating = true;
+      }
+      let k = 0;
+      for (const d of drawn) {
+        const lk = looks[d.index]!;
+        if (!lk.visible) continue;
+        d.opacity *= lk.opacity;
+        drawn[k++] = d;
+      }
+      drawn.length = k;
+      // The rise, sink and seqs change every frame: the ring snapshot is rebuilt while any plays.
+      if (animating || wasAnimating) drawnVersion++;
+      wasAnimating = animating;
     }
     setDrawn(drawn);
     const dt = Math.max(0, now - lastFrame) / 1000;
@@ -1110,10 +1203,10 @@ async function boot(): Promise<void> {
     if (limiter.shouldRender(now) && !(embed && document.hidden)) {
       resize();
       const select = phase === 'lobby';
-      if (select) ringCamera(sized.w / sized.dpr, sized.h / sized.dpr, now);
       const snapshot = engine.snapshot();
       // Drawn time on the engine's timeline: countdown ticks advance the clock but not the engine.
       const { cycle, alpha } = frameTime(clock, snapshot.cycleBase, now);
+      if (select) ringCamera(sized.w / sized.dpr, sized.h / sized.dpr, now, cycle);
       const focus = phase === 'replay' ? watching?.free ?? undefined : select ? ringFocus(ring, turn.u) : undefined;
       const carry = select ? fixedCarry(snapshot.tick) : undefined;
       const res = renderer.render({ snapshot: select ? ringSnapshot(snapshot) : snapshot, now, cycle, alpha, focus, carry });
@@ -1141,16 +1234,35 @@ async function boot(): Promise<void> {
   // one boss at a time, so a boss performs the moment it is selected.
   void (async () => {
     await loadPlayer();
-    for (const m of lobbyModels) {
-      await warm(m);
+    for (const [i, m] of lobbyModels.entries()) {
+      // Embed: with its spawn / despawn seqs, so a slot turned to later spawns without a wait.
+      await (presence ? warmPresence(i) : warm(m));
       await new Promise((r) => setTimeout(r, 60));
     }
   })();
   /** Turn the ring to a boss the short way (far ones fade through); false for an id not on the ring. */
   const selectBoss = (id: string): boolean => {
     const i = lobbyModels.findIndex((m) => m.info.id === id);
-    if (i >= 0) turn.jump(i, performance.now());
-    return i >= 0;
+    if (i < 0) return false;
+    // Solo: swap the one boss in place (despawn, cut, spawn); asking for the boss already there does nothing.
+    if (presence && solo) {
+      if (soloNext >= 0 || i !== turn.target) soloNext = i;
+      void warmPresence(i);
+    } else turn.jump(i, performance.now());
+    return true;
+  };
+  /** Solo on: the other slots despawn. Off: they spawn again; a swap under way turns the ring there instead. */
+  const setSolo = (on: boolean): void => {
+    if (!presence || on === solo) return;
+    solo = on;
+    if (!on && soloNext >= 0) {
+      turn.jump(soloNext, performance.now());
+      soloNext = -1;
+    }
+  };
+  const turnBy = (steps: number): void => {
+    if (presence && solo) selectBoss(lobbyModels[(((turn.target + Math.round(steps)) % n) + n) % n]!.info.id);
+    else turn.step(Math.round(steps), performance.now());
   };
   // Embed: the host drives the ring. Only the framing page is listened to; a host should check event.source on
   // the sim's messages too.
@@ -1160,6 +1272,7 @@ async function boot(): Promise<void> {
       const c = embedCommand(e.data);
       if (c?.type === 'sim:select') selectBoss(c.id);
       else if (c?.type === 'sim:hold') holdShow = c.on;
+      else if (c?.type === 'sim:solo') setSolo(c.on);
       else if (c?.type === 'sim:scene') void setScene(c.scene);
       else if (c?.type === 'sim:inset') inset = c.inset;
     });
@@ -1215,7 +1328,9 @@ async function boot(): Promise<void> {
     /** Turn the ring to a boss as a dock card does (the short way; far ones fade through); false for an unknown id. */
     select: selectBoss,
     /** Turn the ring `steps` bosses (positive = next), as the arrow keys, the wheel and the side buttons do. */
-    turn: (steps: number) => turn.step(Math.round(steps), performance.now()),
+    turn: turnBy,
+    /** Embed: only the front slot on the stage (sim:solo). */
+    solo: setSolo,
     /** Hold the showcase still (no attack seqs) for still shots; idles still play. */
     hold: (on: boolean) => {
       holdShow = on;
@@ -1240,6 +1355,8 @@ async function boot(): Promise<void> {
         camera: { yaw: c.yaw, pitch: c.pitch, distance: c.distance, zoom: c.zoom, shift: { x: v.cx - 0.5, y: v.cy - 0.5 } }, rect: stage,
         // fit=front: each slot's fade at rest on the front slot (crowdFades), and each slot's model in its cylinder box.
         crowd: crowd[front] ?? null, modelIn: [...modelIn],
+        // Embed: solo, the slot a solo swap goes to (-1 = none) and each slot's spawn state (presence.ts).
+        solo, soloNext, presence: presence ? lobbyModels.map((_, i) => presence.state(i)) : null,
         seq: { performer, playing: seqr.playing, next: seqr.next, dueAt: seqr.dueAt, engineMs: engine.world.tick * TICK_MS, loaded: swingExtent.has(m.info.id) },
       };
     },

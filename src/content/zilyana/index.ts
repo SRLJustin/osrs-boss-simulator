@@ -4,7 +4,7 @@ import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack,
   type Loadout, type Prayer,
 } from '../../shared';
-import { BREE_SEQ, GROWLER_SEQ, NPC, PLANE, REGION, SOUND, SPOT, STARLIGHT_SEQ, START_MODES, ZILYANA_SEQ } from './data';
+import { STAGE_SEQ, BREE_SEQ, GROWLER_SEQ, NPC, PLANE, REGION, SOUND, SPOT, STARLIGHT_SEQ, START_MODES, ZILYANA_SEQ } from './data';
 import { BODYGUARDS_OPTION, createFight, START_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -56,7 +56,7 @@ export const zilyanaEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Commander_Zilyana',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.zilyana,
-    showcase: { seqs: [ZILYANA_SEQ.melee, ZILYANA_SEQ.magic] },
+    showcase: { seqs: [ZILYANA_SEQ.melee, ZILYANA_SEQ.magic], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

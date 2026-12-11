@@ -245,3 +245,6 @@ export function coreSpawn(tile: Tile, hp?: number): NpcSpawn {
     orientation: 0, combat: CORE_COMBAT, blocksNpcs: false, ...(hp === undefined ? {} : { hp }),
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 1676 CORPBEAST_DEATH). */
+export const STAGE_SEQ = { despawn: 1676 } as const;

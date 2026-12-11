@@ -2,7 +2,7 @@
 // vardorvisEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { AREA_SOUND, BAS, MODE_OPTION, NPC, REGION, RING_LOC, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, AREA_SOUND, BAS, MODE_OPTION, NPC, REGION, RING_LOC, SEQ, SOUND, SPOT } from './data';
 import { CAPTCHA_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -39,7 +39,7 @@ export const vardorvisEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Vardorvis',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.melee, SEQ.dash] },
+    showcase: { seqs: [SEQ.melee, SEQ.dash], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: CAPTCHA_OPTION, section: 'mechanics', label: 'Blood captcha', help: 'Auto: the strangle spores are destroyed for you. Off: the tendrils tighten (the sim has no spore screen).', default: true },

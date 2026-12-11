@@ -243,3 +243,6 @@ export const corpseSpawn = (tile: Tile, orientation: number): NpcSpawn => ({
   npcId: NPC.corpse, name: 'Araxxor', combatLevel: 890, tile, size: SIZE.corpse, standSeq: SEQ.corpseIdle, walkSeq: SEQ.corpseIdle, orientation,
   combat: EGG_COMBAT, attackable: false, blocksNpcs: false,
 });
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 11482 NPC_ARAXXOR_01_SPAWN_01, 11481 NPC_ARAXXOR_01_DEATH_01). */
+export const STAGE_SEQ = { spawn: 11482, despawn: 11481 } as const;

@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { ALTAR_LOC, ALTAR_NPC, ALTAR_SEQ, ANKOU_SEQ, NPC, REGION, SEQ, SIDES, SOUND, SPAWN_SEQ, SPOT } from './data';
+import { STAGE_SEQ, ALTAR_LOC, ALTAR_NPC, ALTAR_SEQ, ANKOU_SEQ, NPC, REGION, SEQ, SIDES, SOUND, SPAWN_SEQ, SPOT } from './data';
 import { ALTARS_OPTION, ANKOU_OPTION, SPAWNS_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -56,7 +56,7 @@ export const skotizoEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Skotizo',
     tags: ['Boss'],
     lobbyNpcId: NPC.skotizo,
-    showcase: { seqs: [SEQ.magic, SEQ.melee] },
+    showcase: { seqs: [SEQ.magic, SEQ.melee], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

@@ -20,6 +20,7 @@ glints, the fog and backdrop, and the front boss's showcase seqs, with no contro
   still covers every slot.
 - `fit=front`: each slot gets its own camera instead of the one camera (below). Any other value or none = the one
   camera.
+- `solo=1`: only the front slot is on the stage from the start, as after `sim:solo` on (below).
 - `front=<id>`: the first front boss (an encounter id or an `npc:<id>` key); default the first on the ring. localStorage `sim.bossSelect` is neither
   read nor written.
 
@@ -54,7 +55,8 @@ The sim acts only on messages whose `event.source` is `window.parent`:
 
 | From host | Does |
 |---|---|
-| `{ type: 'sim:select', id }` | turn the ring to that slot (an encounter id or `npc:<id>`) the short way (`__sim.select`; more than 3 slots fades through) |
+| `{ type: 'sim:select', id }` | turn the ring to that slot (an encounter id or `npc:<id>`) the short way (`__sim.select`; more than 3 slots fades through); while solo, swap the one slot in place instead (below) |
+| `{ type: 'sim:solo', on }` | `__sim.solo(on)`: on = only the front slot stays on the stage, the others despawn; off = they spawn again |
 | `{ type: 'sim:hold', on }` | `__sim.hold(on)`: no showcase seqs while on |
 | `{ type: 'sim:scene', scene }` | set or replace the scene (below); `scene: null` clears it |
 | `{ type: 'sim:inset', left?, right?, top?, bottom? }` | CSS px of the frame the host covers on each side (a panel over the frame); the stage is the rest, so the front slot is fitted and centred there. A missing or bad value is 0; each axis keeps at least 0.3 of the frame (`insetStage` in `src/app/embed.ts`). The camera eases to the new fit. Send it again whenever the covered area changes |
@@ -66,6 +68,30 @@ It posts to the parent with target origin `'*'` (the messages carry no private d
 |---|---|
 | `{ type: 'sim:ready', bosses: [ids] }` | once, the first time the ring rests (the ring's slot keys in order, dropped npc ids left out) |
 | `{ type: 'sim:selected', id }` | a turn settles on a new front boss |
+
+## Spawn and despawn
+A slot never pops onto or off the stage: it spawns and despawns (`src/app/presence.ts`, the `presence` parts of
+`src/app/main.ts`). That happens on the first load of a slot, on `sim:solo` on / off and on a solo swap; a slot
+coming into view during a turn spawns only the first time (once loaded it stays on the ring, faded by its distance).
+
+- A boss with its own seqs plays them: `EncounterInfo.showcase.spawn` / `despawn` (`STAGE_SEQ` in its
+  `data.ts`, cache seqs of the lobby npc's own skeleton, `SIM_NET=1 npx vitest run src/content/showcase.net.test.ts`
+  checks them). A spawn seq is at most 3 s (a longer one is left out); a despawn seq (often the death seq) is cut at
+  1.5 s, fading out over its last 0.4 s.
+- Without one (and every `npc:<id>` slot) it rises out of the floor in 1 s, eased, fading in, in a summoning ring
+  (spotanim 481), and sinks back in 0.9 s, fading out, in a puff of smoke (spotanim 188). The spotanims are drawn on
+  the slot's middle tile at (footprint tiles / 4) times their cache size, at least 1x, and play to their end. Faces below the
+  stage floor are not drawn there, nor their mirror images (`STAGE_CLIP_Y` in `src/render/fx.ts`).
+- A slot waits, not drawn, until its spawn / despawn seqs, the two spotanims and its showcase seqs are loaded, then
+  spawns; on a cold first load the stage shows its floor until then. The front boss plays no showcase seqs until it
+  has spawned.
+- A spawn cut short by a despawn (or the other way round) starts from where the model is.
+- Solo swap: `sim:select` while solo is taken at once and never waits; the front slot despawns, then, with nothing
+  left on the stage and the new slot loaded, the ring is at the new slot with no turn or fade (`RingTurn.cut`) and it
+  spawns there. Another select meanwhile just changes where it goes; `sim:selected` comes when the new slot rests.
+  `sim:solo` off during a swap turns the ring to the asked slot as usual.
+- `__sim.ring` has `solo`, `soloNext` (the slot a swap goes to, -1 = none) and `presence` (each slot's state:
+  `hidden`, `waiting`, `spawning`, `shown`, `despawning`).
 
 ## Scenes
 A scene is a small play a host sets with `sim:scene`: players in plain cache outfits, npcs, floating item models,

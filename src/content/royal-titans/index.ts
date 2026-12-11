@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { BRANDA_SEQ, ELDRIC_SEQ, FIRE_ELEMENTAL_SEQ, ICE_ELEMENTAL_SEQ, LOC, NPC, REGION, SOUND, SPOT } from './data';
+import { STAGE_SEQ, BRANDA_SEQ, ELDRIC_SEQ, FIRE_ELEMENTAL_SEQ, ICE_ELEMENTAL_SEQ, LOC, NPC, REGION, SOUND, SPOT } from './data';
 import { ELEMENTALS_OPTION, WALLS_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -54,7 +54,7 @@ export const royalTitansEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Royal_Titans',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.branda,
-    showcase: { seqs: [BRANDA_SEQ.stomp, BRANDA_SEQ.wall, BRANDA_SEQ.charge, BRANDA_SEQ.blast] },
+    showcase: { seqs: [BRANDA_SEQ.stomp, BRANDA_SEQ.wall, BRANDA_SEQ.charge, BRANDA_SEQ.blast], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

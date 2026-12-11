@@ -1,7 +1,7 @@
 // The Great Olm, Chambers of Xeric's final boss, solo (docs/bosses/olm.md). The content module's export: olmEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { CHEST, CLAW_SEQ, ELECTROCUTED_SEQ, FIRE_SEQ, HEAD_SEQ, LOBBY, LOC, NPC, REGION, SOUND, SPOT } from './data';
+import { STAGE_SEQ, CHEST, CLAW_SEQ, ELECTROCUTED_SEQ, FIRE_SEQ, HEAD_SEQ, LOBBY, LOC, NPC, REGION, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -40,7 +40,7 @@ export const olmEncounter: Encounter = {
     tags: ['Boss', 'Raid'],
     lobbyNpcId: LOBBY.npc,
     lobbyLocId: LOBBY.loc,
-    showcase: { seqs: [HEAD_SEQ.normal.attack.F, HEAD_SEQ.enraged.attack.F], pitch: 1300 },
+    showcase: { seqs: [HEAD_SEQ.normal.attack.F, HEAD_SEQ.enraged.attack.F], pitch: 1300, ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'firstSide', section: 'preparation', label: 'First rise', help: 'The wall Olm rises from first (west in 6 of 7 recordings); it swaps every rise.', choices: ['West', 'East', 'Random'], default: 'West' },

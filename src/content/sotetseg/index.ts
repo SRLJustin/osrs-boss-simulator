@@ -1,7 +1,7 @@
 // Sotetseg, Theatre of Blood room 4 (docs/bosses/sotetseg.md). The content module's export: sotetsegEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { LOC, MAZE_ROLES, MODES, NPC, PARTY_LABELS, PLANE, REALM_PLANE, REALM_REGION, REGION, SEQ, SOUND, SPOT, type Mode } from './data';
+import { STAGE_SEQ, LOC, MAZE_ROLES, MODES, NPC, PARTY_LABELS, PLANE, REALM_PLANE, REALM_REGION, REGION, SEQ, SOUND, SPOT, type Mode } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -40,7 +40,7 @@ export const sotetsegEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Sotetseg',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.Normal.combat,
-    showcase: { seqs: [SEQ.melee, SEQ.ranged] },
+    showcase: { seqs: [SEQ.melee, SEQ.ranged], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'mode', section: 'preparation', label: 'Mode', help: 'Hard: two big balls at once, all but one player taken into the realm, each seeing part of the path. Entry: a weaker Sotetseg.', choices: [...MODES], default: 'Normal' },

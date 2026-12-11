@@ -221,3 +221,6 @@ export function soulSpawn(style: SoulStyle, tile: Tile): NpcSpawn {
     walkSeq: SOUL_SEQ.walk, orientation: 0, combat: SOUL_COMBAT, attackable: false, blocksNpcs: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 4495 CERBERUS_DEATH). */
+export const STAGE_SEQ = { despawn: 4495 } as const;

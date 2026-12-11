@@ -316,3 +316,6 @@ export function walkerSpawn(npcId: number, tile: Tile): NpcSpawn {
     combat: minion(WALKER.hp, 0), blocksNpcs: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 8609 NIGHTMARE_RESPAWN, 8607 NIGHTMARE_DESPAWN). */
+export const STAGE_SEQ = { spawn: 8609, despawn: 8607 } as const;

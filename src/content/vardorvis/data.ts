@@ -322,3 +322,6 @@ export function ringLocs(): { tile: Tile; id: number }[] {
   }
   return out;
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 10345 NPC_VARDORVIS_01_SPAWN_01, 10346 NPC_VARDORVIS_01_DEATH_01). */
+export const STAGE_SEQ = { spawn: 10345, despawn: 10346 } as const;

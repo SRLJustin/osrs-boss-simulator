@@ -174,3 +174,6 @@ export function headTile(boss: Tile, target: Tile): Tile {
 }
 
 export const chebyshev = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7872 DRAGON_FLIGHT_APPEAR, 92 DRAGON_DEATH). */
+export const STAGE_SEQ = { spawn: 7872, despawn: 92 } as const;

@@ -1,7 +1,7 @@
 // The Mad Angel, post-quest boss of Ardeaglais (docs/bosses/mad-angel.md). The content module's export: madAngelEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { SPECIAL_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -41,7 +41,7 @@ export const madAngelEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Mad_Angel',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.melee, SEQ.smite, SEQ.blast] },
+    showcase: { seqs: [SEQ.melee, SEQ.smite, SEQ.blast], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       toggle(SPECIAL_OPTION.blast, 'Blast', 'The ball of light: stand on its shadow to bounce it back to her.'),

@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight, INTRO_OPTION, START_CHOICES, START_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -53,7 +53,7 @@ export const nexEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Nex',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.nex,
-    showcase: { seqs: [SEQ.melee, SEQ.cast, SEQ.smash, SEQ.turmoil] },
+    showcase: { seqs: [SEQ.melee, SEQ.cast, SEQ.smash, SEQ.turmoil], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

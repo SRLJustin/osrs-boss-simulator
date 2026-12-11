@@ -475,3 +475,6 @@ export function angleOf([dx, dy]: Offset): number {
   if (dy > 0) return 1024;
   return 1536;
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 11001 NPC_DJINN_01_SPAWN). */
+export const STAGE_SEQ = { spawn: 11001 } as const;

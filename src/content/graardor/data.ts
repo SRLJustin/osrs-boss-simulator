@@ -161,3 +161,6 @@ export function minionSpawn(id: number, name: string, level: number, tile: Tile,
     orientation: facing, combat, blocksNpcs: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7020 GODWARS_BANDOS_DEATH). */
+export const STAGE_SEQ = { despawn: 7020 } as const;

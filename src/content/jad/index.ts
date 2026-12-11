@@ -1,7 +1,7 @@
 // TzTok-Jad, Fight Caves wave 63 (docs/bosses/jad.md). The content module's export: jadEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { HEALER_ID, HEALER_SEQ, JAD_ID, REGION, SEQ, SOUND, SPAWNS, SPOT } from './data';
+import { STAGE_SEQ, HEALER_ID, HEALER_SEQ, JAD_ID, REGION, SEQ, SOUND, SPAWNS, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -42,7 +42,7 @@ export const jadEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/TzTok-Jad',
     tags: ['Boss', 'Available'],
     lobbyNpcId: JAD_ID,
-    showcase: { seqs: [SEQ.magic, SEQ.ranged, SEQ.melee] },
+    showcase: { seqs: [SEQ.magic, SEQ.ranged, SEQ.melee], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'spawn', section: 'preparation', label: 'Jad spawn', help: 'Where Jad spawns (the five points seen in recordings).', choices: ['Random', ...Object.keys(SPAWNS)], default: 'Random' },

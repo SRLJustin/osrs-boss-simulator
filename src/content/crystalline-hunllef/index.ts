@@ -4,7 +4,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type ItemStack, type Loadout,
 } from '../../shared';
-import { ARMOUR, AREA_SOUND, IMPACT_SOUND, LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, ARMOUR, AREA_SOUND, IMPACT_SOUND, LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight, PROTECTION_CHOICES, PROTECTION_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -50,7 +50,7 @@ export const crystallineHunllefEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Crystalline_Hunllef',
     tags: ['Boss', 'Minigame', 'Available'],
     lobbyNpcId: NPC.ranged,
-    showcase: { seqs: [SEQ.attack, SEQ.special, SEQ.toMagic] },
+    showcase: { seqs: [SEQ.attack, SEQ.special, SEQ.toMagic], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

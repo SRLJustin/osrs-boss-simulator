@@ -210,3 +210,6 @@ export function spawnOf(kind: 'melee' | 'mage', tile: Tile): NpcSpawn {
     standSeq: SEQ.stand, walkSeq: SEQ.walk, orientation: 0, combat: melee ? MELEE_SPAWN_COMBAT : MAGE_SPAWN_COMBAT,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 8318 HOSDUN_SPIDER_BOSS_DEATH). */
+export const STAGE_SEQ = { despawn: 8318 } as const;

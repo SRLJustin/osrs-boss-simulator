@@ -474,3 +474,6 @@ export function p3Slot(i: number, contract: boolean): P3Slot {
 export const STREAK_ROWS = [6, 10] as const;
 /** Streak: 3 ticks on its edge tile, then 1 tile, then 2 a tick [REC] (file 80 t4093-4109). */
 export const STREAK_WAIT = 3;
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 12161 NPC_YAMA01_DESPAWN01). */
+export const STAGE_SEQ = { despawn: 12161 } as const;

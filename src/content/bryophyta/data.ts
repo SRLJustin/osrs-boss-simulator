@@ -180,3 +180,6 @@ export function growthlingSpawn(tile: Tile): NpcSpawn {
     walkSeq: GROWTHLING_SEQ.walk, orientation: 0, combat: GROWTHLING_COMBAT,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 4659 GIANT_UPDATE_MOSS_DEATH). */
+export const STAGE_SEQ = { despawn: 4659 } as const;

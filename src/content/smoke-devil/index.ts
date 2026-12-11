@@ -2,7 +2,7 @@
 // smokeDevilEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { NPC_ID, REGIONS, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, NPC_ID, REGIONS, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -42,7 +42,7 @@ export const smokeDevilEncounter: Encounter = {
     tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC_ID,
     // Its one attack seq and its defend seq, both of framemap 1619 like its stand seq.
-    showcase: { seqs: [SEQ.attack, SEQ.defend] },
+    showcase: { seqs: [SEQ.attack, SEQ.defend], ...STAGE_SEQ },
     options: [...SETUP_OPTIONS],
     presets: PRESETS,
     practice: [

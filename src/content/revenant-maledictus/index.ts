@@ -4,7 +4,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight, OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -56,7 +56,7 @@ export const revenantMaledictusEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Revenant_maledictus',
     tags: ['Boss'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.standard, SEQ.air, SEQ.ice, SEQ.blood] },
+    showcase: { seqs: [SEQ.standard, SEQ.air, SEQ.ice, SEQ.blood], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

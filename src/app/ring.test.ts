@@ -243,6 +243,16 @@ describe('ring turn', () => {
     for (const k of ['grab', 'drag', 'release', 'dragging']) expect(k in r, k).toBe(false);
   });
 
+  it('cuts to a slot at once, at rest, with no fade, even mid-turn or mid-fade', () => {
+    const r = createRingTurn(n, 4, 0);
+    r.jump(20, 0);
+    run(r, 0, 100);
+    r.cut(25, 100);
+    expect([((r.u % n) + n) % n, r.target, r.settled, r.speed, r.opacity]).toEqual([25, 25, true, 0, 1]);
+    r.cut(3, 116);
+    expect([r.target, r.settled]).toEqual([3, true]);
+  });
+
   it('eases a step to the next slot without overshooting it', () => {
     const r = createRingTurn(n, 10, 0);
     r.step(-1, 0);

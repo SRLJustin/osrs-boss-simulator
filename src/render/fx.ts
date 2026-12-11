@@ -113,6 +113,9 @@ export function stageFogColor(r: number, g: number, b: number, out: [number, num
  */
 export const REFLECTION = { gain: 0.75, falloff: 170, tint: [0.82, 0.86, 0.95] } as const;
 
+/** Units below the stage floor past which model faces are not drawn (main shader uClipY): a boss rising out of it. */
+export const STAGE_CLIP_Y = 4;
+
 /**
  * The spotlight on the front boss (own values). `lift`: model brightness gain inside its cylinder (main shader
  * uSpotA / uSpotB). Floor patch: `floorRadius` (times the stand radius, Gaussian 1 / e radius), `floorGain` (light

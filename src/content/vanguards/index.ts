@@ -1,7 +1,7 @@
 // The Vanguards, Chambers of Xeric, solo (docs/bosses/vanguards.md). The content module's export: vanguardsEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { BOOK, NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, BOOK, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { ATTACKS_OPTION, HEAL_OPTION, START_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -37,7 +37,7 @@ export const vanguardsEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Vanguard',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.melee,
-    showcase: { seqs: [SEQ.melee.attack, SEQ.heal] },
+    showcase: { seqs: [SEQ.melee.attack, SEQ.heal], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: START_OPTION, section: 'preparation', label: 'Start', help: 'In the corridor (they rise as you walk in) or already in the room.', choices: ['Corridor', 'In the room'], default: 'Corridor' },

@@ -4,7 +4,7 @@ import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack,
   type Loadout, type Prayer,
 } from '../../shared';
-import { GRAARDOR_SEQ, MINION_SEQ, NPC, PLANE, REGION, SOUND, SPOT, START_MODES } from './data';
+import { STAGE_SEQ, GRAARDOR_SEQ, MINION_SEQ, NPC, PLANE, REGION, SOUND, SPOT, START_MODES } from './data';
 import { BODYGUARDS_OPTION, createFight, START_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -61,7 +61,7 @@ export const graardorEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/General_Graardor',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.graardor,
-    showcase: { seqs: [GRAARDOR_SEQ.melee, GRAARDOR_SEQ.ranged] },
+    showcase: { seqs: [GRAARDOR_SEQ.melee, GRAARDOR_SEQ.ranged], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

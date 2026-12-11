@@ -228,3 +228,6 @@ export function bloodSpawn(mode: Mode, tile: Tile): NpcSpawn {
     blocksNpcs: false, freezable: true,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 14399 MAIDEN_SPAWN, 8093 MAIDEN_DEATH_A). */
+export const STAGE_SEQ = { spawn: 14399, despawn: 8093 } as const;

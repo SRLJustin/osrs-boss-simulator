@@ -11,6 +11,8 @@ export interface EmbedQuery {
   readonly front: string | null;
   /** `fit=front`: each slot gets its own camera fit (ring.ts ringViews); anything else = one camera for every slot. */
   readonly fit: RingFit;
+  /** `solo=1`: only the front slot is on the stage from the start (as sim:solo). */
+  readonly solo: boolean;
 }
 
 const NPC_KEY = /^npc:(\d{1,7})$/;
@@ -23,7 +25,7 @@ export function npcSlotId(key: string): number | null {
 
 /**
  * `embed=stage` with `bosses=<key,key,...>` and `npcs=<id,id,...>` (each id read as `npc:<id>`, after the bosses),
- * `front=<key>` and `fit=front`; null without embed=stage. A key is a known encounter id or `npc:<digits>`; anything else and
+ * `front=<key>`, `fit=front` and `solo=1`; null without embed=stage. A key is a known encounter id or `npc:<digits>`; anything else and
  * repeats are dropped.
  */
 export function parseEmbed(search: string, known: readonly string[]): EmbedQuery | null {
@@ -32,7 +34,7 @@ export function parseEmbed(search: string, known: readonly string[]): EmbedQuery
   const list = (name: string): string[] => (q.get(name) ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const keys = [...list('bosses'), ...list('npcs').map((id) => `npc:${id}`)];
   const ids = [...new Set(keys.filter((k) => known.includes(k) || npcSlotId(k) !== null))];
-  return { bosses: ids.length ? ids : null, front: q.get('front'), fit: q.get('fit') === 'front' ? 'front' : 'ring' };
+  return { bosses: ids.length ? ids : null, front: q.get('front'), fit: q.get('fit') === 'front' ? 'front' : 'ring', solo: q.get('solo') === '1' };
 }
 
 /** The stage entry of a cache npc slot: no fight, no setup, only what the ring and its dock DOM read. */
@@ -47,6 +49,8 @@ export function npcSlotInfo(npcId: number, name: string): EncounterInfo {
 export type EmbedCommand =
   | { readonly type: 'sim:select'; readonly id: string }
   | { readonly type: 'sim:hold'; readonly on: boolean }
+  /** Only the front slot on the stage, the others despawn; a select then swaps it in place. */
+  | { readonly type: 'sim:solo'; readonly on: boolean }
   /** A scene (stageScene.ts parseScene checks it) or null to clear it. */
   | { readonly type: 'sim:scene'; readonly scene: unknown }
   /** CSS px of the frame the host covers on each side: the camera centres the front slot in the rest. */
@@ -86,6 +90,7 @@ export function embedCommand(data: unknown): EmbedCommand | null {
   if (d?.type === 'sim:inset') return { type: 'sim:inset', inset: { left: px(d.left), right: px(d.right), top: px(d.top), bottom: px(d.bottom) } };
   if (d?.type === 'sim:select' && typeof d.id === 'string') return { type: 'sim:select', id: d.id };
   if (d?.type === 'sim:hold') return { type: 'sim:hold', on: !!d.on };
+  if (d?.type === 'sim:solo') return { type: 'sim:solo', on: !!d.on };
   if (d?.type === 'sim:scene' && 'scene' in d) return { type: 'sim:scene', scene: d.scene ?? null };
   return null;
 }

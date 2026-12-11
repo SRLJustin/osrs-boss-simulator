@@ -139,3 +139,6 @@ export function offspringSpawn(tile: Tile): NpcSpawn {
     walkSeq: SEQ.smallWalk, orientation: 0, combat: OFFSPRING_COMBAT,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 6256 SCORPION_UPDATE_DEATH). */
+export const STAGE_SEQ = { despawn: 6256 } as const;

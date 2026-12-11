@@ -1,7 +1,7 @@
 // Ba-Ba, Tombs of Amascut (docs/bosses/baba.md). The content module's export: babaEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { ALL_LOCS, ALL_NPCS, ALL_SEQS, ALL_SOUNDS, ALL_SPOTS, NPC, REGION, SEQ } from './data';
+import { STAGE_SEQ, ALL_LOCS, ALL_NPCS, ALL_SEQS, ALL_SOUNDS, ALL_SPOTS, NPC, REGION, SEQ } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -41,7 +41,7 @@ export const babaEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Ba-Ba',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.baba,
-    showcase: { seqs: [SEQ.melee, SEQ.throw, SEQ.slam] },
+    showcase: { seqs: [SEQ.melee, SEQ.throw, SEQ.slam], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'path', section: 'mechanics', label: 'Path level', help: 'Her hitpoints and damage grow with each level; rocks fall faster and boulders are tougher every two.', choices: PATHS, default: '0' },

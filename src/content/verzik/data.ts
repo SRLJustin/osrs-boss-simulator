@@ -284,3 +284,6 @@ export const LINES = {
 
 export type Special = 'nylos' | 'webs' | 'yellows' | 'green';
 export const SPECIALS: readonly Special[] = ['nylos', 'webs', 'yellows', 'green'];
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 8119 VERZIK_PHASE3_SPAWN, 8128 VERZIK_PHASE3_DEATH_A). */
+export const STAGE_SEQ = { spawn: 8119, despawn: 8128 } as const;

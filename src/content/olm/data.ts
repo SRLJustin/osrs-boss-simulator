@@ -316,3 +316,6 @@ export const fireSpawn = (tile: Tile): NpcSpawn => ({
 export const inChamber = (p: Tile): boolean => p.x >= CHAMBER.minX && p.x <= CHAMBER.maxX && p.y >= CHAMBER.minY && p.y <= CHAMBER.maxY;
 export const cheb = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 export const tileAt = t;
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7335 OLM_HEAD_SPAWN, 7348 OLM_HEAD_DEATH_FRONT). */
+export const STAGE_SEQ = { spawn: 7335, despawn: 7348 } as const;

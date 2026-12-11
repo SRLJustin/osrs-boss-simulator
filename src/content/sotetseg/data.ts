@@ -285,3 +285,6 @@ export function creeperSpawn(mode: Mode, tile: Tile): NpcSpawn {
     combat: { hitpoints: 1, attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1, defenceBonus: { stab: 0, slash: 0, crush: 0, magic: 0, ranged: 0 }, attackBonus: 0, attackSpeed: 1 },
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 8140 TOB_SOTETSEG_DEATH). */
+export const STAGE_SEQ = { despawn: 8140 } as const;

@@ -302,3 +302,6 @@ export const hurkotSpawn = (tile: Tile): NpcSpawn => ({
   npcId: HURKOT_ID, name: 'Yt-HurKot', combatLevel: 141, tile, size: 1, standSeq: HURKOT_SEQ.stand, walkSeq: HURKOT_SEQ.walk,
   orientation: SOUTH, combat: HURKOT_COMBAT,
 });
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7562 ZUK_DEATH). */
+export const STAGE_SEQ = { despawn: 7562 } as const;

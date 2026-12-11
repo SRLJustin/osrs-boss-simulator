@@ -12,7 +12,7 @@ import { NEAR, OrbitCamera, pixelRay, projectPoint, viewProjection, type ViewSta
 import { DynamicEmitter, type Placement } from './dynamic';
 import { PickBuffer } from './pick';
 import {
-  FX_FLOATS, FxWriter, REFLECTION, SPARKLE, SPARKLE_FLOATS, SPOTLIGHT, STAGE_FOG, emitBackdrop, emitFloor, emitFogSheets, emitShaft,
+  FX_FLOATS, FxWriter, REFLECTION, SPARKLE, SPARKLE_FLOATS, SPOTLIGHT, STAGE_CLIP_Y, STAGE_FOG, emitBackdrop, emitFloor, emitFogSheets, emitShaft,
   emitSparkles, sparkleField, spotColor, stageFogColor, type LobbyStage,
 } from './fx';
 import { cos14, sin14 } from './trig';
@@ -299,7 +299,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
   const uFogDepth = u('uFogDepth'), uBanded = u('uBanded'), uFogColor = u('uFogColor');
   const uContrast = u('uContrast'), uSaturation = u('uSaturation');
   const uTextures = u('uTextures'), uBrightness = u('uBrightness');
-  const uReflect = u('uReflect'), uReflectFalloff = u('uReflectFalloff');
+  const uReflect = u('uReflect'), uReflectFalloff = u('uReflectFalloff'), uClipY = u('uClipY');
 
   const fxProg = program(gl, gl1, FX_VERT, FX_FRAG, ['aPos', 'aNormal', 'aColor']);
   const fu = (n: string): WebGLUniformLocation | null => gl.getUniformLocation(fxProg, n);
@@ -609,7 +609,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
           const base = mv && isMoveSeq(a.baseSeq, seqs) && ownMoveSeq(mv.seq, seqs) ? mv.seq : a.baseSeq;
           const pose = posed(m, a.actionSeq, base, frame.cycle, base !== seqs.stand, a.dead);
           const at: Placement = {
-            x: p[0], y: p[1], z: p[2], orientation, pitch: 0,
+            x: p[0], y: p[1] + (a.lift ?? 0), z: p[2], orientation, pitch: 0,
             scaleXZ: ((def?.widthScale ?? 128) * (a.scale ?? 128)) / 128, scaleY: ((def?.heightScale ?? 128) * (a.scale ?? 128)) / 128, tint: a.tint, textureColor, textureLayer,
             transparency: a.transparency ? transparencyAt(a.transparency, frame.cycle) : 0,
             // As the client: players and size-1 npcs are picked by their box alone (pick.ts).
@@ -646,7 +646,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         const [x, z] = carried(l, ...locCentre(l.tile.x, l.tile.y, l.shape, l.rotation, def.sizeX, def.sizeY, bx, by));
         const pose = posed(m, l.seq, l.seq ? -1 : def.anim, frame.cycle, false, false, l.rotation);
         const lo = carry?.views.has(l) ? ((l.orientation ?? 0) + turnBy) & 2047 : l.orientation ?? 0;
-        const at: Placement = { x, y: groundAt(x, z, l.tile.plane), z, orientation: lo, pitch: 0, scaleXZ: l.scale ?? 128, scaleY: l.scale ?? 128, tint: null, textureColor, textureLayer, transparency: l.transparency ?? 0 };
+        const at: Placement = { x, y: groundAt(x, z, l.tile.plane) + (l.lift ?? 0), z, orientation: lo, pitch: 0, scaleXZ: l.scale ?? 128, scaleY: l.scale ?? 128, tint: null, textureColor, textureLayer, transparency: l.transparency ?? 0 };
         emitter.emit(m, pose, at, view, opaque, alpha, null, -1);
       }
 
@@ -877,6 +877,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
     gl.uniform1f(uSaturation, opts.saturation);
     gl.uniform4f(uReflect, 0, 0, 0, 0);
     gl.uniform1f(uReflectFalloff, REFLECTION.falloff);
+    gl.uniform1f(uClipY, lobby ? STAGE_CLIP_Y : 1e9);
 
     // Dynamic stream: opaque then alpha in emitted order.
     const dynOpaque = opaque.count;

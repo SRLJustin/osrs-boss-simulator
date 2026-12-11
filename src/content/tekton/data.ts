@@ -236,3 +236,6 @@ export function tektonSpawn(mode: Mode): NpcSpawn {
   // Combat level N/A [W]; the cache def has 0.
   return { ...form(NPC.waiting, mode), combatLevel: 0, tile: WAIT_TILE, size: SIZE, orientation: NORTH, boss: true, freezable: false };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7473 TEKTON_SPAWN, 7495 TEKTON_DEATH). */
+export const STAGE_SEQ = { spawn: 7473, despawn: 7495 } as const;

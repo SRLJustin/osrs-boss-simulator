@@ -266,3 +266,6 @@ export const inArena = (t: Tile): boolean => t.x >= ARENA.x0 && t.x <= ARENA.x1 
 export const chebyshev = (a: Tile, b: Tile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 /** Her centre tile (projectile source) at a post. */
 export const centreOf = (sw: Tile): Tile => T(sw.x + 1, sw.y + 1);
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 14784 MOIA_DEATH01). */
+export const STAGE_SEQ = { despawn: 14784 } as const;

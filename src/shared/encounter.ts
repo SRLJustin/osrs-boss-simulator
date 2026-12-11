@@ -116,6 +116,10 @@ export interface ShowcaseInfo {
   readonly seqs: readonly number[];
   /** Camera pitch on it, JAU14 (else from its shape, ringPitch in src/app/ring.ts). */
   readonly pitch?: number;
+  /** Stage embed: the seq it appears with (its own skeleton, at most 3 s); absent = it rises out of the floor. */
+  readonly spawn?: number;
+  /** Stage embed: the seq it leaves with (cut at 2 s, fading out); absent = it sinks into the floor. */
+  readonly despawn?: number;
 }
 
 /** Static description for the boss select screen, encounters dialog and modal. */

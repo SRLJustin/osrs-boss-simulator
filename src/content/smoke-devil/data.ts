@@ -132,3 +132,6 @@ export function bossSpawn(tile: Tile = BOSS_TILE): NpcSpawn {
 export function under(boss: Tile, p: Tile): boolean {
   return p.x >= boss.x && p.x < boss.x + BOSS_SIZE && p.y >= boss.y && p.y < boss.y + BOSS_SIZE;
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 3849 LORE_DUST_DEVIL_DEATH). */
+export const STAGE_SEQ = { despawn: 3849 } as const;

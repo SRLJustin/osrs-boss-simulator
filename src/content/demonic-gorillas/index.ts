@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { FORM, LOBBY_NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, FORM, LOBBY_NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight, OPT, PICKS } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -60,7 +60,7 @@ export const demonicGorillasEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Demonic_gorilla',
     tags: ['Slayer'],
     lobbyNpcId: LOBBY_NPC,
-    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.chest] },
+    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.chest], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

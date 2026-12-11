@@ -4,7 +4,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout,
 } from '../../shared';
-import { MODES, NPC, PARTY, REGION, SEQ, SOUND, SPAWN_SEQ, SPOT } from './data';
+import { STAGE_SEQ, MODES, NPC, PARTY, REGION, SEQ, SOUND, SPAWN_SEQ, SPOT } from './data';
 import { createFight, MODE_OPTION, PARTY_OPTION, POISON_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -51,7 +51,7 @@ export const lizardmanShamansEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Lizardman_shaman_(Chambers_of_Xeric)',
     tags: ['Raid'],
     lobbyNpcId: NPC.shamanA,
-    showcase: { seqs: [SEQ.spit, SEQ.summon, SEQ.melee] },
+    showcase: { seqs: [SEQ.spit, SEQ.summon, SEQ.melee], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

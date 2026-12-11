@@ -1,7 +1,7 @@
 // The Nylocas and Nylocas Vasilias, Theatre of Blood room 3 (docs/bosses/nylocas.md). Export: nylocasEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { ALL_NPCS, ALL_SEQS, ALL_SPOTS, ATTACK_SEQ, BOSS, PARTY_LABELS, PLANE, REGION, ROLE_LABELS, SOUND, SPAWN_SEQ } from './data';
+import { STAGE_SEQ, ALL_NPCS, ALL_SEQS, ALL_SPOTS, ATTACK_SEQ, BOSS, PARTY_LABELS, PLANE, REGION, ROLE_LABELS, SOUND, SPAWN_SEQ } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -38,7 +38,7 @@ export const nylocasEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Nylocas_Vasilias',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: BOSS.melee,
-    showcase: { seqs: [ATTACK_SEQ.melee, SPAWN_SEQ] },
+    showcase: { seqs: [ATTACK_SEQ.melee, SPAWN_SEQ], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'party', section: 'preparation', label: 'Party', help: 'Team size: nylocas, pillar and boss hitpoints, and how many teammates help.', choices: [...PARTY_LABELS], default: 'Trio' },

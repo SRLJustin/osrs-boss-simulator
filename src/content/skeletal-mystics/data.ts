@@ -139,3 +139,6 @@ export function mysticSpawn(id: number, tile: Tile, cm: boolean): NpcSpawn {
     combat: cm ? COMBAT.cm : COMBAT.normal,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 5522 SKELETON_UPDATE_MAGE_RISE_SUMMON, 5491 SKELETON_UPDATE_DEATH). */
+export const STAGE_SEQ = { spawn: 5522, despawn: 5491 } as const;

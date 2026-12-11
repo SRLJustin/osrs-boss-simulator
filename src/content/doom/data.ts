@@ -346,3 +346,6 @@ export const EYE_OF_AYAK = 31113;
 
 /** Ticks from his death to the end of the fight: the despawn seq 12422 lasts 210 cycles [C]. */
 export const DESPAWN_TICKS = 7;
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 12418 DOM_BURROWED_EMERGE, 12420 DOM_BURROW). */
+export const STAGE_SEQ = { spawn: 12418, despawn: 12420 } as const;

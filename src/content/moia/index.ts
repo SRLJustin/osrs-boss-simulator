@@ -1,7 +1,7 @@
 // Moia, The Fractured Archive (docs/bosses/moia.md). The content module's export: moiaEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout } from '../../shared';
-import { BINDER_SEQ, NPC, PLANE, REGION, SEQ, SHOVED_SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, BINDER_SEQ, NPC, PLANE, REGION, SEQ, SHOVED_SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -46,7 +46,7 @@ export const moiaEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Moia',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.moia,
-    showcase: { seqs: [SEQ.attack, SEQ.teleport, SEQ.infect, SEQ.chant] },
+    showcase: { seqs: [SEQ.attack, SEQ.teleport, SEQ.infect, SEQ.chant], ...STAGE_SEQ },
     options: [...SETUP_OPTIONS],
     presets: PRESETS,
     practice: [

@@ -335,3 +335,6 @@ export const MSG = {
 } as const;
 /** The blue symbol's message and spot come at most once every 5 ticks (R t89, 94, 99, 104). */
 export const BLUE_MESSAGE_TICKS = 5;
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 8440 ZALCANO_DEATH). */
+export const STAGE_SEQ = { despawn: 8440 } as const;

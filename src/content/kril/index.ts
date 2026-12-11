@@ -4,7 +4,7 @@ import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack,
   type Loadout, type Prayer,
 } from '../../shared';
-import { GUARD_SEQ, KRIL_SEQ, NPC, PLANE, REGION, SOUND, SPOT, START_MODES } from './data';
+import { STAGE_SEQ, GUARD_SEQ, KRIL_SEQ, NPC, PLANE, REGION, SOUND, SPOT, START_MODES } from './data';
 import { BODYGUARDS_OPTION, createFight, START_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -64,7 +64,7 @@ export const krilEncounter: Encounter = {
     wikiUrl: "https://oldschool.runescape.wiki/w/K'ril_Tsutsaroth",
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.kril,
-    showcase: { seqs: [KRIL_SEQ.attack, KRIL_SEQ.magic] },
+    showcase: { seqs: [KRIL_SEQ.attack, KRIL_SEQ.magic], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

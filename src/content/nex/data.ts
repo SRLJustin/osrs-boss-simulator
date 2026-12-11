@@ -430,3 +430,6 @@ export function reaverSpawn(tile: Tile): NpcSpawn {
     orientation: 0, combat: REAVER_COMBAT, blocksNpcs: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 9184 NEX_DEATH). */
+export const STAGE_SEQ = { despawn: 9184 } as const;

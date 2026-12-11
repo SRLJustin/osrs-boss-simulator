@@ -1,7 +1,7 @@
 // Amoxliatl, the frost nagua of the Ruins of Tapoyauik (docs/bosses/amoxliatl.md). The content module's export.
 
 import { SETUP_OPTIONS, type AssetManifest, type Encounter } from '../../shared';
-import { AREA_SOUND, LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, AREA_SOUND, LOC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { FIRST_SPECIALS, SPECIAL_OPTION, createFight } from './fight';
 import { PRESETS } from './presets';
 
@@ -13,7 +13,7 @@ export const amoxliatlEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Amoxliatl',
     tags: ['Boss'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.attack, SEQ.point, SEQ.summon] },
+    showcase: { seqs: [SEQ.attack, SEQ.point, SEQ.summon], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

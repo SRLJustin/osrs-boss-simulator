@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { EXPLOSIVE, KRAKEN_SEQ, NPC, POOL_SEQ, REGION, SOUND, SPOT, START_MODES, TENTACLE_SEQ, THROW_SEQ } from './data';
+import { STAGE_SEQ, EXPLOSIVE, KRAKEN_SEQ, NPC, POOL_SEQ, REGION, SOUND, SPOT, START_MODES, TENTACLE_SEQ, THROW_SEQ } from './data';
 import { START_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -57,7 +57,7 @@ export const krakenEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Kraken',
     tags: ['Boss', 'Slayer', 'Available'],
     lobbyNpcId: NPC.kraken,
-    showcase: { seqs: [KRAKEN_SEQ.cast, KRAKEN_SEQ.arise] },
+    showcase: { seqs: [KRAKEN_SEQ.cast, KRAKEN_SEQ.arise], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

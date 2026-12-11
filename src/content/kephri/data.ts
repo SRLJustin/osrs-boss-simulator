@@ -491,3 +491,6 @@ export const ALL_SPOTS: readonly number[] = [
 ];
 export const ALL_SOUNDS: readonly number[] = Object.values(SOUND);
 export const ALL_LOCS: readonly number[] = [BLOCK_LOC, DUNG_LOC];
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 9582 NPC_KEPHRI_DEATH). */
+export const STAGE_SEQ = { despawn: 9582 } as const;

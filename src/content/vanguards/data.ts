@@ -177,3 +177,6 @@ export function dormantSpawn(style: Style, tile: Tile): NpcSpawn {
     orientation: 0, combat: COMBAT[style], boss: true, attackable: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7428 VANGUARD_SPAWN, 7432 VANGUARD_DEATH). */
+export const STAGE_SEQ = { spawn: 7428, despawn: 7432 } as const;

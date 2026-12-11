@@ -313,3 +313,6 @@ export function solSpawn(tile: Tile, hp = SOL_COMBAT.hitpoints): NpcSpawn {
 export function addSpawn(npcId: number, name: string, tile: Tile, size: number, standSeq: number): NpcSpawn {
   return { npcId, name, combatLevel: 0, tile, size, standSeq, walkSeq: standSeq, orientation: 0, combat: ADD_COMBAT };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 10877 NPC_COLOSSI_FINALBOSS_01_ARENA_LAND, 10888 NPC_COLOSSI_FINALBOSS_01_DEATH). */
+export const STAGE_SEQ = { spawn: 10877, despawn: 10888 } as const;

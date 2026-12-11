@@ -422,3 +422,6 @@ export const ALL_NPCS: readonly number[] = [NPC.melee, NPC.shadow, NPC.shadowEnr
 export const ALL_SEQS: readonly number[] = Object.values(SEQ);
 export const ALL_SPOTS: readonly number[] = Object.values(SPOT);
 export const ALL_SOUNDS: readonly number[] = Object.values(SOUND);
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 9790 NPC_AKKHA_SPAWN_SPEAR, 9792 NPC_AKKHA_DEATH_SPEAR). */
+export const STAGE_SEQ = { spawn: 9790, despawn: 9792 } as const;

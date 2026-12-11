@@ -2,7 +2,7 @@
 // muttadilesEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, LOC, NPC, PLANE, REGION, SEQ, SOUND, SPOT } from './data';
 import { STOMP_OPTION, TREE_CHOICES, TREE_OPTION, WATER_OPTION, createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -41,7 +41,7 @@ export const muttadilesEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Muttadile',
     tags: ['Boss', 'Raid'],
     lobbyNpcId: NPC.large,
-    showcase: { seqs: [SEQ.bark, SEQ.lazor, SEQ.slam] },
+    showcase: { seqs: [SEQ.bark, SEQ.lazor, SEQ.slam], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

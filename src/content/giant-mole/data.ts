@@ -159,3 +159,6 @@ export function babySpawn(npcId: number, tile: Tile): NpcSpawn {
     combat: BABY_COMBAT, attackable: false, blocksNpcs: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 3315 MOLE_BURROW_UP, 3314 MOLE_BURROW_DOWN). */
+export const STAGE_SEQ = { spawn: 3315, despawn: 3314 } as const;

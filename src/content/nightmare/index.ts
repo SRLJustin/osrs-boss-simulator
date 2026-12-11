@@ -1,7 +1,7 @@
 // The Nightmare (docs/bosses/nightmare.md), the group boss fought solo. The content module's export: nightmareEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { FLOWER_LOC, FLOWER_SEQ, HUSK_BOLT, HUSK_SHOT, NPC, PARASITE_SHOT, PLANE, REGION, SEQ, SOUND, SPORE_LOC, SPORE_SEQ, SPOT, TOTEM_FLIGHT } from './data';
+import { STAGE_SEQ, FLOWER_LOC, FLOWER_SEQ, HUSK_BOLT, HUSK_SHOT, NPC, PARASITE_SHOT, PLANE, REGION, SEQ, SOUND, SPORE_LOC, SPORE_SEQ, SPOT, TOTEM_FLIGHT } from './data';
 import { createFight, WAKE_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -37,7 +37,7 @@ export const nightmareEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/The_Nightmare',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.shield[0],
-    showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.ranged, SEQ.claws] },
+    showcase: { seqs: [SEQ.melee, SEQ.magic, SEQ.ranged, SEQ.claws], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'toggle', id: WAKE_OPTION, section: 'mechanics', label: 'Wake-up countdown', help: 'She sleeps through the 30 second countdown, as when you disturb her. Off: she wakes at once.', default: true },

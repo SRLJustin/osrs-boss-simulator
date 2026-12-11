@@ -278,3 +278,6 @@ export const BALL_COMBAT: NpcCombat = {
 export function ballSpawn(tile: Tile): NpcSpawn {
   return { npcId: NPC.ball, name: 'Energy ball', combatLevel: 0, tile, size: 1, standSeq: -1, walkSeq: -1, orientation: 0, combat: BALL_COMBAT };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 7964 WILD_ZEALOT_SPAWN, 7854 WILD_ZEALOT_DEATH). */
+export const STAGE_SEQ = { spawn: 7964, despawn: 7854 } as const;

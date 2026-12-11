@@ -4,7 +4,7 @@ import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout,
   type Prayer,
 } from '../../shared';
-import { NPC, PLANE, REGION, SEQ, SOUND, SPOT, START_MODES } from './data';
+import { STAGE_SEQ, NPC, PLANE, REGION, SEQ, SOUND, SPOT, START_MODES } from './data';
 import { CORE_OPTION, createFight, START_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -41,7 +41,7 @@ export const corporealBeastEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Corporeal_Beast',
     tags: ['Boss'],
     lobbyNpcId: NPC.corp,
-    showcase: { seqs: [SEQ.high, SEQ.aoe, SEQ.claw1, SEQ.stomp] },
+    showcase: { seqs: [SEQ.high, SEQ.aoe, SEQ.claw1, SEQ.stomp], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

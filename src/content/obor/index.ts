@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { NPC_ID, PLAYER_SEQ, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, NPC_ID, PLAYER_SEQ, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight, KNOCKBACK_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -52,7 +52,7 @@ export const oborEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Obor',
     tags: ['Boss'],
     lobbyNpcId: NPC_ID,
-    showcase: { seqs: [SEQ.melee, SEQ.stamp] },
+    showcase: { seqs: [SEQ.melee, SEQ.stamp], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

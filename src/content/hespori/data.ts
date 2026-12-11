@@ -164,3 +164,6 @@ export function flowerSpawn(tile: Tile, open: boolean): NpcSpawn {
     freezable: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 8221 HESPORI_SPAWN, 8225 HESPORI_DEATH). */
+export const STAGE_SEQ = { spawn: 8221, despawn: 8225 } as const;

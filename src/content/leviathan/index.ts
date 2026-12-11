@@ -2,7 +2,7 @@
 // The content module's export: leviathanEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { MODE_OPTION, NPC, ORB, ORB_SOUND, REGION, RUBBLE, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, MODE_OPTION, NPC, ORB, ORB_SOUND, REGION, RUBBLE, SEQ, SOUND, SPOT } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -51,7 +51,7 @@ export const leviathanEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/The_Leviathan',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.bite, SEQ.orbSingle, SEQ.roar] },
+    showcase: { seqs: [SEQ.bite, SEQ.orbSingle, SEQ.roar], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

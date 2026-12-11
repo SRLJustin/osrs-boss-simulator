@@ -1,7 +1,7 @@
 // Vet'ion and Calvar'ion (docs/bosses/vetion.md). The content module's export: vetionEncounter.
 
 import { SETUP_OPTIONS, type AssetManifest, type Encounter } from '../../shared';
-import { AREA_SOUND, BOSS_OPTION, NPC, PLANE, ROOMS, SEQ, SPOT, STATS, VARIANTS, variantOf } from './data';
+import { STAGE_SEQ, AREA_SOUND, BOSS_OPTION, NPC, PLANE, ROOMS, SEQ, SPOT, STATS, VARIANTS, variantOf } from './data';
 import { createFight } from './fight';
 import { PRESETS } from './presets';
 
@@ -13,7 +13,7 @@ export const vetionEncounter: Encounter = {
     wikiUrl: "https://oldschool.runescape.wiki/w/Vet'ion",
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.vetion,
-    showcase: { seqs: [SEQ.magic, SEQ.melee, SEQ.bash, SEQ.summon] },
+    showcase: { seqs: [SEQ.magic, SEQ.melee, SEQ.bash, SEQ.summon], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       {

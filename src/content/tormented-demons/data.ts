@@ -204,3 +204,6 @@ export function demonSpawn(tile: Tile): NpcSpawn {
     standSeq: SEQ.stand, walkSeq: SEQ.walk, orientation: 0, combat: COMBAT, boss: true,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 11394 LUC2_UNDEAD_DEMON_DEATH). */
+export const STAGE_SEQ = { despawn: 11394 } as const;

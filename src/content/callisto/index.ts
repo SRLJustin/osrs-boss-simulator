@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { FLYBACK_SEQ, NPC, REGION, SEQ, SOUND, SPOT, TRAP_LOC, TRAP_SPRING_SEQ } from './data';
+import { STAGE_SEQ, FLYBACK_SEQ, NPC, REGION, SEQ, SOUND, SPOT, TRAP_LOC, TRAP_SPRING_SEQ } from './data';
 import { BEAR_OPTION, createFight, readBear } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -49,7 +49,7 @@ export const callistoEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Callisto',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.callisto,
-    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.roar] },
+    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.roar], ...STAGE_SEQ },
     options: SETUP_OPTIONS,
     presets: PRESETS,
     practice: [

@@ -181,3 +181,6 @@ export function spitSplash(tile: Tile, bossSw: Tile, size = SIZE): number {
   const turn = (Math.atan2(dx, dy) / (2 * Math.PI) + 1) % 1;
   return SPLASH[Math.round(turn * 8) % 8]!;
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 12546 GRYPHON_BOSS_SPAWN01, 12557 GRYPHON_BOSS_DEATH01). */
+export const STAGE_SEQ = { spawn: 12546, despawn: 12557 } as const;

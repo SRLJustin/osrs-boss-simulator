@@ -147,3 +147,6 @@ export function bossSpawn(): NpcSpawn {
     standSeq: SEQ.stand, walkSeq: SEQ.walk, orientation: 0, combat: COMBAT, boss: true,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 9281 NPC_REVENANT_SUPERIOR_SPAWN, 9280 NPC_REVENANT_SUPERIOR_DEATH). */
+export const STAGE_SEQ = { spawn: 9281, despawn: 9280 } as const;

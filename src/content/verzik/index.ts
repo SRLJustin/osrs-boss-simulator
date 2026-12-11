@@ -2,7 +2,7 @@
 // The content module's export: verzikEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { BAS, HURT, NPC, REGION, SEQ, SOUND, SPOT, WEB_LOC } from './data';
+import { STAGE_SEQ, BAS, HURT, NPC, REGION, SEQ, SOUND, SPOT, WEB_LOC } from './data';
 import { createFight, PHASE_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -58,7 +58,7 @@ export const verzikEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Verzik_Vitur',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.p3,
-    showcase: { seqs: [SEQ.p3Melee, SEQ.p3Magic, SEQ.p3Ranged] },
+    showcase: { seqs: [SEQ.p3Melee, SEQ.p3Magic, SEQ.p3Ranged], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

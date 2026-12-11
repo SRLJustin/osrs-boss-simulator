@@ -3,7 +3,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { LOBBY_NPC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, LOBBY_NPC, NPC, REGION, SEQ, SOUND, SPOT } from './data';
 import { createFight, OPT, PICKS } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -60,7 +60,7 @@ export const tormentedDemonsEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Tormented_Demon',
     tags: ['Slayer'],
     lobbyNpcId: LOBBY_NPC,
-    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.explosion] },
+    showcase: { seqs: [SEQ.melee, SEQ.ranged, SEQ.magic, SEQ.explosion], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

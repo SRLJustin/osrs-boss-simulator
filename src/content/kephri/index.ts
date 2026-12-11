@@ -1,7 +1,7 @@
 // Kephri, Tombs of Amascut (docs/bosses/kephri.md). The content module's export: kephriEncounter.
 
 import { INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EquipSlot, type ItemStack, type Loadout, type Prayer } from '../../shared';
-import { ALL_LOCS, ALL_NPCS, ALL_SEQS, ALL_SOUNDS, ALL_SPOTS, NPC, PLANES, REGION, SEQ } from './data';
+import { STAGE_SEQ, ALL_LOCS, ALL_NPCS, ALL_SEQS, ALL_SOUNDS, ALL_SPOTS, NPC, PLANES, REGION, SEQ } from './data';
 import { createFight } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -36,7 +36,7 @@ export const kephriEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Kephri',
     tags: ['Boss', 'Raid', 'Available'],
     lobbyNpcId: NPC.shielded,
-    showcase: { seqs: [SEQ.attack, SEQ.special, SEQ.stunned] },
+    showcase: { seqs: [SEQ.attack, SEQ.special, SEQ.stunned], ...STAGE_SEQ },
     options: [
       ...SETUP_OPTIONS,
       { kind: 'choice', id: 'path', section: 'mechanics', label: 'Path level', help: 'Her fireballs fall faster every two levels, swarms come in threes from level 2, and her hitpoints and damage grow with each level.', choices: PATHS, default: '0' },

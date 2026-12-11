@@ -180,3 +180,6 @@ export function miningOf(options: Readonly<Record<string, boolean | string>>): n
   const n = Number(options.mining);
   return Number.isFinite(n) && n >= 1 && n <= 99 ? n : 99;
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 803 HUMAN_SMOKEPUFF_TELE_APPEAR, 804 HUMAN_SMOKEPUFF_TELE_DISAPPEAR). */
+export const STAGE_SEQ = { spawn: 803, despawn: 804 } as const;

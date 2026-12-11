@@ -303,3 +303,6 @@ export const SAND = { min: 6, max: 8 } as const;
 export const REENTRY_EXTRA: readonly (readonly [number, number])[] = [[-1, -1], [-2, -1]];
 /** Bees (WIKI Strategies): 15-20 damage unblockable while under the player, move every 12 ticks, 1 hp, respawn after 30 s. */
 export const BEES = { min: 15, max: 20, moveEvery: 12, respawn: 50 } as const;
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 10845 NPC_MINOTAUR_BOSS_SPAWN, 10846 NPC_MINOTAUR_BOSS_DEATH). */
+export const STAGE_SEQ = { spawn: 10845, despawn: 10846 } as const;

@@ -4,7 +4,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { BLOCKER_LOC, NPC_ID, SEQ, SHELL_ID, SHELL_SEQ, SITES, SPOT, siteOf } from './data';
+import { STAGE_SEQ, BLOCKER_LOC, NPC_ID, SEQ, SHELL_ID, SHELL_SEQ, SITES, SPOT, siteOf } from './data';
 import { createFight, LIFETIME_OPTION, SITE_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -53,7 +53,7 @@ export const gemstoneCrabEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Gemstone_Crab',
     tags: ['Boss'],
     lobbyNpcId: NPC_ID,
-    showcase: { seqs: [SEQ.attack, SEQ.spawn] },
+    showcase: { seqs: [SEQ.attack, SEQ.spawn], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

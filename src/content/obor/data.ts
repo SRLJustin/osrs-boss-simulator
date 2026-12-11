@@ -131,3 +131,6 @@ export function oborSpawn(tile: Tile = OBOR_START): NpcSpawn {
     freezable: true,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 4653 GIANT_UPDATE_BASIC_DEATH). */
+export const STAGE_SEQ = { despawn: 4653 } as const;

@@ -4,7 +4,7 @@
 import {
   INVENTORY_SIZE, SETUP_OPTIONS, type Encounter, type EncounterOptionDef, type EquipSlot, type ItemStack, type Loadout, type Prayer,
 } from '../../shared';
-import { NPC, REGION, REGION_NORTH, SEQ, SOUND, SPOT } from './data';
+import { STAGE_SEQ, NPC, REGION, REGION_NORTH, SEQ, SOUND, SPOT } from './data';
 import { createFight, MELEE_OPTION, SPECIAL_OPTION } from './fight';
 
 const one = (id: number): ItemStack => ({ id, qty: 1 });
@@ -56,7 +56,7 @@ export const crazyArchaeologistEncounter: Encounter = {
     wikiUrl: 'https://oldschool.runescape.wiki/w/Crazy_archaeologist',
     tags: ['Boss', 'Available'],
     lobbyNpcId: NPC.boss,
-    showcase: { seqs: [SEQ.ranged, SEQ.melee] },
+    showcase: { seqs: [SEQ.ranged, SEQ.melee], ...STAGE_SEQ },
     options: OPTIONS,
     presets: PRESETS,
     practice: [

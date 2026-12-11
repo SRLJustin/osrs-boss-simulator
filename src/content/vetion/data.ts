@@ -262,3 +262,6 @@ export function houndSpawn(id: number, tile: Tile): NpcSpawn {
   const h = HOUNDS[id]!;
   return { npcId: id, name: h.name, combatLevel: h.combatLevel, tile, size: SIZE.hound, standSeq: SEQ.houndStand, walkSeq: SEQ.houndWalk, orientation: 0, combat: h.combat };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 9977 NPC_VETION_SPAWN_01, 9980 NPC_VETION_DEATH_01). */
+export const STAGE_SEQ = { spawn: 9977, despawn: 9980 } as const;

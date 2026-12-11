@@ -193,3 +193,6 @@ export function guardSpawn(g: Guard): NpcSpawn {
     orientation: SPAWN[g].facing, combat: i.combat, blocksNpcs: false,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 6968 GODWARS_SARADOMIN_DEATH). */
+export const STAGE_SEQ = { despawn: 6968 } as const;

@@ -215,3 +215,6 @@ export function lingSpawn(b: BossData, tile: Tile): NpcSpawn {
     orientation: 0, combat: LING_COMBAT,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 9993 NPC_VENENATIS_SPAWN_01, 9992 NPC_VENENATIS_DEATH_01). */
+export const STAGE_SEQ = { spawn: 9993, despawn: 9992 } as const;

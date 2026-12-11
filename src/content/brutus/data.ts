@@ -173,3 +173,6 @@ export function brutusSpawn(tile: Tile = BOSS_START): NpcSpawn {
     boss: true,
   };
 }
+
+/** Stage embed: the seqs it appears / leaves with (cache seqtypes 13790 COW_BOSS_SPAWN, 13788 COW_BOSS_DESPAWN_LOWPRIO). */
+export const STAGE_SEQ = { spawn: 13790, despawn: 13788 } as const;

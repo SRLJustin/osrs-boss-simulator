@@ -74,7 +74,7 @@ export type SimRenderer = Renderer & {
    * Screen convex hull of the actor's posed model on the last frame (RuneLite getConvexHull), CSS px; null
    * until a frame after the first ask (hulls are kept only for actors asked for).
    */
-  actorHull(key: ActorKey): readonly ScreenPoint[] | null;
+  actorHull(key: ActorKey, visible?: boolean): readonly ScreenPoint[] | null;
   /** A tile's centre `height` local units above its ground (Perspective.localToCanvas with a z offset); null off screen. */
   projectAbove(tile: Tile, height: number): ScreenPoint | null;
   /**
@@ -362,6 +362,8 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
   const follow = new CameraFollow();
   /** Hulls of the actors asked for (actorHull), rebuilt each frame. */
   const hulls = new Map<ActorKey, readonly ScreenPoint[] | null>();
+  /** Actors whose hull is asked for over drawn faces only (actorHull's `visible`). */
+  const visibleHulls = new Set<ActorKey>();
   /** Plane of the local player on the last frame (picking on plane-1 arenas). */
   let lastPlane = 0;
   const poses = new Map<LitModel, [Pose, Pose]>();
@@ -608,7 +610,7 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
           owners.push(a.key);
           const e = emitter.emit(m, pose, at, view, opaque, alpha, pick, owners.length - 1);
           top = e.topY;
-          if (hulls.has(a.key)) hulls.set(a.key, emitter.hull());
+          if (hulls.has(a.key)) hulls.set(a.key, emitter.hull(visibleHulls.has(a.key)));
         }
         for (const s of a.spotAnims) {
           // A looping spotanim (endCycle) repeats its seq until it ends.
@@ -682,7 +684,9 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
       return { frameId, anchors, cpuMs: performance.now() - t0 };
     },
 
-    actorHull(key: ActorKey) {
+    actorHull(key: ActorKey, visible = false) {
+      if (visible) visibleHulls.add(key);
+      else visibleHulls.delete(key);
       const h = hulls.get(key);
       if (h === undefined) hulls.set(key, null);
       return h ?? null;

@@ -510,11 +510,11 @@ async function boot(): Promise<void> {
       // The cylinder is loose round most models: refit on the drawn model's own screen box (its hull) until it
       // fills PORTRAIT_FILL of the card, centred.
       const key = `n${i}` as ActorKey;
-      renderer.actorHull(key);
+      renderer.actorHull(key, true);
       draw();
       // A boss drawn as a lobby loc (the Great Olm) has only an invisible pick box for a hull: it keeps the cylinder fit.
       for (let pass = 0; pass < 3 && m.info.lobbyLocId === undefined; pass++) {
-        const hull = renderer.actorHull(key);
+        const hull = renderer.actorHull(key, true);
         if (!hull || hull.length < 3) break;
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (const p of hull) (x0 = Math.min(x0, p.x)), (y0 = Math.min(y0, p.y)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y));

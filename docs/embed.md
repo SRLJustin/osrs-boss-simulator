@@ -23,6 +23,7 @@ glints, the fog and backdrop, and the front boss's showcase seqs, with no contro
 - `solo=1`: only the front slot is on the stage from the start, as after `sim:solo` on (below).
 - `preload=1`: `sim:ready` waits for the host's `sim:preload` and everything it names, and for a still stage
   ("Preload", below). Without it `sim:ready` comes on the first rest, as before.
+- `arena=1`: a boss slot stands in its own fight's arena ("Arenas", below).
 - `front=<id>`: the first front boss (an encounter id or an `npc:<id>` key); default the first on the ring. localStorage `sim.bossSelect` is neither
   read nor written.
 
@@ -230,7 +231,8 @@ The front boss is never scaled. Orientations are JAU11 (0 south, 512 west, 1024 
   own `at`, then the corners and tiles further out when the sides are full, never on or just behind another actor
   (`sceneClash`: under 0.7 tiles apart across the view and 3.5 along it, one draws over the other at the stage's
   pitch). Other actors keep their `at`; a host spaces those itself. In a `fixed` scene they are placed again for
-  each new front boss's size: each walks there from where it stood (from the tick after the new boss comes in, one
+  each new front boss's size: each walks there from where it stood (on a solo swap from the tick after the swap is asked, while the old boss
+  despawns, so nobody stands where the new one grows in; on a ring turn from the tick after it rests; one
   tile a tick, running two a tick past 2 tiles, facing its steps, with its weapon's walk and run seqs; no click
   cross). While it walks its own seqs, spotanims, projectiles and hits are left out, and so are the steps that name
   it in `by` (its hits and impacts on the boss) until its first seq after it arrives.
@@ -295,6 +297,39 @@ A scene can stand on real ground instead of the bare stage, with a few locs roun
   the map square, floor configs, overlay textures and its ground decoration's models; no other loc models).
 - `decor`: locs (shape 10) placed like `locs` (footprint centre on `at`, `rotation`), `scale` 128 = their cache
   size times the scene's. They cannot be named, hidden or stood beside.
+- `ground.place: [x, y]` makes the patch a real place: the map tile scene tile [0, 0] stands on. The patch then
+  draws the map's locs inside it as well (walls, wall decoration, objects and ground decoration, each lying on the
+  flattened floor and casting its shadow on it; roofs, shapes 12..21, left out), and the planes under its own
+  through its holes. The scene is laid on the map's grid: it is placed facing the cardinal way nearest the slot's
+  facing and the frame turns the whole of it (patch, actors, locs, items, sprites) the rest of the way about the
+  slot (`fixedCarry` in `src/app/main.ts`), so every prop stands on its own map tile on any slot. Map tile (x, y)
+  is scene tile `placeAt(place, view, [x, y])` (`src/app/stageScene.ts`: [x - px, py - y] for view 0); a prop
+  bigger than a tile names its SW map tile; loc `rotation` and a numeric `face` are the map's. A scene loc on the
+  map loc's own tile with the same id stands in for it (the patch leaves the map's copy out), so a player can
+  stand `beside` it. A place is real size (scale 1, `scale` is not used) and cannot be `fixed`. `ground.at` is
+  not used.
+- `ground.view` 0..3: the place's side the viewer looks from (0 south, the default: the map's north away; 1 west,
+  2 north, 3 east). `ground.open: true`: an indoor place as a cutaway, walls and wall decoration (shapes 0..9) on
+  map tiles nearer the viewer than the `place` tile's row left out.
+- Its regions load with the scene (`AssetManifest.places`: the map squares, floor configs, overlay textures and
+  the def, models and retextures of every loc inside it), so `sim:preload` covers it.
 - A host keeps decor clear of the actors and of whatever it draws over the frame.
+
+### Arenas
+With `arena=1` a boss slot stands in the arena of its own fight (`src/app/stageArena.ts`): the map round where the
+boss stands at the start of its fight, built as a real place (`ground.place` above: floor, walls and locs,
+flattened, every plane up to the boss's) 7 tiles past its footprint each side (`ARENA_REACH`) and kept inside the
+fight's own regions, centred under the boss (off centre where a region edge cut it), the map's north away from
+the viewer, its rim faded into the stage. Every loc south of the boss's footprint (between it and the viewer:
+pillars, rocks, walls) is left out, so nothing of the room hides the boss.
+
+- Where the boss stands comes from the encounter itself: it is started with its default options and first preset
+  on an open map with no game data and run up to 10 ticks; the boss-flagged npc (else the lobby npc, else the
+  biggest) or, with no npc up, its camera target (the Great Olm). Its planes are the fight's `planes`.
+- The arena loads with the slot's showcase seqs (`warmPresence`), so the slot spawns standing in it and
+  `sim:preload` covers it; it grows and shrinks with the boss (spawn and despawn).
+- It shows under the front slot while the stage is not empty and the scene brings no `ground` of its own (a
+  scene with only actors stands in it); it eases in and out over `ARENA_FADE_MS` when a scene with ground comes or
+  goes. `npc:<id>` slots have none.
 - Ids are not checked against the cache; one with no def draws nothing. `SIM_NET=1 npx vitest run
   src/app/stageScene.net.test.ts` loads every id of the sample scene.

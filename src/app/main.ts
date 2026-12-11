@@ -5,7 +5,7 @@
 
 import {
   DEFAULT_CACHE_ID, carryPoint, clockSpeed, DEFAULT_FETCH_CONCURRENCY, DEFAULT_OPENRS2_BASE, REGION_SIZE, TICK_MS, TILE_UNITS, fightOptions, startOptions, trackDevicePixels,
-  type ActorView, type CollisionMap, type CombatEvent, type ScreenPoint, type Encounter, type EncounterInfo, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
+  type ActorView, type CollisionMap, type GroundView, type CombatEvent, type ScreenPoint, type Encounter, type EncounterInfo, type EncounterOptions, type InputPacket, type LoadProgress, type Loadout,
   type ActorAnchor, type ActorKey, type AddonFight, type RenderOptions, type RunSummary, type Settings, type StageCarry, type StartRequest, type TickReport, type Tile, type WorldSnapshot,
 } from '../shared';
 // The build's add-on, or null (docs/addons.md): the one place it is imported; everything else gets it passed in.
@@ -31,9 +31,10 @@ import {
 } from './ring';
 import { CUE_NONE, createShowcaseSequencer, seqMs } from './showcaseSeq';
 import {
-  createScenePlayer, parseScene, FRONT_SCENE_SHARE, SCENE_SPLAT_CYCLES, sceneManifest, sceneProps, sceneScale, spriteFrameAt,
+  createScenePlayer, parseScene, placeOrientation, FRONT_SCENE_SHARE, SCENE_SPLAT_CYCLES, sceneManifest, sceneProps, sceneScale, spriteFrameAt,
   type SceneAnchor, type SceneDefs, type SceneFrame, type StageScene,
 } from './stageScene';
+import { arenaOf, arenaOffset, type StageArena } from './stageArena';
 import { ORBIT_DISTANCE } from '../render/camera';
 import { createBossSelect, type SelectEntry } from '../ui/screens/bossSelect';
 import { createOverlayLayer, drawOverlayText, type GroundMark } from './overlayLayer';
@@ -234,7 +235,8 @@ async function boot(): Promise<void> {
   let stageScene: StageScene | null = null;
   // A fixed scene (scene.fixed) is placed once in front of slot `origin` and carried with the camera from there.
   // `empty`: placed for an empty stage (its scale differs), so it is placed again when that changes.
-  let scenePlay: { front: number; origin: number; empty: boolean; player: ReturnType<typeof createScenePlayer> } | null = null;
+  // `placed`: the slot its beside-the-boss actors were last placed for (a solo swap places them as it starts).
+  let scenePlay: { front: number; origin: number; empty: boolean; player: ReturnType<typeof createScenePlayer>; placed?: number } | null = null;
   let sceneCarried: { sf: SceneFrame; views: Set<object> } | null = null;
   let sceneAsks = 0;
   // A scene loc's posed size for the fit=front camera, measured once (a yew stands far taller than a player).
@@ -477,12 +479,31 @@ async function boot(): Promise<void> {
   // The solo spotlight's strength 0..1, eased toward its slot's look (SPOT_FADE_MS time constant).
   let spotFade = 1;
   const SPOT_FADE_MS = 120;
+  // Embed arena=1 (docs/embed.md "Arenas"): each boss slot's own fight arena, worked out once from its encounter.
+  const stageArenas: (StageArena | null | undefined)[] = new Array(n).fill(undefined);
+  const arenaAt = (i: number): StageArena | null => {
+    if (!embed?.arena) return null;
+    if (stageArenas[i] === undefined) {
+      const enc = ENCOUNTERS.find((e) => e.info.id === lobbyModels[i]!.info.id);
+      stageArenas[i] = enc ? arenaOf(enc) : null;
+    }
+    return stageArenas[i]!;
+  };
+  // The arena's share now (0..1), eased toward shown or not, so a scene's own ground taking over never cuts.
+  let arenaFade = 0;
+  const ARENA_FADE_MS = 150;
+  const ARENA_FADE_TILES = 3;
   const presenceLoads = new Map<number, Promise<void>>();
-  const warmPresence = (i: number, onProgress?: (p: LoadProgress) => void): Promise<void> => {
+  const warmPresence = (i: number, key?: string): Promise<void> => {
     let p = presenceLoads.get(i);
     if (p) return p;
-    // Its showcase seqs: they refit the camera (fit=front), which must not happen mid-spawn.
-    p = warm(lobbyModels[i]!, onProgress).then(
+    // Its showcase seqs: they refit the camera (fit=front), which must not happen mid-spawn. With arena=1 its arena
+    // too, so it spawns standing in it.
+    const arena = arenaAt(i);
+    p = Promise.all([
+      warm(lobbyModels[i]!, key ? tracked(key) : undefined),
+      arena ? assets.require({ places: [arena.place] }, key ? tracked(`${key}:arena`) : undefined).catch((e: unknown) => console.warn('[sim] arena', lobbyModels[i]!.info.id, e)) : null,
+    ]).then(
       () => presence?.ready(i),
       (e: unknown) => {
         console.warn('[sim] showcase seqs', lobbyModels[i]!.info.id, e);
@@ -630,13 +651,33 @@ async function boot(): Promise<void> {
       if (lk && lk !== PRESENCE_SHOWN) v = { ...v, scale: lk.scale * 128, tint: popTint(lk) };
       locs.push(v);
     }
+    // arena=1: the front boss stands in its own arena, sized with it as it spawns and despawns.
+    const grounds: GroundView[] = [];
+    const ai = arenaFade > 0 ? turn.target : -1;
+    const arena = ai >= 0 ? arenaAt(ai) : null;
+    const alk = arena ? looks[ai] : null;
+    if (arena && opacityOf[ai]! > 0 && (!alk || alk.visible)) {
+      const m = lobbyModels[ai]!, k = (alk ? alk.scale : 1) * arenaFade;
+      if (k > 0) {
+        // The patch centre off the boss's, turned with the slot as the patch is drawn (emitGroundPatch), scaled with it.
+        const [dx, dy] = arenaOffset(arena), a = (m.spawn.orientation * Math.PI) / 1024, s = Math.sin(a), c = Math.cos(a);
+        grounds.push({
+          from: arena.place.from, w: arena.place.w, h: arena.place.h,
+          x: m.spawn.tile.x + m.spawn.size / 2 + k * (dy * s + dx * c), y: m.spawn.tile.y + m.spawn.size / 2 + k * (dy * c - dx * s),
+          plane: m.spawn.tile.plane, orientation: m.spawn.orientation, scale: k, fade: ARENA_FADE_TILES, locs: true, planes: arena.place.planes,
+          // Nothing of the room between the viewer and the boss (pillars, rocks, crystals in front would hide it).
+          cut: { x: arena.tile.x, y: arena.tile.y, view: 0, objects: true },
+        });
+      }
+    }
+    if (sf?.ground) grounds.push(sf.ground);
     const out: WorldSnapshot = sf
       ? {
         ...s, actors: [...actors, ...sf.actors], locs: [...locs, ...sf.locs], objs: sf.objs,
         projectiles: [...s.projectiles, ...sf.projectiles], mapAnims: [...s.mapAnims, ...sf.mapAnims],
-        ...(sf.ground ? { grounds: [sf.ground] } : {}),
+        ...(grounds.length ? { grounds } : {}),
       }
-      : { ...s, actors, locs };
+      : { ...s, actors, locs, ...(grounds.length ? { grounds } : {}) };
     ringMemo = { s, v: drawnVersion, sf, out };
     return out;
   };
@@ -750,10 +791,18 @@ async function boot(): Promise<void> {
       if (!scenePlay) {
         void warm(lobbyModels[front]!);
         scenePlay = { front, origin: front, empty: fitEmpty, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
+      } else if (soloNext >= 0 && soloNext !== scenePlay.front && scenePlay.placed !== soloNext) {
+        // A solo swap: the crowd beside the boss sets off for its tiles round the next boss now, while the old one
+        // despawns, so nobody stands where the new one grows in.
+        scenePlay.placed = soloNext;
+        scenePlay.player.bind({ ...anchorOf(scenePlay.front), size: lobbyModels[soloNext]!.spawn.size }, engine.world.tick);
       } else if (turn.settled && scenePlay.front !== front) {
         void warm(lobbyModels[front]!);
+        const placed = scenePlay.placed === front;
         scenePlay.front = front;
-        scenePlay.player.bind(anchorOf(front), engine.world.tick);
+        scenePlay.placed = front;
+        const a = anchorOf(front);
+        scenePlay.player.bind(placed ? { key: a.key, attackSeq: a.attackSeq } : a, engine.world.tick);
       }
     } else if (stageScene && turn.settled) {
       if (scenePlay?.front !== front || scenePlay.empty !== fitEmpty) {
@@ -770,6 +819,12 @@ async function boot(): Promise<void> {
       scenePresence.sync(0, wanted, true, cycle);
       sceneLook = scenePresence.look(0, cycle);
       sceneAnimating = sceneLook !== PRESENCE_SHOWN && sceneLook.visible;
+    }
+    // arena=1: the front boss's arena shows unless the scene brings a ground of its own (eased, ARENA_FADE_MS).
+    if (embed?.arena) {
+      const want = !empty && !stageScene?.ground && !sceneNext?.scene?.ground && !!arenaAt(turn.target) ? 1 : 0;
+      const next = Math.abs(want - arenaFade) < 0.01 ? want : arenaFade + (want - arenaFade) * (1 - Math.exp(-Math.max(0, now - lastFrame) / ARENA_FADE_MS));
+      if (next !== arenaFade) (arenaFade = next), drawnVersion++;
     }
     renderer.stageFocus = front;
     renderer.stageFade = turn.opacity;
@@ -1307,12 +1362,18 @@ async function boot(): Promise<void> {
   } = {
     list: null, marks: null, splats: null, anchors: new Map(), cycle: 0, carry: undefined, ref: null,
   };
-  /** A fixed scene's carry this frame: its views moved from its origin slot to the camera's focus. */
+  // A fixed scene's carry this frame: its views moved from its origin slot to the camera's focus.
+  // A place scene (ground.place) is laid out facing the slot's nearest cardinal way: it is turned the rest about the slot.
   const fixedCarry = (tick: number): StageCarry | undefined => {
-    if (!scenePlay || !stageScene?.fixed) return undefined;
+    if (!scenePlay || !(stageScene?.fixed || stageScene?.ground?.place)) return undefined;
+    const m = lobbyModels[scenePlay.front]!;
+    const o = m.spawn.orientation, d = (((o - placeOrientation(o) + 1024) & 2047) - 1024);
+    if (!stageScene.fixed && d === 0) return undefined;
     const sf = lookedScene(scenePlay.player.frame(tick));
     if (sceneCarried?.sf !== sf) sceneCarried = { sf, views: new Set<object>([...sf.actors, ...sf.locs, ...sf.objs, ...sf.projectiles, ...sf.mapAnims, ...(sf.ground ? [sf.ground] : [])]) };
-    return { ...sceneCarry(ring, scenePlay.origin, turn.u), views: sceneCarried.views };
+    if (stageScene.fixed) return { ...sceneCarry(ring, scenePlay.origin, turn.u), views: sceneCarried.views };
+    const c = { x: m.spawn.tile.x + m.spawn.size / 2, y: m.spawn.tile.y + m.spawn.size / 2 };
+    return { from: c, to: c, turn: (d * Math.PI) / 1024, views: sceneCarried.views };
   };
   const drawSceneSprites = (g: CanvasRenderingContext2D): void => {
     // A spawning or despawning scene's sprites fade with its size.
@@ -1485,7 +1546,7 @@ async function boot(): Promise<void> {
       return 'error' in r ? [] : [r.scene];
     });
     void Promise.all([
-      ...lobbyModels.map((_, i) => warmPresence(i, tracked(`seqs:${i}`))),
+      ...lobbyModels.map((_, i) => warmPresence(i, `seqs:${i}`)),
       ...ok.map((s, i) => loadSceneAssets(s, `scene:${i}`)),
     ]).then(() => {
       preloaded = true;

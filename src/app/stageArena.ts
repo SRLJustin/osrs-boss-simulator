@@ -1,0 +1,75 @@
+// Stage embed boss arenas (docs/embed.md "Arenas"): where each boss stands in its own fight, worked out from the
+// encounter itself (its regions, planes and the npcs its create() spawns), and the patch of that map round it.
+
+import { createCollisionMap, createEngine, createItemTables } from '../engine';
+import { NO_ASSETS } from '../engine/state';
+import { REGION_SIZE, startOptions, type Encounter, type PlaceRect, type Tile } from '../shared';
+
+/** Tiles of arena drawn past the boss's footprint on each side (own value: a room round it, cheap to build and draw). */
+export const ARENA_REACH = 7;
+/** Ticks a fight is run (no input) waiting for its boss to come up. */
+const ARENA_TICKS = 10;
+/** Largest patch side, tiles (the scene ground's limit). */
+const ARENA_MAX = 48;
+
+/** A boss's arena: the patch to draw (a real place round it) and the boss's own footprint there. */
+export interface StageArena {
+  readonly place: PlaceRect;
+  readonly tile: Tile;
+  readonly size: number;
+}
+
+/** Map tiles from the boss's footprint centre to the patch's centre (0, 0 unless a region edge cut the patch). */
+export function arenaOffset(a: StageArena): [number, number] {
+  return [a.place.from.x + a.place.w / 2 - (a.tile.x + a.size / 2), a.place.from.y + a.place.h / 2 - (a.tile.y + a.size / 2)];
+}
+
+/**
+ * The boss's place in its fight: the encounter started with its default options and first preset on an open map,
+ * no game data, run a few ticks; the boss-flagged npc (else the lobby npc, else the biggest) or, with no npc up, its
+ * camera target. Null when the fight cannot start like that or has no regions.
+ */
+export function arenaOf(enc: Encounter): StageArena | null {
+  const info = enc.info;
+  const options = startOptions(info, null);
+  const regions = enc.regions(options);
+  const loadout = info.presets[0];
+  if (!regions.length || !loadout) return null;
+  const xs = regions.map((r) => (r >> 8) * REGION_SIZE), ys = regions.map((r) => (r & 255) * REGION_SIZE);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys);
+  const collision = createCollisionMap(x0, y0, Math.max(...xs) - x0 + REGION_SIZE, Math.max(...ys) - y0 + REGION_SIZE);
+  let found: { tile: Tile; size: number } | null = null;
+  try {
+    const engine = createEngine();
+    engine.start({ encounter: enc, options, loadout, collision, items: createItemTables(), assets: NO_ASSETS, seed: 1 });
+    for (let t = 0; t <= ARENA_TICKS && !found; t++) {
+      if (t > 0) engine.runTick([]);
+      const live = engine.world.npcs.filter((n) => !n.dead);
+      const boss = live.find((n) => n.spawn.boss) ?? live.find((n) => n.spawn.npcId === info.lobbyNpcId)
+        ?? [...live].sort((a, b) => b.spawn.size - a.spawn.size)[0];
+      if (boss) found = { tile: boss.tile, size: boss.spawn.size };
+      else {
+        const c = engine.cameraTarget();
+        if (c) found = { tile: c.tile, size: c.size };
+      }
+    }
+  } catch {
+    return null;
+  }
+  if (!found) return null;
+  const planes = enc.planes?.(options) ?? [0];
+  const side = Math.min(ARENA_MAX, found.size + 2 * ARENA_REACH);
+  const reach = Math.floor((side - found.size) / 2);
+  // The boss's own plane (one the fight draws), and every plane up to it: the game draws each one under the
+  // player's, so a floor can be locs of a lower plane (the Wardens' room, Phosani's).
+  const plane = planes.includes(found.tile.plane) ? found.tile.plane : Math.max(...planes);
+  const under = Array.from({ length: plane + 1 }, (_, p) => p);
+  // Kept inside the fight's own regions (the map past them may not exist): then the boss is off the patch's centre.
+  const x1 = Math.max(...xs) + REGION_SIZE, y1 = Math.max(...ys) + REGION_SIZE;
+  const fx = Math.max(x0, found.tile.x - reach), fy = Math.max(y0, found.tile.y - reach);
+  const w = Math.min(x1, found.tile.x - reach + side) - fx, h = Math.min(y1, found.tile.y - reach + side) - fy;
+  return {
+    place: { from: { x: fx, y: fy, plane }, w, h, planes: under },
+    tile: found.tile, size: found.size,
+  };
+}

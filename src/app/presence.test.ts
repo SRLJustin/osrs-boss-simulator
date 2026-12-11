@@ -82,4 +82,25 @@ describe('stage spawn / despawn', () => {
     p.sync(0, true, false, 0);
     expect(p.sync(0, true, true, 10)).toBe(false);
   });
+
+  it('changes one scene for the next (a skill\'s place for the next one) by a despawn and a spawn, never a cut', () => {
+    // As main.ts drives the scene's presence: a new sim:scene unwants the shown one; the new one is applied once it
+    // is hidden and wanted from there. Every cycle the scene's size moves by less than a sudden pop would.
+    const p = createPresence(1);
+    p.ready(0);
+    p.sync(0, true, false, 0);
+    let scene = 'woodcutting', next: string | null = 'fishing', last = 1, hiddenAt = -1, shownAt = -1;
+    for (let c = 1; c < 200; c++) {
+      if (next && p.state(0) === 'hidden') (scene = next), (next = null), (hiddenAt = c);
+      p.sync(0, !next, true, c);
+      const lk = p.look(0, c), size = lk.visible ? lk.scale : 0;
+      expect(Math.abs(size - last), `cycle ${c} (${scene})`).toBeLessThan(0.2);
+      last = size;
+      if (scene === 'fishing' && shownAt < 0 && p.state(0) === 'shown') shownAt = c;
+    }
+    expect(scene).toBe('fishing');
+    // 0.64 s out, 0.7 s in.
+    expect(hiddenAt * 20).toBeGreaterThanOrEqual(600);
+    expect((shownAt - hiddenAt) * 20).toBeLessThanOrEqual(800);
+  });
 });

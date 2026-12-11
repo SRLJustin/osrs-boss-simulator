@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { regionsUnder, type MapSquare } from '../shared';
 import { buildGroundPatch, emitGroundPatch, GROUND } from './stageGround';
 import { VertexWriter, WORDS } from './vertices';
+import type { LitModel } from './lighting';
 
 // One region of plain underlay 1 at plane 0 (world 3200..3263, 3200..3263), heights flat.
 const N = 64 * 64 * 4;
@@ -35,6 +36,27 @@ describe('stage scene ground', () => {
     expect(p.alpha[edge]).toBe(255);
     expect(p.col[mid]! & 127).toBeGreaterThan(p.col[near(-384, 0)]! & 127);
     expect(Array.from(p.y).every((y) => y === 0)).toBe(true);
+  });
+
+  it('draws a real place\'s locs inside it (no roofs), less those the scene draws and those cut away', () => {
+    // One opaque face per loc model, 2 units up.
+    const tri = {
+      vertexCount: 3, faceCount: 1, vx: new Int32Array([0, 10, 0]), vy: new Int32Array([-2, -2, -2]), vz: new Int32Array([0, 0, 10]),
+      fa: new Int32Array([0]), fb: new Int32Array([1]), fc: new Int32Array([2]), color1: new Int32Array([100]), color2: new Int32Array([100]),
+      color3: new Int32Array([-1]), alphas: null, priorities: null, bias: null, textures: null, uvs: null,
+    } as unknown as LitModel;
+    const loc = (id: number, x: number, y: number, shape: number) => ({ id, x, y, plane: 0, shape, rotation: 0 });
+    const sq: MapSquare = { ...SQUARE, locs: [loc(1, 3212, 3212, 0), loc(2, 3213, 3213, 10), loc(3, 3213, 3214, 12), loc(4, 3230, 3230, 10), loc(5, 3212, 3211, 0)] };
+    const view = { ...VIEW, locs: true };
+    const faces = (g: Parameters<typeof buildGroundPatch>[0]): number => buildGroundPatch(g, () => sq, DEFS, () => tri, () => ({ sizeX: 1, sizeY: 1, anim: -1, mergeNormals: false }))!.count / 3;
+    const floor = buildGroundPatch(VIEW, () => sq, DEFS)!.count / 3;
+    // The wall, the object and the south wall; not the roof or the loc outside the patch.
+    expect(faces(view)).toBe(floor + 3);
+    expect(faces({ ...view, omit: [{ id: 2, x: 3213, y: 3213 }] })).toBe(floor + 2);
+    // Seen from the south with the cut on row 3212: the wall on row 3211 goes.
+    expect(faces({ ...view, cut: { x: 3212, y: 3212, view: 0 } })).toBe(floor + 2);
+    // With objects too, from row 3214: the walls and the object south of it all go.
+    expect(faces({ ...view, cut: { x: 3212, y: 3214, view: 0, objects: true } })).toBe(floor);
   });
 
   it('draws flat over the stage glass, turned and scaled, faces with a see-through corner in the alpha stream', () => {

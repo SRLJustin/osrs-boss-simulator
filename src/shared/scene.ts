@@ -244,6 +244,19 @@ export interface GroundView {
   readonly scale: number;
   /** Width of the soft edge, patch tiles. */
   readonly fade: number;
+  /**
+   * A real place: the map's locs inside the patch are drawn too (walls, wall decoration, objects; roofs left out),
+   * from `planes` (default the plane of `from`), lying flat like the floor.
+   */
+  readonly locs?: boolean;
+  readonly planes?: readonly number[];
+  /** Map locs left out of the patch (a scene draws its own copy): its id and a map tile its footprint covers. */
+  readonly omit?: readonly { readonly id: number; readonly x: number; readonly y: number }[];
+  /**
+   * A cutaway: walls and wall decoration (shapes 0..9; with `objects` every loc but ground decoration) on map tiles
+   * nearer the viewer than tile (x, y)'s row are left out, the viewer on side `view` (0 south, 1 west, 2 north, 3 east).
+   */
+  readonly cut?: { readonly x: number; readonly y: number; readonly view: number; readonly objects?: boolean };
 }
 
 /**

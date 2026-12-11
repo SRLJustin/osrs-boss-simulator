@@ -169,7 +169,28 @@ export interface SceneGround {
   readonly at?: SceneAt;
   /** Width of its soft edge in tiles; default 3. */
   readonly fade?: number;
+  /**
+   * A real place: the map tile (x, y on the plane of `from`) scene tile [0, 0] stands on. The patch then draws the
+   * map's locs as well (walls, objects; roofs left out) and the scene lies on the map's grid (`placeAt`): loc
+   * rotations and numeric faces are the map's, `at` is not used. Not for a fixed scene.
+   */
+  readonly place?: readonly [number, number];
+  /** A place's side the viewer looks from: 0 south (default, the map's north away), 1 west, 2 north, 3 east. */
+  readonly view?: number;
+  /** An indoor place as a cutaway: walls and wall decoration nearer the viewer than the `place` tile's row are left out. */
+  readonly open?: boolean;
 }
+
+/** The scene tile of map tile (x, y) in a place scene seen from side `view` (SceneGround.place / view). */
+export function placeAt(place: readonly [number, number], view: number, [x, y]: readonly [number, number]): SceneAt {
+  const dx = x - place[0], dy = y - place[1];
+  const v = view & 3;
+  const [a, b] = v === 0 ? [dx, -dy] : v === 1 ? [-dy, -dx] : v === 2 ? [-dx, dy] : [dy, dx];
+  return [a + 0, b + 0];
+}
+
+/** The cardinal orientation (JAU11) nearest `o`: a place scene is laid out facing it (docs/embed.md "Scenery"). */
+export const placeOrientation = (o: number): number => (Math.round((o & 2047) / 512) * 512) & 2047;
 
 export interface SceneDecor {
   readonly loc: number;
@@ -293,6 +314,12 @@ export function parseScene(data: unknown): { scene: StageScene } | { error: stri
     if (!Array.isArray(g.size) || g.size.length !== 2 || !g.size.every((v) => whole(v, 2, SCENE_LIMITS.ground))) return err(`ground: size is [w, h], 2..${SCENE_LIMITS.ground} each`);
     if (g.at !== undefined && !isAt(g.at)) return err('ground: at is [x, y]');
     if (g.fade !== undefined && !whole(g.fade, 0, SCENE_LIMITS.ground)) return err('ground: fade is whole tiles');
+    if (g.place !== undefined) {
+      if (!Array.isArray(g.place) || g.place.length !== 2 || !whole(g.place[0], 0, 16383) || !whole(g.place[1], 0, 16383)) return err('ground: place is a map tile [x, y]');
+      if (data.fixed) return err('ground: place is not for a fixed scene');
+    }
+    if (g.view !== undefined && !(whole(g.view, 0, 3) && g.place !== undefined)) return err('ground: view is 0..3, with place');
+    if (g.open !== undefined && !(typeof g.open === 'boolean' && g.place !== undefined)) return err('ground: open is a boolean, with place');
   }
   for (const [i, s] of (sprites as unknown[]).entries()) {
     const w = `sprites[${i}]`;
@@ -419,7 +446,8 @@ export function sceneManifest(s: StageScene, kits: readonly number[], bas?: (wea
   return {
     npcs: [...npcs], objs: [...objs], seqs: [...seqs], spotAnims: [...spots], kits: [...kits], ...(hits ? { fonts: [SPLAT_FONT] } : {}),
     locs: [...new Set([...(s.locs ?? []), ...(s.decor ?? [])].map((l) => l.loc))], sprites: [...sprites],
-    ...(g ? { floors: regionsUnder({ x: g.from[0], y: g.from[1] }, g.size[0], g.size[1]) } : {}),
+    ...(g && !g.place ? { floors: regionsUnder({ x: g.from[0], y: g.from[1] }, g.size[0], g.size[1]) } : {}),
+    ...(g?.place ? { places: [{ from: { x: g.from[0], y: g.from[1], plane: g.from[2] }, w: g.size[0], h: g.size[1] }] } : {}),
   };
 }
 
@@ -787,40 +815,94 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
   const L = scene.loop;
   const start = scene.start ?? 0;
   const actors = scene.actors ?? [], steps = scene.steps ?? [];
+  // A real place lies on the map's grid: the scene is placed facing the nearest cardinal way (the frame turns it
+  // the rest, fixedCarry in main.ts), and loc rotations and numeric faces are map ones, turned with it.
+  const placeTile = scene.ground?.place;
+  if (placeTile) anchor = { ...anchor, orientation: placeOrientation(anchor.orientation) };
+  // The map turned so the viewer looks from its `view` side: quarter turns from the map to the world.
+  const quarter = placeTile ? ((anchor.orientation >> 9) - (scene.ground?.view ?? 0)) & 3 : 0;
+  const rot = (r = 0): number => (r + quarter) & 3;
+  // A scene's own numeric face is a map one in a place (a beside face is worked out in the world already).
+  const mapFace = <T,>(f: T): T => (typeof f === 'number' ? (((f + quarter * 512) & 2047) as T) : f);
   const keyOf = new Map<string, ActorKey>([['boss', anchor.key]]);
   let np = 0, nn = 0;
   for (const a of actors) keyOf.set(a.id, a.player ? `p${SCENE_NPC_KEY + np++}` : `n${SCENE_NPC_KEY + nn++}`);
-  // World tiles per scene tile: positions, models, spotanim and item heights all grow with it.
-  const K = scene.scale ?? anchor.scale, S = K * 128;
+  // World tiles per scene tile: positions, models, spotanim and item heights all grow with it. A place is real size.
+  const K = placeTile ? 1 : scene.scale ?? anchor.scale, S = K * 128;
   const tileOf = (at: SceneAt): Tile => sceneTile(anchor, at, K);
   const up = (id: string, h: number): number => (id === 'boss' ? h : h * K);
-  // Npcs and locs stand with their footprint's centre on their scene tile; an actor `beside` one stands at its edge.
+  // A place: map offsets (from the `place` tile) to world tile offsets (from scene tile [0, 0]) and back, exact
+  // for a cardinal turn (the patch's rule, emitGroundPatch).
+  const c = [1, 0, -1, 0][quarter]!, s = [0, 1, 0, -1][quarter]!;
+  const origin = sceneTile(anchor, [0, 0], K, K);
+  const toWorld = (dx: number, dy: number): [number, number] => [dy * s + dx * c, dy * c - dx * s];
+  const toMap = (x: number, y: number): [number, number] => [x * c - y * s, x * s + y * c];
+  /**
+   * The SW world tile of a footprint `w` x `h` (map sizes, before the place's turn) whose scene tile is `at`: its
+   * centre near `at` (sceneTile), or in a place the map's own rule, `at` being its SW map tile.
+   */
+  const footTile = (at: SceneAt, w: number, h: number): Tile => {
+    if (!placeTile) return (quarter & 1) === 1 ? sceneTile(anchor, at, K, h, w) : sceneTile(anchor, at, K, w, h);
+    const t = sceneTile(anchor, at, K);
+    const [dx, dy] = toMap(t.x - origin.x, t.y - origin.y);
+    let x = Infinity, y = Infinity;
+    for (const i of [0, w - 1]) for (const j of [0, h - 1]) {
+      const [X, Y] = toWorld(dx + i, dy + j);
+      x = Math.min(x, origin.x + X);
+      y = Math.min(y, origin.y + Y);
+    }
+    return { x, y, plane: t.plane };
+  };
+  // Npcs and locs stand with their footprint's centre on their scene tile (a place: SW tile); an actor `beside` one stands at its edge.
   const tiles = new Map<string, Tile>();
   const feet = new Map<string, { tile: Tile; w: number; h: number }>();
   for (const a of actors) {
     const n = a.npc !== undefined ? Math.max(1, defs.npc(a.npc)?.size ?? 1) : 1;
-    const tile = sceneTile(anchor, a.at, K, n);
+    const tile = footTile(a.at, n, n);
     tiles.set(a.id, tile);
     feet.set(a.id, { tile, w: n, h: n });
   }
+  // A loc's footprint in the world: its def size turned by its map rotation, then by the place's turn.
+  const locFoot = (id: number, at: SceneAt, r: number | undefined): { tile: Tile; w: number; h: number } => {
+    const d = defs.loc?.(id), odd = ((r ?? 0) & 1) === 1;
+    const w = Math.max(1, (odd ? d?.sizeY : d?.sizeX) ?? 1), h = Math.max(1, (odd ? d?.sizeX : d?.sizeY) ?? 1);
+    const tile = footTile(at, w, h);
+    return (quarter & 1) === 1 ? { tile, w: h, h: w } : { tile, w, h };
+  };
   const locTiles = new Map<string, Tile>();
   for (const l of scene.locs ?? []) {
-    const d = defs.loc?.(l.loc), odd = ((l.rotation ?? 0) & 1) === 1;
-    const w = Math.max(1, (odd ? d?.sizeY : d?.sizeX) ?? 1), h = Math.max(1, (odd ? d?.sizeX : d?.sizeY) ?? 1);
-    const tile = sceneTile(anchor, l.at, K, w, h);
-    locTiles.set(l.id, tile);
-    feet.set(l.id, { tile, w, h });
+    const f = locFoot(l.loc, l.at, l.rotation);
+    locTiles.set(l.id, f.tile);
+    feet.set(l.id, f);
   }
   // Scenery: the same views every tick (a fixed scene's carry keys on them).
   const decorViews: LocView[] = (scene.decor ?? []).map((d) => {
-    const def = defs.loc?.(d.loc), odd = ((d.rotation ?? 0) & 1) === 1;
-    const w = Math.max(1, (odd ? def?.sizeY : def?.sizeX) ?? 1), h = Math.max(1, (odd ? def?.sizeX : def?.sizeY) ?? 1);
-    return { id: d.loc, tile: sceneTile(anchor, d.at, K, w, h), shape: 10, rotation: d.rotation ?? 0, seq: null, scale: ((d.scale ?? 128) * S) / 128 };
+    const f = locFoot(d.loc, d.at, d.rotation);
+    return { id: d.loc, tile: f.tile, shape: 10, rotation: rot(d.rotation), seq: null, scale: ((d.scale ?? 128) * S) / 128 };
   });
   const gs = scene.ground;
+  // A place: map tile `place` is drawn on world tile `origin` (scene tile [0, 0]); the patch centre and the map tile
+  // under a world point follow from the same turn.
+  const ox = origin.x + 0.5, oy = origin.y + 0.5;
+  const placeCentre = (): { x: number; y: number } => {
+    const [X, Y] = toWorld(gs!.from[0] + gs!.size[0] / 2 - (placeTile![0] + 0.5), gs!.from[1] + gs!.size[1] / 2 - (placeTile![1] + 0.5));
+    return { x: ox + X, y: oy + Y };
+  };
+  const mapTileOf = (x: number, y: number): { x: number; y: number } => {
+    const [X, Y] = toMap(x - ox, y - oy);
+    return { x: Math.floor(placeTile![0] + 0.5 + X), y: Math.floor(placeTile![1] + 0.5 + Y) };
+  };
   const groundView: GroundView | null = gs ? {
-    from: { x: gs.from[0], y: gs.from[1], plane: gs.from[2] }, w: gs.size[0], h: gs.size[1], ...scenePoint(anchor, gs.at ?? [0, 0], K),
-    plane: anchor.tile.plane, orientation: anchor.orientation, scale: K, fade: gs.fade ?? 3,
+    from: { x: gs.from[0], y: gs.from[1], plane: gs.from[2] }, w: gs.size[0], h: gs.size[1],
+    ...(placeTile ? placeCentre() : scenePoint(anchor, gs.at ?? [0, 0], K)),
+    plane: anchor.tile.plane, orientation: placeTile ? quarter * 512 : anchor.orientation, scale: K, fade: gs.fade ?? 3,
+    // The scene's own locs stand in for the map's copy on their tile (so they can be named, stood beside, animated).
+    ...(placeTile ? {
+      locs: true, ...(gs.open ? { cut: { x: placeTile[0], y: placeTile[1], view: gs.view ?? 0 } } : {}), omit: (scene.locs ?? []).map((l) => {
+        const f = feet.get(l.id)!;
+        return { id: l.loc, ...mapTileOf(f.tile.x + f.w / 2, f.tile.y + f.h / 2) };
+      }),
+    } : {}),
   } : null;
   const besideFace = new Map<string, number>();
   const own = new Map(tiles);
@@ -954,7 +1036,7 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
       };
       for (const a of actors) {
         const st = stateOf(a.id);
-        st.face = a.face ?? besideFace.get(a.id);
+        st.face = a.face !== undefined ? mapFace(a.face) : besideFace.get(a.id);
         st.overhead = a.overhead ?? null;
         st.look = looks.get(a.id);
         if (a.spot) st.spots.push({ spotAnimId: a.spot.id, height: up(a.id, a.spot.height), startCycle: abs(0, n) * C });
@@ -974,7 +1056,7 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
             const fresh = t >= (shownAt.get(s.actor) ?? -Infinity);
             if (fresh && !quiet && s.seq !== undefined && seqOf(s) >= 0) st.seq = { seqId: seqOf(s), startCycle: t * C };
             if (fresh && !quiet && s.spot) st.spots.push({ spotAnimId: s.spot.id, height: up(s.actor, s.spot.height), startCycle: t * C });
-            if (thisLoop && s.face !== undefined) st.face = s.face;
+            if (thisLoop && s.face !== undefined) st.face = mapFace(s.face);
             if (thisLoop && s.overhead !== undefined) st.overhead = s.overhead;
             if (thisLoop && s.wear) st.look = wearLooks.get(s);
             if (s.hit && !quiet && visible.get(s.actor) !== false && tick * C < t * C + SCENE_SPLAT_CYCLES) {
@@ -1071,7 +1153,7 @@ export function createScenePlayer(scene: StageScene, anchor: SceneAnchor, defs: 
       }
       const locs: LocView[] = [
         ...decorViews,
-        ...(scene.locs ?? []).filter((l) => visible.get(l.id)).map((l) => ({ id: l.loc, tile: locTiles.get(l.id)!, shape: 10, rotation: l.rotation ?? 0, seq: null, scale: S })),
+        ...(scene.locs ?? []).filter((l) => visible.get(l.id)).map((l) => ({ id: l.loc, tile: locTiles.get(l.id)!, shape: 10, rotation: rot(l.rotation), seq: null, scale: S })),
       ];
       const objs: ObjView[] = (scene.items ?? []).filter((it) => visible.get(it.id)).map((it) => ({
         item: it.item, tile: tileOf(it.at), height: (it.height ?? 96) * K, spin: (it.spin ?? 32) / C, scale: (it.scale ?? 128) * K, ...(it.flat ? { flat: true } : {}),

@@ -250,7 +250,7 @@ async function boot(): Promise<void> {
   // A fixed scene has one scale for every slot: against the tallest ring boss in either mode.
   // An empty stage (sim:empty) scales against the human-size stand-in, whatever boss is out of sight at the front.
   const sceneScaleOf = (m: ShowcaseModel): number => stageScene?.scale
-    ?? (fit === 'front' && !stageScene?.fixed ? sceneScale(empty ? EMPTY_STAND.top : m.extent.top, FRONT_SCENE_SHARE)
+    ?? (fit === 'front' && !stageScene?.fixed ? sceneScale(fitEmpty ? EMPTY_STAND.top : m.extent.top, FRONT_SCENE_SHARE)
       : sceneScale(Math.max(...lobbyModels.map((x) => x.extent.top)), fit === 'front' ? FRONT_SCENE_SHARE : 0.5));
   // A fixed scene stands clear of the biggest ring slot's footprint, the same place in front of every slot.
   const sceneClear = (m: ShowcaseModel): number => (stageScene?.fixed ? Math.max(...lobbyModels.map((x) => x.spawn.size)) : m.spawn.size);
@@ -470,7 +470,12 @@ async function boot(): Promise<void> {
   const inView = new Uint8Array(n);
   let solo = embed?.solo ?? false;
   let empty = false;
+  // sim:empty as the camera fit and a non-fixed scene's placement see it: changed only once that scene has left the stage.
+  let fitEmpty = false;
   let soloNext = -1;
+  // The solo spotlight's strength 0..1, eased toward its slot's look (SPOT_FADE_MS time constant).
+  let spotFade = 1;
+  const SPOT_FADE_MS = 120;
   const presenceLoads = new Map<number, Promise<void>>();
   const warmPresence = (i: number, onProgress?: (p: LoadProgress) => void): Promise<void> => {
     let p = presenceLoads.get(i);
@@ -485,6 +490,43 @@ async function boot(): Promise<void> {
     );
     presenceLoads.set(i, p);
     return p;
+  };
+  // Embed scenes spawn and despawn as one, with the same look (docs/embed.md "Spawn and despawn"): a new or cleared
+  // scene waits for the shown one to leave, and a scene in front of a boss leaves and comes back with it on a solo
+  // swap; a fixed scene stays through a boss swap. `sceneChanging` = the sim:scene ask under way (0 = none), its
+  // scene in `sceneNext` once loaded.
+  const scenePresence = embed ? createPresence(1) : null;
+  scenePresence?.ready(0);
+  let sceneLook: PresenceLook = PRESENCE_SHOWN;
+  let sceneChanging = 0;
+  let sceneNext: { scene: StageScene | null; ask: number } | null = null;
+  const applyScene = (scene: StageScene | null): void => {
+    stageScene = scene;
+    // fit=front fits the scene's props too.
+    viewsKey = '';
+    scenePlay = null;
+  };
+  const NO_SCENE: Pick<SceneFrame, 'actors' | 'locs' | 'objs' | 'projectiles' | 'mapAnims' | 'sprites' | 'marks' | 'splats' | 'ground'> = {
+    actors: [], locs: [], objs: [], projectiles: [], mapAnims: [], sprites: [], marks: [], splats: [], ground: null,
+  };
+  let sceneLooked: { sf: SceneFrame; lk: PresenceLook; out: SceneFrame } | null = null;
+  /** The scene's views sized about their own feet (the floor patch about its centre) and glowing as sceneLook says. */
+  const lookedScene = (sf: SceneFrame): SceneFrame => {
+    const lk = sceneLook;
+    if (lk === PRESENCE_SHOWN) return sf;
+    if (sceneLooked?.sf === sf && sceneLooked.lk === lk) return sceneLooked.out;
+    const k = lk.scale, tint = popTint(lk);
+    const out: SceneFrame = !lk.visible || k <= 0 ? { ...sf, ...NO_SCENE } : {
+      ...sf,
+      actors: sf.actors.map((a) => ({ ...a, scale: (a.scale ?? 128) * k, tint: tint ?? a.tint })),
+      locs: sf.locs.map((l) => ({ ...l, scale: (l.scale ?? 128) * k, tint: tint ?? l.tint })),
+      objs: sf.objs.map((o) => ({ ...o, scale: o.scale * k })),
+      projectiles: sf.projectiles.map((p) => ({ ...p, scale: (p.scale ?? 128) * k })),
+      mapAnims: sf.mapAnims.map((m) => ({ ...m, scale: (m.scale ?? 128) * k })),
+      ground: sf.ground ? { ...sf.ground, scale: sf.ground.scale * k } : null,
+    };
+    sceneLooked = { sf, lk, out };
+    return out;
   };
   // Under the top bar and every layer the ui opens later.
   root.prepend(selectView.el);
@@ -554,7 +596,7 @@ async function boot(): Promise<void> {
       }
     }
     // The scene's views for this tick, and the front slot's seq, spotanims and facing from it.
-    const sf = scenePlay ? scenePlay.player.frame(s.tick) : null;
+    const sf = scenePlay ? lookedScene(scenePlay.player.frame(s.tick)) : null;
     if (ringMemo && ringMemo.s === s && ringMemo.v === drawnVersion && ringMemo.sf === sf) return ringMemo.out;
     const boss = sf && scenePlay ? scenePlay.front : -1;
     const actors: WorldSnapshot['actors'][number][] = [];
@@ -613,9 +655,10 @@ async function boot(): Promise<void> {
   let preloaded = !embed?.preload;
   let preloadAsked = false;
   let scenesLoading = 0;
-  /** Nothing spawning or despawning, and the front slot standing unless the stage is empty. */
+  /** Nothing spawning or despawning, the scene (if any) standing, and the front slot unless the stage is empty. */
   const stageAtRest = (): boolean => {
     if (!presence) return true;
+    if (sceneNext || sceneChanging || (stageScene && scenePresence?.state(0) !== 'shown')) return false;
     for (let i = 0; i < n; i++) {
       const s = presence.state(i);
       if (s === 'spawning' || s === 'despawning') return false;
@@ -628,7 +671,8 @@ async function boot(): Promise<void> {
    * distance, lens shift), worked out when the size changes; the yaw looks straight in at the ring's position.
    */
   const ringCamera = (w: number, h: number, now: number, cycle: number): void => {
-    const size = `${w}x${h}`, key = `${size}:${inset.left},${inset.right},${inset.top},${inset.bottom}:${empty}`;
+    if (fitEmpty !== empty && (!stageScene || stageScene.fixed || !scenePresence || scenePresence.state(0) === 'hidden')) fitEmpty = empty;
+    const size = `${w}x${h}`, key = `${size}:${inset.left},${inset.right},${inset.top},${inset.bottom}:${fitEmpty}`;
     if (key !== viewsKey) {
       viewsKey = key;
       // Embed: no dock or hero, the stage is the viewport less the host's insets.
@@ -636,7 +680,7 @@ async function boot(): Promise<void> {
       // One view for every boss (the envelope of their stand cylinders): stepping never changes the zoom. Embed
       // fit=front: each slot's own fit on its measured model, its scene's props included; an empty stage with a
       // scene is fitted to the scene with EMPTY_STAND on its front row, at EMPTY_PITCH.
-      const sceneOnly = empty && fit === 'front' && !!stageScene;
+      const sceneOnly = fitEmpty && fit === 'front' && !!stageScene;
       views = ringViews(fit, lobbyModels.map((m, i) => {
         const k = sceneScaleOf(m);
         return {
@@ -651,15 +695,22 @@ async function boot(): Promise<void> {
       sizeKey = size;
     }
     turn.update(now);
-    // Solo swap: once nothing is left on the stage, the ring is at the new slot at once (no turn to see).
+    // A new or cleared scene takes the stage once the shown one has left it.
+    if (sceneNext && (!stageScene || !scenePresence || scenePresence.state(0) === 'hidden')) {
+      applyScene(sceneNext.scene);
+      if (sceneChanging === sceneNext.ask) sceneChanging = 0;
+      sceneNext = null;
+    }
+    // Solo swap: once nothing is left on the stage, the ring is at the new slot at once (no turn to see). A scene
+    // on its way waits too, so the new boss and the new scene spawn together; only a fixed scene stays.
     if (presence && soloNext >= 0) {
-      let clear = true;
+      let clear = sceneChanging === 0 && (!stageScene || !!stageScene.fixed || scenePresence?.state(0) === 'hidden');
       for (let i = 0; i < n && clear; i++) clear = presence.state(i) === 'hidden' || presence.state(i) === 'waiting';
       if (clear && presence.isReady(soloNext)) {
         turn.cut(soloNext, now);
         soloNext = -1;
-        // Empty or a fixed scene: the scene stays on the stage, so the camera eases to the new slot's fit instead of jumping.
-        if (!empty && !stageScene?.fixed) camSnap = true;
+        // A fixed scene stays on the stage, so the camera eases to the new slot's fit; with the stage clear it cuts unseen.
+        if (!stageScene?.fixed) camSnap = true;
       }
     }
     const f = slotOf(turn.u, n);
@@ -697,18 +748,28 @@ async function boot(): Promise<void> {
     if (stageScene?.fixed) {
       if (!scenePlay) {
         void warm(lobbyModels[front]!);
-        scenePlay = { front, origin: front, empty, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
+        scenePlay = { front, origin: front, empty: fitEmpty, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
       } else if (turn.settled && scenePlay.front !== front) {
         void warm(lobbyModels[front]!);
         scenePlay.front = front;
         scenePlay.player.bind(anchorOf(front));
       }
     } else if (stageScene && turn.settled) {
-      if (scenePlay?.front !== front || scenePlay.empty !== empty) {
+      if (scenePlay?.front !== front || scenePlay.empty !== fitEmpty) {
         void warm(lobbyModels[front]!);
-        scenePlay = { front, origin: front, empty, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
+        scenePlay = { front, origin: front, empty: fitEmpty, player: createScenePlayer(stageScene, anchorOf(front), sceneDefs, engine.world.tick) };
       }
     } else scenePlay = null;
+    let sceneAnimating = false;
+    if (scenePresence) {
+      // Wanted while no other scene is on its way; a scene in front of a boss leaves with it on a solo swap, and to be
+      // placed again for sim:empty.
+      const wanted = !!scenePlay && sceneChanging === 0 && !sceneNext
+        && (!!stageScene?.fixed || (soloNext < 0 && scenePlay.empty === empty));
+      scenePresence.sync(0, wanted, true, cycle);
+      sceneLook = scenePresence.look(0, cycle);
+      sceneAnimating = sceneLook !== PRESENCE_SHOWN && sceneLook.visible;
+    }
     renderer.stageFocus = front;
     renderer.stageFade = turn.opacity;
     spotlights(n, turn.u, renderer.stageSpots);
@@ -726,7 +787,7 @@ async function boot(): Promise<void> {
     if (presence) {
       inView.fill(0);
       if (turn.opacity > 0) for (const d of drawn) inView[d.index] = 1;
-      let animating = false;
+      let animating = sceneAnimating;
       for (let i = 0; i < n; i++) {
         const wanted = !empty && (!solo || (soloNext < 0 && i === turn.target));
         if (wanted && inView[i] && !presence.isReady(i)) void warmPresence(i);
@@ -745,6 +806,16 @@ async function boot(): Promise<void> {
       // A spawn or despawn changes every frame: the ring snapshot is rebuilt while any plays.
       if (animating || wasAnimating) drawnVersion++;
       wasAnimating = animating;
+      // Solo: the spotlight (shaft and lit floor) fades out over a swap and back in with the new slot, so the cut
+      // never moves a lit spot; eased, as sim:empty turns it on or off at once.
+      if (solo) {
+        const lk = looks[turn.target];
+        const want = soloNext >= 0 ? 0 : empty ? 1 : lk?.visible ? lk.scale : 0;
+        spotFade += (want - spotFade) * (1 - Math.exp(-Math.max(0, now - lastFrame) / SPOT_FADE_MS));
+        const sp = renderer.stageSpots;
+        sp[1] = sp[1]! * spotFade;
+        sp[3] = sp[3]! * spotFade;
+      }
     }
     setDrawn(drawn);
     const dt = Math.max(0, now - lastFrame) / 1000;
@@ -1238,11 +1309,13 @@ async function boot(): Promise<void> {
   /** A fixed scene's carry this frame: its views moved from its origin slot to the camera's focus. */
   const fixedCarry = (tick: number): StageCarry | undefined => {
     if (!scenePlay || !stageScene?.fixed) return undefined;
-    const sf = scenePlay.player.frame(tick);
+    const sf = lookedScene(scenePlay.player.frame(tick));
     if (sceneCarried?.sf !== sf) sceneCarried = { sf, views: new Set<object>([...sf.actors, ...sf.locs, ...sf.objs, ...sf.projectiles, ...sf.mapAnims, ...(sf.ground ? [sf.ground] : [])]) };
     return { ...sceneCarry(ring, scenePlay.origin, turn.u), views: sceneCarried.views };
   };
   const drawSceneSprites = (g: CanvasRenderingContext2D): void => {
+    // A spawning or despawning scene's sprites fade with its size.
+    g.globalAlpha = sceneLook === PRESENCE_SHOWN ? 1 : sceneLook.visible ? sceneLook.scale : 0;
     // Tile markers first, on the floor: outline, see-through fill, the ticks left in the middle.
     const c = spriteCtx.carry;
     const floor = (x: number, y: number, plane: number): ScreenPoint | null => {
@@ -1317,6 +1390,7 @@ async function boot(): Promise<void> {
       });
     }
     g.imageSmoothingEnabled = true;
+    g.globalAlpha = 1;
   };
   const frame = (now: number): void => {
     runDueTicks(now);
@@ -1332,7 +1406,7 @@ async function boot(): Promise<void> {
       const carry = select ? fixedCarry(snapshot.tick) : undefined;
       const res = renderer.render({ snapshot: select ? ringSnapshot(snapshot) : snapshot, now, cycle, alpha, focus, carry });
       if (fitBoss && !select) fitBossStep(sized.w / sized.dpr, sized.h / sized.dpr);
-      const sf = select && scenePlay ? scenePlay.player.frame(snapshot.tick) : null;
+      const sf = select && scenePlay ? lookedScene(scenePlay.player.frame(snapshot.tick)) : null;
       const sprites = sf?.sprites ?? null;
       spriteCtx.list = sprites;
       spriteCtx.marks = sf?.marks ?? null;
@@ -1448,29 +1522,35 @@ async function boot(): Promise<void> {
     }
   }
 
-  /** Set (after its assets load; the one shown stays until then), replace or clear (null) the embed scene. */
+  /**
+   * Set (after its assets load; the one shown stays until then), replace or clear (null) the embed scene. In embed
+   * the shown one despawns from the ask on and the new one takes the stage once it has gone (ringCamera).
+   */
   async function setScene(data: unknown): Promise<boolean> {
     const ask = ++sceneAsks;
+    const take = (scene: StageScene | null): void => {
+      if (scenePresence) sceneNext = { scene, ask };
+      else (applyScene(scene), (sceneChanging = 0));
+    };
     if (data === null) {
-      stageScene = null;
-      viewsKey = '';
-      scenePlay = null;
+      sceneChanging = ask;
+      take(null);
       return true;
     }
     const r = parseScene(data);
     if ('error' in r) {
       console.warn('[sim] scene', r.error);
+      // The older ask it replaced is dropped: the shown scene stays (or the loaded one still comes).
+      sceneChanging = sceneNext?.ask ?? 0;
       return false;
     }
+    sceneChanging = ask;
     scenesLoading++;
     // Progress only before sim:ready (a preloaded scene loads at once after it).
     await loadSceneAssets(r.scene, told < 0 ? `set:${ask}` : undefined);
     scenesLoading--;
     if (ask !== sceneAsks) return false;
-    stageScene = r.scene;
-    // fit=front fits the scene's props too.
-    viewsKey = '';
-    scenePlay = null;
+    take(r.scene);
     return true;
   }
 
@@ -1521,6 +1601,8 @@ async function boot(): Promise<void> {
         crowd: crowd[front] ?? null, modelIn: [...modelIn],
         // Embed: solo, the slot a solo swap goes to (-1 = none) and each slot's spawn state (presence.ts).
         solo, empty, soloNext, presence: presence ? lobbyModels.map((_, i) => presence.state(i)) : null,
+        // The scene's spawn state and size (0..1): one presence for all its views.
+        scenePresence: scenePresence?.state(0) ?? null, sceneScale: sceneLook.visible ? sceneLook.scale : 0,
         seq: { performer, playing: seqr.playing, next: seqr.next, dueAt: seqr.dueAt, engineMs: engine.world.tick * TICK_MS, loaded: swingExtent.has(m.info.id) },
       };
     },

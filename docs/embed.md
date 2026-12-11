@@ -102,34 +102,47 @@ swap; a slot coming into view during a turn spawns only the first time (once loa
 its distance).
 
 - Every slot looks the same, boss or `npc:<id>` (a boss's own `showcase.spawn` / `despawn` seqs are not played):
-  - spawn: the model grows from nothing to full size about its feet in 12 client cycles (0.24 s), eased out
-    (cubic), starting at a full glow that cools to none over 20 cycles (0.4 s);
-  - despawn: at full size it heats up to the full glow over 7 cycles, then shrinks into its feet over 10 cycles,
-    eased in (cubic): 0.34 s in all.
-- The glow is an HSL tint toward lightness 127 at up to 64 of 128 (`PRESENCE.glow`, the client's recolour rule,
+  - spawn: the model grows from nothing to full size about its feet in 30 client cycles (0.6 s), eased out
+    (quadratic), starting at a full glow that cools to none over 35 cycles (0.7 s), eased at both ends
+    (smoothstep: it holds, then fades);
+  - despawn: at full size it heats up to the full glow over 12 cycles (smoothstep), then shrinks into its feet over
+    20 cycles, eased at both ends (smoothstep, so it slows to nothing rather than vanishing at speed): 0.64 s in all.
+- The glow is an HSL tint toward lightness 127 at up to 56 of 128 (`PRESENCE.glow`, the client's recolour rule,
   docs/render.md 3.5), hue and saturation kept: a lighter, hotter model with its shading kept. Textured faces take
   no tint, as in the client. Size and glow ride on `ActorView.scale` / `tint` (`LocView.scale` / `tint` for a boss
-  drawn as a loc); nothing else on the stage changes.
+  drawn as a loc).
+- The scene (see Scenes) spawns and despawns as one with the same look and timings (one more presence, `scenePresence`
+  in `src/app/main.ts`): its actors and locs grow about their feet and glow, items, projectiles and mapanims scale,
+  the ground patch grows about its centre, its sprites, tile markers and hitsplats fade with its size. A new or
+  cleared `sim:scene` makes the shown one despawn at once; the new one takes the stage once it has gone. A scene
+  that is not `fixed` stands in front of its boss, so a solo swap despawns and spawns it with the boss; a `fixed`
+  scene stays through a swap that changes only the boss.
+- Solo: the spotlight (shaft and lit floor) fades out over a swap and back in with the new slot (time constant
+  120 ms), so the cut never moves a lit spot; the clear ring the stage fog leaves round the front stand eases to a
+  new stand's size (`BACKDROP_EASE`) instead of snapping.
 - A slot waits, not drawn, until its showcase seqs are loaded, then spawns; on a cold first load the stage shows its
   floor until then. The front boss plays no showcase seqs until it has spawned.
 - A spawn cut short by a despawn (or the other way round) starts from the model's size and glow at that moment.
-- Solo swap: `sim:select` while solo is taken at once and never waits; the front slot despawns, then, with nothing
-  left on the stage and the new slot loaded, the ring is at the new slot with no turn or fade (`RingTurn.cut`) and it
-  spawns there. The camera jumps to the new slot's fit at the cut, unless a `fixed` scene is on the stage: then
-  it eases there, as the scene stays. Another select meanwhile just changes where it goes; `sim:selected` comes when the new slot rests.
+- Solo swap: `sim:select` while solo is taken at once and never waits; the front slot (and a scene that is not
+  `fixed`, or one being replaced) despawns, then, with nothing left on the stage, the new slot loaded and any new
+  scene loaded, the ring is at the new slot with no turn or fade (`RingTurn.cut`) and the slot and the scene spawn
+  there together. The camera jumps to the new slot's fit at the cut (unseen: the stage is clear), unless a `fixed`
+  scene is on the stage: then it eases there, as the scene stays. A card change (select + scene) thus takes about
+  1.3 s: 0.64 s out, the cut, 0.7 s in. Another select meanwhile just changes where it goes; `sim:selected` comes when the new slot rests.
   `sim:solo` off during a swap turns the ring to the asked slot as usual.
 - Empty (`sim:empty`): no slot is wanted. A select cuts the ring the same way and nothing spawns there until empty
   is off. With `fit=front` and a scene set, the camera frames the scene as if a human-size boss (`EMPTY_STAND` in
   `src/app/main.ts`, 64 x 240 units) stood on the scene's front row: at that boss's pitch (`EMPTY_PITCH`, from
   `ringPitch`), the stand-in at FRONT_FIT's height share and the scene inside its `parts` share, and a scene with
   no `scale` at its real size (scaled against the stand-in, not the boss out of sight). The camera eases from the
-  boss's fit to that one and back when empty goes off, and also across a select while empty (the scene stays on the
-  stage, so it never jumps). A scene set while empty changes starts again from its `start` tick, placed for the new
-  scale. Scene steps on
+  boss's fit to that one and back when empty goes on or off; a scene that is not `fixed` despawns first and the
+  camera follows the change only once it has gone (then the scene spawns again placed for the new scale, from its
+  `start` tick). A select while empty cuts like a solo swap: such a scene despawns and comes back at the new slot. Scene steps on
   `'boss'` are ignored while empty (its seqs, spotanims and facing have no model to play on); a projectile from or
   to `'boss'` still flies from or to the slot's tile.
 - `__sim.ring` has `solo`, `empty`, `soloNext` (the slot a swap goes to, -1 = none) and `presence` (each slot's
-  state: `hidden`, `waiting`, `spawning`, `shown`, `despawning`).
+  state: `hidden`, `waiting`, `spawning`, `shown`, `despawning`), `scenePresence` (the scene's, null outside embed)
+  and `sceneScale` (the scene's size now, 0..1).
 
 ## Scenes
 A scene is a small play a host sets with `sim:scene`: players in plain cache outfits, npcs, floating item models,
@@ -138,7 +151,8 @@ engine, no input, nothing in a replay. Code: `src/app/stageScene.ts` (parse, ass
 the `sim:scene` branch and `ringSnapshot` in `src/app/main.ts`; sample `src/app/stageScene.sample.ts`.
 
 - The scene is checked first (`parseScene`); a scene it refuses is logged to the console and changes nothing.
-  Its assets then load; the scene shown until then stays (a newer `sim:scene` wins over a slower one).
+  Its assets then load; in embed the scene shown despawns meanwhile and the new one spawns once it has gone and
+  loaded ("Spawn and despawn" above; a newer `sim:scene` wins over a slower one).
 - It plays once the ring rests, from that tick, in front of whichever boss is at the front; a turn hides it and
   the next rest starts it again from its `start` tick (unless `fixed`, below). While a scene is set the front boss plays no showcase seqs
   of its own, only the scene's.

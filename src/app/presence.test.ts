@@ -10,14 +10,23 @@ describe('stage spawn / despawn', () => {
     p.sync(0, true, true, 30);
     expect(p.state(0)).toBe('spawning');
     expect(p.look(0, 30)).toEqual({ visible: true, scale: 0, glow: 1 });
-    // Eased out: past half size a quarter of the way in, full at `grow`, the glow still cooling.
-    expect(p.look(0, 30 + PRESENCE.grow / 4).scale).toBeGreaterThan(0.5);
+    // Eased out: over 0.4 of its size a quarter of the way in, full at `grow`, the glow still cooling (held at first).
+    expect(p.look(0, 30 + PRESENCE.grow / 4).scale).toBeGreaterThan(0.4);
+    expect(p.look(0, 30 + PRESENCE.cool / 5).glow).toBeGreaterThan(0.85);
     const grown = p.look(0, 30 + PRESENCE.grow);
     expect(grown.scale).toBe(1);
     expect(grown.glow).toBeGreaterThan(0);
     expect(p.look(0, 30 + PRESENCE.cool).glow).toBe(0);
     p.sync(0, true, true, 30 + Math.max(PRESENCE.grow, PRESENCE.cool));
     expect([p.state(0), p.look(0, 60)]).toEqual(['shown', PRESENCE_SHOWN]);
+  });
+
+  it('spawn and despawn each take 0.5 to 0.7 s (20 ms cycles), never a sudden pop', () => {
+    const ms = (cycles: number): number => cycles * 20;
+    expect(ms(Math.max(PRESENCE.grow, PRESENCE.cool))).toBeGreaterThanOrEqual(500);
+    expect(ms(Math.max(PRESENCE.grow, PRESENCE.cool))).toBeLessThanOrEqual(700);
+    expect(ms(PRESENCE.heat + PRESENCE.shrink)).toBeGreaterThanOrEqual(500);
+    expect(ms(PRESENCE.heat + PRESENCE.shrink)).toBeLessThanOrEqual(700);
   });
 
   it('despawns by heating up at full size, then shrinking into its feet, then hides', () => {
@@ -28,8 +37,9 @@ describe('stage spawn / despawn', () => {
     p.sync(0, false, true, 100);
     expect(p.look(0, 100)).toEqual({ visible: true, scale: 1, glow: 0 });
     expect(p.look(0, 100 + PRESENCE.heat)).toEqual({ visible: true, scale: 1, glow: 1 });
-    // Eased in: still most of its size a quarter into the shrink.
-    expect(p.look(0, 100 + PRESENCE.heat + PRESENCE.shrink / 4).scale).toBeGreaterThan(0.9);
+    // Eased at both ends: still most of its size a quarter into the shrink, and slowing to nothing at the end.
+    expect(p.look(0, 100 + PRESENCE.heat + PRESENCE.shrink / 4).scale).toBeGreaterThan(0.8);
+    expect(p.look(0, 100 + PRESENCE.heat + PRESENCE.shrink - 2).scale).toBeLessThan(0.05);
     const end = 100 + PRESENCE.heat + PRESENCE.shrink;
     expect(p.look(0, end).scale).toBe(0);
     p.sync(0, false, true, end);

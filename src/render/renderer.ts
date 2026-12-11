@@ -712,8 +712,10 @@ const createSimRenderer = (canvas: HTMLCanvasElement, assets: Assets, initial: R
         backdropTarget(projectPoint(view, d.x, 0, d.z), projectPoint(view, d.x, -d.top, d.z), cssW, cssH, d.tint, backWant);
         if (backSnap) backNow.set(backWant);
         else easeToward(backNow, backWant, (frame.now - lastNow) / 1000, BACKDROP_EASE);
+        // The clear ring round the front stand eases with the backdrop: a new front of another size never pops it.
+        const fogWant = d.radius * 1.12;
+        fogStart = backSnap ? fogWant : fogStart + (fogWant - fogStart) * (1 - Math.exp(-Math.max(0, frame.now - lastNow) / 1000 / BACKDROP_EASE));
         backSnap = false;
-        fogStart = d.radius * 1.12;
         fogX = d.x;
         fogZ = d.z;
         stageFogColor(backNow[4]!, backNow[5]!, backNow[6]!, fogColor);
